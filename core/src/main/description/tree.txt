@@ -1,0 +1,67 @@
+.
+├── pom.xml
+├── src
+│   └── main
+│       ├── description
+│       │   ├── docker_setup_examples
+│       │   │   ├── app-env-config-examples
+│       │   │   │   ├── clients.env.example
+│       │   │   │   ├── debugging.env.example
+│       │   │   │   ├── env.example
+│       │   │   │   ├── infrastructure.env.example
+│       │   │   │   ├── main.env.example
+│       │   │   │   ├── network.env.example
+│       │   │   │   └── vault.env.example
+│       │   │   └── docker-compose.yml.example
+│       │   └── tree.txt
+│       └── java
+│           ├── core
+│           │   ├── clients
+│           │   │   ├── CustomClient.java
+│           │   │   ├── DefaultClient.java
+│           │   │   └── TrustEveryOneClient.java
+│           │   ├── configs
+│           │   │   ├── Clients_Configurations.java
+│           │   │   ├── Debugging_Configurations.java
+│           │   │   ├── Infrastructure_Configurations.java
+│           │   │   ├── Main_Configurations.java
+│           │   │   ├── Network_Configurations.java
+│           │   │   └── Vault_Configurations.java
+│           │   ├── ExampleCoreStarter_Imp.java
+│           │   ├── interfaces
+│           │   │   └── CoreStarter_Int.java
+│           │   ├── loaders
+│           │   │   ├── DataLoadController.java
+│           │   │   ├── env
+│           │   │   │   ├── configurations
+│           │   │   │   │   ├── ClientsConfigurations_EnvLoader.java
+│           │   │   │   │   ├── DebuggingConfigurations_EnvLoader.java
+│           │   │   │   │   ├── InfrastructureConfigurations_EnvLoader.java
+│           │   │   │   │   ├── MainConfigurations_EnvLoader.java
+│           │   │   │   │   ├── NetworkConfigurations_EnvLoader.java
+│           │   │   │   │   └── VaultConfigurations_EnvLoader.java
+│           │   │   │   └── secrets
+│           │   │   │       ├── InfrastructureSecrets_EnvLoader.java
+│           │   │   │       ├── NetworkSecrets_EnvLoader.java
+│           │   │   │       └── VaultSecrets_EnvLoader.java
+│           │   │   └── not_env
+│           │   │       ├── configurations
+│           │   │       │   └── InfrastructureConfig_Loader.java
+│           │   │       └── secrets
+│           │   │           ├── InfrastructureSecrets_Loader.java
+│           │   │           └── NetworkSecrets_Loader.java
+│           │   ├── secrets
+│           │   │   ├── env
+│           │   │   │   └── Vault_Secrets.java
+│           │   │   └── not_env
+│           │   │       ├── Infrastructure_Secrets.java
+│           │   │       └── Network_Secrets.java
+│           │   ├── setters
+│           │   │   └── SslSetter.java
+│           │   └── tools
+│           │       ├── debugging
+│           │       │   ├── CallerUtil.java
+│           │       │   └── ProcessingResult.java
+│           │       ├── Main_Tools.java
+│           │       └── Parse.java
+│           └── Main.java

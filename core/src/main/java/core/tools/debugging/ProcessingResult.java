@@ -1,0 +1,190 @@
+package core.tools.debugging;
+// java
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+// own
+import core.configs.Debugging_Configurations;
+
+public class ProcessingResult<T> {
+    
+    private static final String RESET  = "\u001B[0m";
+    private static final String GREEN  = "\u001B[32m";
+    private static final String YELLOW = "\u001B[33m";
+    private static final String RED    = "\u001B[31m";
+
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
+    
+    public enum LogStatus {
+        INFO, WARNING, ERROR, EXCEPTION
+    }
+    
+    private final Boolean success;
+    private final ZonedDateTime createdAt; 
+    private final LogStatus logStatus;
+    private final String message;
+    private final String log;
+    private final String stackTrace;
+    private final T data;
+
+    private ProcessingResult(Boolean success, LogStatus logStatus, String message, String stackTrace, T data) {
+        this.success = success;
+        this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
+        this.createdAt = ZonedDateTime.now();
+        this.message = message != null ? message : "-";
+        this.log = logBuilder();
+        this.stackTrace = stackTrace;
+        this.data = data;
+        
+        tryOutPut();
+        tryOutPutWithStackTrace();
+    }
+
+    // GETTERS
+    public Boolean getSuccess() { return this.success; }
+    public LogStatus getLogStatus() { return this.logStatus; }
+    public ZonedDateTime getCreatedAt() { return this.createdAt; } 
+    public String getMessage() { return this.message; }
+    public String getLog() { return this.log; }
+    public String getStackTrace() { return this.stackTrace; }
+    public T getData() { return this.data; }
+
+    // SUCCESS FABRICS
+    public static <T> ProcessingResult<T> success(String message) {
+        return new ProcessingResult<>(true, LogStatus.INFO, message, null, null);
+    }
+
+    public static <T> ProcessingResult<T> success(LogStatus logStatus, String message) {
+        return new ProcessingResult<>(true, logStatus, message, null, null);
+    }
+
+    public static <T> ProcessingResult<T> success(String message, T data) {
+        return new ProcessingResult<>(true, LogStatus.INFO, message, null, data);
+    }
+    
+    public static <T> ProcessingResult<T> success(LogStatus logStatus, String message, T data) {
+        return new ProcessingResult<>(true, logStatus, message, null, data);
+    }
+
+    public static <T> ProcessingResult<T> success(T data) {
+        return new ProcessingResult<>(true, LogStatus.INFO, "Success", null, data);
+    }
+
+    // ERROR FABRICS
+    public static <T> ProcessingResult<T> error(String message) {
+        return new ProcessingResult<>(false, LogStatus.ERROR, message, null, null);
+    }   
+
+    public static <T> ProcessingResult<T> error(LogStatus logStatus, String message) {
+        return new ProcessingResult<>(false, logStatus, message, null, null);
+    }
+
+    public static <T> ProcessingResult<T> error(String message, T data) {
+        return new ProcessingResult<>(false, LogStatus.ERROR, message, null, data);
+    }
+
+    public static <T> ProcessingResult<T> error(LogStatus logStatus, String message, T data) {
+        return new ProcessingResult<>(false, logStatus, message, null, data);
+    }
+
+    public static <T> ProcessingResult<T> error(LogStatus logStatus, String message, Throwable throwable) {
+        return new ProcessingResult<>(false, logStatus, message, parseStackTrace(throwable), null);
+    }
+    
+    // TOOLS
+    private static String parseStackTrace(Throwable t) {
+        if (t == null) return null;
+    
+        StackTraceElement[] trace = t.getStackTrace();
+        String originStr = (trace != null && trace.length > 0) 
+            ? trace[0].getClassName() + "." + trace[0].getMethodName() + "(" + trace[0].getFileName() + ":" + trace[0].getLineNumber() + ")"
+            : "Unknown Source";
+    
+        String main = "[" + t.getClass().getSimpleName() + "] " + t.getMessage() + " | " + originStr;
+    
+        Throwable cause = t.getCause();
+        if (cause == null) return main;
+    
+        StackTraceElement[] causeTrace = cause.getStackTrace();
+        String causeOriginStr = (causeTrace != null && causeTrace.length > 0)
+            ? causeTrace[0].getClassName() + "." + causeTrace[0].getMethodName() + "(" + causeTrace[0].getFileName() + ":" + causeTrace[0].getLineNumber() + ")"
+            : "Unknown Source";
+            
+        String causeLine = " | Caused by: [" + cause.getClass().getSimpleName() + "] " + cause.getMessage() + " " + causeOriginStr;
+    
+        return "\n" + main + causeLine;  
+    }
+
+    private String getColoredPrefix(LogStatus status) {
+        switch (status) {    
+            case WARNING:   return YELLOW + "[WARNING]  " + RESET;
+            case ERROR:     return RED    + "[ERROR]    " + RESET;
+            case EXCEPTION: return RED    + "[EXCEPTION]" + RESET;
+            default:        return GREEN  + "[INFO]     " + RESET;    
+        }
+    }
+
+    private String logBuilder() {
+        createdAt.minusHours(Debugging_Configurations.TOGGLE_TIME_HOURS);
+
+        String date = createdAt.format(DATE_FORMATTER);
+        String time = createdAt.format(TIME_FORMATTER);
+
+        return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
+    }
+
+    private void tryOutPut() {
+        if (log == null)
+            return;
+        if (stackTrace != null)
+            return;
+
+
+        switch (logStatus) {
+            case INFO:
+                if (Debugging_Configurations.INFO_OUT_PUT) 
+                    System.out.println(log);
+                break;
+            case WARNING:
+                if (Debugging_Configurations.WARNING_OUT_PUT)
+                    System.out.println(log);
+                break;
+            case ERROR:
+                if (Debugging_Configurations.ERROR_OUT_PUT)
+                    System.out.println(log);
+                break;
+            case EXCEPTION:
+                if (Debugging_Configurations.EXCEPTION_OUT_PUT)
+                    System.out.println(log);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void tryOutPutWithStackTrace() {
+        if (log == null || stackTrace == null)
+            return;
+
+        switch (logStatus) {
+            case INFO:
+                if (Debugging_Configurations.INFO_OUT_PUT) 
+                    System.out.println(log + ", " + stackTrace);
+                break;
+            case WARNING:
+                if (Debugging_Configurations.WARNING_OUT_PUT)
+                    System.out.println(log + ", " + stackTrace);
+                break;
+            case ERROR:
+                if (Debugging_Configurations.ERROR_OUT_PUT)
+                    System.out.println(log + ", " + stackTrace);
+                break;
+            case EXCEPTION:
+                if (Debugging_Configurations.EXCEPTION_OUT_PUT)
+                    System.out.println(log + ", " + stackTrace);
+                break;
+            default:
+                break;
+        }
+    }
+}
