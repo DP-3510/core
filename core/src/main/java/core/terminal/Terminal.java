@@ -4,14 +4,8 @@ import java.util.LinkedHashMap;
 // own
 import core.tools.Main_Tools;
 import core.interfaces.Command_Int;
-import core.terminal.available_commands.configurations_secrets_managment.LoadConfigurations_Command;
-import core.terminal.available_commands.configurations_secrets_managment.LoadEnvSecrets_Command;
-import core.terminal.available_commands.configurations_secrets_managment.RebuildTools_Command;
-import core.terminal.available_commands.main.Clear_Command;
-import core.terminal.available_commands.main.Exit_Command;
-import core.terminal.available_commands.main.Help_Command;
-import core.terminal.available_commands.main.Start_Command;
-import core.terminal.available_commands.main.Stop_Command;
+import core.terminal.available_commands.configurations_secrets_managment.*;
+import core.terminal.available_commands.main.*;
 import core.terminal.available_commands.status.*;
 
 public class Terminal {
@@ -31,28 +25,29 @@ public class Terminal {
         commandsPerClassMap.put("main-status", new MainStatus_Command());
         commandsPerClassMap.put("status", new MainStatus_Command());
         // debugging
-        commandsPerClassMap.put("dbg-status", new DebuggingStatus_Command());
         commandsPerClassMap.put("debugging-status", new DebuggingStatus_Command());
+        commandsPerClassMap.put("dbg-status", new DebuggingStatus_Command());
         // network
-        commandsPerClassMap.put("ntw-status", new NetworkStatus_Command());
         commandsPerClassMap.put("network-status", new NetworkStatus_Command());
+        commandsPerClassMap.put("ntw-status", new NetworkStatus_Command());
         // infrastructure
-        commandsPerClassMap.put("infr-status", new InfrastructureStatus_Command());
         commandsPerClassMap.put("infrastructure-status", new InfrastructureStatus_Command());
+        commandsPerClassMap.put("infr-status", new InfrastructureStatus_Command());
         // vault
-        commandsPerClassMap.put("vlt-status", new VaultStatus_Command());
         commandsPerClassMap.put("vault-status", new VaultStatus_Command());
+        commandsPerClassMap.put("vlt-status", new VaultStatus_Command());
         // clients
+        commandsPerClassMap.put("clients-status", new ClientsStatus_Command());
         commandsPerClassMap.put("clnts-status", new ClientsStatus_Command());
         commandsPerClassMap.put("clnt-status", new ClientsStatus_Command());
-        commandsPerClassMap.put("clients-status", new ClientsStatus_Command());
-
+        // secrets
+        commandsPerClassMap.put("all-secrets-status", new AllSecretsStatus_Command());
+        commandsPerClassMap.put("secrets-status", new AllSecretsStatus_Command());
+        commandsPerClassMap.put("src-status", new AllSecretsStatus_Command());
         // configurations & secrets managment
         commandsPerClassMap.put("rebuild-tools", new RebuildTools_Command());
         commandsPerClassMap.put("load-conf", new LoadConfigurations_Command());
-        //commandsPerClassMap.put("/load-conf", new LoadConfigurations_Command());
-        commandsPerClassMap.put("load-creds", new LoadEnvSecrets_Command());
-        
+        commandsPerClassMap.put("load-secrets", new LoadSecretsAnyWay_Command());        
     }
 
     public static void processing() {

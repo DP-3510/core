@@ -17,14 +17,16 @@ public class InfrastructureStatus_Command implements Command_Int {
             
             sb.append(String.format(rowTemplate, "IS_SERVICE:", Infrastructure_Configurations.IS_SERVICE));
             sb.append(String.format(rowTemplate, "IS_CONNECTED_TO_INFRASTRUCTURE:", Infrastructure_Configurations.IS_CONNECTED_TO_INFRASTRUCTURE));
-            
+            sb.append("\n");
+
             sb.append(String.format(rowTemplate, "INFRASTRUCTURE_SERVER_PROTOCOL:", Infrastructure_Configurations.INFRASTRUCTURE_SERVER_PROTOCOL));            
             sb.append(String.format(rowTemplate, "INFRASTRUCTURE_SERVER_HOST:", Infrastructure_Configurations.INFRASTRUCTURE_SERVER_HOST));
             sb.append(String.format(rowTemplate, "INFRASTRUCTURE_SERVER_PORT:", Infrastructure_Configurations.INFRASTRUCTURE_SERVER_PORT));
             sb.append(String.format(rowTemplate, "INFRASTRUCTURE_SERVER_ADDR:", Infrastructure_Configurations.INFRASTRUCTURE_SERVER_ADDR));
-            
+            sb.append("\n");
+
             sb.append(String.format(rowTemplate, "REQUIRES_CREDENTIALS:", Infrastructure_Configurations.REQUIRES_CREDENTIALS));
-            sb.append(String.format(rowTemplate, "CREDENTIALS_LOAD_VIA_VAULT:", Infrastructure_Configurations.CREDENTIALS_LOAD_VIA_VAULT));
+            sb.append("\n");
             
             sb.append(String.format(rowTemplate, "CONFIG_AUTO_LOAD:", Infrastructure_Configurations.CONFIG_AUTO_LOAD));
             sb.append(String.format(rowTemplate, "CONFIG_NAME:", Infrastructure_Configurations.CONFIG_NAME));

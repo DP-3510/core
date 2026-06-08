@@ -11,23 +11,20 @@ import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class TrustEveryOneClient {
     private static HttpClient TRUST_EVERY_ONE_HTTP_CLIENT;
-    
+    private static boolean WAS_BUILD = false;
+
     private static SSLContext SSL_CONTEXT;
     private static SSLParameters SSL_PARAMETERS;
 
-    public static ProcessingResult tryToBuild() {
-        ProcessingResult result;
+    public static HttpClient getTRUST_EVERY_ONE_HTTP_CLIENT() { return TRUST_EVERY_ONE_HTTP_CLIENT; }
+    public static boolean getWAS_BUILD() { return WAS_BUILD; }
 
-        if (TRUST_EVERY_ONE_HTTP_CLIENT == null)
-            result = build();
-        else 
-            result = ProcessingResult.success(LogStatus.INFO, "[TRUST_EVERY_ONE_HTTP_CLIENT] is alredy build.");
-        
-        return result;
-    }
+    public static void tryToBuild() {
+        if (WAS_BUILD) {
+            ProcessingResult.error(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT was alredy build.");
+            return;
+        }
 
-    private static ProcessingResult build() {
-        ProcessingResult result;
         try {
             TrustManager[] trustAll = new TrustManager[]{
                 new X509TrustManager() {
@@ -42,20 +39,19 @@ public class TrustEveryOneClient {
 
             SSL_PARAMETERS = new SSLParameters();
             SSL_PARAMETERS.setProtocols(new String[] {Clients_Configurations.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION});
+            SSL_PARAMETERS.setEndpointIdentificationAlgorithm("");
 
-            HttpClient client = HttpClient.newBuilder()
+            TRUST_EVERY_ONE_HTTP_CLIENT = HttpClient.newBuilder()
                 .sslContext(SSL_CONTEXT)
                 .sslParameters(SSL_PARAMETERS)
                 .connectTimeout(Duration.ofMillis(Clients_Configurations.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
             .build();
 
-            result = ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT was build successfully.");
-            return result;
+            WAS_BUILD = true;
+            ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT was build successfully.");
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building TRUST_EVERY_ONE_HTTP_CLIENT", e);
-            System.out.println(result.getLog() + ", " + result.getStackTrace());
-            return result;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building TRUST_EVERY_ONE_HTTP_CLIENT, ", e);
         }
     }
 }

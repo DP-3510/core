@@ -22,9 +22,7 @@ public class InfrastructureConfigurations_EnvLoader {
         
         ProcessingResult<Boolean> requiresCredentialsResult = 
         Parse.toBoolean("REQUIRES_CREDENTIALS", System.getenv("REQUIRES_CREDENTIALS"));
-        ProcessingResult<Boolean> credentialsLoadViaVaultResult = 
-        Parse.toBoolean("CREDENTIALS_LOAD_VIA_VAULT", System.getenv("CREDENTIALS_LOAD_VIA_VAULT"));
-
+        
         ProcessingResult<Boolean> configAutoLoadResult = Parse.toBoolean("CONFIG_AUTO_LOAD", System.getenv("CONFIG_AUTO_LOAD"));
         ProcessingResult<String> configNameResult = Parse.toString("CONFIG_NAME", System.getenv("CONFIG_NAME"));
         
@@ -44,8 +42,6 @@ public class InfrastructureConfigurations_EnvLoader {
             
             if (requiresCredentialsResult.getSuccess())
                 Infrastructure_Configurations.REQUIRES_CREDENTIALS = requiresCredentialsResult.getData();
-            if (credentialsLoadViaVaultResult.getSuccess())
-                Infrastructure_Configurations.CREDENTIALS_LOAD_VIA_VAULT = credentialsLoadViaVaultResult.getData();
     
             if (configAutoLoadResult.getSuccess())
                 Infrastructure_Configurations.CONFIG_AUTO_LOAD = configAutoLoadResult.getData();
@@ -74,13 +70,8 @@ public class InfrastructureConfigurations_EnvLoader {
                 Infrastructure_Configurations.INFRASTRUCTURE_SERVER_ADDR = 
                 Infrastructure_Configurations.INFRASTRUCTURE_SERVER_PROTOCOL + "://" +
                 Infrastructure_Configurations.INFRASTRUCTURE_SERVER_HOST + ":" +
-                Infrastructure_Configurations.INFRASTRUCTURE_SERVER_PORT + "/";
+                Infrastructure_Configurations.INFRASTRUCTURE_SERVER_PORT;
             }
-    
-            if (Infrastructure_Configurations.REQUIRES_CREDENTIALS == null)
-                result = false;
-            if (Infrastructure_Configurations.CREDENTIALS_LOAD_VIA_VAULT == null)
-                result = false;
     
             if (Infrastructure_Configurations.CONFIG_AUTO_LOAD == null)
                 result = false;

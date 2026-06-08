@@ -6,7 +6,7 @@ public class Infrastructure_Secrets {
     private static char[] APP_AUTH_CLEAR_KEY;
     private static char[] APP_ACCESS_TOKEN;
 
-    private static boolean ARE_SET = true;
+    private static boolean ARE_SET = false;
 
     public static char[] getAPP_AUTH_CLEAR_KEY() { return APP_AUTH_CLEAR_KEY; }
     public static char[] getAPP_ACCESS_TOKEN() { return APP_ACCESS_TOKEN; }
@@ -30,6 +30,7 @@ public class Infrastructure_Secrets {
         if (APP_ACCESS_TOKEN == null || APP_ACCESS_TOKEN.length == 0)
             result = false;
 
+        System.out.println("INFR SECRETS ARE SET [" + result + "]");
         ARE_SET = result;
     }
 

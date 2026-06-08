@@ -125,10 +125,8 @@ public class ProcessingResult<T> {
     }
 
     private String logBuilder() {
-        createdAt.minusHours(Debugging_Configurations.TOGGLE_TIME_HOURS);
-
-        String date = createdAt.format(DATE_FORMATTER);
-        String time = createdAt.format(TIME_FORMATTER);
+        String date = createdAt.minusHours(Debugging_Configurations.TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
+        String time = createdAt.minusHours(Debugging_Configurations.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
 
         return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
     }

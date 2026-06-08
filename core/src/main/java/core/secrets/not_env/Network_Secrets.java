@@ -5,18 +5,18 @@ import java.util.Arrays;
 public class Network_Secrets {
     private static char[] KEY_STORE_PWD;
     private static char[] TRUST_STORE_PWD;
-    private static boolean ARE_SET;
+    private static boolean ARE_SET = false;
 
     public static char[] getKEY_STORE_PWD() { return KEY_STORE_PWD; }
     public static char[] getTRUST_STORE_PWD() { return TRUST_STORE_PWD; }
     public static boolean getARE_SET() { return ARE_SET; }
 
     public static void setKEY_STORE_PWD(char[] newKEY_STORE_PWD) { 
-        KEY_STORE_PWD = newKEY_STORE_PWD; 
+        KEY_STORE_PWD = newKEY_STORE_PWD;
         validate();
     }
     public static void setTRUST_STORE_PWD(char[] newTRUST_STORE_PWD) { 
-        TRUST_STORE_PWD = newTRUST_STORE_PWD; 
+        TRUST_STORE_PWD = newTRUST_STORE_PWD;
         validate();
     }
 

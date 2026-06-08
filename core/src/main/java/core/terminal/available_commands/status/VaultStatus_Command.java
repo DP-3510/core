@@ -17,7 +17,8 @@ public class VaultStatus_Command implements Command_Int {
             
             sb.append(String.format(rowTemplate, "VAULT_USE:", Vault_Configurations.VAULT_USE));
             sb.append(String.format(rowTemplate, "VAULT_TLS_VERSION:", Vault_Configurations.VAULT_TLS_VERSION));
-            
+            sb.append("\n");
+
             sb.append(String.format(rowTemplate, "VAULT_PROTOCOL:", Vault_Configurations.VAULT_PROTOCOL));            
             sb.append(String.format(rowTemplate, "VAULT_HOST:", Vault_Configurations.VAULT_HOST));
             sb.append(String.format(rowTemplate, "VAULT_PORT:", Vault_Configurations.VAULT_PORT));

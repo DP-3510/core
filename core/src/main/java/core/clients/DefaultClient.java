@@ -9,34 +9,27 @@ import core.configs.Clients_Configurations;
 
 public class DefaultClient {
     private static HttpClient DEFAULT_HTTP_CLIENT; 
-    
-    public static ProcessingResult tryToBuild() {
-        ProcessingResult result;
-
-        if (DEFAULT_HTTP_CLIENT == null)
-            result = build();
-        else 
-            result = ProcessingResult.success(LogStatus.INFO, "[DEFAULT_HTTP_CLIENT] is alredy build.");
-        
-        return result;
-    }
+    private static boolean WAS_BUILD = false;
 
     public static HttpClient getDEFAULT_HTTP_CLIENT() { return DEFAULT_HTTP_CLIENT; }
+    public static boolean getWAS_BUILD() { return WAS_BUILD; }
 
-    public static ProcessingResult build() {
-        ProcessingResult result;
+    public static void tryToBuild() {
+        if (WAS_BUILD) {
+            ProcessingResult.error(LogStatus.INFO, "DEFAULT_HTTP_CLIENT was alredy build.");
+            return;
+        }
+
         try {
             DEFAULT_HTTP_CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofMillis(Clients_Configurations.DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
             .build();
             
-            result = ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT was build successfully.");
-            return result;
+            WAS_BUILD = true;
+            ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT was build successfully.");
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building DEFAULT_HTTP_CLIENT", e);
-            System.out.println(result.getLog() + ", " + result.getStackTrace());
-            return result;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building DEFAULT_HTTP_CLIENT, ", e);
         }
     }
 }

@@ -1,6 +1,7 @@
 package core.terminal.available_commands.status;
 // own
 import core.interfaces.Command_Int;
+import core.clients.*;
 import core.configs.Clients_Configurations;
 
 public class ClientsStatus_Command implements Command_Int {
@@ -17,13 +18,19 @@ public class ClientsStatus_Command implements Command_Int {
             
             sb.append(String.format(rowTemplate, "CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS:", Clients_Configurations.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS));
             sb.append(String.format(rowTemplate, "CUSTOM_HTTP_CLIENT_TLS_VERSION:", Clients_Configurations.CUSTOM_HTTP_CLIENT_TLS_VERSION));
-            
+            sb.append(String.format(rowTemplate, "CUSTOM_HTTP_CLIENT_WAS_BUILD:", CustomClient.getWAS_BUILD()));
+            sb.append("\n");
+
             sb.append(String.format(rowTemplate, "DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS:", Clients_Configurations.DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS));            
             sb.append(String.format(rowTemplate, "DEFAULT_HTTP_CLIENT_TLS_VERSION:", Clients_Configurations.DEFAULT_HTTP_CLIENT_TLS_VERSION));
+            sb.append(String.format(rowTemplate, "DEFAULT_HTTP_CLIENT_WAS_BUILD:", DefaultClient.getWAS_BUILD()));
+            sb.append("\n");
             
             sb.append(String.format(rowTemplate, "TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS:", 
             Clients_Configurations.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS));
             sb.append(String.format(rowTemplate, "TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION:", Clients_Configurations.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION));
+            sb.append(String.format(rowTemplate, "TRUST_EVERY_ONE_HTTP_CLIENT_WAS_BUILD:", TrustEveryOneClient.getWAS_BUILD()));
+            sb.append("\n");
         }
         System.out.println();
         System.out.print(sb.toString());

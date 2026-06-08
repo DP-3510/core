@@ -49,7 +49,7 @@ public class VaultConfigurations_EnvLoader {
                 Vault_Configurations.VAULT_ADDR = 
                 Vault_Configurations.VAULT_PROTOCOL + "://" +
                 Vault_Configurations.VAULT_HOST + ":" +
-                Vault_Configurations.VAULT_PORT + "/";
+                Vault_Configurations.VAULT_PORT;
             }
         }
         

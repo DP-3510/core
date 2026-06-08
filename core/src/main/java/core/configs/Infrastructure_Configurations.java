@@ -10,9 +10,8 @@ public class Infrastructure_Configurations {
     public static Integer INFRASTRUCTURE_SERVER_PORT;
     public static String INFRASTRUCTURE_SERVER_ADDR;
 
-    public static Boolean REQUIRES_CREDENTIALS;
-    public static Boolean CREDENTIALS_LOAD_VIA_VAULT;
-
+    public static boolean REQUIRES_CREDENTIALS;
+    
     public static Boolean CONFIG_AUTO_LOAD; // Describes if the app is used to load it`s own additional config from infrastructure server.
     public static String CONFIG_NAME; // Describes the config name to load.
 

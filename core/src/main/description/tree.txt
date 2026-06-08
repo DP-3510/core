@@ -27,8 +27,9 @@
 │           │   │   ├── Main_Configurations.java
 │           │   │   ├── Network_Configurations.java
 │           │   │   └── Vault_Configurations.java
-│           │   ├── ExampleCoreStarter_Imp.java
+│           │   ├── CoreStarter_Imp.java
 │           │   ├── interfaces
+│           │   │   ├── Command_Int.java
 │           │   │   └── CoreStarter_Int.java
 │           │   ├── loaders
 │           │   │   ├── DataLoadController.java
@@ -58,6 +59,28 @@
 │           │   │       └── Network_Secrets.java
 │           │   ├── setters
 │           │   │   └── SslSetter.java
+│           │   ├── terminal
+│           │   │   ├── available_commands
+│           │   │   │   ├── configurations_secrets_managment
+│           │   │   │   │   ├── LoadConfigurations_Command.java
+│           │   │   │   │   ├── LoadSecretsAnyWay_Command.java
+│           │   │   │   │   └── RebuildTools_Command.java
+│           │   │   │   ├── main
+│           │   │   │   │   ├── Clear_Command.java
+│           │   │   │   │   ├── Exit_Command.java
+│           │   │   │   │   ├── Help_Command.java
+│           │   │   │   │   ├── Start_Command.java
+│           │   │   │   │   └── Stop_Command.java
+│           │   │   │   └── status
+│           │   │   │       ├── AllSecretsStatus_Command.java
+│           │   │   │       ├── AllStatus_Command.java
+│           │   │   │       ├── ClientsStatus_Command.java
+│           │   │   │       ├── DebuggingStatus_Command.java
+│           │   │   │       ├── InfrastructureStatus_Command.java
+│           │   │   │       ├── MainStatus_Command.java
+│           │   │   │       ├── NetworkStatus_Command.java
+│           │   │   │       └── VaultStatus_Command.java
+│           │   │   └── Terminal.java
 │           │   └── tools
 │           │       ├── debugging
 │           │       │   ├── CallerUtil.java

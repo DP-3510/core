@@ -5,8 +5,7 @@ import core.interfaces.Command_Int;
 public class Help_Command implements Command_Int {
     @Override
     public void processing() {
-        // %-20s означает: выделить под строку ровно 20 символов и выровнять по левому краю
-        String rowTemplate = "Command:    %-20s %s\n";
+        String rowTemplate = "Command: %-30s %s\n";
 
         StringBuilder sb = new StringBuilder();
         
@@ -20,12 +19,36 @@ public class Help_Command implements Command_Int {
 
         // stats
         sb.append(String.format(rowTemplate, "[$ all-status]", "output all configurations."));
+        sb.append("\n");
+        // main
         sb.append(String.format(rowTemplate, "[$ main-status]", "output main configurations."));
+        sb.append(String.format(rowTemplate, "[$ status]", "output main configurations."));
+        sb.append("\n");
+        // debugg        
+        sb.append(String.format(rowTemplate, "[$ debugging-status]", "output debugging configurations."));
         sb.append(String.format(rowTemplate, "[$ dbg-status]", "output debugging configurations."));
+        sb.append("\n");
+        // network
+        sb.append(String.format(rowTemplate, "[$ network-status]", "output network configurations."));
         sb.append(String.format(rowTemplate, "[$ ntw-status]", "output network configurations."));
+        sb.append("\n");
+        
+        sb.append(String.format(rowTemplate, "[$ infrastructure-status]", "output infrastructure configurations."));
         sb.append(String.format(rowTemplate, "[$ infr-status]", "output infrastructure configurations."));
+        sb.append("\n");
+        
+        sb.append(String.format(rowTemplate, "[$ vault-status]", "output vault configurations."));
         sb.append(String.format(rowTemplate, "[$ vlt-status]", "output vault configurations."));
+        sb.append("\n");
+        
+        sb.append(String.format(rowTemplate, "[$ clients-status]", "output clients configurations."));
         sb.append(String.format(rowTemplate, "[$ clnts-status]", "output clients configurations."));
+        sb.append(String.format(rowTemplate, "[$ clnt-status]", "output clients configurations."));
+        sb.append("\n");
+        
+        sb.append(String.format(rowTemplate, "[$ all-secrets-status]", "output secrets status."));
+        sb.append(String.format(rowTemplate, "[$ secrets-status]", "output secrets status."));
+        sb.append(String.format(rowTemplate, "[$ src-status]", "output secrets status."));
         sb.append("\n");
 
         // configaruations & secrets

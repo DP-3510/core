@@ -8,7 +8,6 @@ import javax.sound.sampled.Line;
 import com.fasterxml.jackson.databind.ObjectMapper;
 // own
 import core.clients.*;
-import core.configs.Network_Configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -30,11 +29,10 @@ public class Main_Tools {
 
     public static void tryToBuildHttpClients() {
         try {
-            if (Network_Configurations.WERE_LOADED) {
-                CustomClient.tryToBuild();
-                DefaultClient.tryToBuild();
-                TrustEveryOneClient.tryToBuild();
-            }
+            CustomClient.tryToBuild();
+            DefaultClient.tryToBuild();
+            TrustEveryOneClient.tryToBuild();
+
             ProcessingResult.success(LogStatus.INFO, "Http clients were build successfully.");
         }
         catch (Exception e) {

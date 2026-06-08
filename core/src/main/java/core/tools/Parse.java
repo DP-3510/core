@@ -173,7 +173,10 @@ public class Parse {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
     
-            byte[] inputBytes = new String(input).getBytes(StandardCharsets.UTF_8);
+            java.nio.ByteBuffer byteBuffer = StandardCharsets.UTF_8.encode(java.nio.CharBuffer.wrap(input));
+            byte[] inputBytes = new byte[byteBuffer.remaining()];
+            byteBuffer.get(inputBytes);
+    
             byte[] hashBytes = md.digest(inputBytes);
     
             StringBuilder hex = new StringBuilder();
@@ -184,14 +187,16 @@ public class Parse {
                 }
                 hex.append(s);
             }
+            
             Arrays.fill(inputBytes, (byte) 0);
+            Arrays.fill(byteBuffer.array(), (byte) 0);
             
             result = ProcessingResult.success(LogStatus.INFO, "Data were parsed successfully.", hex.toString());
             return result;
-
+    
         } catch (NoSuchAlgorithmException e) {
             result = ProcessingResult.error(LogStatus.EXCEPTION, "SHA-256 not available.", e);
             return result;
         }
-    }    
+    }
 }

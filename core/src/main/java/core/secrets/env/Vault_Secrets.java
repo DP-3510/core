@@ -3,39 +3,79 @@ package core.secrets.env;
 import java.util.Arrays;
 
 public class Vault_Secrets {
-    private static char[] VAULT_SECRET_PATH;
-    private static char[] VAULT_SECRET_TOKEN;
+    private static char[] NTW_VAULT_SECRET_PATH;
+    private static char[] NTW_VAULT_SECRET_TOKEN;
+    private static boolean NTW_SECRETS_ARE_SET = false;
 
-    private static boolean ARE_SET = false;
+    private static char[] INFR_VAULT_SECRET_PATH;
+    private static char[] INFR_VAULT_SECRET_TOKEN;
+    private static boolean INFR_SECRETS_ARE_SET = false;
 
-    public static char[] getVAULT_SECRET_PATH() { return VAULT_SECRET_PATH; }
-    public static char[] getVAULT_SECRET_TOKEN() { return VAULT_SECRET_TOKEN; }
-    public static boolean getARE_SET() { return ARE_SET; }
+    public static char[] getNTW_VAULT_SECRET_PATH() { return NTW_VAULT_SECRET_PATH; }
+    public static char[] getNTW_VAULT_SECRET_TOKEN() { return NTW_VAULT_SECRET_TOKEN; }
+    
+    public static char[] getINFR_VAULT_SECRET_PATH() { return INFR_VAULT_SECRET_PATH; }
+    public static char[] getINFR_VAULT_SECRET_TOKEN() { return INFR_VAULT_SECRET_TOKEN; }
 
-    public static void setVAULT_SECRET_PATH(char[] newVAULT_SECRET_PATH) { 
-        newVAULT_SECRET_PATH = VAULT_SECRET_PATH; 
-        validate();
+    public static boolean getNTW_SECRETS_ARE_SET() { return NTW_SECRETS_ARE_SET; }
+    public static boolean getINFR_SECRETS_ARE_SET() { return INFR_SECRETS_ARE_SET; }
+
+
+    public static void setNTW_VAULT_SECRET_PATH(char[] newNTW_VAULT_SECRET_PATH) { 
+        NTW_VAULT_SECRET_PATH = newNTW_VAULT_SECRET_PATH;
+        validateNTW_VAULT_SECRETS();
     }
-    public static void setVAULT_SECRET_TOKEN(char[] newVAULT_SECRET_TOKEN) { 
-        newVAULT_SECRET_TOKEN = VAULT_SECRET_TOKEN; 
-        validate();
+    
+    public static void setNTW_VAULT_SECRET_TOKEN(char[] newNTW_VAULT_SECRET_TOKEN) { 
+        NTW_VAULT_SECRET_TOKEN = newNTW_VAULT_SECRET_TOKEN;
+        validateNTW_VAULT_SECRETS();
+    }
+    
+
+    public static void setINFR_VAULT_SECRET_PATH(char[] newINFR_VAULT_SECRET_PATH) { 
+        INFR_VAULT_SECRET_PATH = newINFR_VAULT_SECRET_PATH;
+        validateINFR_VAULT_SECRETS();
     }
 
-    private static void validate() {
+    public static void setINFR_VAULT_SECRET_TOKEN(char[] newINFR_VAULT_SECRET_TOKEN) { 
+        INFR_VAULT_SECRET_TOKEN = newINFR_VAULT_SECRET_TOKEN;
+        validateINFR_VAULT_SECRETS();
+    }
+    
+    private static void validateNTW_VAULT_SECRETS() {
         boolean result = true;
 
-        if (VAULT_SECRET_PATH == null || VAULT_SECRET_PATH.length == 0)
+        if (NTW_VAULT_SECRET_PATH == null || NTW_VAULT_SECRET_PATH.length == 0)
             result = false;
-        if (VAULT_SECRET_TOKEN == null || VAULT_SECRET_TOKEN.length == 0) 
+        if (NTW_VAULT_SECRET_TOKEN == null || NTW_VAULT_SECRET_TOKEN.length == 0)
             result = false;
-    
-        ARE_SET = result;
+        
+        NTW_SECRETS_ARE_SET = result;
     }
 
-    public static void clear() {
-        Arrays.fill(VAULT_SECRET_PATH, '\0');
-        Arrays.fill(VAULT_SECRET_TOKEN, '\0');
+    private static void validateINFR_VAULT_SECRETS() {
+        boolean result = true;
+
+        if (INFR_VAULT_SECRET_PATH == null || INFR_VAULT_SECRET_PATH.length == 0)
+            result = false;
+        if (INFR_VAULT_SECRET_TOKEN == null || INFR_VAULT_SECRET_TOKEN.length == 0)
+            result = false;
         
-        ARE_SET = false;
+        INFR_SECRETS_ARE_SET = result;   
     }
+
+    public static void clearNTW_VAULT_SECRETS() {
+        Arrays.fill(NTW_VAULT_SECRET_PATH, '\0');
+        Arrays.fill(NTW_VAULT_SECRET_TOKEN, '\0');
+        
+        NTW_SECRETS_ARE_SET = false;
+    }
+    
+    public static void clearINFR_VAULT_SECRETS() {
+        Arrays.fill(INFR_VAULT_SECRET_PATH, '\0');
+        Arrays.fill(INFR_VAULT_SECRET_TOKEN, '\0');
+        
+        INFR_SECRETS_ARE_SET = false;
+    }
+    
 }

@@ -15,73 +15,62 @@ import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class CustomClient {
     private static HttpClient CUSTOM_HTTP_CLIENT;
-    
-    public static ProcessingResult tryToBuild() {
-        ProcessingResult result;
+    private static boolean WAS_BUILD = false;
 
-        if (CUSTOM_HTTP_CLIENT == null)
-            result = build();
-        else 
-            result = ProcessingResult.success(LogStatus.INFO, "[CUSTOM_HTTP_CLIENT] is alredy build.");
-        
-        return result;
-    }
+    public static HttpClient getCUSTOM_HTTP_CLIENT() { return CUSTOM_HTTP_CLIENT; };
+    public static boolean getWAS_BUILD() { return WAS_BUILD; }
 
-    public HttpClient getCUSTOM_HTTP_CLIENT() { return this.CUSTOM_HTTP_CLIENT; };
-    
-    private static ProcessingResult build() {
-        ProcessingResult result;
+    public static void tryToBuild() {
+        if (WAS_BUILD) {
+            ProcessingResult.error(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was alredy build.");
+            return;
+        }
+
+        if (Network_Configurations.SSL_ENABLED == null || !Network_Configurations.SSL_ENABLED) {
+            ProcessingResult.error(LogStatus.INFO, "Can`t build CUSTOM_HTTP_CLIENT, cause SLL_ENABLED is false or not set.");
+            return;
+        }
+
         try {
-            if (!Network_Configurations.SSL_ENABLED) {
-                CUSTOM_HTTP_CLIENT = HttpClient.newBuilder()
-                .version(Version.HTTP_2)
-                .connectTimeout(Duration.ofMillis(Clients_Configurations.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
-                .build();
+            
+            KeyStore trustStore = KeyStore.getInstance(Network_Configurations.TRUST_STORE_TYPE);
+            try (FileInputStream fis = new FileInputStream(Network_Configurations.TRUST_STORE_PATH)) {
+                trustStore.load(fis, Network_Secrets.getTRUST_STORE_PWD());
             }
-            else {
-                KeyStore trustStore = KeyStore.getInstance(Network_Configurations.TRUST_STORE_TYPE);
-                try (FileInputStream fis = new FileInputStream(Network_Configurations.TRUST_STORE_PATH)) {
-                    trustStore.load(fis, Network_Secrets.getTRUST_STORE_PWD());
+            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            tmf.init(trustStore);
+            KeyManager[] keyManagers = null;
+            if (Network_Configurations.mTLS_ENABLED) {
+                KeyStore keyStore = KeyStore.getInstance(Network_Configurations.KEY_STORE_TYPE);
+                try (FileInputStream fis = new FileInputStream(Network_Configurations.KEY_STORE_PATH)) {
+                    keyStore.load(fis, Network_Secrets.getKEY_STORE_PWD());
                 }
-                TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-                tmf.init(trustStore);
-
-                KeyManager[] keyManagers = null;
-                if (Network_Configurations.mTLS_ENABLED) {
-                    KeyStore keyStore = KeyStore.getInstance(Network_Configurations.KEY_STORE_TYPE);
-                    try (FileInputStream fis = new FileInputStream(Network_Configurations.KEY_STORE_PATH)) {
-                        keyStore.load(fis, Network_Secrets.getKEY_STORE_PWD());
-                    }
-                    KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-                    kmf.init(keyStore, Network_Secrets.getKEY_STORE_PWD());
-                    keyManagers = kmf.getKeyManagers();
-                }
-
-                // SSL conext
-                SSLContext SSL_CONTEXT = SSLContext.getInstance(Network_Configurations.SSL_CONTEXT_NAME);
-                SSL_CONTEXT.init(keyManagers, tmf.getTrustManagers(), null);
-
-                // SSL params
-                SSLParameters SSL_PARAMETERS = new SSLParameters();
-                SSL_PARAMETERS.setProtocols(new String[]{Network_Configurations.TLS_VERSION});
-
-                // HTTP client + SSL configurations (rebuild in case of SSL_ENABLED).
-                CUSTOM_HTTP_CLIENT = HttpClient.newBuilder()
-                    .version(Version.HTTP_2)
-                    .connectTimeout(Duration.ofMillis(Clients_Configurations.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
-                    .sslContext(SSL_CONTEXT)
-                    .sslParameters(SSL_PARAMETERS)
-                .build();
+                KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+                kmf.init(keyStore, Network_Secrets.getKEY_STORE_PWD());
+                keyManagers = kmf.getKeyManagers();
             }
             
-            result = ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was build successfully.");
-            return result;
+            // SSL conext
+            SSLContext SSL_CONTEXT = SSLContext.getInstance(Network_Configurations.SSL_CONTEXT_NAME);
+            SSL_CONTEXT.init(keyManagers, tmf.getTrustManagers(), null);
+            
+            // SSL params
+            SSLParameters SSL_PARAMETERS = new SSLParameters();
+            SSL_PARAMETERS.setProtocols(new String[]{Network_Configurations.TLS_VERSION});
+            
+            // HTTP client + SSL configurations (rebuild in case of SSL_ENABLED).
+            CUSTOM_HTTP_CLIENT = HttpClient.newBuilder()
+                .version(Version.HTTP_2)
+                .connectTimeout(Duration.ofMillis(Clients_Configurations.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
+                .sslContext(SSL_CONTEXT)
+                .sslParameters(SSL_PARAMETERS)
+            .build();
+
+            WAS_BUILD = true;
+            ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was build successfully.");
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building custom CUSTOM_HTTP_CLIENT ", e);
-            System.out.println(result.getLog() + ", " + result.getStackTrace());
-            return result;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building custom CUSTOM_HTTP_CLIENT, ", e); 
         }
     }
-    // add http request functions in future 
 }
