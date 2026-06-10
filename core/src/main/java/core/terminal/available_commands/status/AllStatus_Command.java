@@ -13,5 +13,6 @@ public class AllStatus_Command implements Command_Int {
         new VaultStatus_Command().processing();
         new ClientsStatus_Command().processing();
         new AllSecretsStatus_Command().processing();
+        new EndPointStatus_Command().processing();
     }
 }

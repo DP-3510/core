@@ -1,4 +1,4 @@
-package core.secrets.env;
+package core.secrets;
 // java
 import java.util.Arrays;
 

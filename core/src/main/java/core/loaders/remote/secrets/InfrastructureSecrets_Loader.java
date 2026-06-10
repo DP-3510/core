@@ -1,33 +1,41 @@
-package core.loaders.not_env.secrets;
+package core.loaders.remote.secrets;
 // java
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Arrays;
 import java.net.URI;
 // spring
 import com.fasterxml.jackson.databind.JsonNode;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.configs.Network_Configurations;
+import core.configs.Infrastructure_Configurations;
 import core.configs.Vault_Configurations;
-import core.secrets.env.Vault_Secrets;
-import core.secrets.not_env.Network_Secrets;
+import core.secrets.Vault_Secrets;
+import core.secrets.Infrastructure_Secrets;
+import core.secrets.Network_Secrets;
 import core.clients.*;
 import core.tools.*;
 
-public class NetworkSecrets_Loader {
+public class InfrastructureSecrets_Loader {
     private static HttpResponse<String> response;
     private static JsonNode dataNode;
 
-    private static void httpRequest(HttpClient httpClient) {
+    private static HttpClient setClient() {
+        if (Network_Secrets.getARE_SET() && CustomClient.getWAS_BUILD()) return CustomClient.getCUSTOM_HTTP_CLIENT();
+        else return TrustEveryOneClient.getTRUST_EVERY_ONE_HTTP_CLIENT();
+    }
+
+    private static void httpRequest(HttpClient httpClient) {            
         try {
             HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(Vault_Configurations.VAULT_ADDR + "/v1/" + new String(Vault_Secrets.getNTW_VAULT_SECRET_PATH())))
-                .header("X-Vault-Token", new String(Vault_Secrets.getNTW_VAULT_SECRET_TOKEN()))
+                .uri(URI.create(Vault_Configurations.VAULT_ADDR + "/v1/" + new String(Vault_Secrets.getINFR_VAULT_SECRET_PATH())))
+                .header("X-Vault-Token", new String(Vault_Secrets.getINFR_VAULT_SECRET_TOKEN()))
                 .GET()
-                .build();
+            .build();
 
+            Vault_Secrets.clearINFR_VAULT_SECRETS();
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,"Failed send an http request to Vault", e);
@@ -36,11 +44,6 @@ public class NetworkSecrets_Loader {
 
     public static void readResponse() {
         try {
-            if (response == null) {
-                ProcessingResult.error(LogStatus.ERROR,"Failed retrive data from Vault.");
-                return;
-            }
-
             if (response.statusCode() != 200) {
                 ProcessingResult.error(LogStatus.ERROR,"Failed retrive data from Vault.");
                 return;
@@ -54,7 +57,7 @@ public class NetworkSecrets_Loader {
                 return;
             }
         } catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION,"Failed read response from Vault, ", e);
+            ProcessingResult.error(LogStatus.EXCEPTION,"Failed read response from Vault", e);
         }
     }
 
@@ -68,24 +71,25 @@ public class NetworkSecrets_Loader {
     }
 
     public static void setSecrets() {
-        Network_Secrets.setKEY_STORE_PWD(Parse.toCharArray("KEY_STORE_PWD", requireText(dataNode, "KEY_STORE_PWD")).getData());
-        Network_Secrets.setTRUST_STORE_PWD(Parse.toCharArray("TRUST_STORE_PWD", requireText(dataNode, "TRUST_STORE_PWD")).getData());
+        Infrastructure_Secrets.setAPP_AUTH_CLEAR_KEY(Parse.toCharArray("APP_AUTH_CLEAR_KEY", requireText(dataNode, "APP_AUTH_CLEAR_KEY")).getData());
+        Infrastructure_Secrets.setAPP_ACCESS_TOKEN(Parse.toCharArray("APP_ACCESS_TOKEN", requireText(dataNode, "APP_ACCESS_TOKEN")).getData());
     }
 
     public static void validate() {
-        if (Network_Secrets.getARE_SET()) {
-            ProcessingResult.success(LogStatus.INFO, "Network secrets were successfully set.");
+        if (Infrastructure_Secrets.getARE_SET()) {
+            ProcessingResult.success(LogStatus.INFO, "Infrastructure secrets were successfully set.");
         }
-        else ProcessingResult.error(LogStatus.ERROR, "Failed set network secrets.");
+        else ProcessingResult.error(LogStatus.ERROR, "Failed set infrastructure secrets.");
     }
 
     public static void processing() {
         try {
             if (Vault_Configurations.WERE_LOADED && Vault_Configurations.VAULT_USE) {
-                if (Network_Configurations.WERE_LOADED && Network_Configurations.SSL_ENABLED) {
-                    httpRequest(TrustEveryOneClient.getTRUST_EVERY_ONE_HTTP_CLIENT());
+                if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.REQUIRES_CREDENTIALS) {
+                    httpRequest(setClient());
                     readResponse();
                     setSecrets();
+                    validate();
                 }
             }
         }

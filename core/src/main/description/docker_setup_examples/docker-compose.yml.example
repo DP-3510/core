@@ -2,7 +2,7 @@ services:
   java-app:
     image: eclipse-temurin:21-jdk
     container_name: ${CONTAINER_NAME}
-    restart: unless-stopped
+#    restart: unless-stopped
     user: "${UID}:${GID}"
     tty: true
     stdin_open: true
@@ -11,9 +11,11 @@ services:
       - ./main.env
       - ./debugging.env
       - ./network.env
+      - ./infrastructure.env
+      - ./endpoints.env # content of this .env file is better to place in shared.env file
       - ./clients.env
       - ./vault.env
-      - ./infrastructure.env
+      - ./secrets.env
       - /srv/docker-fs/data/shared/configs/shared.env
     volumes:
       - ${APP_ROOT_PATH}/data:${APP_DATA_PATH}
@@ -21,11 +23,12 @@ services:
       - ${SHARED_DATA_PATH}:/shared:ro
     ports:
       - ${APP_NET_PORT}:${CONTAINER_PORT}
-    networks:
-      docker_subnet:
-        ipv4_address: "${APP_IPV4}"
+    network_mode: "host"  # optional
+#    networks:            # optional
+#      docker_subnet:
+#        ipv4_address: "${APP_IPV4}"
     entrypoint: ["sh", "-c", "java ${JAVA_OPTS} -jar ${APP_DATA_PATH}/${JAR_NAME}"]
 
-networks:
-  docker_subnet:
-    external: true
+#networks:                # optional
+#  docker_subnet:
+#    external: true

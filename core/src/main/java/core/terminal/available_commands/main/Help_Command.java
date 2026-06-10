@@ -46,11 +46,14 @@ public class Help_Command implements Command_Int {
         sb.append(String.format(rowTemplate, "[$ clnt-status]", "output clients configurations."));
         sb.append("\n");
         
+        sb.append(String.format(rowTemplate, "[$ endpoints-status]", "output endpoints configurations."));
+        sb.append("\n");
+        
         sb.append(String.format(rowTemplate, "[$ all-secrets-status]", "output secrets status."));
         sb.append(String.format(rowTemplate, "[$ secrets-status]", "output secrets status."));
         sb.append(String.format(rowTemplate, "[$ src-status]", "output secrets status."));
         sb.append("\n");
-
+        
         // configaruations & secrets
         sb.append(String.format(rowTemplate, "[$ rebuild-tools]", "rebuilds tools, that uses core and application."));
         sb.append(String.format(rowTemplate, "[$ load-conf]", "loads all possible configurations from .env files of container."));

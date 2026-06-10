@@ -5,7 +5,7 @@ import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Parse;
 import core.configs.Infrastructure_Configurations;
 import core.configs.Vault_Configurations;
-import core.secrets.not_env.Infrastructure_Secrets;
+import core.secrets.Infrastructure_Secrets;
 
 public class InfrastructureSecrets_EnvLoader {
     private static void tryToLoad() {

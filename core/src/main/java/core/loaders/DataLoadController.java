@@ -3,7 +3,7 @@ package core.loaders;
 import core.configs.*;
 import core.loaders.env.configurations.*;
 import core.loaders.env.secrets.*;
-import core.loaders.not_env.secrets.*;
+import core.loaders.remote.secrets.*;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -19,6 +19,7 @@ public class DataLoadController {
             
             NetworkConfigurations_EnvLoader.processing();
             InfrastructureConfigurations_EnvLoader.processing();
+            EndPointConfigurations_EnvLoader.processing();
         }
         else {
             ProcessingResult.error(LogStatus.WARNING, "Can`t proceed loading env configurations, main configurations were set wrongly.");

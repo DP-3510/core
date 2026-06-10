@@ -6,7 +6,7 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Configuration;
 // own
 import core.configs.Network_Configurations;
-import core.secrets.not_env.Network_Secrets;
+import core.secrets.Network_Secrets;
 
 @Configuration
 public class SslSetter implements WebServerFactoryCustomizer<TomcatServletWebServerFactory>{

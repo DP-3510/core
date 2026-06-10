@@ -9,7 +9,7 @@ import java.time.Duration;
 // own
 import core.configs.Network_Configurations;
 import core.configs.Clients_Configurations;
-import core.secrets.not_env.Network_Secrets;
+import core.secrets.Network_Secrets;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 

@@ -1,4 +1,4 @@
-package core.secrets.not_env;
+package core.secrets;
 // java
 import java.util.Arrays;
 
@@ -30,7 +30,6 @@ public class Infrastructure_Secrets {
         if (APP_ACCESS_TOKEN == null || APP_ACCESS_TOKEN.length == 0)
             result = false;
 
-        System.out.println("INFR SECRETS ARE SET [" + result + "]");
         ARE_SET = result;
     }
 

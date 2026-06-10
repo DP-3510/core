@@ -5,7 +5,7 @@ import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Parse;
 import core.configs.Network_Configurations;
 import core.configs.Vault_Configurations;
-import core.secrets.not_env.Network_Secrets;;
+import core.secrets.Network_Secrets;
 
 public class NetworkSecrets_EnvLoader {
     private static void tryToLoad() {

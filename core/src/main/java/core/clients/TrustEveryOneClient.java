@@ -4,6 +4,7 @@ import java.net.http.HttpClient;
 import javax.net.ssl.*;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.util.List;
 // own
 import core.configs.Clients_Configurations;
 import core.tools.debugging.ProcessingResult;
@@ -39,7 +40,7 @@ public class TrustEveryOneClient {
 
             SSL_PARAMETERS = new SSLParameters();
             SSL_PARAMETERS.setProtocols(new String[] {Clients_Configurations.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION});
-            SSL_PARAMETERS.setEndpointIdentificationAlgorithm("");
+            SSL_PARAMETERS.setEndpointIdentificationAlgorithm("");        
 
             TRUST_EVERY_ONE_HTTP_CLIENT = HttpClient.newBuilder()
                 .sslContext(SSL_CONTEXT)

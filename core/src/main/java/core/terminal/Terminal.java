@@ -9,7 +9,7 @@ import core.terminal.available_commands.main.*;
 import core.terminal.available_commands.status.*;
 
 public class Terminal {
-    private static LinkedHashMap<String, Command_Int> commandsPerClassMap;
+    public static LinkedHashMap<String, Command_Int> commandsPerClassMap; // is an a public var to allow upper layer create it`s own commands.
 
     private static void loadCommands() {
         commandsPerClassMap = new LinkedHashMap<>();
@@ -40,6 +40,8 @@ public class Terminal {
         commandsPerClassMap.put("clients-status", new ClientsStatus_Command());
         commandsPerClassMap.put("clnts-status", new ClientsStatus_Command());
         commandsPerClassMap.put("clnt-status", new ClientsStatus_Command());
+        // end points
+        commandsPerClassMap.put("endpoints-status", new EndPointStatus_Command());
         // secrets
         commandsPerClassMap.put("all-secrets-status", new AllSecretsStatus_Command());
         commandsPerClassMap.put("secrets-status", new AllSecretsStatus_Command());
@@ -48,6 +50,7 @@ public class Terminal {
         commandsPerClassMap.put("rebuild-tools", new RebuildTools_Command());
         commandsPerClassMap.put("load-conf", new LoadConfigurations_Command());
         commandsPerClassMap.put("load-secrets", new LoadSecretsAnyWay_Command());        
+        // test only
     }
 
     public static void processing() {
