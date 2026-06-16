@@ -35,7 +35,7 @@ public class NetworkSecrets_Loader {
         }
     }
 
-    public static void readResponse() {
+    private static void readResponse() {
         try {
             if (response == null) {
                 ProcessingResult.error(LogStatus.ERROR,"Failed retrive data from Vault.");
@@ -59,7 +59,7 @@ public class NetworkSecrets_Loader {
         }
     }
 
-    public static String requireText(JsonNode node, String key) {
+    private static String requireText(JsonNode node, String key) {
         JsonNode value = node.get(key);
         if (value == null || value.isNull()) {
             ProcessingResult.error(LogStatus.ERROR,"Missing secret [" + key + "] in Vault response.");
@@ -68,12 +68,12 @@ public class NetworkSecrets_Loader {
         return value.asText();
     }
 
-    public static void setSecrets() {
+    private static void setSecrets() {
         Network_Secrets.setKEY_STORE_PWD(Parse.toCharArray("KEY_STORE_PWD", requireText(dataNode, "KEY_STORE_PWD")).getData());
         Network_Secrets.setTRUST_STORE_PWD(Parse.toCharArray("TRUST_STORE_PWD", requireText(dataNode, "TRUST_STORE_PWD")).getData());
     }
 
-    public static void validate() {
+    private static void validate() {
         if (Network_Secrets.getARE_SET()) {
             ProcessingResult.success(LogStatus.INFO, "Network secrets were successfully set.");
         }

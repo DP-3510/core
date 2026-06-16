@@ -28,8 +28,9 @@ public class InfrastructureStatus_Command implements Command_Int {
             sb.append(String.format(rowTemplate, "REQUIRES_CREDENTIALS:", Infrastructure_Configurations.REQUIRES_CREDENTIALS));
             sb.append("\n");
             
-            sb.append(String.format(rowTemplate, "CONFIG_AUTO_LOAD:", Infrastructure_Configurations.CONFIG_AUTO_LOAD));
-            sb.append(String.format(rowTemplate, "CONFIG_NAME:", Infrastructure_Configurations.CONFIG_NAME));
+            sb.append(String.format(rowTemplate, "HAS_REMOTE_CONFIG:", Infrastructure_Configurations.HAS_REMOTE_CONFIG));
+            sb.append(String.format(rowTemplate, "REMOTE_CONFIG_AUTO_LOAD:", Infrastructure_Configurations.REMOTE_CONFIG_AUTO_LOAD));
+            sb.append(String.format(rowTemplate, "REMOTE_CONFIG_NAME:", Infrastructure_Configurations.REMOTE_CONFIG_NAME));
         }
         System.out.println();
         System.out.print(sb.toString());

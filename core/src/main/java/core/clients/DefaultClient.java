@@ -20,6 +20,11 @@ public class DefaultClient {
             return;
         }
 
+        if (!Clients_Configurations.WERE_LOADED) {
+            ProcessingResult.error(LogStatus.INFO, "Can`t build DEFAULT_HTTP_CLIENT, cause client configurations weren`t load yet.");
+            return;
+        }
+
         try {
             DEFAULT_HTTP_CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofMillis(Clients_Configurations.DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
@@ -29,7 +34,7 @@ public class DefaultClient {
             ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT was build successfully.");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building DEFAULT_HTTP_CLIENT, ", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building DEFAULT_HTTP_CLIENT", e);
         }
     }
 }

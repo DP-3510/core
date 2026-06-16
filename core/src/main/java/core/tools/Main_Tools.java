@@ -40,8 +40,6 @@ public class Main_Tools {
             CustomClient.tryToBuild();
             DefaultClient.tryToBuild();
             TrustEveryOneClient.tryToBuild();
-
-            ProcessingResult.success(LogStatus.INFO, "Http clients were build successfully.");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while http clients, ", e);

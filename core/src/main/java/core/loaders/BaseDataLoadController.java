@@ -7,7 +7,7 @@ import core.loaders.remote.secrets.*;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class DataLoadController {
+public class BaseDataLoadController {
     
     public static void tryLoadEnvConfigurations() {
         DebuggingConfigurations_EnvLoader.processing();
@@ -22,7 +22,7 @@ public class DataLoadController {
             EndPointConfigurations_EnvLoader.processing();
         }
         else {
-            ProcessingResult.error(LogStatus.WARNING, "Can`t proceed loading env configurations, main configurations were set wrongly.");
+            ProcessingResult.error(LogStatus.ERROR, "Can`t proceed loading env configurations, main configurations were set wrongly.");
         }
     }
 

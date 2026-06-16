@@ -6,7 +6,6 @@ import core.tools.Main_Tools;
 public class RebuildTools_Command implements Command_Int {
     @Override
     public void processing() {
-        Main_Tools.tryTobuildBasicTools();
         Main_Tools.tryToBuildHttpClients();
     }
 }

@@ -3,7 +3,6 @@ package core.loaders.remote.secrets;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.Arrays;
 import java.net.URI;
 // spring
 import com.fasterxml.jackson.databind.JsonNode;
@@ -42,7 +41,7 @@ public class InfrastructureSecrets_Loader {
         }
     }
 
-    public static void readResponse() {
+    private static void readResponse() {
         try {
             if (response.statusCode() != 200) {
                 ProcessingResult.error(LogStatus.ERROR,"Failed retrive data from Vault.");
@@ -61,7 +60,7 @@ public class InfrastructureSecrets_Loader {
         }
     }
 
-    public static String requireText(JsonNode node, String key) {
+    private static String requireText(JsonNode node, String key) {
         JsonNode value = node.get(key);
         if (value == null || value.isNull()) {
             ProcessingResult.error(LogStatus.ERROR,"Missing secret [" + key + "] in Vault response.");
@@ -70,12 +69,12 @@ public class InfrastructureSecrets_Loader {
         return value.asText();
     }
 
-    public static void setSecrets() {
+    private static void setSecrets() {
         Infrastructure_Secrets.setAPP_AUTH_CLEAR_KEY(Parse.toCharArray("APP_AUTH_CLEAR_KEY", requireText(dataNode, "APP_AUTH_CLEAR_KEY")).getData());
         Infrastructure_Secrets.setAPP_ACCESS_TOKEN(Parse.toCharArray("APP_ACCESS_TOKEN", requireText(dataNode, "APP_ACCESS_TOKEN")).getData());
     }
 
-    public static void validate() {
+    private static void validate() {
         if (Infrastructure_Secrets.getARE_SET()) {
             ProcessingResult.success(LogStatus.INFO, "Infrastructure secrets were successfully set.");
         }
@@ -85,7 +84,10 @@ public class InfrastructureSecrets_Loader {
     public static void processing() {
         try {
             if (Vault_Configurations.WERE_LOADED && Vault_Configurations.VAULT_USE) {
-                if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.REQUIRES_CREDENTIALS) {
+                if (Infrastructure_Configurations.WERE_LOADED && 
+                    Infrastructure_Configurations.IS_CONNECTED_TO_INFRASTRUCTURE != null && Infrastructure_Configurations.IS_CONNECTED_TO_INFRASTRUCTURE &&
+                    Infrastructure_Configurations.REQUIRES_CREDENTIALS != null && Infrastructure_Configurations.REQUIRES_CREDENTIALS
+                ) {
                     httpRequest(setClient());
                     readResponse();
                     setSecrets();
@@ -94,7 +96,7 @@ public class InfrastructureSecrets_Loader {
             }
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading network secrets.");
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading infrastructure secrets.");
         }
     }    
 }

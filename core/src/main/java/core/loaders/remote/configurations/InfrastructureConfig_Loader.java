@@ -33,7 +33,7 @@ public class InfrastructureConfig_Loader {
             EndPoint_Configurations.INFRASTRUCTURE_ROOT_END_POINT +
             EndPoint_Configurations.CONFIGS_ROOT_END_POINT +
             EndPoint_Configurations.GET_OWNED_CONFIG_BY_ID_END_POINT +
-            "?id=" + Infrastructure_Configurations.CONFIG_NAME;
+            "?id=" + Infrastructure_Configurations.REMOTE_CONFIG_NAME;
 
             // headers build
             HashMap<String, List<String>> headersMap = new HashMap<>();
@@ -62,7 +62,8 @@ public class InfrastructureConfig_Loader {
 
     public static JsonNode processing() {
         if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.IS_CONNECTED_TO_INFRASTRUCTURE &&
-            Infrastructure_Configurations.CONFIG_NAME != null && Clients_Configurations.WERE_LOADED && EndPoint_Configurations.WERE_LOADED
+            Clients_Configurations.WERE_LOADED && EndPoint_Configurations.WERE_LOADED &&
+            Infrastructure_Configurations.HAS_REMOTE_CONFIG != null && Infrastructure_Configurations.HAS_REMOTE_CONFIG            
         ) {
             return makeRequest();            
         }

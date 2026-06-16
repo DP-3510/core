@@ -8,23 +8,25 @@ import core.configs.Vault_Configurations;
 public class VaultConfigurations_EnvLoader {
     private static void tryToLoad() {
         ProcessingResult<Boolean> vaultUseResult = Parse.toBoolean("VAULT_USE", System.getenv("VAULT_USE"));
-        ProcessingResult<String> vaultTlsVersionResult = Parse.toString("VAULT_TLS_VERSION", System.getenv("VAULT_TLS_VERSION"));
-        ProcessingResult<String> vaultProtocolResult = Parse.toString("VAULT_PROTOCOL", System.getenv("VAULT_PROTOCOL"));
-        ProcessingResult<String> vaultHostResult = Parse.toString("VAULT_HOST", System.getenv("VAULT_HOST"));
-        ProcessingResult<Integer> vaultPortResult = Parse.toPort("VAULT_PORT", System.getenv("VAULT_PORT"));
-
-        if (vaultUseResult.getSuccess())
+        if (vaultUseResult.getSuccess()) {
             Vault_Configurations.VAULT_USE = vaultUseResult.getData();
-        if (Vault_Configurations.VAULT_USE) {
-            if (vaultTlsVersionResult.getSuccess())
-                Vault_Configurations.VAULT_TLS_VERSION = vaultTlsVersionResult.getData();
             
-            if (vaultProtocolResult.getSuccess())
-                Vault_Configurations.VAULT_PROTOCOL = vaultProtocolResult.getData();
-            if (vaultHostResult.getSuccess())
-                Vault_Configurations.VAULT_HOST = vaultHostResult.getData();
-            if (vaultPortResult.getSuccess())
-                Vault_Configurations.VAULT_PORT = vaultPortResult.getData();    
+            if (Vault_Configurations.VAULT_USE != null && Vault_Configurations.VAULT_USE) {
+                ProcessingResult<String> vaultTlsVersionResult = Parse.toString("VAULT_TLS_VERSION", System.getenv("VAULT_TLS_VERSION"));
+                ProcessingResult<String> vaultProtocolResult = Parse.toString("VAULT_PROTOCOL", System.getenv("VAULT_PROTOCOL"));
+                ProcessingResult<String> vaultHostResult = Parse.toString("VAULT_HOST", System.getenv("VAULT_HOST"));
+                ProcessingResult<Integer> vaultPortResult = Parse.toPort("VAULT_PORT", System.getenv("VAULT_PORT"));
+
+                if (vaultTlsVersionResult.getSuccess())
+                    Vault_Configurations.VAULT_TLS_VERSION = vaultTlsVersionResult.getData();
+                
+                if (vaultProtocolResult.getSuccess())
+                    Vault_Configurations.VAULT_PROTOCOL = vaultProtocolResult.getData();
+                if (vaultHostResult.getSuccess())
+                    Vault_Configurations.VAULT_HOST = vaultHostResult.getData();
+                if (vaultPortResult.getSuccess())
+                    Vault_Configurations.VAULT_PORT = vaultPortResult.getData();    
+            }
         }
     }
 

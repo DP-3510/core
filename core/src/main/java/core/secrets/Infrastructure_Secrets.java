@@ -34,8 +34,8 @@ public class Infrastructure_Secrets {
     }
 
     public static void clear() {
-        Arrays.fill(APP_AUTH_CLEAR_KEY, '\0');
-        Arrays.fill(APP_ACCESS_TOKEN, '\0');
+        if (APP_AUTH_CLEAR_KEY != null) Arrays.fill(APP_AUTH_CLEAR_KEY, '\0');
+        if (APP_ACCESS_TOKEN != null) Arrays.fill(APP_ACCESS_TOKEN, '\0');
         
         ARE_SET = false;
     }

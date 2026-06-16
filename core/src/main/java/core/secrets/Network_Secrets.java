@@ -30,10 +30,10 @@ public class Network_Secrets {
         
         ARE_SET = result;
     }
-
+    
     public static void clear() {
-        Arrays.fill(KEY_STORE_PWD, '\0');
-        Arrays.fill(TRUST_STORE_PWD, '\0');
+        if (KEY_STORE_PWD == null) Arrays.fill(KEY_STORE_PWD, '\0');
+        if (TRUST_STORE_PWD == null) Arrays.fill(TRUST_STORE_PWD, '\0');
         
         ARE_SET = false;
     }

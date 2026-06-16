@@ -65,15 +65,15 @@ public class Vault_Secrets {
     }
 
     public static void clearNTW_VAULT_SECRETS() {
-        Arrays.fill(NTW_VAULT_SECRET_PATH, '\0');
-        Arrays.fill(NTW_VAULT_SECRET_TOKEN, '\0');
+        if (NTW_VAULT_SECRET_PATH != null) Arrays.fill(NTW_VAULT_SECRET_PATH, '\0');
+        if (NTW_VAULT_SECRET_TOKEN != null)Arrays.fill(NTW_VAULT_SECRET_TOKEN, '\0');
         
         NTW_SECRETS_ARE_SET = false;
     }
     
     public static void clearINFR_VAULT_SECRETS() {
-        Arrays.fill(INFR_VAULT_SECRET_PATH, '\0');
-        Arrays.fill(INFR_VAULT_SECRET_TOKEN, '\0');
+        if (INFR_VAULT_SECRET_PATH != null) Arrays.fill(INFR_VAULT_SECRET_PATH, '\0');
+        if (INFR_VAULT_SECRET_TOKEN != null) Arrays.fill(INFR_VAULT_SECRET_TOKEN, '\0');
         
         INFR_SECRETS_ARE_SET = false;
     }

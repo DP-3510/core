@@ -3,6 +3,7 @@ package core.loaders.env.configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.configs.EndPoint_Configurations;
+import core.configs.Infrastructure_Configurations;
 import core.tools.Parse;
 
 public class EndPointConfigurations_EnvLoader {
@@ -134,8 +135,12 @@ public class EndPointConfigurations_EnvLoader {
 
     public static void processing() {
         try {
-            tryToLoad();
-            validate();
+            if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.IS_CONNECTED_TO_INFRASTRUCTURE && 
+                Infrastructure_Configurations.IS_SERVICE
+            ) {
+                tryToLoad();
+                validate();
+            }
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading main configurations", e);

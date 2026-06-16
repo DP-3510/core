@@ -30,7 +30,9 @@ public class InfrastructureSecrets_EnvLoader {
             if (Vault_Configurations.VAULT_USE != null && Vault_Configurations.VAULT_USE)
                 return;
     
-            if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.REQUIRES_CREDENTIALS) {                
+            if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.REQUIRES_CREDENTIALS != null && 
+                Infrastructure_Configurations.REQUIRES_CREDENTIALS
+            ) {
                 tryToLoad();
                 validate();            
             }

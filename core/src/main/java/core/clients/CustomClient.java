@@ -17,12 +17,24 @@ public class CustomClient {
     private static HttpClient CUSTOM_HTTP_CLIENT;
     private static boolean WAS_BUILD = false;
 
+    private static SSLContext CUSTOM_SSL_CONTEXT;
+    private static SSLParameters CUSTOM_SSL_PARAMETERS;
+
+    public static SSLContext getCustomSSLContext() { return CUSTOM_SSL_CONTEXT; }
+    public static SSLParameters getCustomSSLParameters() { return CUSTOM_SSL_PARAMETERS; }
+    
     public static HttpClient getCUSTOM_HTTP_CLIENT() { return CUSTOM_HTTP_CLIENT; };
     public static boolean getWAS_BUILD() { return WAS_BUILD; }
 
     public static void tryToBuild() {
         if (WAS_BUILD) {
             ProcessingResult.error(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was alredy build.");
+            return;
+        }
+
+        
+        if (!Clients_Configurations.WERE_LOADED) {
+            ProcessingResult.error(LogStatus.INFO, "Can`t build CUSTOM_HTTP_CLIENT, cause client configurations weren`t load yet.");
             return;
         }
 
@@ -51,26 +63,26 @@ public class CustomClient {
             }
             
             // SSL conext
-            SSLContext SSL_CONTEXT = SSLContext.getInstance(Network_Configurations.SSL_CONTEXT_NAME);
-            SSL_CONTEXT.init(keyManagers, tmf.getTrustManagers(), null);
+            CUSTOM_SSL_CONTEXT = SSLContext.getInstance(Network_Configurations.SSL_CONTEXT_NAME);
+            CUSTOM_SSL_CONTEXT.init(keyManagers, tmf.getTrustManagers(), null);
             
             // SSL params
-            SSLParameters SSL_PARAMETERS = new SSLParameters();
-            SSL_PARAMETERS.setProtocols(new String[]{Network_Configurations.TLS_VERSION});
+            CUSTOM_SSL_PARAMETERS = new SSLParameters();
+            CUSTOM_SSL_PARAMETERS.setProtocols(new String[]{Network_Configurations.TLS_VERSION});
             
             // HTTP client + SSL configurations (rebuild in case of SSL_ENABLED).
             CUSTOM_HTTP_CLIENT = HttpClient.newBuilder()
                 .version(Version.HTTP_2)
                 .connectTimeout(Duration.ofMillis(Clients_Configurations.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
-                .sslContext(SSL_CONTEXT)
-                .sslParameters(SSL_PARAMETERS)
+                .sslContext(CUSTOM_SSL_CONTEXT)
+                .sslParameters(CUSTOM_SSL_PARAMETERS)
             .build();
 
             WAS_BUILD = true;
             ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was build successfully.");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building custom CUSTOM_HTTP_CLIENT, ", e); 
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building custom CUSTOM_HTTP_CLIENT", e); 
         }
     }
 }
