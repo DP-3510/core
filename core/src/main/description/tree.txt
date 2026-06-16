@@ -7,6 +7,7 @@
 │       │   │   ├── app-env-config-examples
 │       │   │   │   ├── clients.env.example
 │       │   │   │   ├── debugging.env.example
+│       │   │   │   ├── endpoints.env.example
 │       │   │   │   ├── env.example
 │       │   │   │   ├── infrastructure.env.example
 │       │   │   │   ├── main.env.example
@@ -28,12 +29,13 @@
 │               │   ├── Main_Configurations.java
 │               │   ├── Network_Configurations.java
 │               │   └── Vault_Configurations.java
-│               ├── CoreStarter_Imp.java
+│               ├── CoreStarter.java
 │               ├── interfaces
-│               │   ├── Command_Int.java
-│               │   └── CoreStarter_Int.java
+│               │   ├── AdditionalCoreStarter_Int.java
+│               │   ├── AdditionalDataLoadController_Int.java
+│               │   └── Command_Int.java
 │               ├── loaders
-│               │   ├── DataLoadController.java
+│               │   ├── BaseDataLoadController.java
 │               │   ├── env
 │               │   │   ├── configurations
 │               │   │   │   ├── ClientsConfigurations_EnvLoader.java
