@@ -10,7 +10,7 @@ import core.secrets.Vault_Secrets;
 
 public class VaultSecrets_EnvLoader {
     private static void tryToLoad() {
-        if (Network_Configurations.WERE_LOADED && Network_Configurations.SSL_ENABLED) {
+        if (Network_Configurations.WERE_LOADED && Network_Configurations.SSL_ENABLED != null && Network_Configurations.SSL_ENABLED) {
             ProcessingResult<char[]> vaultNtwSecretPathResult = Parse.toCharArray("NTW_VAULT_SECRET_PATH", System.getenv("NTW_VAULT_SECRET_PATH"));
             ProcessingResult<char[]> vaultNtwSecretTokenResult = Parse.toCharArray("NTW_VAULT_SECRET_TOKEN", System.getenv("NTW_VAULT_SECRET_TOKEN"));
             
@@ -20,7 +20,7 @@ public class VaultSecrets_EnvLoader {
                 Vault_Secrets.setNTW_VAULT_SECRET_TOKEN(vaultNtwSecretTokenResult.getData());
         }
         
-        if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.REQUIRES_CREDENTIALS) {
+        if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.REQUIRES_CREDENTIALS != null && Infrastructure_Configurations.REQUIRES_CREDENTIALS) {
             ProcessingResult<char[]> vaultInfrSecretPathResult = Parse.toCharArray("INFR_VAULT_SECRET_PATH", System.getenv("INFR_VAULT_SECRET_PATH"));
             ProcessingResult<char[]> vaultInfrSecretTokenResult = Parse.toCharArray("INFR_VAULT_SECRET_TOKEN", System.getenv("INFR_VAULT_SECRET_TOKEN"));
             
@@ -39,7 +39,7 @@ public class VaultSecrets_EnvLoader {
             }
             else ProcessingResult.error(LogStatus.ERROR, "Failed set vault network secrets.");
         }
-        if (Infrastructure_Configurations.REQUIRES_CREDENTIALS) {
+        if (Infrastructure_Configurations.REQUIRES_CREDENTIALS != null && Infrastructure_Configurations.REQUIRES_CREDENTIALS) {
             if (Vault_Secrets.getINFR_SECRETS_ARE_SET()) {
                 ProcessingResult.success(LogStatus.INFO, "Vault infrastructure secrets were set successfully.");
             }

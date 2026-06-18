@@ -43,6 +43,11 @@ public class CustomClient {
             return;
         }
 
+        if (!Network_Secrets.getARE_SET()) {
+            ProcessingResult.error(LogStatus.INFO, "Can`t build CUSTOM_HTTP_CLIENT, cause network secrets are not set.");
+            return;
+        }
+
         try {
             
             KeyStore trustStore = KeyStore.getInstance(Network_Configurations.TRUST_STORE_TYPE);
