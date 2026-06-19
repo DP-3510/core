@@ -80,12 +80,18 @@ public class Terminal {
             System.out.print("$ ");
             String input = Main_Tools.SCANNER.nextLine();
             
-            if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input)) {
+            if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input.toLowerCase())) {
                 COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
             }
             else {
                 System.out.println("Input is null or empty or, doesn`t contain any exist command.");
             }
         }
+    }
+
+    public static void start() {
+        Thread terminalThread = new Thread(Terminal::processing);
+        terminalThread.setName("terminal-thread");
+        terminalThread.start();
     }
 }
