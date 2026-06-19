@@ -7,7 +7,7 @@ public class Main_Configurations {
 
     public static String APP_NAME;
     public static String APP_VERSION;
-    public static boolean IS_APP_ACTIVE = false;
+    public static volatile boolean IS_APP_ACTIVE = false;
 
     public static boolean WERE_LOADED;
 }
