@@ -9,7 +9,28 @@ import core.terminal.available_commands.main.*;
 import core.terminal.available_commands.status.*;
 
 public class Terminal {
-    public static LinkedHashMap<String, Command_Int> COMMAND_PER_CLASS_MAP; // is an a public var to allow upper layers create their own commands.
+    private static LinkedHashMap<String, Command_Int> COMMAND_PER_CLASS_MAP; 
+
+    public static void placeCommand(String commandName, Command_Int implementation) {
+        if (commandName == null || commandName.isEmpty())
+            return;
+        if (implementation == null)
+            return;
+        
+        if (COMMAND_PER_CLASS_MAP.containsKey(commandName))
+            return;
+
+        COMMAND_PER_CLASS_MAP.put(commandName, implementation);
+    }
+
+    public static void removeCommand(String commandName) {
+        if (commandName == null || commandName.isEmpty())
+            return;
+        if (!COMMAND_PER_CLASS_MAP.containsKey(commandName))
+            return;
+
+        COMMAND_PER_CLASS_MAP.remove(commandName);
+    }
 
     private static void loadCommands() {
         COMMAND_PER_CLASS_MAP = new LinkedHashMap<>();
@@ -60,7 +81,7 @@ public class Terminal {
             String input = Main_Tools.SCANNER.nextLine();
             
             if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input)) {
-                COMMAND_PER_CLASS_MAP.get(input).processing();
+                COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
             }
             else {
                 System.out.println("Input is null or empty or, doesn`t contain any exist command.");
