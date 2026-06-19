@@ -2,6 +2,7 @@ package core.loaders.env.secrets;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
+import core.tools.Main_Tools;
 import core.tools.Parse;
 import core.configs.Network_Configurations;
 import core.configs.Vault_Configurations;
@@ -32,7 +33,8 @@ public class NetworkSecrets_EnvLoader {
     
             if (Network_Configurations.WERE_LOADED && Network_Configurations.SSL_ENABLED) {
                 tryToLoad();
-                validate();            
+                validate();
+                Main_Tools.tryToBuildHttpClients();
             }
         }
         catch (Exception e) {

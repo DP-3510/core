@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
+import core.tools.Main_Tools;
 import core.configs.Network_Configurations;
 import core.configs.Vault_Configurations;
 import core.secrets.Vault_Secrets;
@@ -87,6 +88,8 @@ public class NetworkSecrets_Loader {
                     httpRequest(TrustEveryOneClient.getTRUST_EVERY_ONE_HTTP_CLIENT());
                     readResponse();
                     setSecrets();
+                    validate();
+                    Main_Tools.tryToBuildHttpClients();
                 }
             }
         }

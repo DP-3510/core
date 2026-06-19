@@ -23,11 +23,12 @@ public class CoreStarter {
                 
                 if (Main_Configurations.CORE_AUTO_START) {
                     BaseDataLoadController.tryLoadEnvConfigurations();
-                    Main_Tools.tryToBuildHttpClients();
                     
                     VaultSecrets_EnvLoader.processing();
                     BaseDataLoadController.tryToLoadNetworkSecrets();
                     BaseDataLoadController.tryToLoadInfrastructureSecrets();
+                    
+                    Main_Tools.tryToBuildHttpClients();
                 }
             }
             else {
@@ -40,3 +41,4 @@ public class CoreStarter {
         }
     }
 }
+
