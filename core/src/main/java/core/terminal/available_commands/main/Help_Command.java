@@ -3,8 +3,10 @@ package core.terminal.available_commands.main;
 import core.interfaces.Command_Int;
 
 public class Help_Command implements Command_Int {
-    @Override
-    public void processing() {
+    
+    private String commandText;
+
+    public Help_Command() {
         String rowTemplate = "Command: %-30s %s\n";
 
         StringBuilder sb = new StringBuilder();
@@ -60,6 +62,15 @@ public class Help_Command implements Command_Int {
         sb.append(String.format(rowTemplate, "[$ load-db-conf]", "loads additional config from infrastructure framework / server."));
         sb.append(String.format(rowTemplate, "[$ load-secrets]", "loads secrets from env files or from vault, depends on configurations."));
 
-        System.out.print(sb.toString());
+        commandText = sb.toString();
+    }
+
+    @Override
+    public void processing() {
+        System.out.print(commandText);
+    }
+
+    public String fetchCommandText() {
+        return commandText;
     }
 }

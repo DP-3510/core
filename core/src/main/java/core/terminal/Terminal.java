@@ -23,6 +23,18 @@ public class Terminal {
         COMMAND_PER_CLASS_MAP.put(commandName, implementation);
     }
 
+    public static void replaceCommand(String commandName, Command_Int implementation) {
+        if (commandName == null || commandName.isEmpty())
+            return;
+        if (implementation == null)
+            return;
+
+        if (COMMAND_PER_CLASS_MAP.containsKey(implementation)) {
+            COMMAND_PER_CLASS_MAP.remove(commandName);
+            COMMAND_PER_CLASS_MAP.put(commandName, implementation);
+        }
+    }
+
     public static void removeCommand(String commandName) {
         if (commandName == null || commandName.isEmpty())
             return;
