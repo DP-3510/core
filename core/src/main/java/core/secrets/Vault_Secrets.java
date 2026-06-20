@@ -1,6 +1,8 @@
 package core.secrets;
 // java
 import java.util.Arrays;
+// spring
+// own
 
 public class Vault_Secrets {
     private static char[] NTW_VAULT_SECRET_PATH;

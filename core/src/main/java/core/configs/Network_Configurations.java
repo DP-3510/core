@@ -1,4 +1,7 @@
 package core.configs;
+// java
+// spring
+// own
 
 public class Network_Configurations {
     

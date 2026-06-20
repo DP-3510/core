@@ -1,6 +1,8 @@
 package core.secrets;
 // java
 import java.util.Arrays;
+// spring
+// own
 
 public class Network_Secrets {
     private static char[] KEY_STORE_PWD;

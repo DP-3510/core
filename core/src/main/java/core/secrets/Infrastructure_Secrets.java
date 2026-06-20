@@ -1,6 +1,8 @@
 package core.secrets;
 // java
 import java.util.Arrays;
+// spring
+// own
 
 public class Infrastructure_Secrets {
     private static char[] APP_AUTH_CLEAR_KEY;

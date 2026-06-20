@@ -1,4 +1,7 @@
 package core.configs;
+// java
+// spring
+// own
 
 public class EndPoint_Configurations {
     public static String INFRASTRUCTURE_ROOT_END_POINT;

@@ -1,9 +1,11 @@
 package core.loaders.env.configurations;
-import core.configs.Infrastructure_Configurations;
-import core.tools.Parse;
+// java
+// spring
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
+import core.configs.Infrastructure_Configurations;
+import core.tools.Parse;
 
 public class InfrastructureConfigurations_EnvLoader {
     private static void tryToLoad() {
