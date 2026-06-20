@@ -11,6 +11,16 @@ import core.terminal.available_commands.status.*;
 public class Terminal {
     private static LinkedHashMap<String, Command_Int> COMMAND_PER_CLASS_MAP; 
 
+    public static Command_Int fetchCommand(String commandName) {
+        if (commandName == null || commandName.isEmpty())
+            return null;
+        
+        if (!COMMAND_PER_CLASS_MAP.containsKey(commandName))
+            return null;
+
+        return COMMAND_PER_CLASS_MAP.get(commandName);
+    }
+
     public static void placeCommand(String commandName, Command_Int implementation) {
         if (commandName == null || commandName.isEmpty())
             return;
