@@ -74,7 +74,7 @@ public class Terminal {
         // test only
     }
 
-    public static void processing() {
+    private static void processing() {
         loadCommands();
         while(true) {
             System.out.print("$ ");
