@@ -40,7 +40,7 @@ public class Terminal {
         if (implementation == null)
             return;
 
-        if (COMMAND_PER_CLASS_MAP.containsKey(implementation)) {
+        if (COMMAND_PER_CLASS_MAP.containsKey(commandName)) {
             COMMAND_PER_CLASS_MAP.remove(commandName);
             COMMAND_PER_CLASS_MAP.put(commandName, implementation);
         }
@@ -55,7 +55,7 @@ public class Terminal {
         COMMAND_PER_CLASS_MAP.remove(commandName);
     }
 
-    private static void loadCommands() {
+    public static void loadCommands() {
         COMMAND_PER_CLASS_MAP = new LinkedHashMap<>();
         // main
         COMMAND_PER_CLASS_MAP.put("help", new Help_Command());
@@ -98,7 +98,6 @@ public class Terminal {
     }
 
     private static void processing() {
-        loadCommands();
         while(true) {
             System.out.print("$ ");
             String input = Main_Tools.SCANNER.nextLine();

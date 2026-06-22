@@ -61,7 +61,6 @@ public class Help_Command implements Command_Int {
         // configaruations & secrets
         sb.append(String.format(rowTemplate, "[$ rebuild-tools]", "rebuilds tools, that uses core and application."));
         sb.append(String.format(rowTemplate, "[$ load-conf]", "loads all possible configurations from .env files of container."));
-        sb.append(String.format(rowTemplate, "[$ load-db-conf]", "loads additional config from infrastructure framework / server."));
         sb.append(String.format(rowTemplate, "[$ load-secrets]", "loads secrets from env files or from vault, depends on configurations."));
 
         commandText = sb.toString();
