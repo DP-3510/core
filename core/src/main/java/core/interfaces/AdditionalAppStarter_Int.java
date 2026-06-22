@@ -3,6 +3,6 @@ package core.interfaces;
 // spring
 // own
 
-public interface AdditionalCoreStarter_Int {
+public interface AdditionalAppStarter_Int {
     public void tryToStart();
 }

@@ -9,7 +9,7 @@ import core.loaders.remote.secrets.*;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class BaseDataLoadController {
+public class DataLoadController {
     
     public static void tryLoadEnvConfigurations() {
         DebuggingConfigurations_EnvLoader.processing();

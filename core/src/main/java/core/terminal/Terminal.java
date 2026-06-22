@@ -98,6 +98,10 @@ public class Terminal {
     }
 
     private static void processing() {
+        if (COMMAND_PER_CLASS_MAP == null)
+            setBuildInCommands();
+        
+
         while(true) {
             System.out.print("$ ");
             String input = Main_Tools.SCANNER.nextLine();
