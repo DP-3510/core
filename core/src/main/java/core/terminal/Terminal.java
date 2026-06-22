@@ -55,7 +55,7 @@ public class Terminal {
         COMMAND_PER_CLASS_MAP.remove(commandName);
     }
 
-    public static void loadCommands() {
+    public static void setBuildInCommands() {
         COMMAND_PER_CLASS_MAP = new LinkedHashMap<>();
         // main
         COMMAND_PER_CLASS_MAP.put("help", new Help_Command());
