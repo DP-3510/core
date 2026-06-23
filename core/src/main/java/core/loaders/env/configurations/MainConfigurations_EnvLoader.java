@@ -4,16 +4,16 @@ package core.loaders.env.configurations;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Parse_Tools;
 import core.configs.Main_Configurations;
 
 public class MainConfigurations_EnvLoader {
     
     private static void tryToLoad() {
-        ProcessingResult<Boolean> coreAutoStartResult = Parse.toBoolean("CORE_AUTO_START", System.getenv("CORE_AUTO_START"));
-        ProcessingResult<String> appNameResult = Parse.toString("APP_NAME", System.getenv("APP_NAME"));
-        ProcessingResult<String> appVersionResult = Parse.toString("APP_VERSION", System.getenv("APP_VERSION"));
-        ProcessingResult<Boolean> isActiveResult = Parse.toBoolean("IS_APP_ACTIVE", System.getenv("IS_APP_ACTIVE"));
+        ProcessingResult<Boolean> coreAutoStartResult = Parse_Tools.toBoolean("CORE_AUTO_START", System.getenv("CORE_AUTO_START"));
+        ProcessingResult<String> appNameResult = Parse_Tools.toString("APP_NAME", System.getenv("APP_NAME"));
+        ProcessingResult<String> appVersionResult = Parse_Tools.toString("APP_VERSION", System.getenv("APP_VERSION"));
+        ProcessingResult<Boolean> isActiveResult = Parse_Tools.toBoolean("IS_APP_ACTIVE", System.getenv("IS_APP_ACTIVE"));
         
 
         if (coreAutoStartResult.getSuccess())

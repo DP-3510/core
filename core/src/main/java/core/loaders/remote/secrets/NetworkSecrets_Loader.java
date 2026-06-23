@@ -70,8 +70,8 @@ public class NetworkSecrets_Loader {
     }
 
     private static void setSecrets() {
-        Network_Secrets.setKEY_STORE_PWD(Parse.toCharArray("KEY_STORE_PWD", requireText(dataNode, "KEY_STORE_PWD")).getData());
-        Network_Secrets.setTRUST_STORE_PWD(Parse.toCharArray("TRUST_STORE_PWD", requireText(dataNode, "TRUST_STORE_PWD")).getData());
+        Network_Secrets.setKEY_STORE_PWD(Parse_Tools.toCharArray("KEY_STORE_PWD", requireText(dataNode, "KEY_STORE_PWD")).getData());
+        Network_Secrets.setTRUST_STORE_PWD(Parse_Tools.toCharArray("TRUST_STORE_PWD", requireText(dataNode, "TRUST_STORE_PWD")).getData());
     }
 
     private static void validate() {

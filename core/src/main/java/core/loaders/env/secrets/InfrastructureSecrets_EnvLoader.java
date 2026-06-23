@@ -4,15 +4,15 @@ package core.loaders.env.secrets;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Parse_Tools;
 import core.configs.Infrastructure_Configurations;
 import core.configs.Vault_Configurations;
 import core.secrets.Infrastructure_Secrets;
 
 public class InfrastructureSecrets_EnvLoader {
     private static void tryToLoad() {
-        ProcessingResult<char[]> appAuthClearKeyResult = Parse.toCharArray("APP_AUTH_CLEAR_KEY", System.getenv("APP_AUTH_CLEAR_KEY"));
-        ProcessingResult<char[]> appAccessTokenResult = Parse.toCharArray("APP_ACCESS_TOKEN", System.getenv("APP_ACCESS_TOKEN"));
+        ProcessingResult<char[]> appAuthClearKeyResult = Parse_Tools.toCharArray("APP_AUTH_CLEAR_KEY", System.getenv("APP_AUTH_CLEAR_KEY"));
+        ProcessingResult<char[]> appAccessTokenResult = Parse_Tools.toCharArray("APP_ACCESS_TOKEN", System.getenv("APP_ACCESS_TOKEN"));
         
         if (appAuthClearKeyResult.getSuccess())
             Infrastructure_Secrets.setAPP_AUTH_CLEAR_KEY(appAuthClearKeyResult.getData());

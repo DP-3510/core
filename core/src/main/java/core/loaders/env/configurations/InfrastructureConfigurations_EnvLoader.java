@@ -5,16 +5,16 @@ package core.loaders.env.configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.configs.Infrastructure_Configurations;
-import core.tools.Parse;
+import core.tools.Parse_Tools;
 
 public class InfrastructureConfigurations_EnvLoader {
     private static void tryToLoad() {
-        ProcessingResult<Boolean> isServiceResult = Parse.toBoolean("IS_SERVICE", System.getenv("IS_SERVICE"));
+        ProcessingResult<Boolean> isServiceResult = Parse_Tools.toBoolean("IS_SERVICE", System.getenv("IS_SERVICE"));
         if (isServiceResult.getSuccess())
             Infrastructure_Configurations.IS_SERVICE = isServiceResult.getData();
         
         ProcessingResult<Boolean> isConnectedToInfrastructureResult = 
-        Parse.toBoolean("IS_CONNECTED_TO_INFRASTRUCTURE", System.getenv("IS_CONNECTED_TO_INFRASTRUCTURE"));
+        Parse_Tools.toBoolean("IS_CONNECTED_TO_INFRASTRUCTURE", System.getenv("IS_CONNECTED_TO_INFRASTRUCTURE"));
         if (isConnectedToInfrastructureResult.getSuccess()) {
             Infrastructure_Configurations.IS_CONNECTED_TO_INFRASTRUCTURE = isConnectedToInfrastructureResult.getData();
             
@@ -22,13 +22,13 @@ public class InfrastructureConfigurations_EnvLoader {
                 
                 // infr netwoorking
                 ProcessingResult<String> infrastructureServerProtocolResult = 
-                Parse.toString("INFRASTRUCTURE_SERVER_PROTOCOL", System.getenv("INFRASTRUCTURE_SERVER_PROTOCOL"));
+                Parse_Tools.toString("INFRASTRUCTURE_SERVER_PROTOCOL", System.getenv("INFRASTRUCTURE_SERVER_PROTOCOL"));
                 
                 ProcessingResult<String> infrastructureServerHostResult = 
-                Parse.toString("INFRASTRUCTURE_SERVER_HOST", System.getenv("INFRASTRUCTURE_SERVER_HOST"));
+                Parse_Tools.toString("INFRASTRUCTURE_SERVER_HOST", System.getenv("INFRASTRUCTURE_SERVER_HOST"));
                 
                 ProcessingResult<Integer> infrastructureServerPortResult = 
-                Parse.toPort("INFRASTRUCTURE_SERVER_PORT", System.getenv("INFRASTRUCTURE_SERVER_PORT"));
+                Parse_Tools.toPort("INFRASTRUCTURE_SERVER_PORT", System.getenv("INFRASTRUCTURE_SERVER_PORT"));
                 
                 if (infrastructureServerProtocolResult.getSuccess())
                     Infrastructure_Configurations.INFRASTRUCTURE_SERVER_PROTOCOL = infrastructureServerProtocolResult.getData();
@@ -39,19 +39,19 @@ public class InfrastructureConfigurations_EnvLoader {
                 
                 // infr credentials
                 ProcessingResult<Boolean> requiresCredentialsResult = 
-                Parse.toBoolean("REQUIRES_CREDENTIALS", System.getenv("REQUIRES_CREDENTIALS"));
+                Parse_Tools.toBoolean("REQUIRES_CREDENTIALS", System.getenv("REQUIRES_CREDENTIALS"));
                 if (requiresCredentialsResult.getSuccess())
                     Infrastructure_Configurations.REQUIRES_CREDENTIALS = requiresCredentialsResult.getData();
                 
                 // remote config
-                ProcessingResult<Boolean> hasRemoteConfigResult = Parse.toBoolean("HAS_REMOTE_CONFIG", System.getenv("HAS_REMOTE_CONFIG"));
+                ProcessingResult<Boolean> hasRemoteConfigResult = Parse_Tools.toBoolean("HAS_REMOTE_CONFIG", System.getenv("HAS_REMOTE_CONFIG"));
                 if (hasRemoteConfigResult.getSuccess())
                     Infrastructure_Configurations.HAS_REMOTE_CONFIG = hasRemoteConfigResult.getData();
                 
                 if (Infrastructure_Configurations.HAS_REMOTE_CONFIG != null && Infrastructure_Configurations.HAS_REMOTE_CONFIG) {
                     
-                    ProcessingResult<Boolean> remoteConfigAutoLoadResult = Parse.toBoolean("REMOTE_CONFIG_AUTO_LOAD", System.getenv("REMOTE_CONFIG_AUTO_LOAD"));
-                    ProcessingResult<String> remoteConfigNameResult = Parse.toString("REMOTE_CONFIG_NAME", System.getenv("REMOTE_CONFIG_NAME"));
+                    ProcessingResult<Boolean> remoteConfigAutoLoadResult = Parse_Tools.toBoolean("REMOTE_CONFIG_AUTO_LOAD", System.getenv("REMOTE_CONFIG_AUTO_LOAD"));
+                    ProcessingResult<String> remoteConfigNameResult = Parse_Tools.toString("REMOTE_CONFIG_NAME", System.getenv("REMOTE_CONFIG_NAME"));
                     
                     if (remoteConfigAutoLoadResult.getSuccess())
                         Infrastructure_Configurations.REMOTE_CONFIG_AUTO_LOAD = remoteConfigAutoLoadResult.getData();

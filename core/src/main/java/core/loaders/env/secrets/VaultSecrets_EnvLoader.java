@@ -4,7 +4,7 @@ package core.loaders.env.secrets;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Parse_Tools;
 import core.configs.Vault_Configurations;
 import core.configs.Network_Configurations;
 import core.configs.Infrastructure_Configurations;
@@ -13,8 +13,8 @@ import core.secrets.Vault_Secrets;
 public class VaultSecrets_EnvLoader {
     private static void tryToLoad() {
         if (Network_Configurations.WERE_LOADED && Network_Configurations.SSL_ENABLED != null && Network_Configurations.SSL_ENABLED) {
-            ProcessingResult<char[]> vaultNtwSecretPathResult = Parse.toCharArray("NTW_VAULT_SECRET_PATH", System.getenv("NTW_VAULT_SECRET_PATH"));
-            ProcessingResult<char[]> vaultNtwSecretTokenResult = Parse.toCharArray("NTW_VAULT_SECRET_TOKEN", System.getenv("NTW_VAULT_SECRET_TOKEN"));
+            ProcessingResult<char[]> vaultNtwSecretPathResult = Parse_Tools.toCharArray("NTW_VAULT_SECRET_PATH", System.getenv("NTW_VAULT_SECRET_PATH"));
+            ProcessingResult<char[]> vaultNtwSecretTokenResult = Parse_Tools.toCharArray("NTW_VAULT_SECRET_TOKEN", System.getenv("NTW_VAULT_SECRET_TOKEN"));
             
             if (vaultNtwSecretPathResult.getSuccess())
                 Vault_Secrets.setNTW_VAULT_SECRET_PATH(vaultNtwSecretPathResult.getData());
@@ -23,8 +23,8 @@ public class VaultSecrets_EnvLoader {
         }
         
         if (Infrastructure_Configurations.WERE_LOADED && Infrastructure_Configurations.REQUIRES_CREDENTIALS != null && Infrastructure_Configurations.REQUIRES_CREDENTIALS) {
-            ProcessingResult<char[]> vaultInfrSecretPathResult = Parse.toCharArray("INFR_VAULT_SECRET_PATH", System.getenv("INFR_VAULT_SECRET_PATH"));
-            ProcessingResult<char[]> vaultInfrSecretTokenResult = Parse.toCharArray("INFR_VAULT_SECRET_TOKEN", System.getenv("INFR_VAULT_SECRET_TOKEN"));
+            ProcessingResult<char[]> vaultInfrSecretPathResult = Parse_Tools.toCharArray("INFR_VAULT_SECRET_PATH", System.getenv("INFR_VAULT_SECRET_PATH"));
+            ProcessingResult<char[]> vaultInfrSecretTokenResult = Parse_Tools.toCharArray("INFR_VAULT_SECRET_TOKEN", System.getenv("INFR_VAULT_SECRET_TOKEN"));
             
 
             if (vaultInfrSecretPathResult.getSuccess())

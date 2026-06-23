@@ -70,8 +70,8 @@ public class InfrastructureSecrets_Loader {
     }
 
     private static void setSecrets() {
-        Infrastructure_Secrets.setAPP_AUTH_CLEAR_KEY(Parse.toCharArray("APP_AUTH_CLEAR_KEY", requireText(dataNode, "APP_AUTH_CLEAR_KEY")).getData());
-        Infrastructure_Secrets.setAPP_ACCESS_TOKEN(Parse.toCharArray("APP_ACCESS_TOKEN", requireText(dataNode, "APP_ACCESS_TOKEN")).getData());
+        Infrastructure_Secrets.setAPP_AUTH_CLEAR_KEY(Parse_Tools.toCharArray("APP_AUTH_CLEAR_KEY", requireText(dataNode, "APP_AUTH_CLEAR_KEY")).getData());
+        Infrastructure_Secrets.setAPP_ACCESS_TOKEN(Parse_Tools.toCharArray("APP_ACCESS_TOKEN", requireText(dataNode, "APP_ACCESS_TOKEN")).getData());
     }
 
     private static void validate() {

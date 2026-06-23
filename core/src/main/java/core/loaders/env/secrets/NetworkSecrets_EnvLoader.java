@@ -5,15 +5,15 @@ package core.loaders.env.secrets;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Main_Tools;
-import core.tools.Parse;
+import core.tools.Parse_Tools;
 import core.configs.Network_Configurations;
 import core.configs.Vault_Configurations;
 import core.secrets.Network_Secrets;
 
 public class NetworkSecrets_EnvLoader {
     private static void tryToLoad() {
-        ProcessingResult<char[]> keyStorePwdResult = Parse.toCharArray("KEY_STORE_PWD", System.getenv("KEY_STORE_PWD"));
-        ProcessingResult<char[]> trustStorePwdResult = Parse.toCharArray("TRUST_STORE_PWD", System.getenv("TRUST_STORE_PWD"));
+        ProcessingResult<char[]> keyStorePwdResult = Parse_Tools.toCharArray("KEY_STORE_PWD", System.getenv("KEY_STORE_PWD"));
+        ProcessingResult<char[]> trustStorePwdResult = Parse_Tools.toCharArray("TRUST_STORE_PWD", System.getenv("TRUST_STORE_PWD"));
         
         if (keyStorePwdResult.getSuccess())
             Network_Secrets.setKEY_STORE_PWD(keyStorePwdResult.getData());

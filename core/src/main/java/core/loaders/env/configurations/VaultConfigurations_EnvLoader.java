@@ -4,20 +4,20 @@ package core.loaders.env.configurations;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Parse_Tools;
 import core.configs.Vault_Configurations;
 
 public class VaultConfigurations_EnvLoader {
     private static void tryToLoad() {
-        ProcessingResult<Boolean> vaultUseResult = Parse.toBoolean("VAULT_USE", System.getenv("VAULT_USE"));
+        ProcessingResult<Boolean> vaultUseResult = Parse_Tools.toBoolean("VAULT_USE", System.getenv("VAULT_USE"));
         if (vaultUseResult.getSuccess()) {
             Vault_Configurations.VAULT_USE = vaultUseResult.getData();
             
             if (Vault_Configurations.VAULT_USE != null && Vault_Configurations.VAULT_USE) {
-                ProcessingResult<String> vaultTlsVersionResult = Parse.toString("VAULT_TLS_VERSION", System.getenv("VAULT_TLS_VERSION"));
-                ProcessingResult<String> vaultProtocolResult = Parse.toString("VAULT_PROTOCOL", System.getenv("VAULT_PROTOCOL"));
-                ProcessingResult<String> vaultHostResult = Parse.toString("VAULT_HOST", System.getenv("VAULT_HOST"));
-                ProcessingResult<Integer> vaultPortResult = Parse.toPort("VAULT_PORT", System.getenv("VAULT_PORT"));
+                ProcessingResult<String> vaultTlsVersionResult = Parse_Tools.toString("VAULT_TLS_VERSION", System.getenv("VAULT_TLS_VERSION"));
+                ProcessingResult<String> vaultProtocolResult = Parse_Tools.toString("VAULT_PROTOCOL", System.getenv("VAULT_PROTOCOL"));
+                ProcessingResult<String> vaultHostResult = Parse_Tools.toString("VAULT_HOST", System.getenv("VAULT_HOST"));
+                ProcessingResult<Integer> vaultPortResult = Parse_Tools.toPort("VAULT_PORT", System.getenv("VAULT_PORT"));
 
                 if (vaultTlsVersionResult.getSuccess())
                     Vault_Configurations.VAULT_TLS_VERSION = vaultTlsVersionResult.getData();
