@@ -8,7 +8,7 @@ import java.util.ArrayList;
 // spring
 import com.fasterxml.jackson.databind.JsonNode;
 // own
-import core.tools.Main_Tools;
+import core.tools.Main_Tool;
 import core.tools.debugging.ProcessingResult;
 import core.configs.Infrastructure_Configurations;
 import core.configs.Main_Configurations;
@@ -32,7 +32,7 @@ public class InfrastructureConfig_Loader {
             String fullUri = Infrastructure_Configurations.INFRASTRUCTURE_SERVER_ADDR + 
             EndPoint_Configurations.INFRASTRUCTURE_ROOT_END_POINT +
             EndPoint_Configurations.CONFIGS_ROOT_END_POINT +
-            EndPoint_Configurations.GET_OWNED_CONFIG_BY_ID_END_POINT +
+            EndPoint_Configurations.FETCH_OWNED_CONFIG_BY_ID_END_POINT +
             "?id=" + Infrastructure_Configurations.REMOTE_CONFIG_NAME;
 
             // headers build
@@ -53,7 +53,7 @@ public class InfrastructureConfig_Loader {
             
             // usage of universal http request function
             ProcessingResult<JsonNode> requestResult = 
-            Main_Tools.makeHttpRequest(httpClient, fullUri, httpHeaders ,"GET", null);
+            Main_Tool.makeHttpRequest(httpClient, fullUri, httpHeaders ,"GET", null);
                         
             return requestResult.getData();
         }

@@ -9,7 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Main_Tools;
+import core.tools.Main_Tool;
 import core.configs.Network_Configurations;
 import core.configs.Vault_Configurations;
 import core.secrets.Vault_Secrets;
@@ -48,7 +48,7 @@ public class NetworkSecrets_Loader {
                 return;
             }
 
-            JsonNode root = Main_Tools.OBJECT_MAPPER.readTree(response.body());
+            JsonNode root = Main_Tool.OBJECT_MAPPER.readTree(response.body());
             dataNode = root.at("/data/data");
 
             if (dataNode.isMissingNode()) {
@@ -70,8 +70,8 @@ public class NetworkSecrets_Loader {
     }
 
     private static void setSecrets() {
-        Network_Secrets.setKEY_STORE_PWD(Parse_Tools.toCharArray("KEY_STORE_PWD", requireText(dataNode, "KEY_STORE_PWD")).getData());
-        Network_Secrets.setTRUST_STORE_PWD(Parse_Tools.toCharArray("TRUST_STORE_PWD", requireText(dataNode, "TRUST_STORE_PWD")).getData());
+        Network_Secrets.setKEY_STORE_PWD(Parse_Tool.toCharArray("KEY_STORE_PWD", requireText(dataNode, "KEY_STORE_PWD")).getData());
+        Network_Secrets.setTRUST_STORE_PWD(Parse_Tool.toCharArray("TRUST_STORE_PWD", requireText(dataNode, "TRUST_STORE_PWD")).getData());
     }
 
     private static void validate() {
@@ -89,7 +89,7 @@ public class NetworkSecrets_Loader {
                     readResponse();
                     setSecrets();
                     validate();
-                    Main_Tools.tryToBuildHttpClients();
+                    Main_Tool.tryToBuildHttpClients();
                 }
             }
         }

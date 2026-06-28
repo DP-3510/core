@@ -3,7 +3,7 @@ package core.terminal;
 import java.util.LinkedHashMap;
 // spring
 // own
-import core.tools.Main_Tools;
+import core.tools.Main_Tool;
 import core.interfaces.Command_Int;
 import core.terminal.available_commands.configurations_secrets_managment.*;
 import core.terminal.available_commands.main.*;
@@ -104,7 +104,7 @@ public class Terminal {
 
         while(true) {
             System.out.print("$ ");
-            String input = Main_Tools.SCANNER.nextLine();
+            String input = Main_Tool.SCANNER.nextLine();
             
             if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input.toLowerCase())) {
                 COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();

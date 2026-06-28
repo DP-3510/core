@@ -9,7 +9,7 @@ import java.util.Arrays;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class Parse_Tools {
+public class Parse_Tool {
     // CHARS
     public static ProcessingResult<String> toString(String varName, String varValue) {
         ProcessingResult<String> result;

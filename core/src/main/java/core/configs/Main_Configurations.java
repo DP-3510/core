@@ -5,7 +5,7 @@ package core.configs;
 
 public class Main_Configurations {
     
-    public static final String CORE_VERSION = "1.0";
+    public static final String CORE_VERSION = "1.1.1";
     public static Boolean CORE_AUTO_START;
 
     public static String APP_NAME;

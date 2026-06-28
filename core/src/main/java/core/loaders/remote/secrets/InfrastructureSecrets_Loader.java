@@ -48,7 +48,7 @@ public class InfrastructureSecrets_Loader {
                 return;
             }
 
-            JsonNode root = Main_Tools.OBJECT_MAPPER.readTree(response.body());
+            JsonNode root = Main_Tool.OBJECT_MAPPER.readTree(response.body());
             dataNode = root.at("/data/data");
 
             if (dataNode.isMissingNode()) {
@@ -70,8 +70,8 @@ public class InfrastructureSecrets_Loader {
     }
 
     private static void setSecrets() {
-        Infrastructure_Secrets.setAPP_AUTH_CLEAR_KEY(Parse_Tools.toCharArray("APP_AUTH_CLEAR_KEY", requireText(dataNode, "APP_AUTH_CLEAR_KEY")).getData());
-        Infrastructure_Secrets.setAPP_ACCESS_TOKEN(Parse_Tools.toCharArray("APP_ACCESS_TOKEN", requireText(dataNode, "APP_ACCESS_TOKEN")).getData());
+        Infrastructure_Secrets.setAPP_AUTH_CLEAR_KEY(Parse_Tool.toCharArray("APP_AUTH_CLEAR_KEY", requireText(dataNode, "APP_AUTH_CLEAR_KEY")).getData());
+        Infrastructure_Secrets.setAPP_ACCESS_TOKEN(Parse_Tool.toCharArray("APP_ACCESS_TOKEN", requireText(dataNode, "APP_ACCESS_TOKEN")).getData());
     }
 
     private static void validate() {

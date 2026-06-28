@@ -19,5 +19,8 @@ public class Infrastructure_Configurations {
     public static Boolean REMOTE_CONFIG_AUTO_LOAD; // Describes if the app is used to load it`s own additional config from infrastructure server.
     public static String REMOTE_CONFIG_NAME; // Describes the remote config name to load.
 
+    public static Boolean HAS_REMOTE_SERVICE_REPORT;
+    public static String REMOTE_SERVICE_REPORT_NAME;
+
     public static boolean WERE_LOADED;
 }

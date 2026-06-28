@@ -4,25 +4,25 @@ package core.loaders.env.configurations;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse_Tools;
+import core.tools.Parse_Tool;
 import core.configs.Clients_Configurations;
 
 public class ClientsConfigurations_EnvLoader {
     private static void tryToLoad() {
         ProcessingResult<Long> customHttpClientConnectionTimeOutMsResult = 
-        Parse_Tools.toLong("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", System.getenv("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"));
+        Parse_Tool.toLong("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", System.getenv("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"));
         ProcessingResult<String> customHttpClientTlsVersionOutResult = 
-        Parse_Tools.toString("CUSTOM_HTTP_CLIENT_TLS_VERSION", System.getenv("CUSTOM_HTTP_CLIENT_TLS_VERSION"));
+        Parse_Tool.toString("CUSTOM_HTTP_CLIENT_TLS_VERSION", System.getenv("CUSTOM_HTTP_CLIENT_TLS_VERSION"));
         
         ProcessingResult<Long> defaultHttpClientConnectionTimeOutMsResult = 
-        Parse_Tools.toLong("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", System.getenv("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"));
+        Parse_Tool.toLong("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", System.getenv("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"));
         ProcessingResult<String> defaultHttpClientTlsVersionOutResult = 
-        Parse_Tools.toString("DEFAULT_HTTP_CLIENT_TLS_VERSION", System.getenv("DEFAULT_HTTP_CLIENT_TLS_VERSION"));
+        Parse_Tool.toString("DEFAULT_HTTP_CLIENT_TLS_VERSION", System.getenv("DEFAULT_HTTP_CLIENT_TLS_VERSION"));
         
         ProcessingResult<Long> trustEveryOneHttpClientConnectionTimeOutMsResult = 
-        Parse_Tools.toLong("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", System.getenv("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"));
+        Parse_Tool.toLong("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", System.getenv("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"));
         ProcessingResult<String> trustEveryOneHttpClientTlsVersionOutResult = 
-        Parse_Tools.toString("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION", System.getenv("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION"));
+        Parse_Tool.toString("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION", System.getenv("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION"));
         
 
         if (customHttpClientConnectionTimeOutMsResult.getSuccess())

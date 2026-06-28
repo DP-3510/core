@@ -4,17 +4,17 @@ package core.loaders.env.configurations;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse_Tools;
+import core.tools.Parse_Tool;
 import core.configs.Debugging_Configurations;
 
 public class DebuggingConfigurations_EnvLoader {
     private static void tryToLoad() {
-        ProcessingResult<Long> toggleTimeInHoursResult = Parse_Tools.toLong("TOGGLE_TIME_HOURS", System.getenv("TOGGLE_TIME_HOURS"));
+        ProcessingResult<Long> toggleTimeInHoursResult = Parse_Tool.toLong("TOGGLE_TIME_HOURS", System.getenv("TOGGLE_TIME_HOURS"));
         
-        ProcessingResult<Boolean> infoOutPutResult = Parse_Tools.toBoolean("INFO_OUT_PUT", System.getenv("INFO_OUT_PUT"));
-        ProcessingResult<Boolean> warningOutPutResult = Parse_Tools.toBoolean("WARNING_OUT_PUT", System.getenv("WARNING_OUT_PUT"));
-        ProcessingResult<Boolean> errorOutPutResult = Parse_Tools.toBoolean("ERROR_OUT_PUT", System.getenv("ERROR_OUT_PUT"));
-        ProcessingResult<Boolean> exceptionOutPutResult = Parse_Tools.toBoolean("EXCEPTION_OUT_PUT", System.getenv("EXCEPTION_OUT_PUT"));
+        ProcessingResult<Boolean> infoOutPutResult = Parse_Tool.toBoolean("INFO_OUT_PUT", System.getenv("INFO_OUT_PUT"));
+        ProcessingResult<Boolean> warningOutPutResult = Parse_Tool.toBoolean("WARNING_OUT_PUT", System.getenv("WARNING_OUT_PUT"));
+        ProcessingResult<Boolean> errorOutPutResult = Parse_Tool.toBoolean("ERROR_OUT_PUT", System.getenv("ERROR_OUT_PUT"));
+        ProcessingResult<Boolean> exceptionOutPutResult = Parse_Tool.toBoolean("EXCEPTION_OUT_PUT", System.getenv("EXCEPTION_OUT_PUT"));
         
 
         if (toggleTimeInHoursResult.getSuccess())

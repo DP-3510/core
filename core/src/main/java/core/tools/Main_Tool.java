@@ -19,7 +19,7 @@ import core.clients.*;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class Main_Tools {
+public class Main_Tool {
     public static ObjectMapper OBJECT_MAPPER;
     public static Scanner SCANNER;
     

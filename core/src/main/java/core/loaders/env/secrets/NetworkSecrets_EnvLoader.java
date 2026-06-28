@@ -4,16 +4,16 @@ package core.loaders.env.secrets;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Main_Tools;
-import core.tools.Parse_Tools;
+import core.tools.Main_Tool;
+import core.tools.Parse_Tool;
 import core.configs.Network_Configurations;
 import core.configs.Vault_Configurations;
 import core.secrets.Network_Secrets;
 
 public class NetworkSecrets_EnvLoader {
     private static void tryToLoad() {
-        ProcessingResult<char[]> keyStorePwdResult = Parse_Tools.toCharArray("KEY_STORE_PWD", System.getenv("KEY_STORE_PWD"));
-        ProcessingResult<char[]> trustStorePwdResult = Parse_Tools.toCharArray("TRUST_STORE_PWD", System.getenv("TRUST_STORE_PWD"));
+        ProcessingResult<char[]> keyStorePwdResult = Parse_Tool.toCharArray("KEY_STORE_PWD", System.getenv("KEY_STORE_PWD"));
+        ProcessingResult<char[]> trustStorePwdResult = Parse_Tool.toCharArray("TRUST_STORE_PWD", System.getenv("TRUST_STORE_PWD"));
         
         if (keyStorePwdResult.getSuccess())
             Network_Secrets.setKEY_STORE_PWD(keyStorePwdResult.getData());
@@ -36,7 +36,7 @@ public class NetworkSecrets_EnvLoader {
             if (Network_Configurations.WERE_LOADED && Network_Configurations.SSL_ENABLED) {
                 tryToLoad();
                 validate();
-                Main_Tools.tryToBuildHttpClients();
+                Main_Tool.tryToBuildHttpClients();
             }
         }
         catch (Exception e) {
