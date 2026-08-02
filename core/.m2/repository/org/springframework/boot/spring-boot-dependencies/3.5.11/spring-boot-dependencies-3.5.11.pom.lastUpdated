@@ -1,4 +1,0 @@
-#NOTE: This is a Maven Resolver internal implementation file, its format can be changed without prior notice.
-#Wed Jul 01 12:48:54 CEST 2026
-@default-central-https\://repo.maven.apache.org/maven2/.lastUpdated=1782902934469
-https\://repo.maven.apache.org/maven2/.error=Could not transfer artifact org.springframework.boot\:spring-boot-dependencies\:pom\:3.5.11 from/to central (https\://repo.maven.apache.org/maven2)\: transfer failed for https\://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/3.5.11/spring-boot-dependencies-3.5.11.pom
