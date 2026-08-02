@@ -7,6 +7,8 @@ import java.util.Scanner;
 import core.interfaces.LxCommandInt;
 import core.main.ModuleManager;
 import core.setters.Command_Setter;
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class Terminal {
     
@@ -62,6 +64,14 @@ public class Terminal {
     }
 
     private void processing() {
+        try {
+            Thread.sleep(5000);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, 
+                "Exception while placing terminal thread on sleep for 5 sec.", e);        
+        }
+        
         System.out.print("Terminal enabled.");
 
         while(true) {

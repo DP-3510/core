@@ -29,6 +29,8 @@ public class CoreStarter {
                 dataLoadController.loadRemoteSecrets();
                                 
                 moduleBuilderControler.buildHttpClients();
+                
+                ModuleManager.initTerminal();
             }
         }
         catch (Exception e) {

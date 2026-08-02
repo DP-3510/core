@@ -118,5 +118,7 @@ public class ModuleManager {
     private volatile static Terminal TERMINAL;
         // Getters
         public static Terminal getTerminal() { return TERMINAL; }
-
+        public static void initTerminal() {
+            TERMINAL = new Terminal();
+        }
 }
