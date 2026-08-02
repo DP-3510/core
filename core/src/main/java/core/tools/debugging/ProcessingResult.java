@@ -2,9 +2,9 @@ package core.tools.debugging;
 // java
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-// spring
+// mvn
 // own
-import core.configs.Debugging_Configurations;
+import core.main.ModuleManager;
 
 public class ProcessingResult<T> {
     
@@ -126,8 +126,8 @@ public class ProcessingResult<T> {
     }
 
     private String logBuilder() {
-        String date = createdAt.minusHours(Debugging_Configurations.TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
-        String time = createdAt.minusHours(Debugging_Configurations.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
+        String date = createdAt.minusHours(ModuleManager.getDebuggingConfigurations().TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
+        String time = createdAt.minusHours(ModuleManager.getDebuggingConfigurations().TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
 
         return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
     }
@@ -138,22 +138,21 @@ public class ProcessingResult<T> {
         if (stackTrace != null)
             return;
 
-
         switch (logStatus) {
             case INFO:
-                if (Debugging_Configurations.INFO_OUT_PUT) 
+                if (ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT)
                     System.out.println(log);
                 break;
             case WARNING:
-                if (Debugging_Configurations.WARNING_OUT_PUT)
+                if (ModuleManager.getDebuggingConfigurations().WARNING_OUT_PUT)
                     System.out.println(log);
                 break;
             case ERROR:
-                if (Debugging_Configurations.ERROR_OUT_PUT)
+                if (ModuleManager.getDebuggingConfigurations().ERROR_OUT_PUT)
                     System.out.println(log);
                 break;
             case EXCEPTION:
-                if (Debugging_Configurations.EXCEPTION_OUT_PUT)
+                if (ModuleManager.getDebuggingConfigurations().EXCEPTION_OUT_PUT)
                     System.out.println(log);
                 break;
             default:
@@ -167,19 +166,19 @@ public class ProcessingResult<T> {
 
         switch (logStatus) {
             case INFO:
-                if (Debugging_Configurations.INFO_OUT_PUT) 
+                if (ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT)
                     System.out.println(log + ", " + stackTrace);
                 break;
             case WARNING:
-                if (Debugging_Configurations.WARNING_OUT_PUT)
+                if (ModuleManager.getDebuggingConfigurations().WARNING_OUT_PUT)
                     System.out.println(log + ", " + stackTrace);
                 break;
             case ERROR:
-                if (Debugging_Configurations.ERROR_OUT_PUT)
+                if (ModuleManager.getDebuggingConfigurations().ERROR_OUT_PUT)
                     System.out.println(log + ", " + stackTrace);
                 break;
             case EXCEPTION:
-                if (Debugging_Configurations.EXCEPTION_OUT_PUT)
+                if (ModuleManager.getDebuggingConfigurations().EXCEPTION_OUT_PUT)
                     System.out.println(log + ", " + stackTrace);
                 break;
             default:

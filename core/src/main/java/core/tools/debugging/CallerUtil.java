@@ -1,6 +1,6 @@
 package core.tools.debugging;
 // java
-// spring
+// mvn
 // own
 
 public class CallerUtil {

@@ -1,39 +1,57 @@
 package core.setters;
 // java
-// spring
+// mvn
 import org.springframework.boot.web.server.Ssl;
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Configuration;
 // own
-import core.configs.Network_Configurations;
-import core.secrets.Network_Secrets;
+import core.configs.NetworkConfigurations;
+import core.main.ModuleManager;
+import core.secrets.SecretManager;
 
 @Configuration
 public class SslSetter implements WebServerFactoryCustomizer<TomcatServletWebServerFactory>{
+    
     @Override
     public void customize(TomcatServletWebServerFactory factory) {
+        NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
+        SecretManager secretManager = ModuleManager.getSecreManager();
+
+        if (networkConfigurations == null)
+            return;
+
         Ssl ssl = new Ssl();
+        ssl.setEnabled(networkConfigurations.SSL_ENABLED);
 
-        ssl.setEnabled(Network_Configurations.SSL_ENABLED);
+        if (networkConfigurations.SSL_ENABLED) {
+            ssl.setKeyStore(networkConfigurations.KEY_STORE_PATH);
+            ssl.setTrustStore(networkConfigurations.TRUST_STORE_PATH);
 
-        if (Network_Configurations.SSL_ENABLED) {
-            ssl.setKeyStore(Network_Configurations.KEY_STORE_PATH);
-            ssl.setTrustStore(Network_Configurations.TRUST_STORE_PATH);
+            secretManager.use("KEY_STORE_PWD", new SecretManager.SecretAction() {
+                @Override
+                public void execute(char[] keyStorePwd) {
+                    ssl.setKeyStorePassword(new String(keyStorePwd));
+                }
+            });
 
-            ssl.setKeyStorePassword(new String(Network_Secrets.getKEY_STORE_PWD()));
-            ssl.setTrustStorePassword(new String(Network_Secrets.getTRUST_STORE_PWD()));
+            secretManager.use("TRUST_STORE_PWD", new SecretManager.SecretAction() {
+                @Override
+                public void execute(char[] trustStorePWD) {
+                    ssl.setTrustStorePassword(new String(trustStorePWD));
+                }
+            });
 
-            ssl.setKeyStoreType(Network_Configurations.KEY_STORE_TYPE);
-            ssl.setTrustStoreType(Network_Configurations.TRUST_STORE_TYPE);
+            ssl.setKeyStoreType(networkConfigurations.KEY_STORE_TYPE);
+            ssl.setTrustStoreType(networkConfigurations.TRUST_STORE_TYPE);
 
-            ssl.setKeyAlias(Network_Configurations.KEY_STORE_ALIAS);
-            ssl.setEnabledProtocols(new String[] { Network_Configurations.TLS_VERSION });
+            ssl.setKeyAlias(networkConfigurations.KEY_STORE_ALIAS);
+            ssl.setEnabledProtocols(new String[] { networkConfigurations.TLS_VERSION });
 
             factory.setSsl(ssl);
         }
         
-        factory.setPort(Network_Configurations.APP_PORT);
+        factory.setPort(networkConfigurations.APP_PORT);
     }    
 }
 

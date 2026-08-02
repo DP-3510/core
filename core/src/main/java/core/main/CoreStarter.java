@@ -1,0 +1,39 @@
+package core.main;
+// java
+// mvn
+// own
+import core.loaders.DataLoadController;
+import core.module_builders.ModuleBuilderController;
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
+
+public class CoreStarter {
+    
+    public void processing() {
+        ProcessingResult result;
+        try {
+            
+            ModuleBuilderController moduleBuilderControler = new ModuleBuilderController();
+            moduleBuilderControler.builBasicConfigModules();
+            moduleBuilderControler.buildBasicTools();
+
+            result = ProcessingResult.success(LogStatus.INFO, "Successfull core start.");
+                if (!ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT) System.out.println(result.getLog());
+
+            if (ModuleManager.getMainConfigurations().CORE_AUTO_START) {
+                
+                moduleBuilderControler.buildAdditionalConfigModules();
+
+                DataLoadController dataLoadController = new DataLoadController();
+                dataLoadController.loadEnvSecrets();
+                dataLoadController.loadRemoteSecrets();
+                                
+                moduleBuilderControler.buildHttpClients();
+            }
+        }
+        catch (Exception e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting core", e);
+        }
+    }
+}
+
