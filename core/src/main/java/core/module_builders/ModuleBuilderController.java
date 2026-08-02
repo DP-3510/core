@@ -13,19 +13,19 @@ import core.main.ModuleManager;
 public class ModuleBuilderController {
     
     public void builBasicConfigModules() {
-        // main
-        MainConfigurationsBuilder mainConfigurationsBuilder = new MainConfigurationsBuilder();
-        ProcessingResult<MainConfigurations> mainConfigurationsBuildResult = mainConfigurationsBuilder.processing();
-
-        if (mainConfigurationsBuildResult.getSuccess())
-            ModuleManager.setMainConfigurations(mainConfigurationsBuildResult.getData());
-
         // debugging
         DebuggingConfigurationsBuilder debuggingConfigurationsBuilder = new DebuggingConfigurationsBuilder();
         ProcessingResult<DebuggingConfigurations> debuggingConfigurationsBuildResult = debuggingConfigurationsBuilder.processing();
 
         if (debuggingConfigurationsBuildResult.getSuccess())
             ModuleManager.setDebuggingConfigurations(debuggingConfigurationsBuildResult.getData());
+
+        // main
+        MainConfigurationsBuilder mainConfigurationsBuilder = new MainConfigurationsBuilder();
+        ProcessingResult<MainConfigurations> mainConfigurationsBuildResult = mainConfigurationsBuilder.processing();
+
+        if (mainConfigurationsBuildResult.getSuccess())
+            ModuleManager.setMainConfigurations(mainConfigurationsBuildResult.getData());
     }
 
     public void buildAdditionalConfigModules() {

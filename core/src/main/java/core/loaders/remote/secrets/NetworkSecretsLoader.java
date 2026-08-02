@@ -95,6 +95,9 @@ public class NetworkSecretsLoader {
 
                     if (readResponse(fetchSecretResult.getData()).getSuccess()) 
                         putSecrets();                    
+                    
+                    secretManager.remove("NTW_VAULT_SECRET_PATH");
+                    secretManager.remove("NTW_VAULT_SECRET_TOKEN");                    
                 }
             }
         }
