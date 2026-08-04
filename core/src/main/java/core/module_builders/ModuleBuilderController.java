@@ -29,19 +29,19 @@ public class ModuleBuilderController {
     }
 
     public void buildAdditionalConfigModules() {
-        // network
-        NetworkConfigurationsBuilder networkConfigurationsBuilder = new NetworkConfigurationsBuilder();
-        ProcessingResult<NetworkConfigurations> networkConfigurationsBuildResult = networkConfigurationsBuilder.processing();
-
-        if (networkConfigurationsBuildResult.getSuccess())
-            ModuleManager.setNetworkConfigurations(networkConfigurationsBuildResult.getData());
-
         // vault
         VaultConfigurationsBuilder vaultConfigurationsBuilder = new VaultConfigurationsBuilder();
         ProcessingResult<VaultConfigurations> vaultConfigurationsBuildResult = vaultConfigurationsBuilder.processing();
 
         if (vaultConfigurationsBuildResult.getSuccess())
             ModuleManager.setVaultConfigurations(vaultConfigurationsBuildResult.getData());
+
+        // network
+        NetworkConfigurationsBuilder networkConfigurationsBuilder = new NetworkConfigurationsBuilder();
+        ProcessingResult<NetworkConfigurations> networkConfigurationsBuildResult = networkConfigurationsBuilder.processing();
+
+        if (networkConfigurationsBuildResult.getSuccess())
+            ModuleManager.setNetworkConfigurations(networkConfigurationsBuildResult.getData());
 
         // clients
         ClientsConfigurationsBuilder clientsConfigurationsBuilder = new ClientsConfigurationsBuilder();
