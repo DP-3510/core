@@ -32,7 +32,7 @@ public class ModuleBuilderController {
         // vault
         VaultConfigurationsBuilder vaultConfigurationsBuilder = new VaultConfigurationsBuilder();
         ProcessingResult<VaultConfigurations> vaultConfigurationsBuildResult = vaultConfigurationsBuilder.processing();
-
+        
         if (vaultConfigurationsBuildResult.getSuccess())
             ModuleManager.setVaultConfigurations(vaultConfigurationsBuildResult.getData());
 

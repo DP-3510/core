@@ -29,7 +29,7 @@ public class VaultConfigurationsBuilder {
             if (VAULT_CONFIGURATIONS == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Failed build VAULT_CONFIGURATIONS module.");
 
-            return ProcessingResult.error(LogStatus.INFO, "VAULT_CONFIGURATIONS module was build successfully.", VAULT_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was build successfully.", VAULT_CONFIGURATIONS);
 
         }
         catch (Exception e) {
