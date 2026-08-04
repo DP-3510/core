@@ -1,4 +1,5 @@
 package core.module_builders;
+import java.net.http.HttpClient;
 // java
 import java.util.Scanner;
 // mvn
@@ -58,12 +59,21 @@ public class ModuleBuilderController {
 
     public void buildHttpClients() {
         CustomHttpClientBuilder customHttpClientBuilder = new CustomHttpClientBuilder();
-        customHttpClientBuilder.tryToBuild();
+        ProcessingResult<HttpClient> customHttpClientBuildResult = customHttpClientBuilder.tryToBuild();
+
+        if (customHttpClientBuildResult.getSuccess())
+            ModuleManager.setCustomHttpClient(customHttpClientBuildResult.getData());
 
         DefaultHttpClientBuilder defaultHttpClientBuilder = new DefaultHttpClientBuilder();
-        defaultHttpClientBuilder.tryToBuild();
+        ProcessingResult<HttpClient> defaultHttpClientBuildResult = defaultHttpClientBuilder.tryToBuild();
+
+        if (defaultHttpClientBuildResult.getSuccess())
+            ModuleManager.setDefaultHttpClient(defaultHttpClientBuildResult.getData());
 
         TrustEveryOneHttpClientBuilder trustEveryOneHttpClientBuilder = new TrustEveryOneHttpClientBuilder();
-        trustEveryOneHttpClientBuilder.tryToBuild();
+        ProcessingResult<HttpClient> trustEveryOneHttpClientBuildResult = trustEveryOneHttpClientBuilder.tryToBuild();
+
+        if (trustEveryOneHttpClientBuildResult.getSuccess())
+            ModuleManager.setTrustEveryOneHttpClient(trustEveryOneHttpClientBuildResult.getData());
     }
 }
