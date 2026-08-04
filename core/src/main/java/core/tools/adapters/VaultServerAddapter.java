@@ -30,11 +30,11 @@ public class VaultServerAddapter {
 
         if (httpClient == null)
             return ProcessingResult.error(LogStatus.ERROR,
-                    "Can`t fetch vaul secrets, httpClient is null");
+                    "Can`t fetch vault secrets, httpClient is null.");
 
         if (objectMapper == null)
             return ProcessingResult.error(LogStatus.ERROR,
-                    "Can`t fetch vault secret, objectMapper is null");
+                    "Can`t fetch vault secret, objectMapper is null.");
 
         if (vaultConfigurations == null)
             return ProcessingResult.error(LogStatus.ERROR,

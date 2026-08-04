@@ -9,7 +9,7 @@ import core.configs.ClientsConfigurations;
 
 public class ClientsConfigurationsBuilder {
     
-    private ClientsConfigurations tryToLoad() {
+    private ClientsConfigurations tryoToBuild() {
         
         ProcessingResult<Long> customHttpClientConnectionTimeOutMsResult = 
         Parse.toLong("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", System.getenv("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"));
@@ -34,7 +34,7 @@ public class ClientsConfigurationsBuilder {
    
         if (customHttpClientConnectionTimeOutMsResult.getSuccess() && customHttpClientTlsVersionOutResult.getSuccess() &&
             buildCustomHttpClientResult.getSuccess() && defaultHttpClientConnectionTimeOutMsResult.getSuccess() && 
-            defaultHttpClientTlsVersionOutResult.getSuccess() && buildDefaultHttpClientResult.getData() && 
+            defaultHttpClientTlsVersionOutResult.getSuccess() && buildDefaultHttpClientResult.getSuccess() && 
             trustEveryOneHttpClientConnectionTimeOutMsResult.getSuccess() && trustEveryOneHttpClientTlsVersionOutResult.getSuccess() &&
             buildEveryOneHttpClientResult.getSuccess()
         ) {
@@ -49,7 +49,7 @@ public class ClientsConfigurationsBuilder {
 
     public ProcessingResult<ClientsConfigurations> processing() {
         try {
-            ClientsConfigurations CLIENTS_CONFIGURATIONS = tryToLoad();
+            ClientsConfigurations CLIENTS_CONFIGURATIONS = tryoToBuild();
             
             if (CLIENTS_CONFIGURATIONS == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Faild build CLIENTS_CONFIGURATIONS module.");
