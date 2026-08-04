@@ -134,7 +134,7 @@ public class Parse {
                 return result;
             }
             if (!varValue.equalsIgnoreCase("true") && !varValue.equalsIgnoreCase("false")) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is not a valid boolean.");
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is not a valid boolean, value is [" + varValue + "].");
                 return result;
             }
             
