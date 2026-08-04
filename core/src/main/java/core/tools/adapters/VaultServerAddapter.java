@@ -57,21 +57,14 @@ public class VaultServerAddapter {
                 .header("X-Vault-Token", new String(secretManager.get(tokenKey)))
                 .GET()
             .build();
-
-            System.out.println("");
-            System.out.println("currentUri: [" + currentUri + "]");
-            System.out.println("fullPathKey: [" + secretManager.get(fullPathKey) + "]");
-            System.out.println("tokenKey: [" + secretManager.get(tokenKey) + "]");
-            System.out.println("");
-
+            
             HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
 
             if (response.statusCode() != 200) {
                 return ProcessingResult.error(LogStatus.ERROR, "Failed send request to vault, status code [" + response.statusCode() + "].");
             }
 
-            JsonNode dataNode = objectMapper.readTree(response.body()).at("/data/data");
-            
+            JsonNode dataNode = objectMapper.readTree(response.body()).at("/data/data");            
             return ProcessingResult.success(LogStatus.INFO, "Secrets were fetched successfully.", dataNode);
 
         } catch (Exception e) {

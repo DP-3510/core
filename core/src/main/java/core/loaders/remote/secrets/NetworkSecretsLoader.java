@@ -16,7 +16,6 @@ import core.secrets.SecretManager;
 
 public class NetworkSecretsLoader {
     
-    private HttpResponse<String> response;
     private JsonNode dataNode;
 
     private HttpClient setClient() {
@@ -38,10 +37,6 @@ public class NetworkSecretsLoader {
 
     private ProcessingResult readResponse(JsonNode dataNode) {
         try {
-            if (response.statusCode() != 200) {                
-                return ProcessingResult.error(LogStatus.ERROR,"Failed retrive data from Vault.");
-            }
-
             if (dataNode.isMissingNode()) {                
                 return ProcessingResult.error(LogStatus.ERROR,"Vault response doesn't contain the [/data/data] node.");
             }
@@ -94,7 +89,7 @@ public class NetworkSecretsLoader {
                         return;
 
                     if (readResponse(fetchSecretResult.getData()).getSuccess()) 
-                        putSecrets();                    
+                        putSecrets();
                     
                     secretManager.remove("NTW_VAULT_SECRET_PATH");
                     secretManager.remove("NTW_VAULT_SECRET_TOKEN");                    
