@@ -50,7 +50,7 @@ public class VaultServerAddapter {
         
         try {            
             String currentUri =
-            vaultConfigurations.VAULT_ADDR + new String(secretManager.get(fullPathKey));
+            vaultConfigurations.VAULT_ADDR + "/v1/" + new String(secretManager.get(fullPathKey));
 
             HttpRequest request = HttpRequest.newBuilder()
                 .uri(new URI(currentUri))
