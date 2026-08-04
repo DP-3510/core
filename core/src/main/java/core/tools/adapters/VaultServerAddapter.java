@@ -60,8 +60,8 @@ public class VaultServerAddapter {
 
             System.out.println("");
             System.out.println("currentUri: [" + currentUri + "]");
-            System.out.println("fullPathKey: [" + fullPathKey + "]");
-            System.out.println("tokenKey: [" + tokenKey + "]");
+            System.out.println("fullPathKey: [" + secretManager.get(fullPathKey) + "]");
+            System.out.println("tokenKey: [" + secretManager.get(tokenKey) + "]");
             System.out.println("");
 
             HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
