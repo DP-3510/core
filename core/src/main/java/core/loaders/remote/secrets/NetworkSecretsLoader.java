@@ -1,8 +1,7 @@
 package core.loaders.remote.secrets;
 // java
 import java.net.http.HttpClient;
-import java.net.http.HttpResponse;
-// spring
+// mvn
 import com.fasterxml.jackson.databind.JsonNode;
 // own
 import core.tools.debugging.ProcessingResult;
