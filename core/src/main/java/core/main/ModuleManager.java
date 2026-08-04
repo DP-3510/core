@@ -25,11 +25,9 @@ public class ModuleManager {
     
     // Getters
     public static MainConfigurations getMainConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "MAIN_CONFIGURATIONS module was get.");
         return MAIN_CONFIGURATIONS;
     }
     public static DebuggingConfigurations getDebuggingConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "DEBUGGING_CONFIGURATIONS module was get.");
         return DEBUGGING_CONFIGURATIONS;
     }
 
