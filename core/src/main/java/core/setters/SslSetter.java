@@ -18,6 +18,8 @@ public class SslSetter implements WebServerFactoryCustomizer<TomcatServletWebSer
         NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
         SecretManager secretManager = ModuleManager.getSecreManager();
 
+        System.out.println("Sets ssl.");
+
         if (networkConfigurations == null)
             return;
 
@@ -25,6 +27,8 @@ public class SslSetter implements WebServerFactoryCustomizer<TomcatServletWebSer
         ssl.setEnabled(networkConfigurations.SSL_ENABLED);
 
         if (networkConfigurations.SSL_ENABLED) {
+            System.out.println("Ssl is enabled.");
+
             ssl.setKeyStore(networkConfigurations.KEY_STORE_PATH);
             ssl.setTrustStore(networkConfigurations.TRUST_STORE_PATH);
 
@@ -51,6 +55,8 @@ public class SslSetter implements WebServerFactoryCustomizer<TomcatServletWebSer
             factory.setSsl(ssl);
         }
         
+        System.out.println("Ssl setting is finished.");
+
         factory.setPort(networkConfigurations.APP_PORT);
     }    
 }

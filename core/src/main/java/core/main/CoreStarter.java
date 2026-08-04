@@ -31,8 +31,6 @@ public class CoreStarter {
                                 
                 moduleBuilderControler.buildHttpClients();
                 
-                ModuleManager.initTerminal();
-                
                 ProcessingResult.success(LogStatus.WARNING, "CORE LAYER LOGS ENDS HERE.");
 
             }
