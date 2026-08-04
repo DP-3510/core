@@ -33,7 +33,7 @@ public class CoreStarter {
                 
                 ModuleManager.initTerminal();
                 
-                ProcessingResult.success(LogStatus.WARNING, "CORE LAYER LOGS END HERE.");
+                ProcessingResult.success(LogStatus.WARNING, "CORE LAYER LOGS ENDS HERE.");
 
             }
         }

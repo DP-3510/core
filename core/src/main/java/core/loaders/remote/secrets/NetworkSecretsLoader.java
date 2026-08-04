@@ -61,8 +61,8 @@ public class NetworkSecretsLoader {
     private void putSecrets() {
         SecretManager secretManager = ModuleManager.getSecreManager();
 
-        secretManager.put("KEY_STORE_PWD", requireText(dataNode, "KEY_STORE_PWD").toCharArray());
-        secretManager.put("TRUST_STORE_PWD", requireText(dataNode, "TRUST_STORE_PWD").toCharArray());
+        secretManager.put("KEY_STORE_PWD", requireText(this.dataNode, "KEY_STORE_PWD").toCharArray());
+        secretManager.put("TRUST_STORE_PWD", requireText(this.dataNode, "TRUST_STORE_PWD").toCharArray());
     }
 
     public void processing() {
