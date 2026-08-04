@@ -58,6 +58,12 @@ public class VaultServerAddapter {
                 .GET()
             .build();
 
+            System.out.println("");
+            System.out.println("currentUri: [" + currentUri + "]");
+            System.out.println("fullPathKey: [" + fullPathKey + "]");
+            System.out.println("tokenKey: [" + tokenKey + "]");
+            System.out.println("");
+
             HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
 
             if (response.statusCode() != 200) {
