@@ -77,7 +77,7 @@ public class NetworkSecretsLoader {
 
             if (networkConfigurations != null && networkConfigurations.SSL_ENABLED) {
 
-                if (vaultConfigurations != null || !vaultConfigurations.VAULT_USE) {
+                if (vaultConfigurations != null && !vaultConfigurations.VAULT_USE) {
                     ProcessingResult.error(LogStatus.ERROR, "Vault usage is signed as false.");
                     return;
                 }
