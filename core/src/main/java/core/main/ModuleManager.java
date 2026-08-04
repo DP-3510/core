@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import core.configs.*;
 import core.secrets.SecretManager;
 import core.terminal.Terminal;
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class ModuleManager {
     
@@ -22,27 +24,59 @@ public class ModuleManager {
     private volatile static ClientsConfigurations CLIENTS_CONFIGURATIONS;
     
     // Getters
-    public static MainConfigurations getMainConfigurations() { return MAIN_CONFIGURATIONS; }
-    public static DebuggingConfigurations getDebuggingConfigurations() { return DEBUGGING_CONFIGURATIONS; }
+    public static MainConfigurations getMainConfigurations() { 
+        ProcessingResult.success(LogStatus.INFO, "MAIN_CONFIGURATIONS module was get.");
+        return MAIN_CONFIGURATIONS;
+    }
+    public static DebuggingConfigurations getDebuggingConfigurations() { 
+        ProcessingResult.success(LogStatus.INFO, "DEBUGGING_CONFIGURATIONS module was get.");
+        return DEBUGGING_CONFIGURATIONS;
+    }
 
-    public static NetworkConfigurations getNetworkConfigurations() { return NETWORK_CONFIGURATIONS; } 
-    public static VaultConfigurations getVaultConfigurations() { return VAULT_CONFIGURATIONS; } 
+    public static NetworkConfigurations getNetworkConfigurations() { 
+        ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was get.");
+        return NETWORK_CONFIGURATIONS; 
+    }
+    public static VaultConfigurations getVaultConfigurations() { 
+        ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was get.");
+        return VAULT_CONFIGURATIONS;
+    }
 
-    public static ClientsConfigurations getClientsConfigurations() { return CLIENTS_CONFIGURATIONS; }
+    public static ClientsConfigurations getClientsConfigurations() { 
+        ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was get.");
+        return CLIENTS_CONFIGURATIONS;
+    }
     
         // Setters
-    public static void setMainConfigurations(MainConfigurations mainConfigurations) { MAIN_CONFIGURATIONS = mainConfigurations; }
-    public static void setDebuggingConfigurations(DebuggingConfigurations debuggingConfigurations) { DEBUGGING_CONFIGURATIONS = debuggingConfigurations; }
+    public static void setMainConfigurations(MainConfigurations mainConfigurations) { 
+        MAIN_CONFIGURATIONS = mainConfigurations; 
+        ProcessingResult.success(LogStatus.INFO, "MAIN_CONFIGURATIONS module was set.");
+    }
+    public static void setDebuggingConfigurations(DebuggingConfigurations debuggingConfigurations) { 
+        DEBUGGING_CONFIGURATIONS = debuggingConfigurations; 
+        ProcessingResult.success(LogStatus.INFO, "DEBUGGING_CONFIGURATIONS module was set.");
+    }
 
-    public static void setNetworkConfigurations(NetworkConfigurations networkConfigurations) { NETWORK_CONFIGURATIONS = networkConfigurations; }
-    public static void setVaultConfigurations(VaultConfigurations vaultConfigurations) { VAULT_CONFIGURATIONS = vaultConfigurations; }
+    public static void setNetworkConfigurations(NetworkConfigurations networkConfigurations) { 
+        NETWORK_CONFIGURATIONS = networkConfigurations; 
+        ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was set.");
+    }
+    public static void setVaultConfigurations(VaultConfigurations vaultConfigurations) { 
+        VAULT_CONFIGURATIONS = vaultConfigurations; 
+        ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was set.");
+    }
 
-    public static void setClientsConfigurations(ClientsConfigurations clientsConfigurations) { CLIENTS_CONFIGURATIONS = clientsConfigurations; }
+    public static void setClientsConfigurations(ClientsConfigurations clientsConfigurations) { 
+        CLIENTS_CONFIGURATIONS = clientsConfigurations; 
+        ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was set.");
+    }
     
     private volatile static LinkedHashMap<String, Object> ADDITIONAL_CONFIGURATIONS = new LinkedHashMap<>();
 
     // Additional configurations
      public static boolean existAdditionalConfigurations(String key) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [exist] function.");
+
         if (key == null)
             return false;
         
@@ -50,42 +84,54 @@ public class ModuleManager {
     }
 
     public static Object getAdditionalConfigurations(String key) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [get] function.");
+        
         if (key == null) 
             return null;
         
         if (!ADDITIONAL_CONFIGURATIONS.containsKey(key))
             return null;
 
+        ProcessingResult.success(LogStatus.INFO, "[get] function arguments: [" + key + "].");
         return ADDITIONAL_CONFIGURATIONS.get(key);
     }
     
     public static void addAdditionalConfigurations(String key, Object configurationsObject) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [add] function.");
+        
         if (key == null || configurationsObject == null)
             return;
 
         if (ADDITIONAL_CONFIGURATIONS.containsKey(key))
             return;
 
+        ProcessingResult.success(LogStatus.INFO, "[add] function arguments: [" + key + "], [" + configurationsObject.toString() + "]");
         ADDITIONAL_CONFIGURATIONS.put(key, configurationsObject);
     }
 
     public static void replaceAdditionalConfigurations(String key, Object configurationsObject) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [replace] function.");
+
         if (key == null || configurationsObject == null)
             return;
 
         if (!ADDITIONAL_CONFIGURATIONS.containsKey(key))
             return;
-
+        
+        ProcessingResult.success(LogStatus.INFO, "[replace] function arguments: [" + key + "], [" + configurationsObject.toString() + "]");
         ADDITIONAL_CONFIGURATIONS.replace(key, configurationsObject);
     }
 
     public static void removeAdditionalConfigurations(String key) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [remove] function.");
+
         if (key == null)
             return;
 
         if (!ADDITIONAL_CONFIGURATIONS.containsKey(key))
             return;
         
+        ProcessingResult.success(LogStatus.INFO, "[remove] function arguments: [" + key + "].");
         ADDITIONAL_CONFIGURATIONS.remove(key);
     }
 
@@ -103,22 +149,59 @@ public class ModuleManager {
     private volatile static HttpClient TRUST_EVERY_ONE_HTTP_CLIENT;
     
         // Getters
-    public static ObjectMapper getObjectMapper() { return OBJECT_MAPPER; }
-    public static Scanner getScanner() { return SCANNER; }
+    public static ObjectMapper getObjectMapper() { 
+        ProcessingResult.success(LogStatus.INFO, "OBJECT_MAPPER was get.");
 
-    public static HttpClient getCustomHttpClient() { return CUSTOM_HTTP_CLIENT; }
-    public static HttpClient getDefaultHttpClient() { return DEFAULT_HTTP_CLIENT; }
-    public static HttpClient getTrustEveryOneHttpClient() { return TRUST_EVERY_ONE_HTTP_CLIENT; }
+        return OBJECT_MAPPER;
+    }
+    public static Scanner getScanner() { 
+        ProcessingResult.success(LogStatus.INFO, "SCANNER was get.");
+
+        return SCANNER;
+    }
+
+    public static HttpClient getCustomHttpClient() { 
+        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was get.");
+
+        return CUSTOM_HTTP_CLIENT;
+
+    }
+    public static HttpClient getDefaultHttpClient() { 
+        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT was get.");
+
+        return DEFAULT_HTTP_CLIENT;
+
+    }
+    public static HttpClient getTrustEveryOneHttpClient() { 
+        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT was get.");
+
+        return TRUST_EVERY_ONE_HTTP_CLIENT;
+    }
     
         // Setters
-    public static void setObjectMapper(ObjectMapper objectMapper) { OBJECT_MAPPER = objectMapper;}
-    public static void setScanner(Scanner scanner) { SCANNER = scanner; }
+    public static void setObjectMapper(ObjectMapper objectMapper) {
+        OBJECT_MAPPER = objectMapper;
+
+        ProcessingResult.success(LogStatus.INFO, "OBJECT_MAPPER was set.");
+    }
+    public static void setScanner(Scanner scanner) {
+        SCANNER = scanner; 
+
+        ProcessingResult.success(LogStatus.INFO, "SCANNER was set.");
+    }
 
     // Terminal
     private volatile static Terminal TERMINAL;
         // Getters
-        public static Terminal getTerminal() { return TERMINAL; }
+        public static Terminal getTerminal() { 
+            ProcessingResult.success(LogStatus.INFO, "TERMINAL module was get.");
+
+            return TERMINAL;
+        }
+        
         public static void initTerminal() {
+            ProcessingResult.success(LogStatus.INFO, "TERMINAL module was init.");
+
             TERMINAL = new Terminal();
         }
 }
