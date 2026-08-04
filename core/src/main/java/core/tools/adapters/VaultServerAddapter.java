@@ -47,51 +47,29 @@ public class VaultServerAddapter {
         if (secretManager == null)
             return ProcessingResult.error(LogStatus.ERROR,
                     "Can`t fetch vault secret, vaultSecretManager is null.");
+        
+        try {            
+            String currentUri =
+            vaultConfigurations.VAULT_ADDR + new String(secretManager.get(fullPathKey));
 
-        final JsonNode[] result = new JsonNode[1];
-        final boolean[] ok = new boolean[1];
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(new URI(currentUri))
+                .header("X-Vault-Token", new String(secretManager.get(tokenKey)))
+                .GET()
+            .build();
 
-        secretManager.use(fullPathKey, new SecretManager.SecretAction() {
-            @Override
-            public void execute(char[] token) {
+            HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
 
-                secretManager.use(tokenKey, new SecretManager.SecretAction() {
-                    @Override
-                    public void execute(char[] path) {
-
-                        try {
-                            String currentUri =
-                                vaultConfigurations.VAULT_ADDR + new String(path);
-
-                            HttpRequest request = HttpRequest.newBuilder()
-                                .uri(new URI(currentUri))
-                                .header("X-Vault-Token", new String(token))
-                                .GET()
-                            .build();
-
-                            HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
-
-                            if (response.statusCode() != 200) {
-                                ok[0] = false;
-                                return;
-                            }
-
-                            JsonNode dataNode = objectMapper.readTree(response.body()).at("/data/data");
-
-                            result[0] = dataNode;
-                            ok[0] = true;
-
-                        } catch (Exception e) {
-                            ok[0] = false;
-                        }
-                    }
-                });
+            if (response.statusCode() != 200) {
+                return ProcessingResult.error(LogStatus.ERROR, "Failed send request to vault, status code [" + response.statusCode() + "].");
             }
-        });
 
-        if (!ok[0] || result[0] == null)
-            return ProcessingResult.error(LogStatus.ERROR,"Failed send request to vault status code [unknown].");
+            JsonNode dataNode = objectMapper.readTree(response.body()).at("/data/data");
+            
+            return ProcessingResult.success(LogStatus.INFO, "Secrets were fetched successfully.", dataNode);
 
-        return ProcessingResult.success(LogStatus.INFO, "Secrets were fetched successfully.", result[0]);
+        } catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sending request to vault ", e);
+        }        
     }
 }
