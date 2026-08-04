@@ -159,19 +159,19 @@ public class ModuleManager {
     }
 
     public static HttpClient getCustomHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was get.");
+        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT module was get.");
 
         return CUSTOM_HTTP_CLIENT;
 
     }
     public static HttpClient getDefaultHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT was get.");
+        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT module was get.");
 
         return DEFAULT_HTTP_CLIENT;
 
     }
     public static HttpClient getTrustEveryOneHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT was get.");
+        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT module was get.");
 
         return TRUST_EVERY_ONE_HTTP_CLIENT;
     }
@@ -186,6 +186,24 @@ public class ModuleManager {
         SCANNER = scanner; 
 
         ProcessingResult.success(LogStatus.INFO, "SCANNER was set.");
+    }
+
+    public static void setCustomHttpClient(HttpClient customHttpClient) { 
+        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT module was set.");
+
+        CUSTOM_HTTP_CLIENT = customHttpClient;
+
+    }
+    public static void setDefaultHttpClient(HttpClient defaultHttpClient) { 
+        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT module was set.");
+
+        DEFAULT_HTTP_CLIENT = defaultHttpClient;
+
+    }
+    public static void setTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) { 
+        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT module was set.");
+
+        TRUST_EVERY_ONE_HTTP_CLIENT = trustEveryOneHttpClient;
     }
 
     // Terminal

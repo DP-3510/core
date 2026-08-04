@@ -23,6 +23,7 @@ public class CoreStarter {
             if (ModuleManager.getMainConfigurations().CORE_AUTO_START) {
                 
                 moduleBuilderControler.buildAdditionalConfigModules();
+                moduleBuilderControler.buildHttpClients();
 
                 DataLoadController dataLoadController = new DataLoadController();
                 dataLoadController.loadEnvSecrets();
