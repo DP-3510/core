@@ -1,4 +1,4 @@
-package core.module_builders.clients;
+package core.builders.clients;
 // java
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -15,11 +15,11 @@ public class DefaultHttpClientBuilder {
         ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
         
         if (clientsConfigurations == null) {
-            return ProcessingResult.error(LogStatus.INFO, "Not all modules were build yet to build DEFAULT_HTTP_CLIENT");
+            return ProcessingResult.error(LogStatus.WARNING, "Not all modules were build yet to build DEFAULT_HTTP_CLIENT");
         }        
 
-        if (clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT) {
-            return ProcessingResult.error(LogStatus.INFO, "DEFAULT_HTTP_CLIENT is not signed to be build.");
+        if (!clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT) {
+            return ProcessingResult.error(LogStatus.WARNING, "DEFAULT_HTTP_CLIENT is not signed to be build.");
         }
 
         try {

@@ -1,9 +1,9 @@
 package core.terminal.available_commands.configurations_secrets_managment;
+import core.builders.ModuleBuilderController;
 // java
 // mvn
 // own
 import core.interfaces.LxCommandInt;
-import core.module_builders.ModuleBuilderController;
 
 public class LoadConfigurationsCommand implements LxCommandInt {
     @Override

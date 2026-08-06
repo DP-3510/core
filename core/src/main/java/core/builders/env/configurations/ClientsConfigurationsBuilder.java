@@ -1,4 +1,4 @@
-package core.module_builders.env.configurations;
+package core.builders.env.configurations;
 // java
 // spring
 // own

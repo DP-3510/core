@@ -1,4 +1,4 @@
-package core.module_builders;
+package core.builders;
 import java.net.http.HttpClient;
 // java
 import java.util.Scanner;
@@ -6,9 +6,9 @@ import java.util.Scanner;
 import com.fasterxml.jackson.databind.ObjectMapper;
 // own
 import core.tools.debugging.ProcessingResult;
+import core.builders.clients.*;
+import core.builders.env.configurations.*;
 import core.configs.*;
-import core.module_builders.clients.*;
-import core.module_builders.env.configurations.*;
 import core.main.ModuleManager;
 
 public class ModuleBuilderController {

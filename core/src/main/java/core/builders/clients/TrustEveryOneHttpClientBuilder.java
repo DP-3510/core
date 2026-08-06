@@ -1,4 +1,4 @@
-package core.module_builders.clients;
+package core.builders.clients;
 // java
 import java.net.http.HttpClient;
 import javax.net.ssl.*;
@@ -17,7 +17,11 @@ public class TrustEveryOneHttpClientBuilder {
         ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
         
         if (clientsConfigurations == null) {
-            return ProcessingResult.error(LogStatus.INFO, "Can`t build TRUST_EVERY_ONE_HTTP_CLIENT, cause client configurations weren`t load yet.");            
+            return ProcessingResult.error(LogStatus.WARNING, "Can`t build TRUST_EVERY_ONE_HTTP_CLIENT, cause client configurations weren`t load yet.");            
+        }
+
+        if (!clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT) {
+            return ProcessingResult.error(LogStatus.WARNING, "TRUST_EVERY_ONE_HTTP_CLIENT is not signed to be build.");
         }
 
         try {

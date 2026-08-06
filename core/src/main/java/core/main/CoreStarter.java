@@ -1,9 +1,9 @@
 package core.main;
+import core.builders.ModuleBuilderController;
 // java
 // mvn
 // own
 import core.loaders.DataLoadController;
-import core.module_builders.ModuleBuilderController;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 

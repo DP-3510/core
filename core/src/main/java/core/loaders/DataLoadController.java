@@ -1,10 +1,10 @@
 package core.loaders;
+import core.builders.ModuleBuilderController;
 // java
 // mvn
 // own
 import core.loaders.env.secrets.VaultSecretsLoader;
 import core.loaders.remote.secrets.*;
-import core.module_builders.ModuleBuilderController;
 
 public class DataLoadController {
     
