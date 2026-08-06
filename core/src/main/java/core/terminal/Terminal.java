@@ -73,6 +73,7 @@ public class Terminal {
         }
         
         System.out.print("Terminal enabled.");
+        System.out.println("");
 
         while(true) {
             String input = ModuleManager.getScanner().nextLine();

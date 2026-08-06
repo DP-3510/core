@@ -22,7 +22,7 @@ public class NetworkSecretsEnvLoader {
         }
 
         if (!networkConfigurations.SSL_ENABLED) {
-            ProcessingResult.error(LogStatus.WARNING, "Canot load network secrets cause, ssl signed as disabled.");
+            ProcessingResult.error(LogStatus.WARNING, "Cannot load network secrets cause, ssl signed as disabled.");
             return;
         }            
         
