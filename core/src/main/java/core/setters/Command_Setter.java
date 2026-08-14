@@ -40,8 +40,9 @@ public class Command_Setter {
         terminal.placeCommand("$ src-stats", new AllSecretsStatusCommand());
         // configurations & secrets managment
         terminal.placeCommand("$ rebuild-tools", new RebuildToolsCommand());
-        terminal.placeCommand("$ load-conf", new LoadConfigurationsCommand());
+        terminal.placeCommand("$ rebuild-conf", new BuildConfigurationsModulesCommand());
         terminal.placeCommand("$ load-secrets", new LoadSecretsAnyWayCommand());        
+        terminal.placeCommand("$ remove-secrets", new RemoveSecretsCommand());
         // test only
     }
 }

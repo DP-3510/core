@@ -5,7 +5,7 @@ import core.builders.ModuleBuilderController;
 // own
 import core.interfaces.LxCommandInt;
 
-public class LoadConfigurationsCommand implements LxCommandInt {
+public class BuildConfigurationsModulesCommand implements LxCommandInt {
     @Override
     public void processing() {
         ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
