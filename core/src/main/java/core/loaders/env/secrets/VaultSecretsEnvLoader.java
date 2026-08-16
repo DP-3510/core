@@ -8,7 +8,7 @@ import core.tools.Parse;
 import core.secrets.SecretManager;
 import core.main.ModuleManager;
 
-public class VaultSecretsLoader {
+public class VaultSecretsEnvLoader {
     
     private void tryToLoad() {
         

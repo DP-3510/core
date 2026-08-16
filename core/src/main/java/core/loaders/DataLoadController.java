@@ -1,5 +1,4 @@
 package core.loaders;
-import core.builders.ModuleBuilderController;
 // java
 // mvn
 // own
@@ -10,17 +9,13 @@ public class DataLoadController {
     
     public void loadEnvSecrets() {
         // network        
-        new NetworkSecretsEnvLoader().processing();
-
-        new ModuleBuilderController().buildHttpClients();
+        new NetworkSecretsEnvLoader().processing();        
     }
     
     public void loadRemoteSecrets() {
         // vault
-        new VaultSecretsLoader().processing();
+        new VaultSecretsEnvLoader().processing();
         // network
-        new NetworkSecretsLoader().processing();
-        
-        new ModuleBuilderController().buildHttpClients();
+        new NetworkSecretsLoader().processing(); 
     }
 }

@@ -41,8 +41,7 @@ public class Command_Setter {
         // configurations & secrets managment
         terminal.placeCommand("$ rebuild-tools", new RebuildToolsCommand());
         terminal.placeCommand("$ rebuild-conf", new BuildConfigurationsModulesCommand());
-        terminal.placeCommand("$ load-secrets", new LoadSecretsAnyWayCommand());        
+        terminal.placeCommand("$ load-ntw-secrets", new LoadNetworkSecretsCommand());        
         terminal.placeCommand("$ remove-secrets", new RemoveSecretsCommand());
-        // test only
     }
 }

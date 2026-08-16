@@ -8,7 +8,7 @@ import core.interfaces.LxCommandInt;
 public class RebuildToolsCommand implements LxCommandInt {
     @Override
     public void processing() {
-        ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
-        moduleBuilderController.buildBasicTools();
+        new ModuleBuilderController().buildBasicTools();   
+        new ModuleBuilderController().buildHttpClients();
     }
 }

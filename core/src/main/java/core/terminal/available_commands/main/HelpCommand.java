@@ -13,6 +13,8 @@ public class HelpCommand implements LxCommandInt {
 
         StringBuilder sb = new StringBuilder();
         
+        sb.append("CORE commands:\n");
+
         // main commands
         sb.append(String.format(rowTemplate, "[$ help]", "output all available commands."));
         sb.append(String.format(rowTemplate, "[$ clear]", "clear terminal."));
@@ -55,7 +57,7 @@ public class HelpCommand implements LxCommandInt {
         sb.append(String.format(rowTemplate, "[$ rebuild-tools]", "rebuilds tools, that uses core and application."));
         sb.append(String.format(rowTemplate, "[$ rebuild-conf]", "builds all needed configurations from env of container."));
         
-        sb.append(String.format(rowTemplate, "[$ load-secrets]", "loads secrets from env files or from vault, depends on configurations."));
+        sb.append(String.format(rowTemplate, "[$ load-ntw-secrets]", "loads network secrets from env or vault, depends on confiurations."));
         sb.append(String.format(rowTemplate, "[$ remove-secrets]", "removes secrets from secret manager from module manager."));        
 
         commandText = sb.toString();
