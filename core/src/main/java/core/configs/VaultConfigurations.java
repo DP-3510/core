@@ -29,7 +29,12 @@ public class VaultConfigurations {
         this.ARE_SET = false;
     }
 
-    public VaultConfigurations(boolean VAULT_USE, String VAULT_PROTOCOL, String VAULT_HOST, int VAULT_PORT) {
+    public VaultConfigurations(
+        boolean VAULT_USE,
+        String VAULT_PROTOCOL,
+        String VAULT_HOST,
+        int VAULT_PORT
+    ) {
         this.VAULT_USE = VAULT_USE;
 
         this.VAULT_PROTOCOL = VAULT_PROTOCOL;

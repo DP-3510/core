@@ -25,8 +25,12 @@ public class DebuggingConfigurations {
         this.ARE_SET = false;
     }
 
-    public DebuggingConfigurations(long TOGGLE_TIME_HOURS,
-        boolean INFO_OUT_PUT, boolean WARNING_OUT_PUT, boolean ERROR_OUT_PUT, boolean EXCEPTION_OUT_PUT
+    public DebuggingConfigurations(
+        long TOGGLE_TIME_HOURS,
+        boolean INFO_OUT_PUT, 
+        boolean WARNING_OUT_PUT, 
+        boolean ERROR_OUT_PUT, 
+        boolean EXCEPTION_OUT_PUT
     ) {
         this.TOGGLE_TIME_HOURS = TOGGLE_TIME_HOURS;
 

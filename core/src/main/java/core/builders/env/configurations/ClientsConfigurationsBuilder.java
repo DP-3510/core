@@ -32,16 +32,31 @@ public class ClientsConfigurationsBuilder {
         ProcessingResult<Boolean> buildEveryOneHttpClientResult = 
         Parse.toBoolean("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", System.getenv("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT"));
    
-        if (customHttpClientConnectionTimeOutMsResult.getSuccess() && customHttpClientTlsVersionOutResult.getSuccess() &&
-            buildCustomHttpClientResult.getSuccess() && defaultHttpClientConnectionTimeOutMsResult.getSuccess() && 
-            defaultHttpClientTlsVersionOutResult.getSuccess() && buildDefaultHttpClientResult.getSuccess() && 
-            trustEveryOneHttpClientConnectionTimeOutMsResult.getSuccess() && trustEveryOneHttpClientTlsVersionOutResult.getSuccess() &&
+        if (customHttpClientConnectionTimeOutMsResult.getSuccess() && 
+            customHttpClientTlsVersionOutResult.getSuccess() &&
+            buildCustomHttpClientResult.getSuccess() && 
+            
+            defaultHttpClientConnectionTimeOutMsResult.getSuccess() && 
+            defaultHttpClientTlsVersionOutResult.getSuccess() && 
+            buildDefaultHttpClientResult.getSuccess() && 
+            
+            trustEveryOneHttpClientConnectionTimeOutMsResult.getSuccess() && 
+            trustEveryOneHttpClientTlsVersionOutResult.getSuccess() &&
             buildEveryOneHttpClientResult.getSuccess()
         ) {
             return new ClientsConfigurations(
-            customHttpClientConnectionTimeOutMsResult.getData(), customHttpClientTlsVersionOutResult.getData(), buildCustomHttpClientResult.getData(), 
-            defaultHttpClientConnectionTimeOutMsResult.getData(), defaultHttpClientTlsVersionOutResult.getData(), buildDefaultHttpClientResult.getData(),
-            trustEveryOneHttpClientConnectionTimeOutMsResult.getData(), trustEveryOneHttpClientTlsVersionOutResult.getData(), buildEveryOneHttpClientResult.getData());
+                customHttpClientConnectionTimeOutMsResult.getData(), 
+                customHttpClientTlsVersionOutResult.getData(), 
+                buildCustomHttpClientResult.getData(), 
+            
+                defaultHttpClientConnectionTimeOutMsResult.getData(), 
+                defaultHttpClientTlsVersionOutResult.getData(), 
+                buildDefaultHttpClientResult.getData(),
+            
+                trustEveryOneHttpClientConnectionTimeOutMsResult.getData(), 
+                trustEveryOneHttpClientTlsVersionOutResult.getData(), 
+                buildEveryOneHttpClientResult.getData()
+            );
         }
 
         return null;

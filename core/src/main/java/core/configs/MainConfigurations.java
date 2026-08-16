@@ -25,8 +25,11 @@ public class MainConfigurations {
         this.ARE_SET = false;
     }
 
-    public MainConfigurations(boolean CORE_AUTO_START, boolean IS_APP_ACTIVE, 
-        String APP_NAME, String APP_VERSION
+    public MainConfigurations(
+        boolean CORE_AUTO_START, 
+        boolean IS_APP_ACTIVE, 
+        String APP_NAME, 
+        String APP_VERSION
     ) {
         this.CORE_AUTO_START = CORE_AUTO_START;
         this.IS_APP_ACTIVE = IS_APP_ACTIVE;

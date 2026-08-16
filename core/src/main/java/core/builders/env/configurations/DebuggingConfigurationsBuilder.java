@@ -17,11 +17,19 @@ public class DebuggingConfigurationsBuilder {
         ProcessingResult<Boolean> errorOutPutResult = Parse.toBoolean("ERROR_OUT_PUT", System.getenv("ERROR_OUT_PUT"));
         ProcessingResult<Boolean> exceptionOutPutResult = Parse.toBoolean("EXCEPTION_OUT_PUT", System.getenv("EXCEPTION_OUT_PUT"));
         
-        if (toggleTimeInHoursResult.getSuccess() && infoOutPutResult.getSuccess() && warningOutPutResult.getSuccess() && 
-            errorOutPutResult.getSuccess() && exceptionOutPutResult.getSuccess()
+        if (toggleTimeInHoursResult.getSuccess() && 
+            infoOutPutResult.getSuccess() && 
+            warningOutPutResult.getSuccess() && 
+            errorOutPutResult.getSuccess() && 
+            exceptionOutPutResult.getSuccess()
         ) {
-            return new DebuggingConfigurations(toggleTimeInHoursResult.getData(), infoOutPutResult.getData(),
-            warningOutPutResult.getData(), errorOutPutResult.getData(), exceptionOutPutResult.getData());
+            return new DebuggingConfigurations(
+                toggleTimeInHoursResult.getData(), 
+                infoOutPutResult.getData(),
+                warningOutPutResult.getData(), 
+                errorOutPutResult.getData(), 
+                exceptionOutPutResult.getData()
+            );
         }        
         return null;
     }

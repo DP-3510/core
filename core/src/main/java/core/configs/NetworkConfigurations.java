@@ -42,9 +42,21 @@ public class NetworkConfigurations {
         this.ARE_SET = false;
     }
 
-    public NetworkConfigurations(int APP_PORT, boolean SSL_ENABLED, String SSL_CONTEXT_NAME,
-        String TLS_VERSION, boolean mTLS_ENABLED, String KEY_STORE_PATH, String KEY_STORE_TYPE,
-        String TRUST_STORE_PATH, String TRUST_STORE_TYPE, String KEY_STORE_ALIAS
+    public NetworkConfigurations(
+        int APP_PORT, 
+        boolean SSL_ENABLED, 
+        String SSL_CONTEXT_NAME,
+        
+        String TLS_VERSION, 
+        boolean mTLS_ENABLED, 
+        
+        String KEY_STORE_PATH, 
+        String KEY_STORE_TYPE,
+        
+        String TRUST_STORE_PATH, 
+        String TRUST_STORE_TYPE, 
+        
+        String KEY_STORE_ALIAS
     ) {
         this.APP_PORT = APP_PORT;
         this.SSL_ENABLED = SSL_ENABLED;

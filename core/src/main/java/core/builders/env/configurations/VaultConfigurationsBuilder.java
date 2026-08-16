@@ -16,8 +16,17 @@ public class VaultConfigurationsBuilder {
         ProcessingResult<String> vaultHostResult = Parse.toString("VAULT_HOST", System.getenv("VAULT_HOST"));
         ProcessingResult<Integer> vaultPortResult = Parse.toPort("VAULT_PORT", System.getenv("VAULT_PORT"));
         
-        if (vaultUseResult.getSuccess() && vaultProtocolResult.getSuccess() && vaultHostResult.getSuccess() && vaultPortResult.getSuccess())
-            return new VaultConfigurations(vaultUseResult.getData(), vaultProtocolResult.getData(), vaultHostResult.getData(), vaultPortResult.getData());
+        if (vaultUseResult.getSuccess() && 
+            vaultProtocolResult.getSuccess() && 
+            vaultHostResult.getSuccess() && 
+            vaultPortResult.getSuccess()
+        )
+            return new VaultConfigurations(
+                vaultUseResult.getData(), 
+                vaultProtocolResult.getData(), 
+                vaultHostResult.getData(), 
+                vaultPortResult.getData()
+            );
 
         return null;
     }

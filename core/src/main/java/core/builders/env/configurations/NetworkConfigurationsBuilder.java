@@ -27,14 +27,37 @@ public class NetworkConfigurationsBuilder {
 
         ProcessingResult<String> keyStoreAliasResult = Parse.toString("KEY_STORE_ALIAS", System.getenv("KEY_STORE_ALIAS"));
 
-        if (appPortResult.getSuccess() && sllEnabledResult.getSuccess() && sslContextNameResult.getSuccess() &&
-            tlsVersionResult.getSuccess() && mtlsEnabledResult.getSuccess() && keyStorePathResult.getSuccess() && keyStoreTypeResult.getSuccess() &&
-            trustStorePathResult.getSuccess() && trustStoreTypeResult.getSuccess() && keyStoreAliasResult.getSuccess()
+        if (appPortResult.getSuccess() && 
+            sllEnabledResult.getSuccess() && 
+            sslContextNameResult.getSuccess() &&
+            
+            tlsVersionResult.getSuccess() && 
+            mtlsEnabledResult.getSuccess() && 
+            
+            keyStorePathResult.getSuccess() && 
+            keyStoreTypeResult.getSuccess() &&
+            
+            trustStorePathResult.getSuccess() && 
+            trustStoreTypeResult.getSuccess() && 
+            
+            keyStoreAliasResult.getSuccess()
         ) {
-            return new NetworkConfigurations(appPortResult.getData(), sllEnabledResult.getData(), sslContextNameResult.getData(),
-                tlsVersionResult.getData(), mtlsEnabledResult.getData(), keyStorePathResult.getData(), keyStoreTypeResult.getData(),
-                trustStorePathResult.getData(), trustStoreTypeResult.getData(), keyStoreAliasResult.getData());
-
+            return new NetworkConfigurations(
+                appPortResult.getData(),             
+                sllEnabledResult.getData(), 
+                sslContextNameResult.getData(),
+                
+                tlsVersionResult.getData(), 
+                mtlsEnabledResult.getData(), 
+                
+                keyStorePathResult.getData(), 
+                keyStoreTypeResult.getData(),
+                
+                trustStorePathResult.getData(), 
+                trustStoreTypeResult.getData(), 
+                
+                keyStoreAliasResult.getData()
+            );
         }        
         return null;
     }
