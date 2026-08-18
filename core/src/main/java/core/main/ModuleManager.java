@@ -69,68 +69,68 @@ public class ModuleManager {
         ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was set.");
     }
     
-    private volatile static LinkedHashMap<String, Object> ADDITIONAL_CONFIGURATIONS = new LinkedHashMap<>();
+    private volatile static LinkedHashMap<String, Object> ADDITIONAL_MODULES = new LinkedHashMap<>();
 
     // Additional configurations
-     public static boolean existAdditionalConfigurations(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [exist] function.");
+     public static boolean existAdditionalModules(String key) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [exist] function.");
 
         if (key == null)
             return false;
         
-        return ADDITIONAL_CONFIGURATIONS.containsKey(key);
+        return ADDITIONAL_MODULES.containsKey(key);
     }
 
-    public static Object getAdditionalConfigurations(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [get] function.");
+    public static Object getAdditionalModules(String key) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [get] function.");
         
         if (key == null) 
             return null;
         
-        if (!ADDITIONAL_CONFIGURATIONS.containsKey(key))
+        if (!ADDITIONAL_MODULES.containsKey(key))
             return null;
 
         ProcessingResult.success(LogStatus.INFO, "[get] function arguments: [" + key + "].");
-        return ADDITIONAL_CONFIGURATIONS.get(key);
+        return ADDITIONAL_MODULES.get(key);
     }
     
-    public static void addAdditionalConfigurations(String key, Object configurationsObject) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [add] function.");
+    public static void addAdditionalModules(String key, Object configurationsObject) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [add] function.");
         
         if (key == null || configurationsObject == null)
             return;
 
-        if (ADDITIONAL_CONFIGURATIONS.containsKey(key))
+        if (ADDITIONAL_MODULES.containsKey(key))
             return;
 
         ProcessingResult.success(LogStatus.INFO, "[add] function arguments: [" + key + "], [" + configurationsObject.toString() + "]");
-        ADDITIONAL_CONFIGURATIONS.put(key, configurationsObject);
+        ADDITIONAL_MODULES.put(key, configurationsObject);
     }
 
-    public static void replaceAdditionalConfigurations(String key, Object configurationsObject) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [replace] function.");
+    public static void replaceAdditionalModules(String key, Object configurationsObject) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [replace] function.");
 
         if (key == null || configurationsObject == null)
             return;
 
-        if (!ADDITIONAL_CONFIGURATIONS.containsKey(key))
+        if (!ADDITIONAL_MODULES.containsKey(key))
             return;
         
         ProcessingResult.success(LogStatus.INFO, "[replace] function arguments: [" + key + "], [" + configurationsObject.toString() + "]");
-        ADDITIONAL_CONFIGURATIONS.replace(key, configurationsObject);
+        ADDITIONAL_MODULES.replace(key, configurationsObject);
     }
 
-    public static void removeAdditionalConfigurations(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_CONFIGURATIONS was invoke with [remove] function.");
+    public static void removeAdditionalModules(String key) {
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [remove] function.");
 
         if (key == null)
             return;
 
-        if (!ADDITIONAL_CONFIGURATIONS.containsKey(key))
+        if (!ADDITIONAL_MODULES.containsKey(key))
             return;
         
         ProcessingResult.success(LogStatus.INFO, "[remove] function arguments: [" + key + "].");
-        ADDITIONAL_CONFIGURATIONS.remove(key);
+        ADDITIONAL_MODULES.remove(key);
     }
 
     // Secrets
