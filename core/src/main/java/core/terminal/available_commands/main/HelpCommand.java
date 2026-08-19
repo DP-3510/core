@@ -56,7 +56,8 @@ public class HelpCommand implements LxCommandInt {
         // configaruations & secrets
         sb.append(String.format(rowTemplate, "[$ rebuild-tools]", "rebuilds tools, that uses core and application."));
         sb.append(String.format(rowTemplate, "[$ rebuild-conf]", "builds all needed configurations from env of container."));
-        
+        sb.append(String.format(rowTemplate, "[$ add-modules-stats]", "Shows all keys in HashMap of additional modules."));
+
         sb.append(String.format(rowTemplate, "[$ load-ntw-secrets]", "loads network secrets from env or vault, depends on confiurations."));
         sb.append(String.format(rowTemplate, "[$ remove-secrets]", "removes secrets from secret manager from module manager."));        
 

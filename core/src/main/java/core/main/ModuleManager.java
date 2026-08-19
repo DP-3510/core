@@ -2,6 +2,7 @@ package core.main;
 // java
 import java.net.http.HttpClient;
 import java.util.Scanner;
+import java.util.Set;
 import java.util.LinkedHashMap;
 // mvn
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -72,13 +73,17 @@ public class ModuleManager {
     private volatile static LinkedHashMap<String, Object> ADDITIONAL_MODULES = new LinkedHashMap<>();
 
     // Additional configurations
-     public static boolean existAdditionalModules(String key) {
+    public static boolean existAdditionalModules(String key) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [exist] function.");
 
         if (key == null)
             return false;
         
         return ADDITIONAL_MODULES.containsKey(key);
+    }
+
+    public static Set getAdditionalModulesKeySet() {
+        return ADDITIONAL_MODULES.keySet();
     }
 
     public static Object getAdditionalModules(String key) {
