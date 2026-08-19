@@ -14,5 +14,6 @@ public class AllStatusCommand implements LxCommandInt {
         new VaultStatusCommand().processing();
         new ClientsStatusCommand().processing();
         new AllSecretsStatusCommand().processing();
+        new AdditionalModulesStatsCommand().processing();
     }
 }
