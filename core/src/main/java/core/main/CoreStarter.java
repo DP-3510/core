@@ -17,7 +17,7 @@ public class CoreStarter {
             moduleBuilderControler.builBasicConfigModules();
             moduleBuilderControler.buildBasicTools();
 
-            result = ProcessingResult.success(LogStatus.INFO, "Successful core start.");
+            result = ProcessingResult.success(LogStatus.INFO, "==================== L0 CORE STARTED. ====================>");
                 if (!ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT) System.out.println(result.getLog());
 
             if (ModuleManager.getMainConfigurations().CORE_AUTO_START) {
@@ -31,7 +31,7 @@ public class CoreStarter {
                                 
                 moduleBuilderControler.buildHttpClients();
                 
-                ProcessingResult.success(LogStatus.WARNING, "CORE LAYER LOGS ENDS HERE.");
+                ProcessingResult.success(LogStatus.WARNING, "<==================== L0 CORE LAYER LOGS ENDS HERE ====================>");
 
             }
         }
