@@ -17,7 +17,7 @@ public class CoreStarter {
             moduleBuilderControler.builBasicConfigModules();
             moduleBuilderControler.buildBasicTools();
 
-            result = ProcessingResult.success(LogStatus.INFO, "==================== L0 CORE STARTED ====================>");
+            result = ProcessingResult.success(LogStatus.INFO, "<==================== L0 CORE STARTED ====================>");
                 if (!ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT) System.out.println(result.getLog());
 
             if (ModuleManager.getMainConfigurations().CORE_AUTO_START) {
