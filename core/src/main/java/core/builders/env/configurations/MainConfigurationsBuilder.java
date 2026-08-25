@@ -37,9 +37,9 @@ public class MainConfigurationsBuilder {
             MainConfigurations MAIN_CONFIGURATIONS = tryToBuild();
             
             if (MAIN_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed build MAIN_CONFIGURATIONS.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed built MAIN_CONFIGURATIONS.");
 
-            return ProcessingResult.success(LogStatus.INFO, "MAIN_CONFIGURATIONS module was build successfully.", MAIN_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "MAIN_CONFIGURATIONS module was built successfully.", MAIN_CONFIGURATIONS);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building MAIN_CONFIGURATIONS module", e);

@@ -13,7 +13,7 @@ import core.configs.VaultConfigurations;
 public class NetworkSecretsEnvLoader {
     
     private void tryToLoad() {            
-        SecretManager secretsManager = ModuleManager.getSecreManager();
+        SecretManager secretsManager = ModuleManager.getSecretManager();
         NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
 
         if (networkConfigurations == null) {

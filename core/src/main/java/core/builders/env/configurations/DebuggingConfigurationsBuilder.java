@@ -38,9 +38,9 @@ public class DebuggingConfigurationsBuilder {
         try {
             DebuggingConfigurations DEBUGGING_CONFIGURATIONS = tryToBuild();
             if (DEBUGGING_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed build DEBUGGING_CONFIGURATIONS.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed built DEBUGGING_CONFIGURATIONS.");
             
-            return ProcessingResult.success(LogStatus.INFO, "DEBUGGING_CONFIGURATIONS module was build successfully.", DEBUGGING_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "DEBUGGING_CONFIGURATIONS module was built successfully.", DEBUGGING_CONFIGURATIONS);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building DEBUGGING_CONFIGURATIONS module", e);

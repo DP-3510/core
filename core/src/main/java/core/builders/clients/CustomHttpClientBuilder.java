@@ -21,7 +21,7 @@ public class CustomHttpClientBuilder {
         ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
         NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
         
-        SecretManager secretManager = ModuleManager.getSecreManager();
+        SecretManager secretManager = ModuleManager.getSecretManager();
 
         if (clientsConfigurations == null || networkConfigurations == null) {
             return ProcessingResult.error(LogStatus.WARNING, "Not all modules were build yet to build CUSTOM_HTTP_CLIENT");

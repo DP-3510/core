@@ -14,7 +14,7 @@ public class RemoveSecretsCommand implements LxCommandInt {
     @Override
     public void processing() {
         System.out.println("Removing all secrets from secret manager.");
-        SecretManager secretManager = ModuleManager.getSecreManager();
+        SecretManager secretManager = ModuleManager.getSecretManager();
         
         List<String> keys = new ArrayList<>(secretManager.keySet());
         System.out.println("Present secrets [" + keys.toString() + "].");

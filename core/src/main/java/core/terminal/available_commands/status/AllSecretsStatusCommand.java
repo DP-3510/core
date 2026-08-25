@@ -16,7 +16,7 @@ public class AllSecretsStatusCommand implements LxCommandInt {
 
         sb.append("Loaded secrets:\n");
         
-        SecretManager secretManager = ModuleManager.getSecreManager();
+        SecretManager secretManager = ModuleManager.getSecretManager();
         List<String> keys = new ArrayList<>(secretManager.keySet());
 
         for (int i = 0; i < keys.size(); i++) {

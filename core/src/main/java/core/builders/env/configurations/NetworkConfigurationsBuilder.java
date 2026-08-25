@@ -67,9 +67,9 @@ public class NetworkConfigurationsBuilder {
             NetworkConfigurations NETWORK_CONFIGURATIONS = tryToBuild();
 
             if (NETWORK_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed build NETWORK_CONFIGURATIONS module.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed built NETWORK_CONFIGURATIONS module.");
 
-            return ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was build successfully.", NETWORK_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was built successfully.", NETWORK_CONFIGURATIONS);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building NETWORK_CONFIGURATIONS module", e);

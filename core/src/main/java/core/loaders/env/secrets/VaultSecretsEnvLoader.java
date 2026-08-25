@@ -12,7 +12,7 @@ public class VaultSecretsEnvLoader {
     
     private void tryToLoad() {
         
-        SecretManager secretsManager = ModuleManager.getSecreManager();
+        SecretManager secretsManager = ModuleManager.getSecretManager();
 
         if (ModuleManager.getNetworkConfigurations() != null && ModuleManager.getNetworkConfigurations().SSL_ENABLED) {            
             ProcessingResult<char[]> vaultNtwSecretPathResult = Parse.toCharArray("NTW_VAULT_SECRET_PATH", System.getenv("NTW_VAULT_SECRET_PATH"));

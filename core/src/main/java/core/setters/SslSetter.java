@@ -16,7 +16,7 @@ public class SslSetter implements WebServerFactoryCustomizer<TomcatServletWebSer
     @Override
     public void customize(TomcatServletWebServerFactory factory) {
         NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
-        SecretManager secretManager = ModuleManager.getSecreManager();
+        SecretManager secretManager = ModuleManager.getSecretManager();
 
         if (networkConfigurations == null)
             return;

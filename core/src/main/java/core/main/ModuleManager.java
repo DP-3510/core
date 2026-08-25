@@ -33,16 +33,16 @@ public class ModuleManager {
     }
 
     public static NetworkConfigurations getNetworkConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was get.");
+        ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was retrieved.");
         return NETWORK_CONFIGURATIONS; 
     }
     public static VaultConfigurations getVaultConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was get.");
+        ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was retrieved.");
         return VAULT_CONFIGURATIONS;
     }
 
     public static ClientsConfigurations getClientsConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was get.");
+        ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was retrieved.");
         return CLIENTS_CONFIGURATIONS;
     }
     
@@ -74,7 +74,7 @@ public class ModuleManager {
 
     // Additional configurations
     public static boolean existAdditionalModules(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [exist] function.");
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [exist] function.");
 
         if (key == null)
             return false;
@@ -87,7 +87,7 @@ public class ModuleManager {
     }
 
     public static Object getAdditionalModules(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [get] function.");
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [get] function.");
         
         if (key == null) 
             return null;
@@ -95,12 +95,12 @@ public class ModuleManager {
         if (!ADDITIONAL_MODULES.containsKey(key))
             return null;
 
-        ProcessingResult.success(LogStatus.INFO, "[get] function arguments: [" + key + "].");
+        ProcessingResult.success(LogStatus.INFO, "[get] function argument: [" + key + "].");
         return ADDITIONAL_MODULES.get(key);
     }
     
     public static void addAdditionalModules(String key, Object configurationsObject) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [add] function.");
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [add] function.");
         
         if (key == null || configurationsObject == null)
             return;
@@ -113,7 +113,7 @@ public class ModuleManager {
     }
 
     public static void replaceAdditionalModules(String key, Object configurationsObject) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [replace] function.");
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [replace] function.");
 
         if (key == null || configurationsObject == null)
             return;
@@ -126,7 +126,7 @@ public class ModuleManager {
     }
 
     public static void removeAdditionalModules(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoke with [remove] function.");
+        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [remove] function.");
 
         if (key == null)
             return;
@@ -134,14 +134,14 @@ public class ModuleManager {
         if (!ADDITIONAL_MODULES.containsKey(key))
             return;
         
-        ProcessingResult.success(LogStatus.INFO, "[remove] function arguments: [" + key + "].");
+        ProcessingResult.success(LogStatus.INFO, "[remove] function argument: [" + key + "].");
         ADDITIONAL_MODULES.remove(key);
     }
 
     // Secrets
     private volatile static SecretManager SECRET_MANAGER = new SecretManager();
 
-    public static SecretManager getSecreManager() { return SECRET_MANAGER; }
+    public static SecretManager getSecretManager() { return SECRET_MANAGER; }
 
     // Tools
     private volatile static ObjectMapper OBJECT_MAPPER;
@@ -153,30 +153,30 @@ public class ModuleManager {
     
         // Getters
     public static ObjectMapper getObjectMapper() { 
-        ProcessingResult.success(LogStatus.INFO, "OBJECT_MAPPER was get.");
+        ProcessingResult.success(LogStatus.INFO, "OBJECT_MAPPER was retrieved.");
 
         return OBJECT_MAPPER;
     }
     public static Scanner getScanner() { 
-        ProcessingResult.success(LogStatus.INFO, "SCANNER was get.");
+        ProcessingResult.success(LogStatus.INFO, "SCANNER was retrieved.");
 
         return SCANNER;
     }
 
     public static HttpClient getCustomHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT module was get.");
+        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT module was retrieved.");
 
         return CUSTOM_HTTP_CLIENT;
 
     }
     public static HttpClient getDefaultHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT module was get.");
+        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT module was retrieved.");
 
         return DEFAULT_HTTP_CLIENT;
 
     }
     public static HttpClient getTrustEveryOneHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT module was get.");
+        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT module was retrieved.");
 
         return TRUST_EVERY_ONE_HTTP_CLIENT;
     }
@@ -215,13 +215,13 @@ public class ModuleManager {
     private volatile static Terminal TERMINAL;
         // Getters
         public static Terminal getTerminal() { 
-            ProcessingResult.success(LogStatus.INFO, "TERMINAL module was get.");
+            ProcessingResult.success(LogStatus.INFO, "TERMINAL module was retrieved.");
 
             return TERMINAL;
         }
         
         public static void initTerminal() {
-            ProcessingResult.success(LogStatus.INFO, "TERMINAL module was init.");
+            ProcessingResult.success(LogStatus.INFO, "TERMINAL module was initialized.");
 
             TERMINAL = new Terminal();
         }

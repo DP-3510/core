@@ -58,7 +58,7 @@ public class NetworkSecretsLoader {
     }
 
     private void putSecrets() {
-        SecretManager secretManager = ModuleManager.getSecreManager();
+        SecretManager secretManager = ModuleManager.getSecretManager();
 
         secretManager.put("KEY_STORE_PWD", requireText(this.dataNode, "KEY_STORE_PWD").toCharArray());
         secretManager.put("TRUST_STORE_PWD", requireText(this.dataNode, "TRUST_STORE_PWD").toCharArray());
@@ -76,7 +76,7 @@ public class NetworkSecretsLoader {
                     return;
                 }
 
-                SecretManager secretManager = ModuleManager.getSecreManager();
+                SecretManager secretManager = ModuleManager.getSecretManager();
 
                 if (secretManager.exist("NTW_VAULT_SECRET_PATH") && secretManager.exist("NTW_VAULT_SECRET_TOKEN")) {
                     VaultServerAddapter vaultServerAdapter = new VaultServerAddapter();

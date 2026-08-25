@@ -67,9 +67,9 @@ public class ClientsConfigurationsBuilder {
             ClientsConfigurations CLIENTS_CONFIGURATIONS = tryoToBuild();
             
             if (CLIENTS_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Faild build CLIENTS_CONFIGURATIONS module.");
+                return ProcessingResult.error(LogStatus.ERROR, "Faild built CLIENTS_CONFIGURATIONS module.");
 
-            return ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was build successfully.", CLIENTS_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was built successfully.", CLIENTS_CONFIGURATIONS);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building CLIENTS_CONFIGURATIONS module", e);
