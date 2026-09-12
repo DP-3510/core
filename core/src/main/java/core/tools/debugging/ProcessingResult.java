@@ -28,7 +28,13 @@ public class ProcessingResult<T> {
     private final String stackTrace;
     private final T data;
 
-    public ProcessingResult(Boolean success, LogStatus logStatus, String message, String stackTrace, T data) {
+    private ProcessingResult(
+        Boolean success, 
+        LogStatus logStatus, 
+        String message, 
+        String stackTrace, 
+        T data
+    ) {
         this.success = success;
         this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
         this.createdAt = ZonedDateTime.now();
@@ -40,7 +46,7 @@ public class ProcessingResult<T> {
         tryOutPut();
         tryOutPutWithStackTrace();
     }
-
+    
     // GETTERS
     public Boolean getSuccess() { return this.success; }
     public LogStatus getLogStatus() { return this.logStatus; }
@@ -92,6 +98,10 @@ public class ProcessingResult<T> {
         return new ProcessingResult<>(false, logStatus, message, parseStackTrace(throwable), null);
     }
     
+    public static <T> ProcessingResult<T> error(LogStatus logStatus, String message, Throwable throwable, T data) {
+        return new ProcessingResult<T>(false, logStatus, message, parseStackTrace(throwable), data);
+    }
+
     // TOOLS
     private static String parseStackTrace(Throwable t) {
         if (t == null) return null;
