@@ -28,7 +28,7 @@ public class ProcessingResult<T> {
     private final String stackTrace;
     private final T data;
 
-    private ProcessingResult(Boolean success, LogStatus logStatus, String message, String stackTrace, T data) {
+    public ProcessingResult(Boolean success, LogStatus logStatus, String message, String stackTrace, T data) {
         this.success = success;
         this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
         this.createdAt = ZonedDateTime.now();
