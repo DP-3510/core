@@ -15,7 +15,8 @@ public class AdditionalModulesStatsCommand implements LxCommandInt {
         StringBuilder sb = new StringBuilder();
         
         List<String> additionalModulesKeys = new ArrayList<>(ModuleManager.getAdditionalModulesKeySet());
-
+        
+        sb.append(String.format(rowTemplate, "ADDITIONAL MODULES:"));
         sb.append(String.format(rowTemplate, "TOTAL ELEMENTS:", additionalModulesKeys.size()));
         sb.append("\n");
 
