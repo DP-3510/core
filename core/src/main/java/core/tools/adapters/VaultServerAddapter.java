@@ -37,15 +37,15 @@ public class VaultServerAddapter {
                     "Can`t fetch vault secret, objectMapper is null.");
 
         if (vaultConfigurations == null)
-            return ProcessingResult.error(LogStatus.ERROR,
+            return ProcessingResult.error(LogStatus.SECURITY,
                     "Can`t fetch vault secret, VAULT_CONFIGURATIONS module is null.");
 
         if (!vaultConfigurations.VAULT_USE)
-            return ProcessingResult.error(LogStatus.WARNING,
+            return ProcessingResult.error(LogStatus.SECURITY,
                     "Current VAULT_CONFIGURATIONS module doesn`t support vault interaction.");
 
         if (secretManager == null)
-            return ProcessingResult.error(LogStatus.ERROR,
+            return ProcessingResult.error(LogStatus.SECURITY,
                     "Can`t fetch vault secret, vaultSecretManager is null.");
         
         try {            
@@ -61,11 +61,11 @@ public class VaultServerAddapter {
             HttpResponse<String> response = httpClient.send(request, BodyHandlers.ofString());
 
             if (response.statusCode() != 200) {
-                return ProcessingResult.error(LogStatus.ERROR, "Failed send request to vault, status code [" + response.statusCode() + "].");
+                return ProcessingResult.error(LogStatus.SECURITY, "Failed send request to vault, status code [" + response.statusCode() + "].");
             }
 
             JsonNode dataNode = objectMapper.readTree(response.body()).at("/data/data");            
-            return ProcessingResult.success(LogStatus.INFO, "Secrets were fetched successfully.", dataNode);
+            return ProcessingResult.success(LogStatus.MESSAGE, "Secrets were fetched successfully.", dataNode);
 
         } catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sending request to vault ", e);
