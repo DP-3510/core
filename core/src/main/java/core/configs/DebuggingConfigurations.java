@@ -8,7 +8,11 @@ public class DebuggingConfigurations {
     public final long TOGGLE_TIME_HOURS;
     
     public final boolean INFO_OUT_PUT;
+    public final boolean MESSAGE_OUT_PUT;
+    
+    public final boolean SECURITY_OUT_PUT;
     public final boolean WARNING_OUT_PUT;
+    
     public final boolean ERROR_OUT_PUT;
     public final boolean EXCEPTION_OUT_PUT;
 
@@ -18,7 +22,11 @@ public class DebuggingConfigurations {
         this.TOGGLE_TIME_HOURS = 0;
 
         this.INFO_OUT_PUT = false;
+        this.MESSAGE_OUT_PUT = true;
+
+        this.SECURITY_OUT_PUT = true;
         this.WARNING_OUT_PUT = true;
+        
         this.ERROR_OUT_PUT = true;
         this.EXCEPTION_OUT_PUT = true;
         
@@ -28,6 +36,8 @@ public class DebuggingConfigurations {
     public DebuggingConfigurations(
         long TOGGLE_TIME_HOURS,
         boolean INFO_OUT_PUT, 
+        boolean MESSAGE_OUT_PUT,
+        boolean SECURITY_OUT_PUT,
         boolean WARNING_OUT_PUT, 
         boolean ERROR_OUT_PUT, 
         boolean EXCEPTION_OUT_PUT
@@ -35,7 +45,11 @@ public class DebuggingConfigurations {
         this.TOGGLE_TIME_HOURS = TOGGLE_TIME_HOURS;
 
         this.INFO_OUT_PUT = INFO_OUT_PUT;
+        this.MESSAGE_OUT_PUT = MESSAGE_OUT_PUT;
+
+        this.SECURITY_OUT_PUT = SECURITY_OUT_PUT;
         this.WARNING_OUT_PUT = WARNING_OUT_PUT;
+        
         this.ERROR_OUT_PUT = ERROR_OUT_PUT;
         this.EXCEPTION_OUT_PUT = EXCEPTION_OUT_PUT;
         

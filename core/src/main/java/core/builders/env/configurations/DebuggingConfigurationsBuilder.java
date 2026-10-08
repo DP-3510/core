@@ -13,7 +13,11 @@ public class DebuggingConfigurationsBuilder {
         ProcessingResult<Long> toggleTimeInHoursResult = Parse.toLong("TOGGLE_TIME_HOURS", System.getenv("TOGGLE_TIME_HOURS"));
         
         ProcessingResult<Boolean> infoOutPutResult = Parse.toBoolean("INFO_OUT_PUT", System.getenv("INFO_OUT_PUT"));
+        ProcessingResult<Boolean> messageOutPutResult = Parse.toBoolean("MESSAGE_OUT_PUT", System.getenv("MESSAGE_OUT_PUT"));
+        
+        ProcessingResult<Boolean> securityOutPutResult = Parse.toBoolean("SECURITY_OUT_PUT", System.getenv("SECURITY_OUT_PUT"));
         ProcessingResult<Boolean> warningOutPutResult = Parse.toBoolean("WARNING_OUT_PUT", System.getenv("WARNING_OUT_PUT"));
+        
         ProcessingResult<Boolean> errorOutPutResult = Parse.toBoolean("ERROR_OUT_PUT", System.getenv("ERROR_OUT_PUT"));
         ProcessingResult<Boolean> exceptionOutPutResult = Parse.toBoolean("EXCEPTION_OUT_PUT", System.getenv("EXCEPTION_OUT_PUT"));
         
@@ -26,6 +30,8 @@ public class DebuggingConfigurationsBuilder {
             return new DebuggingConfigurations(
                 toggleTimeInHoursResult.getData(), 
                 infoOutPutResult.getData(),
+                messageOutPutResult.getData(),
+                securityOutPutResult.getData(),
                 warningOutPutResult.getData(), 
                 errorOutPutResult.getData(), 
                 exceptionOutPutResult.getData()
