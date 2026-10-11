@@ -215,18 +215,12 @@ public class ModuleManager {
     private volatile static Terminal TERMINAL;
         // Getters
         public static Terminal getTerminal() { 
-            ProcessingResult processingLog = ProcessingResult.success(LogStatus.INFO, "TERMINAL module was retrieved.");
-            if (!DEBUGGING_CONFIGURATIONS.INFO_OUT_PUT)
-                System.out.println(processingLog.getLog());
-
+            ProcessingResult.success(LogStatus.MESSAGE, "TERMINAL module was retrieved.");
             return TERMINAL;
         }
         
         public static void initTerminal() {
-            ProcessingResult processingLog = ProcessingResult.success(LogStatus.INFO, "TERMINAL module was initialized, wait until it will be enabled.");
-            if (!DEBUGGING_CONFIGURATIONS.INFO_OUT_PUT)
-                System.out.println(processingLog.getLog());
-
+            ProcessingResult.success(LogStatus.MESSAGE, "TERMINAL module was initialized, wait until it will be enabled.");
             TERMINAL = new Terminal();
         }
 }
