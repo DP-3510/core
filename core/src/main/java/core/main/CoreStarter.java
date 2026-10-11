@@ -29,7 +29,7 @@ public class CoreStarter {
                                 
                 moduleBuilderControler.buildHttpClients();
                 
-                ProcessingResult.success(LogStatus.WARNING, "<=== L0 CORE LAYER LOGS ENDS HERE ===>");
+                ProcessingResult.success(LogStatus.MESSAGE, "<=== L0 CORE LAYER LOGS ENDS HERE ===>");
             }
         }
         catch (Exception e) {
