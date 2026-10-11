@@ -1,11 +1,11 @@
 package core.main;
-import core.builders.ModuleBuilderController;
 // java
 // mvn
 // own
 import core.loaders.DataLoadController;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
+import core.builders.ModuleBuilderController;
 
 public class CoreStarter {
     

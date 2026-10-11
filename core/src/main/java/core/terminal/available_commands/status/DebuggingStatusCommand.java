@@ -20,7 +20,11 @@ public class DebuggingStatusCommand implements LxCommandInt {
         sb.append("\n");
 
         sb.append(String.format(rowTemplate, "INFO_OUT_PUT:", debuggingConfigurations.INFO_OUT_PUT));
+        sb.append(String.format(rowTemplate, "MESSAGE_OUT_PUT:", debuggingConfigurations.MESSAGE_OUT_PUT));
+        
+        sb.append(String.format(rowTemplate, "SECURITY_OUT_PUT:", debuggingConfigurations.SECURITY_OUT_PUT));
         sb.append(String.format(rowTemplate, "WARNING_OUT_PUT:", debuggingConfigurations.WARNING_OUT_PUT));
+        
         sb.append(String.format(rowTemplate, "ERROR_OUT_PUT:", debuggingConfigurations.ERROR_OUT_PUT));
         sb.append(String.format(rowTemplate, "EXCEPTION_OUT_PUT:", debuggingConfigurations.EXCEPTION_OUT_PUT));
         
