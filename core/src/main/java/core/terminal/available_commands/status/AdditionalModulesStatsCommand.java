@@ -1,10 +1,10 @@
 package core.terminal.available_commands.status;
+
 import java.util.ArrayList;
-// java
 import java.util.List;
-// mvn
+import java.util.Set;
+
 import core.interfaces.LxCommandInt;
-// own
 import core.main.ModuleManager;
 
 public class AdditionalModulesStatsCommand implements LxCommandInt {
@@ -14,15 +14,21 @@ public class AdditionalModulesStatsCommand implements LxCommandInt {
         String rowTemplate = "%-40s [%s]\n";
         StringBuilder sb = new StringBuilder();
         
-        List<String> additionalModulesKeys = new ArrayList<>(ModuleManager.getAdditionalModulesKeySet());
+        Set<?> additionalModulesKeySet = ModuleManager.getAdditionalModulesKeySet();
+        List<String> additionalModulesKeys = new ArrayList<>();
+        if (additionalModulesKeySet != null) {
+            for (Object key : additionalModulesKeySet) {
+                additionalModulesKeys.add(String.valueOf(key));
+            }
+        }
         
-        sb.append(String.format(rowTemplate, "ADDITIONAL MODULES:"));
-        sb.append(String.format(rowTemplate, "TOTAL ELEMENTS:", additionalModulesKeys.size()));
+        sb.append(String.format(rowTemplate, "ADDITIONAL MODULES:", ""));
+        sb.append(String.format(rowTemplate, "TOTAL ELEMENTS:", String.valueOf(additionalModulesKeys.size())));
         sb.append("\n");
 
         for (int i = 0; i < additionalModulesKeys.size(); i++) {
-            sb.append(String.format(rowTemplate, "ELEMENT [" + i + "] : [", additionalModulesKeys.get(i) + "]"));
-        }        
+            sb.append(String.format(rowTemplate, "ELEMENT [" + i + "]", additionalModulesKeys.get(i)));
+        }
         sb.append("\n");
 
         System.out.println();
