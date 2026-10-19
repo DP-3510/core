@@ -65,7 +65,7 @@ public class Terminal {
 
     private void processing() {
         try {
-            Thread.sleep(5000);
+            Thread.sleep(500);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, 
@@ -76,14 +76,19 @@ public class Terminal {
         System.out.println("");
 
         while(true) {
-            String input = ModuleManager.getScanner().nextLine();
+            try {
+                String input = ModuleManager.getScanner().nextLine();
             
-            if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input.toLowerCase())) {
-                COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
+                if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input.toLowerCase())) {
+                    COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
+                }
+                else {
+                    System.out.println("Input is null or empty or, doesn`t contain any exist command.");
+                }
             }
-            else {
-                System.out.println("Input is null or empty or, doesn`t contain any exist command.");
-            }
+            catch (Exception e) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing command", e);
+            }            
         }
     }
 
