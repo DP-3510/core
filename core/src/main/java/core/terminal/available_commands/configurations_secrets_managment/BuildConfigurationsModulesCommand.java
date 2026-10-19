@@ -1,16 +1,23 @@
 package core.terminal.available_commands.configurations_secrets_managment;
-import core.builders.ModuleBuilderController;
 // java
 // mvn
 // own
+import core.builders.ModuleBuilderController;
 import core.interfaces.LxCommandInt;
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class BuildConfigurationsModulesCommand implements LxCommandInt {
     @Override
     public void processing() {
-        ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
+        try {
+            ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
         
-        moduleBuilderController.builBasicConfigModules();
-        moduleBuilderController.buildAdditionalConfigModules();
+            moduleBuilderController.builBasicConfigModules();
+            moduleBuilderController.buildAdditionalConfigModules();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [BuildConfigurationsModulesCommand]", e);
+        }
     }
 }
