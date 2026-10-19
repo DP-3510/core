@@ -5,7 +5,7 @@ package core.configs;
 
 public class MainConfigurations {
     
-    public final String CORE_VERSION = "1.2.2";
+    public final String CORE_VERSION = "1.2.3";
     
     public volatile boolean CORE_AUTO_START;
     public volatile boolean IS_APP_ACTIVE;
