@@ -1,14 +1,21 @@
 package core.terminal.available_commands.configurations_secrets_managment;
-import core.builders.ModuleBuilderController;
 // java
 // mvn
 // own
+import core.builders.ModuleBuilderController;
 import core.interfaces.LxCommandInt;
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class RebuildToolsCommand implements LxCommandInt {
     @Override
     public void processing() {
-        new ModuleBuilderController().buildBasicTools();   
-        new ModuleBuilderController().buildHttpClients();
+        try {
+            new ModuleBuilderController().buildBasicTools();
+            new ModuleBuilderController().buildHttpClients();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [RebuildToolsCommand]", e);
+        }
     }
 }
