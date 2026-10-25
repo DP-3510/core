@@ -31,7 +31,10 @@ public class ClientsConfigurationsBuilder {
         Parse.toString("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION", System.getenv("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION"));
         ProcessingResult<Boolean> buildEveryOneHttpClientResult = 
         Parse.toBoolean("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", System.getenv("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT"));
-   
+        
+        ProcessingResult<Long> httpRequestsTimeOutMsResult = 
+        Parse.toLong("HTTP_REQUESTS_TIME_OUT_MS", System.getenv("HTTP_REQUESTS_TIME_OUT_MS"));
+
         if (customHttpClientConnectionTimeOutMsResult.getSuccess() && 
             customHttpClientTlsVersionOutResult.getSuccess() &&
             buildCustomHttpClientResult.getSuccess() && 
@@ -42,7 +45,9 @@ public class ClientsConfigurationsBuilder {
             
             trustEveryOneHttpClientConnectionTimeOutMsResult.getSuccess() && 
             trustEveryOneHttpClientTlsVersionOutResult.getSuccess() &&
-            buildEveryOneHttpClientResult.getSuccess()
+            buildEveryOneHttpClientResult.getSuccess() &&
+            
+            httpRequestsTimeOutMsResult.getSuccess()
         ) {
             return new ClientsConfigurations(
                 customHttpClientConnectionTimeOutMsResult.getData(), 
@@ -50,12 +55,14 @@ public class ClientsConfigurationsBuilder {
                 buildCustomHttpClientResult.getData(), 
             
                 defaultHttpClientConnectionTimeOutMsResult.getData(), 
-                defaultHttpClientTlsVersionOutResult.getData(), 
+                defaultHttpClientTlsVersionOutResult.getData(),
                 buildDefaultHttpClientResult.getData(),
             
                 trustEveryOneHttpClientConnectionTimeOutMsResult.getData(), 
                 trustEveryOneHttpClientTlsVersionOutResult.getData(), 
-                buildEveryOneHttpClientResult.getData()
+                buildEveryOneHttpClientResult.getData(),
+
+                httpRequestsTimeOutMsResult.getData()
             );
         }
 

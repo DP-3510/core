@@ -17,6 +17,7 @@ public class ClientsConfigurations {
     public final String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION;
     public final boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT;
 
+    public final long HTTP_REQUESTS_TIME_OUT_MS;
     public final boolean ARE_SET;
 
     public ClientsConfigurations() {
@@ -32,6 +33,8 @@ public class ClientsConfigurations {
         this.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION = "not-set";
         this.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT = false;
         
+        this.HTTP_REQUESTS_TIME_OUT_MS = 0;
+
         this.ARE_SET = false;
     }
 
@@ -40,13 +43,15 @@ public class ClientsConfigurations {
         String CUSTOM_HTTP_CLIENT_TLS_VERSION, 
         boolean BUILD_CUSTOM_HTTP_CLIENT,
         
-        long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS, 
+        long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
         String DEFAULT_HTTP_CLIENT_TLS_VERSION, 
         boolean BUILD_DEFAULT_HTTP_CLIENT,
         
-        long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS, 
-        String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION, 
-        boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT
+        long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+        long HTTP_REQUESTS_TIME_OUT_MS
     ) {
         this.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS = CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
         this.CUSTOM_HTTP_CLIENT_TLS_VERSION = CUSTOM_HTTP_CLIENT_TLS_VERSION;
@@ -60,6 +65,8 @@ public class ClientsConfigurations {
         this.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION = TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION;
         this.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT = BUILD_TRUST_EVERY_ONE_HTTP_CLIENT;
         
+        this.HTTP_REQUESTS_TIME_OUT_MS = HTTP_REQUESTS_TIME_OUT_MS;
+
         this.ARE_SET = true;
     }
 }
