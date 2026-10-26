@@ -4,7 +4,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodyHandlers;
 // mvn
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -61,7 +60,7 @@ public class VaultServerAddapter {
                 .GET()
             .build();
             
-            ProcessingResult<HttpResponse<String>> responseResult = requestsSender.trySend(request);
+            ProcessingResult<HttpResponse<String>> responseResult = requestsSender.trySend(request, HttpResponse.BodyHandlers.ofString());
             if (!responseResult.getSuccess())
                 return ProcessingResult.error(LogStatus.SECURITY, "Failed send request to vault.");
 

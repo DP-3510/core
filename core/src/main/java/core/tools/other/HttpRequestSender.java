@@ -3,6 +3,7 @@ package core.tools.other;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.io.IOException;
@@ -61,22 +62,25 @@ public class HttpRequestSender {
         return true;
     }
 
-    public ProcessingResult<HttpResponse<String>> trySend(
-        HttpRequest request
+    public <T> ProcessingResult<HttpResponse<T>> trySend(
+        HttpRequest request,
+        HttpResponse.BodyHandler<T> bodyHandler
     ) {
-        return processing(request, ModuleManager.getClientsConfigurations().HTTP_REQUESTS_TIME_OUT_MS);
+        return processing(request, bodyHandler, ModuleManager.getClientsConfigurations().HTTP_REQUESTS_TIME_OUT_MS);
     }
 
-    public ProcessingResult<HttpResponse<String>> trySend(
+    public <T> ProcessingResult<HttpResponse<T>> trySend(
         HttpRequest request,
+        HttpResponse.BodyHandler<T> bodyHandler,
         long timeout
     ) {
-        return processing(request, timeout);
+        return processing(request, bodyHandler, timeout);
     }
 
 
-    private ProcessingResult<HttpResponse<String>> processing(
+    private <T> ProcessingResult<HttpResponse<T>> processing(
         HttpRequest request,
+        HttpResponse.BodyHandler<T> bodyHandler,
         long timeout
     ) {
         String uri = request.uri().toString();
@@ -89,7 +93,7 @@ public class HttpRequestSender {
                 .timeout(Duration.ofMillis(timeout))
                 .build();
 
-                HttpResponse<String> response = client.send(timedRequest, BodyHandlers.ofString());
+                HttpResponse<T> response = client.send(timedRequest, bodyHandler);
                 return ProcessingResult.success(LogStatus.INFO, "Made http request with out any exceptions, for uri [" + uri + "].", response);
             }
             catch (IOException e) {
