@@ -23,7 +23,7 @@ public class HelpCommand implements LxCommandInt {
             sb.append(String.format(rowTemplate, "[$ clear]", "clear terminal."));
             sb.append(String.format(rowTemplate, "[$ start]", "sets business activity of application to true."));
             sb.append(String.format(rowTemplate, "[$ stop]", "sets business activity of application to false."));
-            sb.append(String.format(rowTemplate, "[$ exit]", "stops application."));
+            sb.append(String.format(rowTemplate, "[$ terminate]", "stops application."));
             sb.append("\n");
 
             // stats
