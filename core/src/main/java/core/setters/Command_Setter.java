@@ -15,7 +15,7 @@ public class Command_Setter {
         terminal.placeCommand("$ start", new StartCommand());
         terminal.placeCommand("$ stop", new StopCommand());
         terminal.placeCommand("$ clear", new ClearCommand());
-        terminal.placeCommand("$ exit", new ExitCommand());
+        terminal.placeCommand("$ terminate", new TerminateCommand());
         // status
         terminal.placeCommand("$ all-stats", new AllStatusCommand());
         // main
