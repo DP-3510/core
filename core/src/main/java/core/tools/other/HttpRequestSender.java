@@ -6,7 +6,12 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
-import java.io.IOException;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 // mvn
 // own
 import core.tools.debugging.ProcessingResult;
@@ -88,25 +93,121 @@ public class HttpRequestSender {
             return ProcessingResult.error(LogStatus.ERROR, "Cannot processing, validations are not passed.");
 
         for (int i = 0; i < maxAttempts; i++) {
+            CompletableFuture<HttpResponse<T>> responseFuture = null;
             try {
                 HttpRequest timedRequest = HttpRequest.newBuilder(request, (name, value) -> true)
                 .timeout(Duration.ofMillis(timeout))
                 .build();
 
-                HttpResponse<T> response = client.send(timedRequest, bodyHandler);
-                return ProcessingResult.success(LogStatus.INFO, "Made http request with out any exceptions, for uri [" + uri + "].", response);
+                // request timeout covers only response headers, future timeout covers headers and not stream bodies
+                responseFuture = client.sendAsync(timedRequest, bodyHandler);
+                HttpResponse<T> response = responseFuture.get(timeout, TimeUnit.MILLISECONDS);
+
+                // stream bodies are read here, under stall timeout
+                ProcessingResult<HttpResponse<T>> bufferedResponseResult = tryToBufferStreamBody(response, uri, timeout);
+                if (!bufferedResponseResult.getSuccess()) {
+                    if (Thread.currentThread().isInterrupted())
+                        return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, thread was interrupted while reading response body stream, uri [" + uri + "].");
+
+                    ProcessingResult.error(LogStatus.MESSAGE, "Retyring to send http request, left attempts [" + (maxAttempts-i) + "].");
+                    continue;
+                }
+
+                return ProcessingResult.success(LogStatus.INFO, "Made http request with out any exceptions, for uri [" + uri + "].", bufferedResponseResult.getData());
             }
-            catch (IOException e) {
+            catch (TimeoutException e) {
+                if (responseFuture != null)
+                    responseFuture.cancel(true);
+                ProcessingResult.error(LogStatus.EXCEPTION, "Timeout exception, response was not received in [" + timeout + "] ms for uri [" + uri + "]", e);
+                ProcessingResult.error(LogStatus.MESSAGE, "Retyring to send http request, left attempts [" + (maxAttempts-i) + "].");
+                continue;
+            }
+            catch (ExecutionException e) {
                 ProcessingResult.error(LogStatus.EXCEPTION, "I/O Exception for uri [" + uri + "]", e);
                 ProcessingResult.error(LogStatus.MESSAGE, "Retyring to send http request, left attempts [" + (maxAttempts-i) + "].");
                 continue;
             }
             catch (InterruptedException e) {
+                if (responseFuture != null)
+                    responseFuture.cancel(true);
                 Thread.currentThread().interrupt();
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Interrupt exception for uri [" + uri + "]", e);
             }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sending http request for uri [" + uri + "]", e);
+            }
         }
         return ProcessingResult.error(LogStatus.ERROR, "Out of attempts, failed send http request for uri [" + uri + "].");
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> ProcessingResult<HttpResponse<T>> tryToBufferStreamBody(
+        HttpResponse<T> response,
+        String uri,
+        long timeout
+    ) {
+        try {
+            if (response == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [response] is null, uri [" + uri + "].");
+            if (!(response.body() instanceof InputStream))
+                return ProcessingResult.success(LogStatus.INFO, "Response body is not a stream, buffering is not needed, uri [" + uri + "].", response);
+
+            ProcessingResult<byte[]> bodyResult = readStreamBody((InputStream) response.body(), uri, timeout);
+            if (!bodyResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to read response body stream, uri [" + uri + "].");
+
+            T bufferedBody = (T) new ByteArrayInputStream(bodyResult.getData());
+            return ProcessingResult.success(LogStatus.INFO, "Response body stream was buffered, uri [" + uri + "], bytes [" + bodyResult.getData().length + "].",
+            new BufferedHttpResponse<T>(response, bufferedBody));
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while buffering response body stream, uri [" + uri + "]", e);
+        }
+    }
+
+    private ProcessingResult<byte[]> readStreamBody(
+        InputStream bodyStream,
+        String uri,
+        long timeout
+    ) {
+        HttpResponseBodyReader bodyReader = new HttpResponseBodyReader(bodyStream);
+        try {
+            Thread readerThread = new Thread(bodyReader);
+            readerThread.setName("http-body-reader-thread");
+            readerThread.setDaemon(true);
+            readerThread.start();
+
+            // body is aborted only when no bytes were received during whole timeout
+            long lastReadBytes = 0;
+            while (true) {
+                readerThread.join(timeout);
+                if (!readerThread.isAlive())
+                    break;
+
+                long currentReadBytes = bodyReader.getReadBytes();
+                if (currentReadBytes == lastReadBytes) {
+                    bodyReader.close();
+                    readerThread.interrupt();
+                    return ProcessingResult.error(LogStatus.ERROR, "Response body stalled, no bytes were received in [" + timeout + "] ms," +
+                    " uri [" + uri + "], received bytes [" + currentReadBytes + "].");
+                }
+                lastReadBytes = currentReadBytes;
+            }
+
+            if (!bodyReader.getSuccess())
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading response body stream, uri [" + uri + "]", bodyReader.getException());
+
+            return ProcessingResult.success(LogStatus.INFO, "Response body stream was read, uri [" + uri + "].", bodyReader.getBody());
+        }
+        catch (InterruptedException e) {
+            bodyReader.close();
+            Thread.currentThread().interrupt();
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Interrupt exception while reading response body stream, uri [" + uri + "]", e);
+        }
+        catch (Exception e) {
+            bodyReader.close();
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading response body stream, uri [" + uri + "]", e);
+        }
     }
 
 }
