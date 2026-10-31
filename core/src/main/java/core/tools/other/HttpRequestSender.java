@@ -106,6 +106,9 @@ public class HttpRequestSender {
                 // stream bodies are read here, under stall timeout
                 ProcessingResult<HttpResponse<T>> bufferedResponseResult = tryToBufferStreamBody(response, uri, timeout);
                 if (!bufferedResponseResult.getSuccess()) {
+                    if (Thread.currentThread().isInterrupted())
+                        return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, thread was interrupted while reading response body stream, uri [" + uri + "].");
+
                     ProcessingResult.error(LogStatus.MESSAGE, "Retyring to send http request, left attempts [" + (maxAttempts-i) + "].");
                     continue;
                 }
