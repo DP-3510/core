@@ -8,13 +8,16 @@ import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class BuildConfigurationsModulesCommand implements LxCommandInt {
+
     @Override
     public void processing() {
         try {
             ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
-        
+
             moduleBuilderController.builBasicConfigModules();
             moduleBuilderController.buildAdditionalConfigModules();
+
+            System.out.println("\n=== Configuration modules were rebuilt ===\n");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [BuildConfigurationsModulesCommand]", e);

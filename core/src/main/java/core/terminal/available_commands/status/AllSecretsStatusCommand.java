@@ -6,7 +6,7 @@ import java.util.List;
 // own
 import core.interfaces.LxCommandInt;
 import core.main.ModuleManager;
-import core.secrets.*;
+import core.secrets.SecretManager;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -17,20 +17,23 @@ public class AllSecretsStatusCommand implements LxCommandInt {
             String rowTemplate = "%-40s [%s]\n";
             StringBuilder sb = new StringBuilder();
 
-            sb.append("Loaded secrets:\n");
-            
             SecretManager secretManager = ModuleManager.getSecretManager();
             List<String> keys = new ArrayList<>(secretManager.keySet());
 
-            for (int i = 0; i < keys.size(); i++) {
-                sb.append(String.format(rowTemplate, "", keys.get(i)));    
-            }
+            sb.append("\n=== Loaded secrets ===\n\n");
 
-            System.out.println();
+            sb.append(String.format(rowTemplate, "TOTAL ELEMENTS:", keys.size()));
+            sb.append("\n");
+
+            for (int i = 0; i < keys.size(); i++) {
+                sb.append(String.format(rowTemplate, "SECRET [" + i + "]:", keys.get(i)));
+            }
+            sb.append("\n");
+
             System.out.print(sb.toString());
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [AllSecretsStatusCommand]", e);
         }
-    }    
+    }
 }

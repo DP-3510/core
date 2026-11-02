@@ -11,25 +11,31 @@ import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class RemoveSecretsCommand implements LxCommandInt {
-    
+
     @Override
     public void processing() {
         try {
-            System.out.println("Removing all secrets from secret manager.");
+            StringBuilder sb = new StringBuilder();
+
+            sb.append("\n=== Remove secrets ===\n\n");
+
             SecretManager secretManager = ModuleManager.getSecretManager();
-            
+
             List<String> keys = new ArrayList<>(secretManager.keySet());
-            System.out.println("Present secrets [" + keys.toString() + "].");
+            sb.append("Removing all secrets from secret manager.\n");
+            sb.append("Present secrets [" + keys.toString() + "].\n");
 
             for (int i = 0; i < keys.size(); i++) {
                 secretManager.remove(keys.get(i));
             }
 
-            System.out.println("Current secret manager map length is [" + secretManager.keySet().size() + "].");
+            sb.append("Current secret manager map length is [" + secretManager.keySet().size() + "].\n");
+            sb.append("\n");
+
+            System.out.print(sb.toString());
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [RemoveSecretsCommand]", e);
         }
     }
-
 }

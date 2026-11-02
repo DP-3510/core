@@ -14,6 +14,8 @@ public class StartCommand implements LxCommandInt {
         try {
             MainConfigurations mainConfigurations = ModuleManager.getMainConfigurations();
             mainConfigurations.IS_APP_ACTIVE = true;
+
+            System.out.println("\n=== Business activity was set to [true] ===\n");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [StartCommand]", e);

@@ -16,26 +16,27 @@ public class VaultStatusCommand implements LxCommandInt {
             StringBuilder sb = new StringBuilder();
 
             VaultConfigurations vaultConfigurations = ModuleManager.getVaultConfigurations();
-            
+
+            sb.append("\n=== Vault configurations ===\n\n");
+
             if (vaultConfigurations == null) {
-                sb.append("Vault configurations module wasn`t build yet.\n");
+                sb.append("Vault configurations module wasn`t build yet.\n\n");
             }
             else {
-                sb.append("Vault configurations:\n");
-
                 sb.append(String.format(rowTemplate, "VAULT_USE:", vaultConfigurations.VAULT_USE));
                 sb.append("\n");
 
-                sb.append(String.format(rowTemplate, "VAULT_PROTOCOL:", vaultConfigurations.VAULT_PROTOCOL));            
+                sb.append(String.format(rowTemplate, "VAULT_PROTOCOL:", vaultConfigurations.VAULT_PROTOCOL));
                 sb.append(String.format(rowTemplate, "VAULT_HOST:", vaultConfigurations.VAULT_HOST));
                 sb.append(String.format(rowTemplate, "VAULT_PORT:", vaultConfigurations.VAULT_PORT));
                 sb.append(String.format(rowTemplate, "VAULT_ADDR:", vaultConfigurations.VAULT_ADDR));
+                sb.append("\n");
             }
-            System.out.println();
+
             System.out.print(sb.toString());
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [NetworkStatusCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [VaultStatusCommand]", e);
         }
     }
 }

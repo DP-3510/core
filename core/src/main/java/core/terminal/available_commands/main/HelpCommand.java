@@ -16,10 +16,10 @@ public class HelpCommand implements LxCommandInt {
 
             StringBuilder sb = new StringBuilder();
 
-            sb.append("CORE commands:\n");
+            sb.append("=== CORE commands ===\n");
 
             // main
-            sb.append("\nMain:\n");
+            sb.append("\n=== Main ===\n");
             sb.append(String.format(rowTemplate, "[$ help]", "output all available commands."));
             sb.append(String.format(rowTemplate, "[$ clear]", "clear terminal."));
             sb.append(String.format(rowTemplate, "[$ start]", "sets business activity of application to true."));
@@ -27,7 +27,7 @@ public class HelpCommand implements LxCommandInt {
             sb.append(String.format(rowTemplate, "[$ terminate]", "stops application."));
 
             // status
-            sb.append("\nStatus:\n");
+            sb.append("\n=== Status ===\n");
             sb.append(String.format(rowTemplate, "[$ all-stats]", "output all configurations."));
             sb.append(String.format(rowTemplate, "[$ main-stats]", "output main configurations."));
             sb.append(String.format(rowTemplate, "[$ stats]", "output main configurations."));
@@ -45,7 +45,7 @@ public class HelpCommand implements LxCommandInt {
             sb.append(String.format(rowTemplate, "[$ src-stats]", "output secrets status."));
 
             // configurations & secrets management
-            sb.append("\nConfigurations & secrets management:\n");
+            sb.append("\n=== Configurations & secrets management ===\n");
             sb.append(String.format(rowTemplate, "[$ rebuild-tools]", "rebuilds tools, that uses core and application."));
             sb.append(String.format(rowTemplate, "[$ rebuild-conf]", "builds all needed configurations from env of container."));
             sb.append(String.format(rowTemplate, "[$ add-modules-stats]", "shows all keys in HashMap of additional modules."));
