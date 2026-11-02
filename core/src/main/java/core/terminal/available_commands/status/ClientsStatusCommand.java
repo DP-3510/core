@@ -37,6 +37,9 @@ public class ClientsStatusCommand implements LxCommandInt {
                 sb.append(String.format(rowTemplate, "TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION:", clientsConfigurations.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION));
                 sb.append(String.format(rowTemplate, "BUILD_TRUST_EVERY_ONE_HTTP_CLIENT:", clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT));
                 sb.append("\n");
+
+                sb.append(String.format(rowTemplate, "HTTP_REQUESTS_TIME_OUT_MS:", clientsConfigurations.HTTP_REQUESTS_TIME_OUT_MS));
+                sb.append("\n");
             }
 
             System.out.print(sb.toString());
