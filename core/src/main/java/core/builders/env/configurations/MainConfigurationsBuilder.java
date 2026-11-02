@@ -13,20 +13,17 @@ public class MainConfigurationsBuilder {
 
         ProcessingResult<Boolean> coreAutoStartResult = Parse.toBoolean("CORE_AUTO_START", System.getenv("CORE_AUTO_START"));
         ProcessingResult<String> appNameResult = Parse.toString("APP_NAME", System.getenv("APP_NAME"));
-        ProcessingResult<String> appVersionResult = Parse.toString("APP_VERSION", System.getenv("APP_VERSION"));
         ProcessingResult<Boolean> isActiveResult = Parse.toBoolean("IS_APP_ACTIVE", System.getenv("IS_APP_ACTIVE"));        
 
         if (coreAutoStartResult.getSuccess() && 
             isActiveResult.getSuccess() && 
-            appNameResult.getSuccess() && 
-            appVersionResult.getSuccess()
+            appNameResult.getSuccess()
         ) {
             
             return new MainConfigurations(
                 coreAutoStartResult.getData(), 
                 isActiveResult.getData(), 
-                appNameResult.getData(), 
-                appVersionResult.getData()
+                appNameResult.getData()
             );
         }        
         return null;

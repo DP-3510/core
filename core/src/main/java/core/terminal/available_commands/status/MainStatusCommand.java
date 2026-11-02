@@ -23,7 +23,7 @@ public class MainStatusCommand implements LxCommandInt {
 
             sb.append(String.format(rowTemplate, "IS_APP_ACTIVE:", mainConfigurations.IS_APP_ACTIVE));
             sb.append(String.format(rowTemplate, "APP_NAME:", mainConfigurations.APP_NAME));
-            sb.append(String.format(rowTemplate, "APP_VERSION:", mainConfigurations.APP_VERSION));
+            sb.append(String.format(rowTemplate, "APP_VERSION:", ModuleManager.getAppVersion()));
             
             System.out.println();
             System.out.print(sb.toString());

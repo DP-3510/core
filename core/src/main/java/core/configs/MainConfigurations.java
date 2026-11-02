@@ -5,13 +5,12 @@ package core.configs;
 
 public class MainConfigurations {
     
-    public final String CORE_VERSION = "1.2.7";
+    public final String CORE_VERSION = "1.3.0";
     
     public volatile boolean CORE_AUTO_START;
     public volatile boolean IS_APP_ACTIVE;
 
     public final String APP_NAME;
-    public final String APP_VERSION; 
 
     public final boolean ARE_SET;
 
@@ -20,7 +19,6 @@ public class MainConfigurations {
         this.IS_APP_ACTIVE = false;
 
         this.APP_NAME = "not-set";
-        this.APP_VERSION = "not-set";
         
         this.ARE_SET = false;
     }
@@ -28,14 +26,12 @@ public class MainConfigurations {
     public MainConfigurations(
         boolean CORE_AUTO_START, 
         boolean IS_APP_ACTIVE, 
-        String APP_NAME, 
-        String APP_VERSION
+        String APP_NAME
     ) {
         this.CORE_AUTO_START = CORE_AUTO_START;
         this.IS_APP_ACTIVE = IS_APP_ACTIVE;
 
         this.APP_NAME = APP_NAME;
-        this.APP_VERSION = APP_VERSION;
         
         this.ARE_SET = true;
     }

@@ -69,6 +69,23 @@ public class ModuleManager {
         CLIENTS_CONFIGURATIONS = clientsConfigurations; 
         ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was set.");
     }
+
+    // App version
+    private volatile static String APP_VERSION = "not-set";
+
+        // Getters
+        public static String getAppVersion() {
+            ProcessingResult.success(LogStatus.INFO, "APP_VERSION was retrieved.");
+
+            return APP_VERSION;
+        }
+
+        // Setters
+        public static void setAppVersion(String appVersion) {
+            APP_VERSION = appVersion;
+
+            ProcessingResult.success(LogStatus.INFO, "APP_VERSION was set.");
+        }
     
     private volatile static LinkedHashMap<String, Object> ADDITIONAL_MODULES = new LinkedHashMap<>();
 
