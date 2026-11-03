@@ -13,6 +13,8 @@ public class RebuildToolsCommand implements LxCommandInt {
         try {
             new ModuleBuilderController().buildBasicTools();
             new ModuleBuilderController().buildHttpClients();
+
+            System.out.println("\n=== Core tools were rebuilt ===\n");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [RebuildToolsCommand]", e);

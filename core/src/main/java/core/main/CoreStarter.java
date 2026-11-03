@@ -9,6 +9,20 @@ import core.builders.ModuleBuilderController;
 
 public class CoreStarter {
     
+    private final String APP_VERSION;
+
+    public CoreStarter() {
+        this.APP_VERSION = null;
+    }
+
+    public CoreStarter(
+        String appVersion
+    ) {
+        this.APP_VERSION = appVersion;
+
+        ModuleManager.setAppVersion(appVersion);
+    }
+    
     public void processing() {
         try {
             

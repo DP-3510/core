@@ -16,13 +16,13 @@ public class NetworkStatusCommand implements LxCommandInt {
             StringBuilder sb = new StringBuilder();
 
             NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
-            
+
+            sb.append("\n=== Network configurations ===\n\n");
+
             if (networkConfigurations == null) {
-                sb.append("Network configurations module wasn`t build yet.\n");
+                sb.append("Network configurations module wasn`t build yet.\n\n");
             }
             else {
-                sb.append("Network configurations:\n");
-
                 sb.append(String.format(rowTemplate, "APP_PORT:", networkConfigurations.APP_PORT));
                 sb.append("\n");
 
@@ -42,9 +42,10 @@ public class NetworkStatusCommand implements LxCommandInt {
                 sb.append(String.format(rowTemplate, "TRUST_STORE_TYPE:", networkConfigurations.TRUST_STORE_TYPE));
                 sb.append("\n");
 
-                sb.append(String.format(rowTemplate, "KEY_STORE_ALIAS:", networkConfigurations.TRUST_STORE_TYPE));
+                sb.append(String.format(rowTemplate, "KEY_STORE_ALIAS:", networkConfigurations.KEY_STORE_ALIAS));
+                sb.append("\n");
             }
-            System.out.println();
+
             System.out.print(sb.toString());
         }
         catch (Exception e) {

@@ -1,5 +1,5 @@
 package core.terminal.available_commands.main;
-//java
+// java
 // mvn
 // own
 import core.interfaces.LxCommandInt;
@@ -14,6 +14,8 @@ public class StopCommand implements LxCommandInt {
         try {
             MainConfigurations mainConfigurations = ModuleManager.getMainConfigurations();
             mainConfigurations.IS_APP_ACTIVE = false;
+
+            System.out.println("\n=== Business activity was set to [false] ===\n");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [StopCommand]", e);

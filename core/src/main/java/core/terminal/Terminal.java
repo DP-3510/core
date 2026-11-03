@@ -7,15 +7,21 @@ import java.util.Scanner;
 import core.interfaces.LxCommandInt;
 import core.main.ModuleManager;
 import core.setters.Command_Setter;
+import core.terminal.tools.ConsoleController;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class Terminal {
-    
+
     private LinkedHashMap<String, LxCommandInt> COMMAND_PER_CLASS_MAP;
+    private ConsoleController consoleController;
+    private volatile boolean terminalEnabled;
 
     public Terminal() {
         COMMAND_PER_CLASS_MAP = new LinkedHashMap<>();
+        consoleController = null;
+        terminalEnabled = true;
+
         Command_Setter commandSetter = new Command_Setter();
         commandSetter.setBuildInCommands(this);
     }
@@ -75,9 +81,21 @@ public class Terminal {
         System.out.print("Terminal enabled.");
         System.out.println("");
 
-        while(true) {
+        while(terminalEnabled) {
             try {
+                if (consoleController != null)
+                    consoleController.setWaitingForCommand(true);
+
+                if (!ModuleManager.getScanner().hasNextLine()) {
+                    ProcessingResult.error(LogStatus.ERROR, "Terminal input was closed, terminal thread will be stopped.");
+                    terminalEnabled = false;
+                    break;
+                }
+
                 String input = ModuleManager.getScanner().nextLine();
+
+                if (consoleController != null)
+                    consoleController.setWaitingForCommand(false);
             
                 if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input.toLowerCase())) {
                     COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
@@ -95,9 +113,25 @@ public class Terminal {
     public void start() {
         if (ModuleManager.getScanner() == null)
             ModuleManager.setScanner(new Scanner(System.in));
-        
+
+        ConsoleController consoleController = new ConsoleController();
+        ProcessingResult<ConsoleController> consoleControllerInstallResult = consoleController.processing();
+
+        if (consoleControllerInstallResult.getSuccess()) {
+            this.consoleController = consoleControllerInstallResult.getData();
+            ModuleManager.setScanner(new Scanner(this.consoleController.fetchTerminalInputStream()));
+        }
+
         Thread terminalThread = new Thread(this::processing);
         terminalThread.setName("terminal-thread");
         terminalThread.start();
     }
+
+    public void stop() {
+        terminalEnabled = false;
+    }
+
+    // GETTERS
+    public ConsoleController fetchConsoleController() { return this.consoleController; }
+    public boolean fetchTerminalEnabled() { return this.terminalEnabled; }
 }
