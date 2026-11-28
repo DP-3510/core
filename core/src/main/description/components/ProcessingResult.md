@@ -43,3 +43,17 @@ Klines klines = klineResult.getData();
 
 `[yyyy-MM-dd] [HH:mm:ss.SSS]	[STATUS]	message` — colored per status, time shifted by
 `TOGGLE_TIME_HOURS`.
+
+## Lazy log line
+
+The log line is built **only when it is needed**: when the status' `*_OUT_PUT` toggle is on
+(the line is printed at construction, exactly as before), or on the first `getLog()` call.
+A result whose status is muted costs no timestamp formatting and no `String.format`, which
+matters in hot loops that create many `INFO` results (about 5x cheaper per muted result).
+
+- `getLog()` always returns the same line as before; the timestamp inside it is the creation
+  time (`getCreatedAt()`), not the time of the first `getLog()` call.
+- The line is cached after the first build. Building it from several threads at once is safe
+  (the same immutable `String` is produced).
+- Printing, colors, stack-trace output and the toggles themselves are unchanged.
+

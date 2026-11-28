@@ -33,7 +33,7 @@ public class ProcessingResult<T> {
     private final ZonedDateTime createdAt; 
     private final LogStatus logStatus;
     private final String message;
-    private final String log;
+    private String log;
     private final String stackTrace;
     private final T data;
 
@@ -48,7 +48,6 @@ public class ProcessingResult<T> {
         this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
         this.createdAt = ZonedDateTime.now();
         this.message = message != null ? message : "-";
-        this.log = logBuilder();
         this.stackTrace = stackTrace;
         this.data = data;
         
@@ -61,7 +60,12 @@ public class ProcessingResult<T> {
     public LogStatus getLogStatus() { return this.logStatus; }
     public ZonedDateTime getCreatedAt() { return this.createdAt; } 
     public String getMessage() { return this.message; }
-    public String getLog() { return this.log; }
+    public String getLog() {
+        if (this.log == null)
+            this.log = logBuilder();
+
+        return this.log;
+    }
     public String getStackTrace() { return this.stackTrace; }
     public T getData() { return this.data; }
 
@@ -153,11 +157,25 @@ public class ProcessingResult<T> {
         return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
     }
 
+    private boolean isOutPutEnabled() {
+        switch (logStatus) {
+            case INFO:      return ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT;
+            case MESSAGE:   return ModuleManager.getDebuggingConfigurations().MESSAGE_OUT_PUT;
+            case SECURITY:  return ModuleManager.getDebuggingConfigurations().SECURITY_OUT_PUT;
+            case WARNING:   return ModuleManager.getDebuggingConfigurations().WARNING_OUT_PUT;
+            case ERROR:     return ModuleManager.getDebuggingConfigurations().ERROR_OUT_PUT;
+            case EXCEPTION: return ModuleManager.getDebuggingConfigurations().EXCEPTION_OUT_PUT;
+            default:        return false;
+        }
+    }
+
     private void tryOutPut() {
-        if (log == null)
-            return;
         if (stackTrace != null)
             return;
+        if (!isOutPutEnabled())
+            return;
+
+        String log = getLog();
 
         switch (logStatus) {
             case INFO:
@@ -191,8 +209,12 @@ public class ProcessingResult<T> {
     }
 
     private void tryOutPutWithStackTrace() {
-        if (log == null || stackTrace == null)
+        if (stackTrace == null)
             return;
+        if (!isOutPutEnabled())
+            return;
+
+        String log = getLog();
 
         switch (logStatus) {
             case INFO:
