@@ -20,7 +20,7 @@ public class AllStatusCommand implements LxCommandInt {
             new AdditionalModulesStatsCommand().processing();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [AllStatusCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [AllStatusCommand].", e);
         }
     }
 }

@@ -17,7 +17,7 @@ public class RebuildToolsCommand implements LxCommandInt {
             System.out.println("\n=== Core tools were rebuilt ===\n");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [RebuildToolsCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [RebuildToolsCommand].", e);
         }
     }
 }

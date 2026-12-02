@@ -1,8 +1,10 @@
 package core.terminal.available_commands.main;
 // java
+import java.util.LinkedHashMap;
 // mvn
 // own
 import core.interfaces.LxCommandInt;
+import core.tools.Output;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -12,50 +14,46 @@ public class HelpCommand implements LxCommandInt {
 
     public HelpCommand() {
         try {
-            String rowTemplate = "Command: %-30s %s\n";
+            LinkedHashMap<String, Object> mainCommands = new LinkedHashMap<>();
+            mainCommands.put("[$ help]", "outputs all available commands.");
+            mainCommands.put("[$ clear]", "clears terminal.");
+            mainCommands.put("[$ start]", "sets business activity of application to true.");
+            mainCommands.put("[$ stop]", "sets business activity of application to false.");
+            mainCommands.put("[$ terminate]", "stops application.");
 
-            StringBuilder sb = new StringBuilder();
+            LinkedHashMap<String, Object> statusCommands = new LinkedHashMap<>();
+            statusCommands.put("[$ all-stats]", "outputs all configurations.");
+            statusCommands.put("[$ main-stats]", "outputs main configurations.");
+            statusCommands.put("[$ stats]", "outputs main configurations.");
+            statusCommands.put("[$ debugging-stats]", "outputs debugging configurations.");
+            statusCommands.put("[$ dbg-stats]", "outputs debugging configurations.");
+            statusCommands.put("[$ network-stats]", "outputs network configurations.");
+            statusCommands.put("[$ ntw-stats]", "outputs network configurations.");
+            statusCommands.put("[$ vault-stats]", "outputs vault configurations.");
+            statusCommands.put("[$ vlt-stats]", "outputs vault configurations.");
+            statusCommands.put("[$ clients-stats]", "outputs clients configurations.");
+            statusCommands.put("[$ clnts-stats]", "outputs clients configurations.");
+            statusCommands.put("[$ clnt-stats]", "outputs clients configurations.");
+            statusCommands.put("[$ all-secrets-stats]", "outputs secrets status.");
+            statusCommands.put("[$ secrets-stats]", "outputs secrets status.");
+            statusCommands.put("[$ src-stats]", "outputs secrets status.");
 
-            sb.append("=== CORE commands ===\n");
+            LinkedHashMap<String, Object> managementCommands = new LinkedHashMap<>();
+            managementCommands.put("[$ rebuild-tools]", "rebuilds tools used by core and the application.");
+            managementCommands.put("[$ rebuild-conf]", "builds all required configurations from the container env.");
+            managementCommands.put("[$ add-modules-stats]", "shows all keys in the additional modules map.");
+            managementCommands.put("[$ load-ntw-secrets]", "loads network secrets from env or Vault, depending on configurations.");
+            managementCommands.put("[$ remove-secrets]", "removes secrets from the secret manager in the module manager.");
 
-            // main
-            sb.append("\n=== Main ===\n");
-            sb.append(String.format(rowTemplate, "[$ help]", "output all available commands."));
-            sb.append(String.format(rowTemplate, "[$ clear]", "clear terminal."));
-            sb.append(String.format(rowTemplate, "[$ start]", "sets business activity of application to true."));
-            sb.append(String.format(rowTemplate, "[$ stop]", "sets business activity of application to false."));
-            sb.append(String.format(rowTemplate, "[$ terminate]", "stops application."));
+            LinkedHashMap<String, Object> commandGroups = new LinkedHashMap<>();
+            commandGroups.put("Main", mainCommands);
+            commandGroups.put("Status", statusCommands);
+            commandGroups.put("Configurations & secrets management", managementCommands);
 
-            // status
-            sb.append("\n=== Status ===\n");
-            sb.append(String.format(rowTemplate, "[$ all-stats]", "output all configurations."));
-            sb.append(String.format(rowTemplate, "[$ main-stats]", "output main configurations."));
-            sb.append(String.format(rowTemplate, "[$ stats]", "output main configurations."));
-            sb.append(String.format(rowTemplate, "[$ debugging-stats]", "output debugging configurations."));
-            sb.append(String.format(rowTemplate, "[$ dbg-stats]", "output debugging configurations."));
-            sb.append(String.format(rowTemplate, "[$ network-stats]", "output network configurations."));
-            sb.append(String.format(rowTemplate, "[$ ntw-stats]", "output network configurations."));
-            sb.append(String.format(rowTemplate, "[$ vault-stats]", "output vault configurations."));
-            sb.append(String.format(rowTemplate, "[$ vlt-stats]", "output vault configurations."));
-            sb.append(String.format(rowTemplate, "[$ clients-stats]", "output clients configurations."));
-            sb.append(String.format(rowTemplate, "[$ clnts-stats]", "output clients configurations."));
-            sb.append(String.format(rowTemplate, "[$ clnt-stats]", "output clients configurations."));
-            sb.append(String.format(rowTemplate, "[$ all-secrets-stats]", "output secrets status."));
-            sb.append(String.format(rowTemplate, "[$ secrets-stats]", "output secrets status."));
-            sb.append(String.format(rowTemplate, "[$ src-stats]", "output secrets status."));
-
-            // configurations & secrets management
-            sb.append("\n=== Configurations & secrets management ===\n");
-            sb.append(String.format(rowTemplate, "[$ rebuild-tools]", "rebuilds tools, that uses core and application."));
-            sb.append(String.format(rowTemplate, "[$ rebuild-conf]", "builds all needed configurations from env of container."));
-            sb.append(String.format(rowTemplate, "[$ add-modules-stats]", "shows all keys in HashMap of additional modules."));
-            sb.append(String.format(rowTemplate, "[$ load-ntw-secrets]", "loads network secrets from env or vault, depends on configurations."));
-            sb.append(String.format(rowTemplate, "[$ remove-secrets]", "removes secrets from secret manager from module manager."));
-
-            commandText = sb.toString();
+            commandText = Output.formatSection("CORE commands", commandGroups);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [HelpCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [HelpCommand].", e);
         }
     }
 

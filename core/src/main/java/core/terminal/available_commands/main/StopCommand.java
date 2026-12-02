@@ -18,7 +18,7 @@ public class StopCommand implements LxCommandInt {
             System.out.println("\n=== Business activity was set to [false] ===\n");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [StopCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [StopCommand].", e);
         }
     }
 }

@@ -18,7 +18,7 @@ public class LoadNetworkSecretsCommand implements LxCommandInt {
             System.out.println("\n=== Network secrets load was invoked ===\n");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [LoadNetworkSecretsCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [LoadNetworkSecretsCommand].", e);
         }
     }
 }

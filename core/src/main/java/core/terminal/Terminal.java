@@ -101,11 +101,11 @@ public class Terminal {
                     COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
                 }
                 else {
-                    System.out.println("Input is null or empty or, doesn`t contain any exist command.");
+                    System.out.println("Input is empty or does not contain any existing command.");
                 }
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing command", e);
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal command.", e);
             }            
         }
     }
