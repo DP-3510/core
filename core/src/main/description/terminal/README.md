@@ -64,35 +64,58 @@ Commands are matched case-insensitively. Registered by `Command_Setter` in three
 
 | Command | Description |
 |---------|-------------|
-| `$ help` | output all available commands |
-| `$ clear` | clear terminal |
-| `$ start` | set business activity to true |
-| `$ stop` | set business activity to false |
-| `$ terminate` | stop the application |
+| `$ help` | outputs all available commands |
+| `$ clear` | clears terminal |
+| `$ start` | sets business activity of application to true |
+| `$ stop` | sets business activity of application to false |
+| `$ terminate` | stops application |
 
 **Status**
 
 | Command | Description |
 |---------|-------------|
-| `$ all-stats` | output all configurations |
-| `$ main-stats`, `$ stats` | output main configurations |
-| `$ debugging-stats`, `$ dbg-stats` | output debugging configurations |
-| `$ network-stats`, `$ ntw-stats` | output network configurations |
-| `$ vault-stats`, `$ vlt-stats` | output vault configurations |
-| `$ clients-stats`, `$ clnts-stats`, `$ clnt-stats` | output clients configurations |
-| `$ all-secrets-stats`, `$ secrets-stats`, `$ src-stats` | output secrets status |
+| `$ all-stats` | outputs all configurations |
+| `$ main-stats`, `$ stats` | outputs main configurations |
+| `$ debugging-stats`, `$ dbg-stats` | outputs debugging configurations |
+| `$ network-stats`, `$ ntw-stats` | outputs network configurations |
+| `$ vault-stats`, `$ vlt-stats` | outputs vault configurations |
+| `$ clients-stats`, `$ clnts-stats`, `$ clnt-stats` | outputs clients configurations |
+| `$ all-secrets-stats`, `$ secrets-stats`, `$ src-stats` | outputs secrets status |
 
 **Configurations & secrets management**
 
 | Command | Description |
 |---------|-------------|
-| `$ rebuild-tools` | rebuild `ObjectMapper`, `Scanner` and HTTP clients |
-| `$ rebuild-conf` | rebuild all configuration modules from env |
-| `$ add-modules-stats` | show all keys in the additional modules map |
-| `$ load-ntw-secrets` | load network secrets from env or Vault |
-| `$ remove-secrets` | remove all secrets from the secret manager |
+| `$ rebuild-tools` | rebuilds tools used by core and the application |
+| `$ rebuild-conf` | builds all required configurations from the container env |
+| `$ add-modules-stats` | shows all keys in the additional modules map |
+| `$ load-ntw-secrets` | loads network secrets from env or Vault, depending on configurations |
+| `$ remove-secrets` | removes secrets from the secret manager in the module manager |
 
-Unknown input prints: `Input is null or empty or, doesn`t contain any exist command.`
+Unknown input prints: `Input is empty or does not contain any existing command.`
+
+### Structured command output
+
+Built-in informational commands render their rows through `core.tools.Output` instead of manually
+concatenated `String.format` templates. Output is grouped, indented and aligned automatically:
+
+```text
+=== Main configurations ===
+
+Core       : [Map size=2]
+  CORE_VERSION   : 1.3.0
+  CORE_AUTO_START: false
+
+Application: [Map size=3]
+  IS_APP_ACTIVE: false
+  APP_NAME     : not-set
+  APP_VERSION  : not-set
+```
+
+Arrays, collections and maps are printed with type and size headers (`[List size=10]`,
+`[Map size=3]`). Deep structures are bounded by safety limits and circular references are shown as
+`<circular reference [Type]>`. Secret status commands print secret keys only, never secret values.
+See [../components/Output.md](../components/Output.md) for the formatting contract.
 
 ---
 

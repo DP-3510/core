@@ -15,6 +15,7 @@ Class-by-class reference for core 1.3.0.
 | [SslSetter](SslSetter.md) | `core.setters` | Spring `@Configuration` applying SSL to Tomcat |
 | [ProcessingResult](ProcessingResult.md) | `core.tools.debugging` | Result wrapper and logger |
 | [Parse](Parse.md) | `core.tools` | Env string -> typed value with validation |
+| [Output](Output.md) | `core.tools` | Human-readable variable and section formatter |
 | [CallerUtil](CallerUtil.md) | `core.tools.debugging` | Stack-trace helper (see known-issues.md) |
 | [HttpRequestSender](HttpRequestSender.md) | `core.tools.other` | Retrying HTTP sender with timeouts |
 | [Command_Setter](Command_Setter.md) | `core.setters` | Registers the built-in terminal commands |

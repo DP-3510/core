@@ -1,6 +1,6 @@
 # Integration guide
 
-How to consume `own-frameworks:core` from an application. This document describes core only —
+How to consume `DP-3510-frameworks:core` from an application. This document describes core only —
 what the layers above it do with these contracts is their own concern.
 
 ---
@@ -18,7 +18,7 @@ Then depend on it (requires **Java 21**; brings `spring-boot-starter-web` and Ja
 
 ```xml
 <dependency>
-    <groupId>own-frameworks</groupId>
+    <groupId>DP-3510-frameworks</groupId>
     <artifactId>core</artifactId>
     <version>1.3.0-SNAPSHOT</version>
 </dependency>
@@ -131,6 +131,8 @@ in the environment (or `KEY_STORE_PWD` / `TRUST_STORE_PWD` when `VAULT_USE=false
 | Shared modules | `ModuleManager.addAdditionalModules("kebab-key", object)` |
 | Business activity | `IS_APP_ACTIVE` + `$ start` / `$ stop`, or `ProcessingController.waitForActivation()` |
 | HTTP sending | `new HttpRequestSender(ModuleManager.getDefaultHttpClient())` |
+| Human-readable variable output | `Output.format(...)` / `Output.print(...)` / `Output.printSection(...)` |
+| Result payloads in console output | `ProcessingResult.*WithDataOutput(...)` factories |
 
 ---
 

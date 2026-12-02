@@ -1,6 +1,6 @@
 # Core Framework Documentation
 
-Documentation for the **own-frameworks:core** library, version `1.3.0`.
+Documentation for the **DP-3510-frameworks:core** library, version `1.3.0`.
 
 Core is the L0 bootstrap layer of the framework stack. It reads configuration from environment
 variables, manages secrets (directly from env or via HashiCorp Vault), builds HTTP clients with
@@ -16,6 +16,8 @@ that runs in its own console stream — application output never breaks the comm
   YAML files inside this project. Since `1.3.0` the application version is **not** an environment
   variable anymore: it is set in code via the `CoreStarter` constructor or `ModuleManager`.
 - A **terminal host** with built-in commands and a registration API for layers above it.
+- A **structured output toolkit** for readable arrays, maps, objects, terminal sections and
+  `ProcessingResult` payload output.
 
 ## What this library is not
 

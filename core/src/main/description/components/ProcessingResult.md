@@ -19,6 +19,18 @@ ProcessingResult.error(LogStatus.EXCEPTION, "message", throwable);       // pars
 ProcessingResult.error(LogStatus.EXCEPTION, "message", throwable, data);
 ```
 
+Payloads passed to these standard factories are available through `getData()` but are **not**
+printed. Use the explicit data-output factories when the payload should be visible in the console:
+
+```java
+ProcessingResult.successWithDataOutput("message", data);
+ProcessingResult.successWithDataOutput(LogStatus.MESSAGE, "message", data);
+
+ProcessingResult.errorWithDataOutput("message", data);
+ProcessingResult.errorWithDataOutput(LogStatus.ERROR, "message", data);
+ProcessingResult.errorWithDataOutput(LogStatus.EXCEPTION, "message", throwable, data);
+```
+
 ## Caller pattern
 
 ```java
@@ -44,6 +56,23 @@ Klines klines = klineResult.getData();
 `[yyyy-MM-dd] [HH:mm:ss.SSS]	[STATUS]	message` — colored per status, time shifted by
 `TOGGLE_TIME_HOURS`.
 
+A result created with a `*WithDataOutput` factory appends the payload as an indented tree rendered
+by [Output](Output.md):
+
+```text
+[2026-12-02] [23:49:06.773]	[MESSAGE]	Data output test.
+	data: [Map size=2]
+	  first  : one
+	  numbers: [int[] size=3]
+	    [0]: 1
+	    [1]: 2
+	    [2]: 3
+```
+
+The tree is bounded by `Output`'s depth, item-count and text-length limits, so large payloads cannot
+flood the terminal. Do not use data-output factories for secret-bearing payloads unless exposing
+those values is explicitly intended.
+
 ## Lazy log line
 
 The log line is built **only when it is needed**: when the status' `*_OUT_PUT` toggle is on
@@ -51,9 +80,11 @@ The log line is built **only when it is needed**: when the status' `*_OUT_PUT` t
 A result whose status is muted costs no timestamp formatting and no `String.format`, which
 matters in hot loops that create many `INFO` results (about 5x cheaper per muted result).
 
-- `getLog()` always returns the same line as before; the timestamp inside it is the creation
-  time (`getCreatedAt()`), not the time of the first `getLog()` call.
+- `getLog()` always returns the same single log line as before; the timestamp inside it is the
+  creation time (`getCreatedAt()`), not the time of the first `getLog()` call. The optional data
+  tree is console output only and is not included in `getLog()`.
 - The line is cached after the first build. Building it from several threads at once is safe
   (the same immutable `String` is produced).
-- Printing, colors, stack-trace output and the toggles themselves are unchanged.
-
+- Printing, colors, stack-trace output and the toggles themselves are unchanged. Data formatting
+  also happens only after the output toggle allows printing, so muted `*WithDataOutput` results do
+  not format their payloads.

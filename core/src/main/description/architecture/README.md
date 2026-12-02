@@ -16,8 +16,8 @@ core.terminal       Terminal + built-in commands
 core.terminal.tools ConsoleController, TerminalInputStream (console stream, since 1.3.0)
 core.interfaces     LxCommandInt (used), LxAppStarterInt / LxDataLoadControllerInt /
                     LxModuleBuilderControllerInt (shape contracts, see known-issues.md)
-core.tools          Parse, debugging (ProcessingResult, CallerUtil), other (HttpRequestSender),
-                    adapters (VaultServerAddapter)
+core.tools          Parse, Output, debugging (ProcessingResult, CallerUtil),
+                    other (HttpRequestSender), adapters (VaultServerAddapter)
 core.processing     ProcessingController (business activity service loop)
 ```
 
@@ -49,6 +49,9 @@ skipped — check `ModuleManager.getMainConfigurations().ARE_SET` after bootstra
   `ARE_SET = true`.
 - **Builders** parse each env var via `core.tools.Parse.toX(...)`, check every result and return
   `null` if any failed — one missing variable discards the whole module.
+- **Human-readable output** is built through `core.tools.Output`; it formats arrays, collections,
+  maps and objects as bounded, aligned trees. Built-in terminal commands use the same formatter for
+  their sections.
 
 ## Threads
 
