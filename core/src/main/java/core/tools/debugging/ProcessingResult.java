@@ -5,6 +5,7 @@ import java.time.format.DateTimeFormatter;
 // mvn
 // own
 import core.main.ModuleManager;
+import core.tools.Output;
 
 public class ProcessingResult<T> {
     
@@ -36,13 +37,25 @@ public class ProcessingResult<T> {
     private String log;
     private final String stackTrace;
     private final T data;
+    private final boolean dataOutput;
 
     private ProcessingResult(
-        Boolean success, 
-        LogStatus logStatus, 
-        String message, 
-        String stackTrace, 
+        Boolean success,
+        LogStatus logStatus,
+        String message,
+        String stackTrace,
         T data
+    ) {
+        this(success, logStatus, message, stackTrace, data, false);
+    }
+
+    private ProcessingResult(
+        Boolean success,
+        LogStatus logStatus,
+        String message,
+        String stackTrace,
+        T data,
+        boolean dataOutput
     ) {
         this.success = success;
         this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
@@ -50,6 +63,7 @@ public class ProcessingResult<T> {
         this.message = message != null ? message : "-";
         this.stackTrace = stackTrace;
         this.data = data;
+        this.dataOutput = dataOutput;
         
         tryOutPut();
         tryOutPutWithStackTrace();
@@ -90,6 +104,21 @@ public class ProcessingResult<T> {
         return new ProcessingResult<>(true, LogStatus.INFO, "Success", null, data);
     }
 
+    public static <T> ProcessingResult<T> successWithDataOutput(
+        String message,
+        T data
+    ) {
+        return new ProcessingResult<>(true, LogStatus.INFO, message, null, data, true);
+    }
+
+    public static <T> ProcessingResult<T> successWithDataOutput(
+        LogStatus logStatus,
+        String message,
+        T data
+    ) {
+        return new ProcessingResult<>(true, logStatus, message, null, data, true);
+    }
+
     // ERROR FABRICS
     public static <T> ProcessingResult<T> error(String message) {
         return new ProcessingResult<>(false, LogStatus.ERROR, message, null, null);
@@ -113,6 +142,30 @@ public class ProcessingResult<T> {
     
     public static <T> ProcessingResult<T> error(LogStatus logStatus, String message, Throwable throwable, T data) {
         return new ProcessingResult<T>(false, logStatus, message, parseStackTrace(throwable), data);
+    }
+
+    public static <T> ProcessingResult<T> errorWithDataOutput(
+        String message,
+        T data
+    ) {
+        return new ProcessingResult<>(false, LogStatus.ERROR, message, null, data, true);
+    }
+
+    public static <T> ProcessingResult<T> errorWithDataOutput(
+        LogStatus logStatus,
+        String message,
+        T data
+    ) {
+        return new ProcessingResult<>(false, logStatus, message, null, data, true);
+    }
+
+    public static <T> ProcessingResult<T> errorWithDataOutput(
+        LogStatus logStatus,
+        String message,
+        Throwable throwable,
+        T data
+    ) {
+        return new ProcessingResult<>(false, logStatus, message, parseStackTrace(throwable), data, true);
     }
 
     // TOOLS
@@ -175,37 +228,7 @@ public class ProcessingResult<T> {
         if (!isOutPutEnabled())
             return;
 
-        String log = getLog();
-
-        switch (logStatus) {
-            case INFO:
-                if (ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT)
-                    System.out.println(log);
-                break;
-            case MESSAGE:
-                if (ModuleManager.getDebuggingConfigurations().MESSAGE_OUT_PUT)
-                    System.out.println(log);
-                break;
-            
-            case SECURITY:
-                if (ModuleManager.getDebuggingConfigurations().SECURITY_OUT_PUT)
-                    System.out.println(log);
-                break;
-            case WARNING:
-                if (ModuleManager.getDebuggingConfigurations().WARNING_OUT_PUT)
-                    System.out.println(log);
-                break;
-            case ERROR:
-                if (ModuleManager.getDebuggingConfigurations().ERROR_OUT_PUT)
-                    System.out.println(log);
-                break;
-            case EXCEPTION:
-                if (ModuleManager.getDebuggingConfigurations().EXCEPTION_OUT_PUT)
-                    System.out.println(log);
-                break;
-            default:
-                break;
-        }
+        printOutput(null);
     }
 
     private void tryOutPutWithStackTrace() {
@@ -214,35 +237,23 @@ public class ProcessingResult<T> {
         if (!isOutPutEnabled())
             return;
 
-        String log = getLog();
+        printOutput(stackTrace);
+    }
 
-        switch (logStatus) {
-            case INFO:
-                if (ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT)
-                    System.out.println(log + ", " + stackTrace);
-                break;            
-            case MESSAGE:
-                if (ModuleManager.getDebuggingConfigurations().MESSAGE_OUT_PUT)
-                    System.out.println(log + ", " + stackTrace);
-                break;
-            case SECURITY:
-                if (ModuleManager.getDebuggingConfigurations().SECURITY_OUT_PUT)
-                    System.out.println(log + ", " + stackTrace);
-                break;
-            case WARNING:
-                if (ModuleManager.getDebuggingConfigurations().WARNING_OUT_PUT)
-                    System.out.println(log + ", " + stackTrace);
-                break;
-            case ERROR:
-                if (ModuleManager.getDebuggingConfigurations().ERROR_OUT_PUT)
-                    System.out.println(log + ", " + stackTrace);
-                break;
-            case EXCEPTION:
-                if (ModuleManager.getDebuggingConfigurations().EXCEPTION_OUT_PUT)
-                    System.out.println(log + ", " + stackTrace);
-                break;
-            default:
-                break;
+    private void printOutput(
+        String stackTrace
+    ) {
+        StringBuilder outputBuilder = new StringBuilder();
+        outputBuilder.append(getLog());
+
+        if (stackTrace != null)
+            outputBuilder.append(", ").append(stackTrace);
+
+        if (this.dataOutput) {
+            String formattedData = Output.format("data", this.data);
+            outputBuilder.append("\n\t").append(formattedData.replace("\n", "\n\t"));
         }
+
+        System.out.println(outputBuilder.toString());
     }
 }
