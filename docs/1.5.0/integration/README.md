@@ -192,4 +192,5 @@ Restore the default behavior with `ShutdownController.resetToDefault()`.
 
 - [Java 21 Docker application setup](docker-java-21.md)
 - [Core interfaces and upper-layer examples](interfaces.md)
+- [Lx layers](lx-layers.md)
 - [Lx modules and shared module registration](modules.md)
