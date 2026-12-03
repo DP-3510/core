@@ -79,6 +79,7 @@ Commands are matched case-insensitively. Registered by `CommandSetter` in three 
 |---------|-------------|
 | `$ all-stats` | outputs all configurations |
 | `$ main-stats`, `$ stats` | outputs main configurations |
+| `$ runtime-stats`, `$ run-stats` | outputs live core runtime status, modules, clients, tools, and secret metadata |
 | `$ debugging-stats`, `$ dbg-stats` | outputs debugging configurations |
 | `$ network-stats`, `$ ntw-stats` | outputs network configurations |
 | `$ vault-stats`, `$ vlt-stats` | outputs vault configurations |
@@ -100,7 +101,9 @@ Unknown input prints: `Input is empty or does not contain any existing command.`
 ### Structured command output
 
 Built-in informational commands render their rows through `io.github.dp3510.core.tools.Output` instead of manually
-concatenated `String.format` templates. Output is grouped, indented and aligned automatically:
+concatenated `String.format` templates. `$ runtime-stats` uses `CoreRuntimeStatus.capture()` and includes
+lifecycle, application identity, runtime tools, HTTP client availability, string-keyed modules, typed modules,
+and secret key metadata without exposing secret values. Output is grouped, indented and aligned automatically:
 
 ```text
 === Main configurations ===

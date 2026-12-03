@@ -2,10 +2,11 @@
 
 Documentation for the **`io.github.dp-3510:core`** library, version `1.5.0-SNAPSHOT`.
 
-Core is the L0 bootstrap layer of the framework stack. It reads configuration from environment
-variables, manages secrets directly from the environment or through HashiCorp Vault, builds HTTP
-clients with optional mTLS, wires SSL into Spring Boot's embedded Tomcat, and provides an
-interactive terminal that runs in its own console stream.
+Core is the L0 infrastructure-first operational runtime of the framework stack. It reads configuration
+from environment variables, manages secrets directly from the environment or through HashiCorp Vault,
+builds HTTP clients with optional mTLS, wires SSL into Spring Boot's embedded Tomcat when Spring is used,
+provides an interactive terminal that runs in its own console stream, and exposes runtime/module state for
+operational debugging.
 
 ## What this library is
 
@@ -20,6 +21,7 @@ interactive terminal that runs in its own console stream.
 
 ## What this library is not
 
+- It is not a web framework or a Spring Boot replacement; Spring Boot can run above it when needed.
 - It does not start a Spring Boot application by itself.
 - It does not define REST endpoints or business logic.
 - It does not know anything about the layers built on top of it — this documentation describes
@@ -80,6 +82,7 @@ Everything an application can customize on boot:
 | Terminal commands | `Terminal.placeCommand` / `replaceCommand` / `removeCommand` |
 | Interactive input for commands | `ModuleManager.getScanner()` |
 | Shared modules between layers | `ModuleManager.addModule(Class<T>, object)` or string-keyed additional modules |
+| Runtime state snapshot | `CoreRuntimeStatus.capture()` or `$ runtime-stats` |
 
 ## Version
 

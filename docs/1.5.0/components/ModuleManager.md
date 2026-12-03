@@ -1,9 +1,11 @@
 # ModuleManager
 
-`io.github.dp3510.core.main.ModuleManager` — static registry of every built module. Registry fields are `volatile`;
-additional-module storage is a concurrent map. Any layer can read or replace a module at runtime.
+`io.github.dp3510.core.main.ModuleManager` — process-wide runtime registry for core and upper-layer
+modules. Registry fields are `volatile`; string-keyed and type-keyed module storage use concurrent maps.
 
-## Modules
+The registry is intentionally process-scoped: the supported model is one core runtime per JVM service.
+
+## Core modules
 
 | Module | Setter / Getter |
 |--------|-----------------|
@@ -19,39 +21,75 @@ additional-module storage is a concurrent map. Any layer can read or replace a m
 Most accessors log at `INFO` level. This is silent with the default `INFO_OUT_PUT=false` but can be
 noisy when info output is enabled.
 
-## Additional modules
+## String-keyed additional modules
 
-Cross-layer shared state, addressed by kebab-case keys:
+Cross-layer shared state can be addressed by kebab-case keys. Registration operations return explicit
+boolean status:
 
 ```java
-ModuleManager.addAdditionalModules("my-module", myObject);      // ignored if key exists
-ModuleManager.replaceAdditionalModules("my-module", other);      // ignored if key missing
-ModuleManager.getAdditionalModules("my-module");                 // cast to the expected type
-ModuleManager.existAdditionalModules("my-module");
-ModuleManager.removeAdditionalModules("my-module");
-ModuleManager.getAdditionalModulesKeySet();                      // immutable snapshot copy
+boolean added = ModuleManager.addAdditionalModules("my-module", myObject);
+boolean replaced = ModuleManager.replaceAdditionalModules("my-module", other);
+Object module = ModuleManager.getAdditionalModules("my-module");
+boolean exists = ModuleManager.existAdditionalModules("my-module");
+boolean removed = ModuleManager.removeAdditionalModules("my-module");
+Set<String> keys = ModuleManager.getAdditionalModulesKeySet();
 ```
+
+`add` does not overwrite an existing key. `replace` only works when the key already exists. Check the
+boolean result during startup instead of assuming registration succeeded.
+
+## Required typed access for string keys
+
+A string-keyed module can be consumed with explicit type validation:
+
+```java
+ProcessingResult<MyAdapter> adapterResult =
+    ModuleManager.requireAdditionalModule("my-adapter", MyAdapter.class);
+
+if (!adapterResult.getSuccess())
+    return;
+
+MyAdapter adapter = adapterResult.getData();
+```
+
+The result fails when the key is missing, the expected type is null, or the registered object has a
+different type. This avoids manual casts and null checks in upper layers.
+
+## Type-safe modules
+
+Use class-based registration for concrete upper-layer contracts. The key can be a concrete class or an
+interface; implementations are not required to implement a core interface.
+
+```java
+boolean added = ModuleManager.addModule(MyAdapter.class, adapter);
+boolean replaced = ModuleManager.replaceModule(MyAdapter.class, replacement);
+MyAdapter adapter = ModuleManager.getModule(MyAdapter.class);
+boolean exists = ModuleManager.existModule(MyAdapter.class);
+boolean removed = ModuleManager.removeModule(MyAdapter.class);
+Set<Class<?>> types = ModuleManager.getTypedModuleTypes();
+```
+
+Required access returns a `ProcessingResult`:
+
+```java
+ProcessingResult<MyAdapter> adapterResult = ModuleManager.requireModule(MyAdapter.class);
+```
+
+Type-keyed registration avoids cast errors and accidental key differences. String keys remain useful
+when multiple objects of the same class must coexist or when the key is part of a cross-repository
+contract.
+
+## Runtime status
+
+`CoreRuntimeStatus.capture()` reads the registry and runtime tools into an immutable operational
+snapshot. `$ runtime-stats` prints the same information in the terminal. Secret keys may be shown, but
+secret values are never included.
 
 ## App version
 
 ```java
-ModuleManager.setAppVersion("2.5.0");   // also done by new CoreStarter("2.5.0")
+ModuleManager.setAppVersion("2.5.0");   // also done by CoreBootstrap/CoreStarter
 ModuleManager.getAppVersion();          // "not-set" until set
 ```
 
-Displayed by `$ main-stats`.
-
-
-## Type-safe modules
-
-Use class-based registration for concrete upper-layer contracts:
-
-```java
-ModuleManager.addModule(MyAdapter.class, adapter);
-MyAdapter adapter = ModuleManager.getModule(MyAdapter.class);
-ModuleManager.existModule(MyAdapter.class);
-ModuleManager.removeModule(MyAdapter.class);
-```
-
-String-keyed modules remain useful for dynamic or cross-layer keys; class-based registration avoids
-cast errors and accidental key collisions.
+Displayed by `$ main-stats` and `$ runtime-stats`.

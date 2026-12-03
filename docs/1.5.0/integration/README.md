@@ -3,6 +3,11 @@
 How to consume `io.github.dp-3510:core` version `1.5.0` from an application or upper framework
 layer.
 
+Core is an infrastructure-first operational runtime, not a web framework or Spring Boot replacement.
+It prepares configuration, secrets, clients, terminal operations, output, modules, and lifecycle state
+so SDKs and applications can concentrate on domain logic. It can run below a Spring Boot service or a
+plain long-running Java process.
+
 ## 1. Install the library
 
 Build and install locally until public release publication is completed:
@@ -75,7 +80,24 @@ ProcessingResult<Boolean> result =
     new CoreStarter("1.0.0", environment).processing();
 ```
 
-## 4. Configuration examples
+## 4. Typed environment access
+
+Upper layers can use the same typed parsing API core uses internally instead of repeating raw
+`System.getenv` and `Parse` calls:
+
+```java
+Environment environment = Environment.system();
+
+ProcessingResult<Boolean> enabledResult = environment.parseBoolean("FEATURE_ENABLED", false);
+ProcessingResult<Integer> workersResult = environment.parseInt("WORKER_COUNT", 4);
+ProcessingResult<Integer> portResult = environment.parsePort("APP_PORT", 8080);
+ProcessingResult<String> modeResult = environment.parseString("APP_MODE", "standalone");
+```
+
+The no-default overloads fail when a value is missing or invalid. The default overloads use the default
+only when the variable is missing or empty; invalid supplied values still fail validation.
+
+## 5. Configuration examples
 
 ### Basic bootstrap only
 
@@ -133,22 +155,31 @@ NTW_VAULT_SECRET_TOKEN=...
 The Vault payload must contain `KEY_STORE_PWD` and `TRUST_STORE_PWD`. Prefer configuring trust for
 the Vault certificate. The trust-all client is only an explicit final fallback.
 
-## 5. Upper-layer module integration
+## 6. Upper-layer module integration
 
 Prefer type-safe registration for concrete contracts:
 
 ```java
-ModuleManager.addModule(MyAdapter.class, adapter);
-MyAdapter adapter = ModuleManager.getModule(MyAdapter.class);
+boolean registered = ModuleManager.addModule(MyAdapter.class, adapter);
+if (!registered)
+    return;
+
+ProcessingResult<MyAdapter> adapterResult = ModuleManager.requireModule(MyAdapter.class);
+if (!adapterResult.getSuccess())
+    return;
+
+MyAdapter resolvedAdapter = adapterResult.getData();
 ```
 
-Use string keys only when a dynamic or cross-layer key is required:
+Use string keys only when a dynamic or cross-layer key is required. Required access can still be typed:
 
 ```java
-ModuleManager.addAdditionalModules("market-data-adapter", adapter);
+boolean registered = ModuleManager.addAdditionalModules("market-data-adapter", adapter);
+ProcessingResult<MyAdapter> adapterResult =
+    ModuleManager.requireAdditionalModule("market-data-adapter", MyAdapter.class);
 ```
 
-## 6. Terminal integration
+## 7. Terminal integration
 
 ```java
 ModuleManager.initTerminal();
@@ -161,17 +192,22 @@ Command names are normalized case-insensitively. Use `replaceCommand` to overrid
 `removeCommand` to disable commands. Use `ModuleManager.initTerminal(true)` when the terminal thread
 must be a daemon.
 
-## 7. Observability and lifecycle
+## 8. Observability and lifecycle
 
 ```java
-CoreLifecycleStatus status = ModuleManager.getCoreLifecycleStatus();
+CoreLifecycleStatus lifecycleStatus = ModuleManager.getCoreLifecycleStatus();
+CoreRuntimeStatus runtimeStatus = CoreRuntimeStatus.capture();
 ```
 
-Terminal commands `$ main-stats`, `$ ntw-stats`, `$ vault-stats`, and `$ clnt-stats` print runtime
-configuration. `ProcessingResult` and `Output` provide structured operational logging and readable
-variable output. Secret-like values are redacted by `Output` by default.
+`CoreRuntimeStatus` is a live operational snapshot of lifecycle, application identity, runtime tools,
+HTTP clients, module registrations, and secret keys. It does not expose secret values and can be used by
+upper layers when building remote service reports.
 
-## 8. Shutdown integration
+Terminal commands `$ runtime-stats`, `$ main-stats`, `$ ntw-stats`, `$ vault-stats`, and `$ clnt-stats`
+print runtime state and configuration. `ProcessingResult` and `Output` provide structured operational
+logging and readable variable output. Secret-like values are redacted by `Output` by default.
+
+## 9. Shutdown integration
 
 Standalone interactive services can use `$ terminate`. Embedded hosts can replace process shutdown
 behavior before startup:

@@ -1,12 +1,15 @@
 # Architecture
 
-Core is the **L0** layer. Upper layers bootstrap it first, then consume its configuration, secrets,
-HTTP clients, terminal integration, and shared module registry.
+Core is the **L0 infrastructure-first operational runtime**. Upper layers bootstrap it first, then
+consume its configuration, secrets, HTTP clients, terminal integration, runtime status, and shared
+module registry. It is not a web framework or Spring Boot replacement: Spring can provide web/dependency
+injection above it, while core standardizes infrastructure preparation and runtime operability below the
+application's domain logic.
 
 ## Package layout
 
 ```
-io.github.dp3510.core.main              CoreStarter, CoreBootstrap, ModuleManager
+io.github.dp3510.core.main              CoreStarter, CoreBootstrap, ModuleManager, CoreRuntimeStatus
 io.github.dp3510.core.configs           Immutable configuration objects
 io.github.dp3510.core.builders          Configuration and HTTP-client builders
 io.github.dp3510.core.loaders           Environment/Vault secret loading orchestration
@@ -73,10 +76,21 @@ references and concurrent module maps. Upper layers can use either dynamic strin
 registration:
 
 ```java
-ModuleManager.addAdditionalModules("adapter-key", adapter);
+boolean registered = ModuleManager.addAdditionalModules("adapter-key", adapter);
 ModuleManager.addModule(MyAdapter.class, adapter);
-MyAdapter resolved = ModuleManager.getModule(MyAdapter.class);
+
+ProcessingResult<MyAdapter> adapterResult = ModuleManager.requireModule(MyAdapter.class);
+ProcessingResult<MyAdapter> keyedResult =
+    ModuleManager.requireAdditionalModule("adapter-key", MyAdapter.class);
 ```
+
+Registration operations return explicit boolean status. Required access operations return
+`ProcessingResult<T>` so upper layers can stop startup immediately when a dependency module is missing
+or has the wrong type.
+
+`CoreRuntimeStatus.capture()` exposes a live operational snapshot of lifecycle, terminal/scanner/object
+mapper availability, HTTP clients, module registrations, and secret keys without exposing secret values.
+The `$ runtime-stats` terminal command prints the same operational view.
 
 The process-wide model means one core context per JVM. Instance-isolated multi-context bootstraps in
 one JVM remain out of scope for this line.
@@ -89,6 +103,11 @@ Configuration objects are immutable POJOs with public final fields. Builders par
 - `Environment.system()` reads process environment variables.
 - `Environment.of(map)` creates isolated test/application configuration.
 - `environment.with(key, value)` and `withAll(map)` create overlaid immutable copies.
+- `environment.parseBoolean/parseInt/parsePort/parseLong/parseString/parseCharArray` parse typed values
+  through the same `ProcessingResult` validation model, with optional defaults.
+
+Core's own configuration builders use these typed environment methods, and upper layers can use the same
+API instead of repeating raw `System.getenv` and parse calls.
 
 ## Logging and output model
 

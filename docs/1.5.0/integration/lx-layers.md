@@ -8,7 +8,8 @@ builders, loaders, setters, commands, handlers, services, models, and processing
 
 ```text
 L0  core
-    └── configuration, secrets, HTTP clients, terminal, output, shared registry
+    └── infrastructure-first operational runtime: configuration, secrets, HTTP clients,
+        terminal, output, lifecycle, runtime status, shared registry
 
 L1  SDK layer
     └── any SDK built on core: SDK-specific configurations, clients, parsers,
@@ -23,6 +24,10 @@ include infrastructure SDKs, market-data SDKs, parser SDKs, or custom integratio
 application can use one or more SDK layers depending on its architecture.
 
 `L2` is the user application layer. It uses the SDKs it needs and adds application-specific logic.
+
+Core is not a web framework or Spring Boot replacement. It prepares the operational foundation below
+either a Spring service or a plain long-running Java process. SDKs and applications then implement
+infrastructure capabilities and domain logic on top of that foundation.
 
 No object type is mandatory in L1. One SDK may expose adapters and remote clients, another may
 expose only parsers, models, or calculation utilities. Adapters are optional integration objects,

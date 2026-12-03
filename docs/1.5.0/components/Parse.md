@@ -24,3 +24,12 @@ ProcessingResult<Integer> portResult = Parse.toPort("APP_PORT", System.getenv("A
 if (!portResult.getSuccess())
     return ProcessingResult.error(LogStatus.ERROR, "Failed to build network configurations.");
 ```
+
+For environment-backed configuration, prefer the typed methods on [Environment](Environment.md).
+They call these parsers while removing repeated `System.getenv` plumbing:
+
+```java
+ProcessingResult<Integer> portResult = environment.parsePort("APP_PORT", 8080);
+```
+
+Use `Parse` directly when the input string does not come from an `Environment` instance.

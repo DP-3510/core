@@ -124,7 +124,16 @@ Prefer typed modules in `1.5.0`:
 
 ```java
 ModuleManager.addModule(MarketDataAdapter.class, adapter);
-MarketDataAdapter adapter = ModuleManager.getModule(MarketDataAdapter.class);
+ProcessingResult<MarketDataAdapter> adapterResult =
+    ModuleManager.requireModule(MarketDataAdapter.class);
+```
+
+Configuration builders in upper layers can use `Environment` typed parsing instead of repeating raw
+`System.getenv` calls:
+
+```java
+ProcessingResult<Boolean> enabledResult =
+    environment.parseBoolean("MARKET_DATA_ENABLED", false);
 ```
 
 ## `Processing`

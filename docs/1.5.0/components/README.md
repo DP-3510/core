@@ -7,6 +7,7 @@ Class-by-class reference for core 1.5.0.
 | [CoreBootstrap](CoreBootstrap.md) | `io.github.dp3510.core.main` | Preferred upper-layer bootstrap facade |
 | [CoreStarter](CoreStarter.md) | `io.github.dp3510.core.main` | Low-level bootstrap entry point — runs the bootstrap, sets the app version |
 | [ModuleManager](ModuleManager.md) | `io.github.dp3510.core.main` | Static registry holding every built module + app version |
+| [CoreRuntimeStatus](CoreRuntimeStatus.md) | `io.github.dp3510.core.main` | Immutable live runtime snapshot for diagnostics and service reports |
 | [Configurations](Configurations.md) | `io.github.dp3510.core.configs` | The five immutable configuration POJOs |
 | [ModuleBuilderController](ModuleBuilderController.md) | `io.github.dp3510.core.builders` | Orchestrates configuration and client builders |
 | [HTTP clients](HttpClients.md) | `io.github.dp3510.core.builders.clients` | The three `HttpClient` builders |
@@ -32,7 +33,7 @@ Class-by-class reference for core 1.5.0.
 ## How they fit together
 
 ```
-CoreStarter ──► ModuleBuilderController ──► *ConfigurationsBuilder ──► Parse
+CoreStarter ──► ModuleBuilderController ──► *ConfigurationsBuilder ──► Environment/Parse
                      │                              │
                      │                              └──► ModuleManager.set*Configurations()
                      └──► *HttpClientBuilder ──────► ModuleManager.set*HttpClient()

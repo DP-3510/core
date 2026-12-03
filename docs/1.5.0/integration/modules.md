@@ -36,18 +36,28 @@ The established integration style uses kebab-case keys. An SDK module builder ca
 configuration or tooling object it owns:
 
 ```java
-ModuleManager.addAdditionalModules("market-data-configurations", configurations);
-ModuleManager.addAdditionalModules("market-data-response-parser", new ResponseHandler());
-ModuleManager.addAdditionalModules("market-data-client", marketDataClient);
+boolean configurationsRegistered =
+    ModuleManager.addAdditionalModules("market-data-configurations", configurations);
+boolean parserRegistered =
+    ModuleManager.addAdditionalModules("market-data-response-parser", new ResponseHandler());
+boolean clientRegistered =
+    ModuleManager.addAdditionalModules("market-data-client", marketDataClient);
 ```
 
-A user application can consume a registered module by key:
+A user application can consume a registered module by key with explicit type validation:
 
 ```java
-this.marketDataClient = (MarketDataClient) ModuleManager.getAdditionalModules("market-data-client");
+ProcessingResult<MarketDataClient> clientResult =
+    ModuleManager.requireAdditionalModule("market-data-client", MarketDataClient.class);
+
+if (!clientResult.getSuccess())
+    return;
+
+this.marketDataClient = clientResult.getData();
 ```
 
-This model allows any object type, but the caller must know the key and perform the cast.
+This model allows any object type. `requireAdditionalModule` validates that the key exists and that the
+object has the expected type, so callers do not need manual null checks and casts.
 
 ## Type-safe modules
 
@@ -60,7 +70,8 @@ Concrete class example:
 MarketDataClient client = new MarketDataClient();
 ModuleManager.addModule(MarketDataClient.class, client);
 
-MarketDataClient resolved = ModuleManager.getModule(MarketDataClient.class);
+ProcessingResult<MarketDataClient> clientResult = ModuleManager.requireModule(MarketDataClient.class);
+MarketDataClient resolved = clientResult.getData();
 ```
 
 Interface-keyed implementation example:
@@ -92,22 +103,28 @@ The type itself is the key, so callers do not need string keys or casts.
 String-keyed API:
 
 ```java
-ModuleManager.addAdditionalModules("module-key", module);
-ModuleManager.replaceAdditionalModules("module-key", replacement);
-ModuleManager.getAdditionalModules("module-key");
-ModuleManager.existAdditionalModules("module-key");
-ModuleManager.removeAdditionalModules("module-key");
-ModuleManager.getAdditionalModulesKeySet();
+boolean added = ModuleManager.addAdditionalModules("module-key", module);
+boolean replaced = ModuleManager.replaceAdditionalModules("module-key", replacement);
+Object module = ModuleManager.getAdditionalModules("module-key");
+boolean exists = ModuleManager.existAdditionalModules("module-key");
+boolean removed = ModuleManager.removeAdditionalModules("module-key");
+Set<String> keys = ModuleManager.getAdditionalModulesKeySet();
+
+ProcessingResult<Type> required =
+    ModuleManager.requireAdditionalModule("module-key", Type.class);
 ```
 
 Type-keyed API:
 
 ```java
-ModuleManager.addModule(Type.class, module);
-ModuleManager.replaceModule(Type.class, replacement);
-ModuleManager.getModule(Type.class);
-ModuleManager.existModule(Type.class);
-ModuleManager.removeModule(Type.class);
+boolean added = ModuleManager.addModule(Type.class, module);
+boolean replaced = ModuleManager.replaceModule(Type.class, replacement);
+Type module = ModuleManager.getModule(Type.class);
+boolean exists = ModuleManager.existModule(Type.class);
+boolean removed = ModuleManager.removeModule(Type.class);
+Set<Class<?>> types = ModuleManager.getTypedModuleTypes();
+
+ProcessingResult<Type> required = ModuleManager.requireModule(Type.class);
 ```
 
 `add` operations do not replace an existing registration. Use `replace` intentionally when a module
@@ -131,13 +148,18 @@ public class L2AppStarter implements LxAppStarterInt {
     public void processing() {
         new L1AppStarter().processing();
 
-        MarketDataClient client = ModuleManager.getModule(MarketDataClient.class);
-        if (client == null) {
-            ProcessingResult.error(LogStatus.ERROR, "MarketDataClient module is null.");
+        ProcessingResult<MarketDataClient> clientResult = ModuleManager.requireModule(MarketDataClient.class);
+        if (!clientResult.getSuccess())
+            return;
+
+        boolean registered = ModuleManager.addModule(
+            MarketDataProcessing.class,
+            new MarketDataProcessing(clientResult.getData())
+        );
+        if (!registered) {
+            ProcessingResult.error(LogStatus.ERROR, "MarketDataProcessing module is already registered.");
             return;
         }
-
-        ModuleManager.addModule(MarketDataProcessing.class, new MarketDataProcessing(client));
         new L2CommandSetter().processing();
     }
 }

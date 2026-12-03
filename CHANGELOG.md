@@ -13,14 +13,20 @@ and the project uses semantic versioning once published.
 - Renamed `builBasicConfigModules` to `buildBasicConfigModules`.
 - `CoreStarter.processing()` now returns `ProcessingResult<Boolean>` so upper layers can inspect
   bootstrap success directly.
+- String-keyed module registration operations now return boolean status instead of `void`, making
+  failed or duplicate registration visible during startup.
 - Documentation moved from `core/src/main/description` into versioned `docs/<version>` trees.
 
 ### Added
 
 - `CoreBootstrap` fluent bootstrap facade for upper layers.
 - Injectable immutable `Environment` configuration source with overlay support.
+- Typed `Environment` parsing methods for strings, character arrays, integers, ports, longs, and booleans.
 - Type-safe module registration through `ModuleManager.addModule(Class<T>, T)` and
   `ModuleManager.getModule(Class<T>)`.
+- Required module access through `ModuleManager.requireModule` and
+  `ModuleManager.requireAdditionalModule`.
+- `CoreRuntimeStatus` operational snapshots and `$ runtime-stats` / `$ run-stats` terminal commands.
 - `CoreLifecycleStatus` and observable lifecycle states.
 - Synchronized replaceable `LogOutput` boundary; error/security entries use standard error by default.
 - `@Sensitive` output redaction and automatic redaction of secret-like variable, field, map-key, and
@@ -38,6 +44,8 @@ and the project uses semantic versioning once published.
 
 - Environment configuration now has safe defaults; only feature-specific values are required when
   a feature is enabled.
+- Core configuration builders now consume the typed `Environment` parsing API directly instead of
+  repeating raw environment reads and parse calls.
 - Core startup stops clearly when configuration, secret loading, or required client construction
   fails, and startup results are propagated programmatically.
 - HTTP clients validate TLS versions and use hostname verification for secure clients.

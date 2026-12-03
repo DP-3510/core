@@ -1,6 +1,7 @@
 # Environment
 
-`io.github.dp3510.core.tools.Environment` — immutable injectable configuration source.
+`io.github.dp3510.core.tools.Environment` — immutable injectable configuration source and typed
+environment parser.
 
 ```java
 Environment processEnvironment = Environment.system();
@@ -8,12 +9,48 @@ Environment isolated = Environment.of(values);
 Environment overlaid = isolated.with("CORE_AUTO_START", "false");
 ```
 
-## API
+## Source API
 
-- `get(key)` returns a value or `null`;
+- `get(key)` returns a raw value or `null`;
+- `isSet(key)` returns true when the value exists and is not empty;
 - `with(key, value)` returns an immutable overlaid copy;
 - `withAll(map)` returns an immutable copy with multiple overrides;
 - `asMap()` returns the immutable backing map.
 
 All environment configuration builders accept an `Environment`. `CoreStarter` and `CoreBootstrap`
 also accept one, so tests and upper layers do not need to mutate process environment variables.
+
+## Typed parsing API
+
+`Environment` delegates validation to `Parse` but removes repeated raw `System.getenv` plumbing:
+
+```java
+Environment environment = Environment.system();
+
+ProcessingResult<Boolean> featureEnabled =
+    environment.parseBoolean("FEATURE_ENABLED", false);
+ProcessingResult<Integer> workerCount =
+    environment.parseInt("WORKER_COUNT", 4);
+ProcessingResult<Integer> appPort =
+    environment.parsePort("APP_PORT", 8080);
+ProcessingResult<Long> timeoutMs =
+    environment.parseLong("TIMEOUT_MS", 30000);
+ProcessingResult<String> mode =
+    environment.parseString("APP_MODE", "standalone");
+ProcessingResult<char[]> secret =
+    environment.parseCharArray("APP_SECRET");
+```
+
+Available methods:
+
+- `parseString(key)` / `parseString(key, defaultValue)`
+- `parseCharArray(key)`
+- `parseInt(key)` / `parseInt(key, defaultValue)`
+- `parsePort(key)` / `parsePort(key, defaultValue)`
+- `parseLong(key)` / `parseLong(key, defaultValue)`
+- `parseBoolean(key)` / `parseBoolean(key, defaultValue)`
+
+No-default methods fail when the value is missing, empty, or invalid. Default methods use the default
+only when the value is missing or empty; invalid supplied values still fail validation. This preserves
+core's explicit `ProcessingResult` error model while reducing repeated infrastructure code in upper
+layers.
