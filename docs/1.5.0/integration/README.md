@@ -186,3 +186,9 @@ ShutdownController.setHandler(new ShutdownHandler() {
 ```
 
 Restore the default behavior with `ShutdownController.resetToDefault()`.
+
+
+## Additional integration guides
+
+- [Java 21 Docker application setup](docker-java-21.md)
+- [Core interfaces and upper-layer examples](interfaces.md)
