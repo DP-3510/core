@@ -4,12 +4,12 @@ In the DP-3510 architecture, a **module** is any object that one layer builds an
 application component needs to reuse. A module is not limited to interfaces. It can be any class
 type:
 
-- configuration objects, for example `InfrastructureConfigurations`;
-- adapters, for example `InfraPlaneAdapter`;
+- configuration objects, for example `MarketDataConfigurations`;
+- clients or adapters, when an SDK or application needs external integration;
 - parsers and response handlers;
 - data handlers and processing helpers;
 - services and controllers;
-- application-specific objects;
+- models and application-specific objects;
 - implementations registered under an interface type.
 
 Terminal commands are usually registered in `Terminal`, while reusable layer objects are registered
@@ -17,7 +17,7 @@ in `ModuleManager`.
 
 ## Layer naming convention
 
-Upper layers prefix their builders and starters with their layer number:
+Layers prefix their builders and starters with their layer number:
 
 ```text
 L1ModuleBuilderController
@@ -26,28 +26,25 @@ L2CommandSetter
 L2AppStarter
 ```
 
-`market-data-collector` is an L2 application over the L1 `infra-plane-integration-sdk` and L0 core.
+`L1` means any SDK layer built on core, not one specific SDK. `L2` is the user application layer.
+`market-data-collector` is an example of an L2 user application, but its concrete SDK dependencies
+are implementation details rather than core architecture requirements.
 
 ## String-keyed modules
 
-The established integration style uses kebab-case keys. In the L1 SDK style, a module builder can
-register configuration and tooling objects:
+The established integration style uses kebab-case keys. An SDK module builder can register any
+configuration or tooling object it owns:
 
 ```java
-ModuleManager.addAdditionalModules("infrastructure-configurations", configurations);
-ModuleManager.addAdditionalModules("infra-plane-response-parser", new ResponseHandler());
+ModuleManager.addAdditionalModules("market-data-configurations", configurations);
+ModuleManager.addAdditionalModules("market-data-response-parser", new ResponseHandler());
+ModuleManager.addAdditionalModules("market-data-client", marketDataClient);
 ```
 
-The L1 application starter can then register an adapter:
+A user application can consume a registered module by key:
 
 ```java
-ModuleManager.addAdditionalModules("infra-plane-adapter", new InfraPlaneAdapter());
-```
-
-`market-data-collector` consumes that adapter in its processing classes:
-
-```java
-this.adapter = (InfraPlaneAdapter) ModuleManager.getAdditionalModules("infra-plane-adapter");
+this.marketDataClient = (MarketDataClient) ModuleManager.getAdditionalModules("market-data-client");
 ```
 
 This model allows any object type, but the caller must know the key and perform the cast.
@@ -60,10 +57,10 @@ interface. No interface is required.
 Concrete class example:
 
 ```java
-InfraPlaneAdapter adapter = new InfraPlaneAdapter();
-ModuleManager.addModule(InfraPlaneAdapter.class, adapter);
+MarketDataClient client = new MarketDataClient();
+ModuleManager.addModule(MarketDataClient.class, client);
 
-InfraPlaneAdapter resolved = ModuleManager.getModule(InfraPlaneAdapter.class);
+MarketDataClient resolved = ModuleManager.getModule(MarketDataClient.class);
 ```
 
 Interface-keyed implementation example:
@@ -76,9 +73,9 @@ MarketDataClient client = ModuleManager.getModule(MarketDataClient.class);
 Configuration example:
 
 ```java
-ModuleManager.addModule(InfrastructureConfigurations.class, configurations);
-InfrastructureConfigurations configurations =
-    ModuleManager.getModule(InfrastructureConfigurations.class);
+ModuleManager.addModule(MarketDataConfigurations.class, configurations);
+MarketDataConfigurations configurations =
+    ModuleManager.getModule(MarketDataConfigurations.class);
 ```
 
 Parser or handler example:
@@ -118,13 +115,13 @@ must be rebuilt or refreshed.
 
 ## Typical L2 usage pattern
 
-The `market-data-collector` pattern is:
+A generic user application pattern is:
 
-1. L1 builds shared configurations and infrastructure tools.
-2. L1 registers an `InfraPlaneAdapter` module.
-3. L2 starts after L1.
-4. L2 setters and processing classes retrieve the adapter module.
-5. L2 registers its own terminal commands in `Terminal`.
+1. Core starts as L0.
+2. Each required L1 SDK builds and registers its own modules.
+3. The L2 user application starts after those SDK layers.
+4. L2 retrieves only the modules it depends on.
+5. L2 registers its own application modules and terminal commands.
 
 Simplified example:
 
@@ -134,17 +131,20 @@ public class L2AppStarter implements LxAppStarterInt {
     public void processing() {
         new L1AppStarter().processing();
 
-        InfraPlaneAdapter adapter = ModuleManager.getModule(InfraPlaneAdapter.class);
-        if (adapter == null) {
-            ProcessingResult.error(LogStatus.ERROR, "InfraPlaneAdapter module is null.");
+        MarketDataClient client = ModuleManager.getModule(MarketDataClient.class);
+        if (client == null) {
+            ProcessingResult.error(LogStatus.ERROR, "MarketDataClient module is null.");
             return;
         }
 
-        ModuleManager.addModule(MarketDataProcessing.class, new MarketDataProcessing(adapter));
+        ModuleManager.addModule(MarketDataProcessing.class, new MarketDataProcessing(client));
         new L2CommandSetter().processing();
     }
 }
 ```
+
+The concrete L1 starter and client type depend on the SDK selected by the user application. They are
+examples, not fixed core requirements.
 
 ## Choosing string keys or type keys
 
@@ -156,7 +156,7 @@ Use string keys when:
 - multiple objects of the same class must coexist;
 - the key is part of a cross-repository contract;
 - consumers intentionally depend on a dynamic module name;
-- migrating existing layer code such as `infra-plane-adapter` or `infrastructure-configurations`.
+- existing layer code already uses a string-keyed module contract.
 
 Both registration models can be used together during migration.
 
