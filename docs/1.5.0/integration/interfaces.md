@@ -164,3 +164,6 @@ public class Main {
 
 The exact startup order can differ by application, but lower layers must be initialized before
 commands, adapters, and modules that depend on them.
+
+
+See [Lx modules and shared module registration](modules.md) for examples showing that modules can be any class type, not only interfaces.
