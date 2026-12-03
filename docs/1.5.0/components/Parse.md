@@ -1,0 +1,26 @@
+# Parse
+
+`io.github.dp3510.core.tools.Parse` — environment string to typed value, always returning `ProcessingResult`.
+Each parser has a strict overload and a default-value overload:
+
+| Method | Validation |
+|--------|-----------|
+| `toString(name, value[, defaultValue])` | non-null, non-empty |
+| `toCharArray(name, value)` | non-null, non-empty |
+| `toInt(name, value[, defaultValue])` | integer syntax |
+| `toPort(name, value[, defaultValue])` | integer syntax + range 1-65535 |
+| `toLong(name, value[, defaultValue])` | long syntax |
+| `toBoolean(name, value[, defaultValue])` | `true` / `false` case-insensitive |
+| `toSha256(String)` / `toSha256(char[])` | SHA-256 hex digest |
+
+Every method validates the **variable name** too — a null/empty name is an immediate error.
+A missing or empty value uses the supplied default in the default-value overload. A present but
+invalid value is still an error; defaults do not hide malformed configuration.
+
+Standard caller pattern:
+
+```java
+ProcessingResult<Integer> portResult = Parse.toPort("APP_PORT", System.getenv("APP_PORT"), 8080);
+if (!portResult.getSuccess())
+    return ProcessingResult.error(LogStatus.ERROR, "Failed to build network configurations.");
+```
