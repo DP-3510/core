@@ -4,7 +4,6 @@ package io.github.dp3510.core.builders.env.configurations;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.tools.Parse;
 import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.configs.MainConfigurations;
 
@@ -24,9 +23,9 @@ public class MainConfigurationsBuilder {
     
     private MainConfigurations tryToBuild() {
 
-        ProcessingResult<Boolean> coreAutoStartResult = Parse.toBoolean("CORE_AUTO_START", environment.get("CORE_AUTO_START"), false);
-        ProcessingResult<String> appNameResult = Parse.toString("APP_NAME", environment.get("APP_NAME"), "not-set");
-        ProcessingResult<Boolean> isActiveResult = Parse.toBoolean("IS_APP_ACTIVE", environment.get("IS_APP_ACTIVE"), false);
+        ProcessingResult<Boolean> coreAutoStartResult = environment.parseBoolean("CORE_AUTO_START", false);
+        ProcessingResult<String> appNameResult = environment.parseString("APP_NAME", "not-set");
+        ProcessingResult<Boolean> isActiveResult = environment.parseBoolean("IS_APP_ACTIVE", false);
 
         if (coreAutoStartResult.getSuccess() && 
             isActiveResult.getSuccess() && 

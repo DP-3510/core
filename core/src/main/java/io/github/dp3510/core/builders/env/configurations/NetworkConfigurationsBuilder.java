@@ -4,7 +4,6 @@ package io.github.dp3510.core.builders.env.configurations;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.tools.Parse;
 import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.configs.NetworkConfigurations;
 
@@ -59,13 +58,13 @@ public class NetworkConfigurationsBuilder {
 
     private NetworkConfigurations tryToBuild() {
 
-        ProcessingResult<Integer> appPortResult = Parse.toPort("APP_PORT", environment.get("APP_PORT"), DEFAULT_APP_PORT);
-        ProcessingResult<Boolean> sslEnabledResult = Parse.toBoolean("SSL_ENABLED", environment.get("SSL_ENABLED"), false);
+        ProcessingResult<Integer> appPortResult = environment.parsePort("APP_PORT", DEFAULT_APP_PORT);
+        ProcessingResult<Boolean> sslEnabledResult = environment.parseBoolean("SSL_ENABLED", false);
 
-        ProcessingResult<String> sslContextNameResult = Parse.toString("SSL_CONTEXT_NAME", environment.get("SSL_CONTEXT_NAME"), DEFAULT_SSL_CONTEXT_NAME);
+        ProcessingResult<String> sslContextNameResult = environment.parseString("SSL_CONTEXT_NAME", DEFAULT_SSL_CONTEXT_NAME);
 
-        ProcessingResult<String> tlsVersionResult = Parse.toString("TLS_VERSION", environment.get("TLS_VERSION"), DEFAULT_TLS_VERSION);
-        ProcessingResult<Boolean> mtlsEnabledResult = Parse.toBoolean("mTLS_ENABLED", environment.get("mTLS_ENABLED"), false);
+        ProcessingResult<String> tlsVersionResult = environment.parseString("TLS_VERSION", DEFAULT_TLS_VERSION);
+        ProcessingResult<Boolean> mtlsEnabledResult = environment.parseBoolean("mTLS_ENABLED", false);
 
         if (!appPortResult.getSuccess() ||
             !sslEnabledResult.getSuccess() ||
@@ -89,13 +88,13 @@ public class NetworkConfigurationsBuilder {
             );
         }
 
-        ProcessingResult<String> keyStorePathResult = Parse.toString("KEY_STORE_PATH", environment.get("KEY_STORE_PATH"));
-        ProcessingResult<String> keyStoreTypeResult = Parse.toString("KEY_STORE_TYPE", environment.get("KEY_STORE_TYPE"), "PKCS12");
+        ProcessingResult<String> keyStorePathResult = environment.parseString("KEY_STORE_PATH");
+        ProcessingResult<String> keyStoreTypeResult = environment.parseString("KEY_STORE_TYPE", "PKCS12");
 
-        ProcessingResult<String> trustStorePathResult = Parse.toString("TRUST_STORE_PATH", environment.get("TRUST_STORE_PATH"));
-        ProcessingResult<String> trustStoreTypeResult = Parse.toString("TRUST_STORE_TYPE", environment.get("TRUST_STORE_TYPE"), "PKCS12");
+        ProcessingResult<String> trustStorePathResult = environment.parseString("TRUST_STORE_PATH");
+        ProcessingResult<String> trustStoreTypeResult = environment.parseString("TRUST_STORE_TYPE", "PKCS12");
 
-        ProcessingResult<String> keyStoreAliasResult = Parse.toString("KEY_STORE_ALIAS", environment.get("KEY_STORE_ALIAS"));
+        ProcessingResult<String> keyStoreAliasResult = environment.parseString("KEY_STORE_ALIAS");
 
         if (keyStorePathResult.getSuccess() &&
             keyStoreTypeResult.getSuccess() &&

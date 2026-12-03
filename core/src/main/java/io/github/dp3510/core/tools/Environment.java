@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Map;
 // mvn
 // own
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public final class Environment {
 
@@ -36,6 +37,84 @@ public final class Environment {
             return null;
 
         return values.get(key);
+    }
+
+    public boolean isSet(
+        String key
+    ) {
+        String value = get(key);
+        return value != null && !value.isEmpty();
+    }
+
+    public ProcessingResult<String> parseString(
+        String key
+    ) {
+        return Parse.toString(key, get(key));
+    }
+
+    public ProcessingResult<String> parseString(
+        String key,
+        String defaultValue
+    ) {
+        return Parse.toString(key, get(key), defaultValue);
+    }
+
+    public ProcessingResult<char[]> parseCharArray(
+        String key
+    ) {
+        return Parse.toCharArray(key, get(key));
+    }
+
+    public ProcessingResult<Integer> parseInt(
+        String key
+    ) {
+        return Parse.toInt(key, get(key));
+    }
+
+    public ProcessingResult<Integer> parseInt(
+        String key,
+        int defaultValue
+    ) {
+        return Parse.toInt(key, get(key), defaultValue);
+    }
+
+    public ProcessingResult<Integer> parsePort(
+        String key
+    ) {
+        return Parse.toPort(key, get(key));
+    }
+
+    public ProcessingResult<Integer> parsePort(
+        String key,
+        int defaultValue
+    ) {
+        return Parse.toPort(key, get(key), defaultValue);
+    }
+
+    public ProcessingResult<Long> parseLong(
+        String key
+    ) {
+        return Parse.toLong(key, get(key));
+    }
+
+    public ProcessingResult<Long> parseLong(
+        String key,
+        long defaultValue
+    ) {
+        return Parse.toLong(key, get(key), defaultValue);
+    }
+
+    public ProcessingResult<Boolean> parseBoolean(
+        String key
+    ) {
+        return Parse.toBoolean(key, get(key));
+    }
+
+    public ProcessingResult<Boolean> parseBoolean(
+        String key,
+        boolean defaultValue
+    ) {
+        return Parse.toBoolean(key, get(key), defaultValue);
     }
 
     public Environment with(

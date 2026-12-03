@@ -4,7 +4,6 @@ package io.github.dp3510.core.builders.env.configurations;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.tools.Parse;
 import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.configs.VaultConfigurations;
 
@@ -33,10 +32,10 @@ public class VaultConfigurationsBuilder {
     }
 
     private VaultConfigurations tryToBuild() {
-        ProcessingResult<Boolean> vaultUseResult = Parse.toBoolean("VAULT_USE", environment.get("VAULT_USE"), false);
+        ProcessingResult<Boolean> vaultUseResult = environment.parseBoolean("VAULT_USE", false);
 
-        ProcessingResult<String> vaultProtocolResult = Parse.toString("VAULT_PROTOCOL", environment.get("VAULT_PROTOCOL"), DEFAULT_VAULT_PROTOCOL);
-        ProcessingResult<Integer> vaultPortResult = Parse.toPort("VAULT_PORT", environment.get("VAULT_PORT"), DEFAULT_VAULT_PORT);
+        ProcessingResult<String> vaultProtocolResult = environment.parseString("VAULT_PROTOCOL", DEFAULT_VAULT_PROTOCOL);
+        ProcessingResult<Integer> vaultPortResult = environment.parsePort("VAULT_PORT", DEFAULT_VAULT_PORT);
 
         if (!vaultUseResult.getSuccess() ||
             !vaultProtocolResult.getSuccess() ||
@@ -58,7 +57,7 @@ public class VaultConfigurationsBuilder {
             );
         }
 
-        ProcessingResult<String> vaultHostResult = Parse.toString("VAULT_HOST", environment.get("VAULT_HOST"));
+        ProcessingResult<String> vaultHostResult = environment.parseString("VAULT_HOST");
 
         if (!vaultHostResult.getSuccess())
             return null;

@@ -4,7 +4,6 @@ package io.github.dp3510.core.builders.env.configurations;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.tools.Parse;
 import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.configs.ClientsConfigurations;
 
@@ -57,28 +56,28 @@ public class ClientsConfigurationsBuilder {
     private ClientsConfigurations tryToBuild() {
 
         ProcessingResult<Long> customHttpClientConnectionTimeOutMsResult =
-        Parse.toLong("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", environment.get("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"), DEFAULT_CONNECTION_TIMEOUT_MS);
+        environment.parseLong("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", DEFAULT_CONNECTION_TIMEOUT_MS);
         ProcessingResult<String> customHttpClientTlsVersionResult =
-        Parse.toString("CUSTOM_HTTP_CLIENT_TLS_VERSION", environment.get("CUSTOM_HTTP_CLIENT_TLS_VERSION"), DEFAULT_TLS_VERSION);
+        environment.parseString("CUSTOM_HTTP_CLIENT_TLS_VERSION", DEFAULT_TLS_VERSION);
         ProcessingResult<Boolean> buildCustomHttpClientResult =
-        Parse.toBoolean("BUILD_CUSTOM_HTTP_CLIENT", environment.get("BUILD_CUSTOM_HTTP_CLIENT"), false);
+        environment.parseBoolean("BUILD_CUSTOM_HTTP_CLIENT", false);
 
         ProcessingResult<Long> defaultHttpClientConnectionTimeOutMsResult =
-        Parse.toLong("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", environment.get("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"), DEFAULT_CONNECTION_TIMEOUT_MS);
+        environment.parseLong("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", DEFAULT_CONNECTION_TIMEOUT_MS);
         ProcessingResult<String> defaultHttpClientTlsVersionResult =
-        Parse.toString("DEFAULT_HTTP_CLIENT_TLS_VERSION", environment.get("DEFAULT_HTTP_CLIENT_TLS_VERSION"), DEFAULT_TLS_VERSION);
+        environment.parseString("DEFAULT_HTTP_CLIENT_TLS_VERSION", DEFAULT_TLS_VERSION);
         ProcessingResult<Boolean> buildDefaultHttpClientResult =
-        Parse.toBoolean("BUILD_DEFAULT_HTTP_CLIENT", environment.get("BUILD_DEFAULT_HTTP_CLIENT"), true);
+        environment.parseBoolean("BUILD_DEFAULT_HTTP_CLIENT", true);
 
         ProcessingResult<Long> trustEveryOneHttpClientConnectionTimeOutMsResult =
-        Parse.toLong("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", environment.get("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS"), DEFAULT_CONNECTION_TIMEOUT_MS);
+        environment.parseLong("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", DEFAULT_CONNECTION_TIMEOUT_MS);
         ProcessingResult<String> trustEveryOneHttpClientTlsVersionResult =
-        Parse.toString("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION", environment.get("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION"), DEFAULT_TLS_VERSION);
+        environment.parseString("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION", DEFAULT_TLS_VERSION);
         ProcessingResult<Boolean> buildTrustEveryOneHttpClientResult =
-        Parse.toBoolean("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", environment.get("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT"), false);
+        environment.parseBoolean("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", false);
 
         ProcessingResult<Long> httpRequestsTimeOutMsResult =
-        Parse.toLong("HTTP_REQUESTS_TIME_OUT_MS", environment.get("HTTP_REQUESTS_TIME_OUT_MS"), DEFAULT_REQUEST_TIMEOUT_MS);
+        environment.parseLong("HTTP_REQUESTS_TIME_OUT_MS", DEFAULT_REQUEST_TIMEOUT_MS);
 
         if (!customHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !customHttpClientTlsVersionResult.getSuccess() ||
