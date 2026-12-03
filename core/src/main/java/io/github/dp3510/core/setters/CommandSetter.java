@@ -36,6 +36,10 @@ public class CommandSetter {
         terminal.placeCommand("$ main-stats", new MainStatusCommand());
         terminal.placeCommand("$ stats", new MainStatusCommand());
 
+        // runtime
+        terminal.placeCommand("$ runtime-stats", new RuntimeStatusCommand());
+        terminal.placeCommand("$ run-stats", new RuntimeStatusCommand());
+
         // debugging
         terminal.placeCommand("$ debugging-stats", new DebuggingStatusCommand());
         terminal.placeCommand("$ dbg-stats", new DebuggingStatusCommand());

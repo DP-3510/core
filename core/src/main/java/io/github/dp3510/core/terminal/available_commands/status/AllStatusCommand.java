@@ -10,6 +10,7 @@ public class AllStatusCommand implements LxCommandInt {
     public void processing() {
         try {
             new MainStatusCommand().processing();
+            new RuntimeStatusCommand().processing();
             new DebuggingStatusCommand().processing();
             
             new NetworkStatusCommand().processing();

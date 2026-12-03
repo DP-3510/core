@@ -13,6 +13,8 @@ public class TerminalTest {
 
         assertNotNull(terminal.fetchCommand("$ help"));
         assertNotNull(terminal.fetchCommand("$ all-stats"));
+        assertNotNull(terminal.fetchCommand("$ runtime-stats"));
+        assertNotNull(terminal.fetchCommand("$ run-stats"));
     }
 
     @Test

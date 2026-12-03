@@ -25,6 +25,8 @@ public class HelpCommand implements LxCommandInt {
             statusCommands.put("[$ all-stats]", "outputs all configurations.");
             statusCommands.put("[$ main-stats]", "outputs main configurations.");
             statusCommands.put("[$ stats]", "outputs main configurations.");
+            statusCommands.put("[$ runtime-stats]", "outputs live core runtime status.");
+            statusCommands.put("[$ run-stats]", "outputs live core runtime status.");
             statusCommands.put("[$ debugging-stats]", "outputs debugging configurations.");
             statusCommands.put("[$ dbg-stats]", "outputs debugging configurations.");
             statusCommands.put("[$ network-stats]", "outputs network configurations.");

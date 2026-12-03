@@ -144,7 +144,40 @@ public class ModuleManager {
         return type != null && TYPED_MODULES.containsKey(type);
     }
 
-    // Additional configurations
+    public static Set<Class<?>> getTypedModuleTypes() {
+        return new LinkedHashSet<>(TYPED_MODULES.keySet());
+    }
+
+    public static <T> ProcessingResult<T> requireModule(Class<T> type) {
+        if (type == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot require typed module because variable [type] is null.");
+
+        T module = getModule(type);
+        if (module == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Required typed module [" + type.getName() + "] is not registered.");
+
+        return ProcessingResult.success(LogStatus.INFO, "Required typed module [" + type.getName() + "] was retrieved.", module);
+    }
+
+    public static <T> ProcessingResult<T> requireAdditionalModule(
+        String key,
+        Class<T> type
+    ) {
+        if (key == null || key.isEmpty())
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot require additional module because variable [key] is null or empty.");
+        if (type == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot require additional module [" + key + "] because variable [type] is null.");
+
+        Object module = ADDITIONAL_MODULES.get(key);
+        if (module == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Required additional module [" + key + "] is not registered.");
+        if (!type.isInstance(module))
+            return ProcessingResult.error(LogStatus.ERROR, "Required additional module [" + key + "] has type [" + module.getClass().getName() + "], expected [" + type.getName() + "].");
+
+        return ProcessingResult.success(LogStatus.INFO, "Required additional module [" + key + "] was retrieved.", type.cast(module));
+    }
+
+    // Additional modules
     public static boolean existAdditionalModules(String key) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [exist] function.");
 
@@ -171,43 +204,43 @@ public class ModuleManager {
         return ADDITIONAL_MODULES.get(key);
     }
     
-    public static void addAdditionalModules(String key, Object configurationsObject) {
+    public static boolean addAdditionalModules(String key, Object configurationsObject) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [add] function.");
         
         if (key == null || configurationsObject == null)
-            return;
+            return false;
 
         if (ADDITIONAL_MODULES.containsKey(key))
-            return;
+            return false;
 
         ProcessingResult.success(LogStatus.INFO, "[add] function argument: [" + key + "].");
-        ADDITIONAL_MODULES.put(key, configurationsObject);
+        return ADDITIONAL_MODULES.putIfAbsent(key, configurationsObject) == null;
     }
 
-    public static void replaceAdditionalModules(String key, Object configurationsObject) {
+    public static boolean replaceAdditionalModules(String key, Object configurationsObject) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [replace] function.");
 
         if (key == null || configurationsObject == null)
-            return;
+            return false;
 
         if (!ADDITIONAL_MODULES.containsKey(key))
-            return;
+            return false;
         
         ProcessingResult.success(LogStatus.INFO, "[replace] function argument: [" + key + "].");
-        ADDITIONAL_MODULES.replace(key, configurationsObject);
+        return ADDITIONAL_MODULES.replace(key, configurationsObject) != null;
     }
 
-    public static void removeAdditionalModules(String key) {
+    public static boolean removeAdditionalModules(String key) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [remove] function.");
 
         if (key == null)
-            return;
+            return false;
 
         if (!ADDITIONAL_MODULES.containsKey(key))
-            return;
+            return false;
         
         ProcessingResult.success(LogStatus.INFO, "[remove] function argument: [" + key + "].");
-        ADDITIONAL_MODULES.remove(key);
+        return ADDITIONAL_MODULES.remove(key) != null;
     }
 
     // Secrets
