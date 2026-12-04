@@ -3,18 +3,26 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
-## [1.5.0] - Unreleased
+## [1.4.5] - Unreleased
 
-### Breaking changes
+### Compatibility
 
-- Migrated all Java packages from `core.*` to reverse-DNS `io.github.dp3510.core.*`.
-- Renamed `VaultServerAddapter` to `VaultServerAdapter`.
-- Renamed `Command_Setter` to `CommandSetter`.
-- Renamed `builBasicConfigModules` to `buildBasicConfigModules`.
-- `CoreStarter.processing()` now returns `ProcessingResult<Boolean>` so upper layers can inspect
-  bootstrap success directly.
-- String-keyed module registration operations now return boolean status instead of `void`, making
-  failed or duplicate registration visible during startup.
+- Kept the `DP-3510-frameworks` Maven group ID used by the `1.3.x` line.
+- Kept all Java packages under `core.*`; the reverse-DNS package migration remains reserved for a
+  future breaking release line.
+- Kept the legacy `VaultServerAddapter` and `Command_Setter` class names as compatibility types.
+- Kept the legacy `builBasicConfigModules` method name beside the corrected `buildBasicConfigModules`.
+- Kept legacy no-argument `void` startup, builder, loader, and module-registration signatures.
+- Marked all legacy-only compatibility members as `@Deprecated(since = "1.4.5", forRemoval = true)`:
+  the misspelled adapter/setter types and builder method, and the legacy `void` methods that discard
+  operation status. Deprecation is a compile-time warning only; the members stay fully functional
+  through the `1.4.x` line.
+- Migrated core internals and terminal commands to the result-returning API so the library itself
+  uses only the non-deprecated surface.
+- Added result-returning overloads and explicit `...WithResult` methods for callers that need the
+  hardened `1.5.0`-style programmatic startup status.
+- Added status-returning singular module methods `addAdditionalModule`, `replaceAdditionalModule`,
+  and `removeAdditionalModule` while the legacy plural methods keep their original `void` signatures.
 - Documentation moved from `core/src/main/description` into versioned `docs/<version>` trees.
 
 ### Added
@@ -37,8 +45,9 @@ and the project uses semantic versioning once published.
 - Human-readable `Output` formatter for scalars, arrays, collections, maps, and objects.
 - `ProcessingResult` data-output factories for explicit payload printing.
 - Maven test infrastructure, JaCoCo coverage, compiler warnings as errors, and build enforcement.
-- Maven Central publishing metadata and release build profile.
+- Maven publishing metadata and release build profile.
 - Open-source project governance, security, contribution, and community documentation.
+- Reflection-based backward-compatibility tests for the public `1.3.0` API surface.
 
 ### Changed
 
@@ -55,6 +64,7 @@ and the project uses semantic versioning once published.
 - Terminal startup is idempotent, command registration is thread-safe, and command names are
   normalized case-insensitively.
 - Processing loops now respond correctly to interruption.
+- Copyright and developer metadata use the full author name Dmytro Pylypenko.
 
 ### Fixed
 

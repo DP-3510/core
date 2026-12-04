@@ -5,9 +5,9 @@
                              http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.github.dp-3510</groupId>
+    <groupId>DP-3510-frameworks</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-SNAPSHOT</version>
+    <version>1.4.5-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>DP-3510 Core</name>
@@ -25,7 +25,7 @@
     <developers>
         <developer>
             <id>dp-3510</id>
-            <name>DP-3510</name>
+            <name>Dmytro Pylypenko</name>
             <url>https://github.com/DP-3510</url>
         </developer>
     </developers>
