@@ -14,7 +14,7 @@ public class ClearCommand implements LxCommandInt {
             System.out.flush();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [ClearCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [ClearCommand].", e);
         }
     }
 }

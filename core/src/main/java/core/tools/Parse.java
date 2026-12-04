@@ -147,6 +147,42 @@ public class Parse {
         }
     }
 
+    // DEFAULTS
+    public static ProcessingResult<String> toString(String varName, String varValue, String defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toString(varName, varValue);
+    }
+
+    public static ProcessingResult<Integer> toInt(String varName, String varValue, int defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toInt(varName, varValue);
+    }
+
+    public static ProcessingResult<Integer> toPort(String varName, String varValue, int defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toPort(varName, varValue);
+    }
+
+    public static ProcessingResult<Long> toLong(String varName, String varValue, long defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toLong(varName, varValue);
+    }
+
+    public static ProcessingResult<Boolean> toBoolean(String varName, String varValue, boolean defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toBoolean(varName, varValue);
+    }
+
     // OTHER
     public static ProcessingResult<String> toSha256(String input) {
         ProcessingResult<String> result;

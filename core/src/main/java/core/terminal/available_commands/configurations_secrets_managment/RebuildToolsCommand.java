@@ -11,13 +11,13 @@ public class RebuildToolsCommand implements LxCommandInt {
     @Override
     public void processing() {
         try {
-            new ModuleBuilderController().buildBasicTools();
-            new ModuleBuilderController().buildHttpClients();
+            new ModuleBuilderController().buildBasicToolsWithResult();
+            new ModuleBuilderController().buildHttpClientsWithResult();
 
             System.out.println("\n=== Core tools were rebuilt ===\n");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [RebuildToolsCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [RebuildToolsCommand].", e);
         }
     }
 }

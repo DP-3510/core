@@ -12,13 +12,13 @@ public class LoadNetworkSecretsCommand implements LxCommandInt {
     @Override
     public void processing() {
         try {
-            new DataLoadController().loadEnvSecrets();
-            new DataLoadController().loadRemoteSecrets();
+            new DataLoadController().loadEnvSecretsWithResult();
+            new DataLoadController().loadRemoteSecretsWithResult();
 
             System.out.println("\n=== Network secrets load was invoked ===\n");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [LoadNetworkSecretsCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [LoadNetworkSecretsCommand].", e);
         }
     }
 }

@@ -18,7 +18,7 @@ public class StartCommand implements LxCommandInt {
             System.out.println("\n=== Business activity was set to [true] ===\n");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [StartCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [StartCommand].", e);
         }
     }
 }

@@ -2,10 +2,11 @@ package core.configs;
 // java
 // mvn
 // own
+import core.tools.CoreVersion;
 
 public class MainConfigurations {
-    
-    public final String CORE_VERSION = "1.3.0";
+
+    public final String CORE_VERSION = CoreVersion.get();
     
     public volatile boolean CORE_AUTO_START;
     public volatile boolean IS_APP_ACTIVE;

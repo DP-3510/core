@@ -4,16 +4,28 @@ package core.builders.env.configurations;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Environment;
 import core.configs.MainConfigurations;
 
 public class MainConfigurationsBuilder {
+
+    private final Environment environment;
+
+    public MainConfigurationsBuilder() {
+        this.environment = Environment.system();
+    }
+
+    public MainConfigurationsBuilder(
+        Environment environment
+    ) {
+        this.environment = environment == null ? Environment.system() : environment;
+    }
     
     private MainConfigurations tryToBuild() {
 
-        ProcessingResult<Boolean> coreAutoStartResult = Parse.toBoolean("CORE_AUTO_START", System.getenv("CORE_AUTO_START"));
-        ProcessingResult<String> appNameResult = Parse.toString("APP_NAME", System.getenv("APP_NAME"));
-        ProcessingResult<Boolean> isActiveResult = Parse.toBoolean("IS_APP_ACTIVE", System.getenv("IS_APP_ACTIVE"));        
+        ProcessingResult<Boolean> coreAutoStartResult = environment.parseBoolean("CORE_AUTO_START", false);
+        ProcessingResult<String> appNameResult = environment.parseString("APP_NAME", "not-set");
+        ProcessingResult<Boolean> isActiveResult = environment.parseBoolean("IS_APP_ACTIVE", false);
 
         if (coreAutoStartResult.getSuccess() && 
             isActiveResult.getSuccess() && 

@@ -3,10 +3,11 @@ package core.terminal.available_commands.main;
 // mvn
 // own
 import core.interfaces.LxCommandInt;
+import core.lifecycle.ShutdownController;
 
 public class TerminateCommand implements LxCommandInt {
     @Override
     public void processing() {
-        System.exit(0);
+        ShutdownController.shutdown(0);
     }
 }

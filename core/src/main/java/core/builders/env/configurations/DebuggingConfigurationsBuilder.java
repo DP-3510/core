@@ -4,27 +4,41 @@ package core.builders.env.configurations;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Environment;
 import core.configs.DebuggingConfigurations;
 
 public class DebuggingConfigurationsBuilder {
+
+    private final Environment environment;
+
+    public DebuggingConfigurationsBuilder() {
+        this.environment = Environment.system();
+    }
+
+    public DebuggingConfigurationsBuilder(
+        Environment environment
+    ) {
+        this.environment = environment == null ? Environment.system() : environment;
+    }
     
-    private static DebuggingConfigurations tryToBuild() {
-        ProcessingResult<Long> toggleTimeInHoursResult = Parse.toLong("TOGGLE_TIME_HOURS", System.getenv("TOGGLE_TIME_HOURS"));
+    private DebuggingConfigurations tryToBuild() {
+        ProcessingResult<Long> toggleTimeInHoursResult = environment.parseLong("TOGGLE_TIME_HOURS", 0);
+
+        ProcessingResult<Boolean> infoOutPutResult = environment.parseBoolean("INFO_OUT_PUT", false);
+        ProcessingResult<Boolean> messageOutPutResult = environment.parseBoolean("MESSAGE_OUT_PUT", true);
+
+        ProcessingResult<Boolean> securityOutPutResult = environment.parseBoolean("SECURITY_OUT_PUT", true);
+        ProcessingResult<Boolean> warningOutPutResult = environment.parseBoolean("WARNING_OUT_PUT", true);
+
+        ProcessingResult<Boolean> errorOutPutResult = environment.parseBoolean("ERROR_OUT_PUT", true);
+        ProcessingResult<Boolean> exceptionOutPutResult = environment.parseBoolean("EXCEPTION_OUT_PUT", true);
         
-        ProcessingResult<Boolean> infoOutPutResult = Parse.toBoolean("INFO_OUT_PUT", System.getenv("INFO_OUT_PUT"));
-        ProcessingResult<Boolean> messageOutPutResult = Parse.toBoolean("MESSAGE_OUT_PUT", System.getenv("MESSAGE_OUT_PUT"));
-        
-        ProcessingResult<Boolean> securityOutPutResult = Parse.toBoolean("SECURITY_OUT_PUT", System.getenv("SECURITY_OUT_PUT"));
-        ProcessingResult<Boolean> warningOutPutResult = Parse.toBoolean("WARNING_OUT_PUT", System.getenv("WARNING_OUT_PUT"));
-        
-        ProcessingResult<Boolean> errorOutPutResult = Parse.toBoolean("ERROR_OUT_PUT", System.getenv("ERROR_OUT_PUT"));
-        ProcessingResult<Boolean> exceptionOutPutResult = Parse.toBoolean("EXCEPTION_OUT_PUT", System.getenv("EXCEPTION_OUT_PUT"));
-        
-        if (toggleTimeInHoursResult.getSuccess() && 
-            infoOutPutResult.getSuccess() && 
-            warningOutPutResult.getSuccess() && 
-            errorOutPutResult.getSuccess() && 
+        if (toggleTimeInHoursResult.getSuccess() &&
+            infoOutPutResult.getSuccess() &&
+            messageOutPutResult.getSuccess() &&
+            securityOutPutResult.getSuccess() &&
+            warningOutPutResult.getSuccess() &&
+            errorOutPutResult.getSuccess() &&
             exceptionOutPutResult.getSuccess()
         ) {
             return new DebuggingConfigurations(
@@ -41,6 +55,16 @@ public class DebuggingConfigurationsBuilder {
     }
 
     public static ProcessingResult<DebuggingConfigurations> processing() {
+        return new DebuggingConfigurationsBuilder().processingWithResult();
+    }
+
+    public static ProcessingResult<DebuggingConfigurations> processing(
+        Environment environment
+    ) {
+        return new DebuggingConfigurationsBuilder(environment).processingWithResult();
+    }
+
+    public ProcessingResult<DebuggingConfigurations> processingWithResult() {
         try {
             DebuggingConfigurations DEBUGGING_CONFIGURATIONS = tryToBuild();
             if (DEBUGGING_CONFIGURATIONS == null)

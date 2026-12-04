@@ -14,13 +14,13 @@ public class BuildConfigurationsModulesCommand implements LxCommandInt {
         try {
             ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
 
-            moduleBuilderController.builBasicConfigModules();
-            moduleBuilderController.buildAdditionalConfigModules();
+            moduleBuilderController.buildBasicConfigModulesWithResult();
+            moduleBuilderController.buildAdditionalConfigModulesWithResult();
 
             System.out.println("\n=== Configuration modules were rebuilt ===\n");
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while trying to processing [BuildConfigurationsModulesCommand]", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [BuildConfigurationsModulesCommand].", e);
         }
     }
 }

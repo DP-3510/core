@@ -30,6 +30,7 @@ public class ConsoleController {
     private boolean waitingForCommand;
 
     // CONSTRUCTORS
+    @SuppressWarnings("this-escape")
     public ConsoleController(
         PrintStream originalOut,
         PrintStream originalErr,

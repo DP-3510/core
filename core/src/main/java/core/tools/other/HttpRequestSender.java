@@ -22,6 +22,7 @@ public class HttpRequestSender {
     
     private HttpClient client;
     private int maxAttempts = 5;
+    private long retryDelayMs;
     
     public HttpRequestSender(
         HttpClient client
@@ -33,8 +34,17 @@ public class HttpRequestSender {
         HttpClient client,
         int maxAttempts
     ) {
+        this(client, maxAttempts, 0);
+    }
+
+    public HttpRequestSender(
+        HttpClient client,
+        int maxAttempts,
+        long retryDelayMs
+    ) {
         this.client = client;
         this.maxAttempts = maxAttempts;
+        this.retryDelayMs = Math.max(0, retryDelayMs);
     }
 
     private boolean checkBeforeProcessing(
@@ -54,8 +64,8 @@ public class HttpRequestSender {
             ProcessingResult.error(LogStatus.ERROR, "Cannot send http request, variable [request] is null.");
             return false;
         }        
-        if (maxAttempts == 0) {
-            ProcessingResult.error(LogStatus.ERROR, "Cannot send http request, variable [maxAttempts] is equal to 0.");
+        if (maxAttempts <= 0) {
+            ProcessingResult.error(LogStatus.ERROR, "Cannot send http request, variable [maxAttempts] is 0 or less.");
             return false;
         }
         if (timeout <= 0) {
@@ -109,7 +119,9 @@ public class HttpRequestSender {
                     if (Thread.currentThread().isInterrupted())
                         return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, thread was interrupted while reading response body stream, uri [" + uri + "].");
 
-                    ProcessingResult.error(LogStatus.MESSAGE, "Retyring to send http request, left attempts [" + (maxAttempts-i) + "].");
+                    if (!sleepBeforeRetry(uri, maxAttempts-i-1))
+                        return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, thread was interrupted before retrying http request, uri [" + uri + "].");
+
                     continue;
                 }
 
@@ -119,12 +131,16 @@ public class HttpRequestSender {
                 if (responseFuture != null)
                     responseFuture.cancel(true);
                 ProcessingResult.error(LogStatus.EXCEPTION, "Timeout exception, response was not received in [" + timeout + "] ms for uri [" + uri + "]", e);
-                ProcessingResult.error(LogStatus.MESSAGE, "Retyring to send http request, left attempts [" + (maxAttempts-i) + "].");
+                if (!sleepBeforeRetry(uri, maxAttempts-i-1))
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, thread was interrupted before retrying http request, uri [" + uri + "].");
+
                 continue;
             }
             catch (ExecutionException e) {
                 ProcessingResult.error(LogStatus.EXCEPTION, "I/O Exception for uri [" + uri + "]", e);
-                ProcessingResult.error(LogStatus.MESSAGE, "Retyring to send http request, left attempts [" + (maxAttempts-i) + "].");
+                if (!sleepBeforeRetry(uri, maxAttempts-i-1))
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, thread was interrupted before retrying http request, uri [" + uri + "].");
+
                 continue;
             }
             catch (InterruptedException e) {
@@ -138,6 +154,27 @@ public class HttpRequestSender {
             }
         }
         return ProcessingResult.error(LogStatus.ERROR, "Out of attempts, failed send http request for uri [" + uri + "].");
+    }
+
+    private boolean sleepBeforeRetry(
+        String uri,
+        int leftAttempts
+    ) {
+        try {
+            if (leftAttempts < 1)
+                return true;
+
+            ProcessingResult.error(LogStatus.MESSAGE, "Retrying to send http request, left attempts [" + leftAttempts + "].");
+
+            if (retryDelayMs > 0)
+                Thread.sleep(retryDelayMs);
+
+            return !Thread.currentThread().isInterrupted();
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     @SuppressWarnings("unchecked")

@@ -12,7 +12,7 @@ public class CallerUtil {
             String className = frame.getClassName();
 
             if (className.equals("java.lang.Thread"))   continue;
-            if (className.equals("com.bridge.tools.CallerUtil")) continue;
+            if (className.equals("core.tools.debugging.CallerUtil")) continue;
 
             return frame;
         }

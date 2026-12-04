@@ -1,87 +1,105 @@
 package core.terminal;
 // java
-import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Scanner;
+import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
 import core.interfaces.LxCommandInt;
 import core.main.ModuleManager;
-import core.setters.Command_Setter;
+import core.setters.CommandSetter;
 import core.terminal.tools.ConsoleController;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class Terminal {
 
-    private LinkedHashMap<String, LxCommandInt> COMMAND_PER_CLASS_MAP;
+    private final Map<String, LxCommandInt> COMMAND_PER_CLASS_MAP;
     private ConsoleController consoleController;
     private volatile boolean terminalEnabled;
+    private Thread terminalThread;
+    private final boolean daemonThread;
 
+    @SuppressWarnings("this-escape")
     public Terminal() {
-        COMMAND_PER_CLASS_MAP = new LinkedHashMap<>();
-        consoleController = null;
-        terminalEnabled = true;
+        this(false);
+    }
 
-        Command_Setter commandSetter = new Command_Setter();
+    @SuppressWarnings("this-escape")
+    public Terminal(
+        boolean daemonThread
+    ) {
+        COMMAND_PER_CLASS_MAP = new ConcurrentHashMap<>();
+        consoleController = null;
+        terminalEnabled = false;
+        terminalThread = null;
+        this.daemonThread = daemonThread;
+
+        CommandSetter commandSetter = new CommandSetter();
         commandSetter.setBuildInCommands(this);
     }
 
-    public LxCommandInt fetchCommand(String commandName) {
-        if (commandName == null || commandName.isEmpty())
-            return null;
-        
-        if (!COMMAND_PER_CLASS_MAP.containsKey(commandName))
+    private String normalizeCommandName(
+        String commandName
+    ) {
+        if (commandName == null)
             return null;
 
-        return COMMAND_PER_CLASS_MAP.get(commandName);
+        String normalized = commandName.trim().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty())
+            return null;
+
+        return normalized;
+    }
+
+    public LxCommandInt fetchCommand(String commandName) {
+        String normalizedCommandName = normalizeCommandName(commandName);
+        if (normalizedCommandName == null)
+            return null;
+
+        return COMMAND_PER_CLASS_MAP.get(normalizedCommandName);
     }
 
     public void placeCommand(String commandName, LxCommandInt implementation) {
-        if (commandName == null || commandName.isEmpty())
-            return;
-        if (implementation == null)
-            return;
-        
-        if (COMMAND_PER_CLASS_MAP.containsKey(commandName))
+        String normalizedCommandName = normalizeCommandName(commandName);
+        if (normalizedCommandName == null || implementation == null)
             return;
 
-        COMMAND_PER_CLASS_MAP.put(commandName, implementation);
+        COMMAND_PER_CLASS_MAP.putIfAbsent(normalizedCommandName, implementation);
     }
 
     public void replaceCommand(String commandName, LxCommandInt implementation) {
-        if (commandName == null || commandName.isEmpty())
-            return;
-        if (implementation == null)
+        String normalizedCommandName = normalizeCommandName(commandName);
+        if (normalizedCommandName == null || implementation == null)
             return;
 
-        if (COMMAND_PER_CLASS_MAP.containsKey(commandName)) {
-            COMMAND_PER_CLASS_MAP.remove(commandName);
-            COMMAND_PER_CLASS_MAP.put(commandName, implementation);
-        }
+        COMMAND_PER_CLASS_MAP.replace(normalizedCommandName, implementation);
     }
 
     public void removeCommand(String commandName) {
-        if (commandName == null || commandName.isEmpty())
-            return;
-        if (!COMMAND_PER_CLASS_MAP.containsKey(commandName))
+        String normalizedCommandName = normalizeCommandName(commandName);
+        if (normalizedCommandName == null)
             return;
 
-        COMMAND_PER_CLASS_MAP.remove(commandName);
+        COMMAND_PER_CLASS_MAP.remove(normalizedCommandName);
     }
 
     private void processing() {
         try {
             Thread.sleep(500);
         }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, 
-                "Exception while placing terminal thread on sleep for 5 sec.", e);        
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            terminalEnabled = false;
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while placing terminal thread on sleep for 500 ms.", e);
+            return;
         }
-        
-        System.out.print("Terminal enabled.");
-        System.out.println("");
 
-        while(terminalEnabled) {
+        System.out.println("Terminal enabled.");
+
+        while (terminalEnabled && !Thread.currentThread().isInterrupted()) {
             try {
                 if (consoleController != null)
                     consoleController.setWaitingForCommand(true);
@@ -96,21 +114,24 @@ public class Terminal {
 
                 if (consoleController != null)
                     consoleController.setWaitingForCommand(false);
-            
+
                 if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input.toLowerCase())) {
                     COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
                 }
                 else {
-                    System.out.println("Input is null or empty or, doesn`t contain any exist command.");
+                    System.out.println("Input is empty or does not contain any existing command.");
                 }
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing command", e);
-            }            
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal command.", e);
+            }
         }
     }
 
-    public void start() {
+    public synchronized void start() {
+        if (terminalThread != null && terminalThread.isAlive())
+            return;
+
         if (ModuleManager.getScanner() == null)
             ModuleManager.setScanner(new Scanner(System.in));
 
@@ -122,13 +143,38 @@ public class Terminal {
             ModuleManager.setScanner(new Scanner(this.consoleController.fetchTerminalInputStream()));
         }
 
-        Thread terminalThread = new Thread(this::processing);
+        terminalEnabled = true;
+        terminalThread = new Thread(this::processing);
         terminalThread.setName("terminal-thread");
+        terminalThread.setDaemon(daemonThread);
         terminalThread.start();
     }
 
-    public void stop() {
+    public synchronized void stop() {
         terminalEnabled = false;
+
+        if (terminalThread != null)
+            terminalThread.interrupt();
+    }
+
+    public boolean stopAndWait(
+        long timeoutMs
+    ) {
+        stop();
+
+        Thread thread = terminalThread;
+        if (thread == null)
+            return true;
+
+        try {
+            thread.join(Math.max(0, timeoutMs));
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+
+        return !thread.isAlive();
     }
 
     // GETTERS

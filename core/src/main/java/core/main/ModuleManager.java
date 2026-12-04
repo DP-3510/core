@@ -3,11 +3,14 @@ package core.main;
 import java.net.http.HttpClient;
 import java.util.Scanner;
 import java.util.Set;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.concurrent.ConcurrentHashMap;
 // mvn
 import com.fasterxml.jackson.databind.ObjectMapper;
 // own
 import core.configs.*;
+import core.lifecycle.CoreLifecycleState;
+import core.lifecycle.CoreLifecycleStatus;
 import core.secrets.SecretManager;
 import core.terminal.Terminal;
 import core.tools.debugging.ProcessingResult;
@@ -70,6 +73,20 @@ public class ModuleManager {
         ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was set.");
     }
 
+    // Lifecycle
+    private volatile static CoreLifecycleStatus CORE_LIFECYCLE_STATUS = new CoreLifecycleStatus(CoreLifecycleState.NOT_STARTED, "Core was not started.");
+
+    public static CoreLifecycleStatus getCoreLifecycleStatus() {
+        return CORE_LIFECYCLE_STATUS;
+    }
+
+    public static void setCoreLifecycleStatus(
+        CoreLifecycleState state,
+        String message
+    ) {
+        CORE_LIFECYCLE_STATUS = new CoreLifecycleStatus(state, message);
+    }
+
     // App version
     private volatile static String APP_VERSION = "not-set";
 
@@ -87,9 +104,80 @@ public class ModuleManager {
             ProcessingResult.success(LogStatus.INFO, "APP_VERSION was set.");
         }
     
-    private volatile static LinkedHashMap<String, Object> ADDITIONAL_MODULES = new LinkedHashMap<>();
+    private static final ConcurrentHashMap<String, Object> ADDITIONAL_MODULES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Class<?>, Object> TYPED_MODULES = new ConcurrentHashMap<>();
 
-    // Additional configurations
+    // Type-safe modules for upper layers
+    public static <T> boolean addModule(Class<T> type, T module) {
+        if (type == null || module == null)
+            return false;
+
+        return TYPED_MODULES.putIfAbsent(type, module) == null;
+    }
+
+    public static <T> boolean replaceModule(Class<T> type, T module) {
+        if (type == null || module == null)
+            return false;
+
+        return TYPED_MODULES.replace(type, module) != null;
+    }
+
+    public static <T> T getModule(Class<T> type) {
+        if (type == null)
+            return null;
+
+        Object module = TYPED_MODULES.get(type);
+        if (module == null)
+            return null;
+
+        return type.cast(module);
+    }
+
+    public static boolean removeModule(Class<?> type) {
+        if (type == null)
+            return false;
+
+        return TYPED_MODULES.remove(type) != null;
+    }
+
+    public static boolean existModule(Class<?> type) {
+        return type != null && TYPED_MODULES.containsKey(type);
+    }
+
+    public static Set<Class<?>> getTypedModuleTypes() {
+        return new LinkedHashSet<>(TYPED_MODULES.keySet());
+    }
+
+    public static <T> ProcessingResult<T> requireModule(Class<T> type) {
+        if (type == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot require typed module because variable [type] is null.");
+
+        T module = getModule(type);
+        if (module == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Required typed module [" + type.getName() + "] is not registered.");
+
+        return ProcessingResult.success(LogStatus.INFO, "Required typed module [" + type.getName() + "] was retrieved.", module);
+    }
+
+    public static <T> ProcessingResult<T> requireAdditionalModule(
+        String key,
+        Class<T> type
+    ) {
+        if (key == null || key.isEmpty())
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot require additional module because variable [key] is null or empty.");
+        if (type == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot require additional module [" + key + "] because variable [type] is null.");
+
+        Object module = ADDITIONAL_MODULES.get(key);
+        if (module == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Required additional module [" + key + "] is not registered.");
+        if (!type.isInstance(module))
+            return ProcessingResult.error(LogStatus.ERROR, "Required additional module [" + key + "] has type [" + module.getClass().getName() + "], expected [" + type.getName() + "].");
+
+        return ProcessingResult.success(LogStatus.INFO, "Required additional module [" + key + "] was retrieved.", type.cast(module));
+    }
+
+    // Additional modules
     public static boolean existAdditionalModules(String key) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [exist] function.");
 
@@ -99,8 +187,8 @@ public class ModuleManager {
         return ADDITIONAL_MODULES.containsKey(key);
     }
 
-    public static Set getAdditionalModulesKeySet() {
-        return ADDITIONAL_MODULES.keySet();
+    public static Set<String> getAdditionalModulesKeySet() {
+        return new LinkedHashSet<>(ADDITIONAL_MODULES.keySet());
     }
 
     public static Object getAdditionalModules(String key) {
@@ -116,43 +204,58 @@ public class ModuleManager {
         return ADDITIONAL_MODULES.get(key);
     }
     
+    @Deprecated(since = "1.4.5", forRemoval = true)
     public static void addAdditionalModules(String key, Object configurationsObject) {
+        addAdditionalModule(key, configurationsObject);
+    }
+
+    public static boolean addAdditionalModule(String key, Object configurationsObject) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [add] function.");
         
         if (key == null || configurationsObject == null)
-            return;
+            return false;
 
         if (ADDITIONAL_MODULES.containsKey(key))
-            return;
+            return false;
 
-        ProcessingResult.success(LogStatus.INFO, "[add] function arguments: [" + key + "], [" + configurationsObject.toString() + "]");
-        ADDITIONAL_MODULES.put(key, configurationsObject);
+        ProcessingResult.success(LogStatus.INFO, "[add] function argument: [" + key + "].");
+        return ADDITIONAL_MODULES.putIfAbsent(key, configurationsObject) == null;
     }
 
+    @Deprecated(since = "1.4.5", forRemoval = true)
     public static void replaceAdditionalModules(String key, Object configurationsObject) {
+        replaceAdditionalModule(key, configurationsObject);
+    }
+
+    public static boolean replaceAdditionalModule(String key, Object configurationsObject) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [replace] function.");
 
         if (key == null || configurationsObject == null)
-            return;
+            return false;
 
         if (!ADDITIONAL_MODULES.containsKey(key))
-            return;
+            return false;
         
-        ProcessingResult.success(LogStatus.INFO, "[replace] function arguments: [" + key + "], [" + configurationsObject.toString() + "]");
-        ADDITIONAL_MODULES.replace(key, configurationsObject);
+        ProcessingResult.success(LogStatus.INFO, "[replace] function argument: [" + key + "].");
+        return ADDITIONAL_MODULES.replace(key, configurationsObject) != null;
     }
 
+    @Deprecated(since = "1.4.5", forRemoval = true)
     public static void removeAdditionalModules(String key) {
+        removeAdditionalModule(key);
+    }
+
+    public static boolean removeAdditionalModule(String key) {
         ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [remove] function.");
 
         if (key == null)
-            return;
+            return false;
 
         if (!ADDITIONAL_MODULES.containsKey(key))
-            return;
+            return false;
         
         ProcessingResult.success(LogStatus.INFO, "[remove] function argument: [" + key + "].");
-        ADDITIONAL_MODULES.remove(key);
+        return ADDITIONAL_MODULES.remove(key) != null;
     }
 
     // Secrets
@@ -237,7 +340,20 @@ public class ModuleManager {
         }
         
         public static void initTerminal() {
-            ProcessingResult.success(LogStatus.MESSAGE, "TERMINAL module was initialized, wait until it will be enabled.");
-            TERMINAL = new Terminal();
+            initTerminal(false);
+        }
+
+        public static void initTerminal(
+            boolean daemonThread
+        ) {
+            if (TERMINAL != null)
+                return;
+
+            synchronized (ModuleManager.class) {
+                if (TERMINAL == null) {
+                    ProcessingResult.success(LogStatus.MESSAGE, "TERMINAL module was initialized, wait until it will be enabled.");
+                    TERMINAL = new Terminal(daemonThread);
+                }
+            }
         }
 }

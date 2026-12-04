@@ -4,34 +4,57 @@ package core.loaders.env.secrets;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Environment;
 import core.secrets.SecretManager;
 import core.main.ModuleManager;
 
 public class VaultSecretsEnvLoader {
-    
-    private void tryToLoad() {
-        
-        SecretManager secretsManager = ModuleManager.getSecretManager();
 
-        if (ModuleManager.getNetworkConfigurations() != null && ModuleManager.getNetworkConfigurations().SSL_ENABLED) {            
-            ProcessingResult<char[]> vaultNtwSecretPathResult = Parse.toCharArray("NTW_VAULT_SECRET_PATH", System.getenv("NTW_VAULT_SECRET_PATH"));
-            ProcessingResult<char[]> vaultNtwSecretTokenResult = Parse.toCharArray("NTW_VAULT_SECRET_TOKEN", System.getenv("NTW_VAULT_SECRET_TOKEN"));
-            
-            if (vaultNtwSecretPathResult.getSuccess() && vaultNtwSecretTokenResult.getSuccess()) {
-                secretsManager.put("NTW_VAULT_SECRET_PATH", vaultNtwSecretPathResult.getData());
-                secretsManager.put("NTW_VAULT_SECRET_TOKEN", vaultNtwSecretTokenResult.getData());
-            }
-            else ProcessingResult.error(LogStatus.ERROR, "Failed load NTW_VAULT_SECRETS.");
-        }
+    private final Environment environment;
+
+    public VaultSecretsEnvLoader() {
+        this.environment = Environment.system();
     }
 
+    public VaultSecretsEnvLoader(
+        Environment environment
+    ) {
+        this.environment = environment == null ? Environment.system() : environment;
+    }
+
+    private ProcessingResult<Boolean> tryToLoad() {
+
+        SecretManager secretsManager = ModuleManager.getSecretManager();
+
+        ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("NTW_VAULT_SECRET_PATH");
+        ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("NTW_VAULT_SECRET_TOKEN");
+
+        if (!vaultNtwSecretPathResult.getSuccess() || !vaultNtwSecretTokenResult.getSuccess())
+            return ProcessingResult.error(LogStatus.ERROR, "Failed to load NTW_VAULT_SECRETS.");
+
+        secretsManager.put("NTW_VAULT_SECRET_PATH", vaultNtwSecretPathResult.getData());
+        secretsManager.put("NTW_VAULT_SECRET_TOKEN", vaultNtwSecretTokenResult.getData());
+
+        return ProcessingResult.success(LogStatus.INFO, "Vault network secret coordinates were loaded successfully.", true);
+    }
+
+    @Deprecated(since = "1.4.5", forRemoval = true)
     public void processing() {
+        processingWithResult();
+    }
+
+    public ProcessingResult<Boolean> processingWithResult() {
         try {
-            tryToLoad();
+            if (ModuleManager.getVaultConfigurations() == null || !ModuleManager.getVaultConfigurations().VAULT_USE)
+                return ProcessingResult.success(LogStatus.INFO, "Vault secrets loading was skipped because Vault is disabled.", true);
+
+            if (ModuleManager.getNetworkConfigurations() == null || !ModuleManager.getNetworkConfigurations().SSL_ENABLED)
+                return ProcessingResult.success(LogStatus.INFO, "Vault network secrets loading was skipped because SSL is disabled.", true);
+
+            return tryToLoad();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading VAULT_SECRETS", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading VAULT_SECRETS.", e);
         }
     }
 }

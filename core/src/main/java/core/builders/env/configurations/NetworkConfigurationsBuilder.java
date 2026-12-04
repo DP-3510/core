@@ -4,61 +4,123 @@ package core.builders.env.configurations;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Environment;
 import core.configs.NetworkConfigurations;
 
 public class NetworkConfigurationsBuilder {
-    
+
+    private final Environment environment;
+
+    public NetworkConfigurationsBuilder() {
+        this.environment = Environment.system();
+    }
+
+    public NetworkConfigurationsBuilder(
+        Environment environment
+    ) {
+        this.environment = environment == null ? Environment.system() : environment;
+    }
+
+    private static final int DEFAULT_APP_PORT = 8080;
+    private static final String DEFAULT_SSL_CONTEXT_NAME = "TLS";
+    private static final String DEFAULT_TLS_VERSION = "TLSv1.3";
+    private static final String NOT_SET = "not-set";
+
+    private boolean isSupportedTlsVersion(
+        String tlsVersion
+    ) {
+        return "TLSv1.2".equals(tlsVersion) || "TLSv1.3".equals(tlsVersion);
+    }
+
+    private NetworkConfigurations buildDisabledSslConfigurations(
+        int appPort,
+        String sslContextName,
+        String tlsVersion,
+        boolean mtlsEnabled
+    ) {
+        return new NetworkConfigurations(
+            appPort,
+            false,
+            sslContextName,
+
+            tlsVersion,
+            mtlsEnabled,
+
+            NOT_SET,
+            NOT_SET,
+
+            NOT_SET,
+            NOT_SET,
+
+            NOT_SET
+        );
+    }
+
     private NetworkConfigurations tryToBuild() {
-        
-        ProcessingResult<Integer> appPortResult = Parse.toPort("APP_PORT", System.getenv("APP_PORT"));
-        ProcessingResult<Boolean> sllEnabledResult = Parse.toBoolean("SSL_ENABLED", System.getenv("SSL_ENABLED"));
 
-        ProcessingResult<String> sslContextNameResult = Parse.toString("SSL_CONTEXT_NAME", System.getenv("SSL_CONTEXT_NAME"));
+        ProcessingResult<Integer> appPortResult = environment.parsePort("APP_PORT", DEFAULT_APP_PORT);
+        ProcessingResult<Boolean> sslEnabledResult = environment.parseBoolean("SSL_ENABLED", false);
 
-        ProcessingResult<String> tlsVersionResult = Parse.toString("TLS_VERSION", System.getenv("TLS_VERSION"));
-        ProcessingResult<Boolean> mtlsEnabledResult = Parse.toBoolean("mTLS_ENABLED", System.getenv("mTLS_ENABLED"));
+        ProcessingResult<String> sslContextNameResult = environment.parseString("SSL_CONTEXT_NAME", DEFAULT_SSL_CONTEXT_NAME);
 
-        ProcessingResult<String> keyStorePathResult = Parse.toString("KEY_STORE_PATH", System.getenv("KEY_STORE_PATH"));
-        ProcessingResult<String> keyStoreTypeResult = Parse.toString("KEY_STORE_TYPE", System.getenv("KEY_STORE_TYPE"));
+        ProcessingResult<String> tlsVersionResult = environment.parseString("TLS_VERSION", DEFAULT_TLS_VERSION);
+        ProcessingResult<Boolean> mtlsEnabledResult = environment.parseBoolean("mTLS_ENABLED", false);
 
-        ProcessingResult<String> trustStorePathResult = Parse.toString("TRUST_STORE_PATH", System.getenv("TRUST_STORE_PATH"));
-        ProcessingResult<String> trustStoreTypeResult = Parse.toString("TRUST_STORE_TYPE", System.getenv("TRUST_STORE_TYPE"));
+        if (!appPortResult.getSuccess() ||
+            !sslEnabledResult.getSuccess() ||
+            !sslContextNameResult.getSuccess() ||
+            !tlsVersionResult.getSuccess() ||
+            !mtlsEnabledResult.getSuccess()
+        )
+            return null;
 
-        ProcessingResult<String> keyStoreAliasResult = Parse.toString("KEY_STORE_ALIAS", System.getenv("KEY_STORE_ALIAS"));
+        if (!isSupportedTlsVersion(tlsVersionResult.getData())) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [TLS_VERSION] must be [TLSv1.2] or [TLSv1.3].");
+            return null;
+        }
 
-        if (appPortResult.getSuccess() && 
-            sllEnabledResult.getSuccess() && 
-            sslContextNameResult.getSuccess() &&
-            
-            tlsVersionResult.getSuccess() && 
-            mtlsEnabledResult.getSuccess() && 
-            
-            keyStorePathResult.getSuccess() && 
+        if (!sslEnabledResult.getData()) {
+            return buildDisabledSslConfigurations(
+                appPortResult.getData(),
+                sslContextNameResult.getData(),
+                tlsVersionResult.getData(),
+                mtlsEnabledResult.getData()
+            );
+        }
+
+        ProcessingResult<String> keyStorePathResult = environment.parseString("KEY_STORE_PATH");
+        ProcessingResult<String> keyStoreTypeResult = environment.parseString("KEY_STORE_TYPE", "PKCS12");
+
+        ProcessingResult<String> trustStorePathResult = environment.parseString("TRUST_STORE_PATH");
+        ProcessingResult<String> trustStoreTypeResult = environment.parseString("TRUST_STORE_TYPE", "PKCS12");
+
+        ProcessingResult<String> keyStoreAliasResult = environment.parseString("KEY_STORE_ALIAS");
+
+        if (keyStorePathResult.getSuccess() &&
             keyStoreTypeResult.getSuccess() &&
-            
-            trustStorePathResult.getSuccess() && 
-            trustStoreTypeResult.getSuccess() && 
-            
+
+            trustStorePathResult.getSuccess() &&
+            trustStoreTypeResult.getSuccess() &&
+
             keyStoreAliasResult.getSuccess()
         ) {
             return new NetworkConfigurations(
-                appPortResult.getData(),             
-                sllEnabledResult.getData(), 
+                appPortResult.getData(),
+                sslEnabledResult.getData(),
                 sslContextNameResult.getData(),
-                
-                tlsVersionResult.getData(), 
-                mtlsEnabledResult.getData(), 
-                
-                keyStorePathResult.getData(), 
+
+                tlsVersionResult.getData(),
+                mtlsEnabledResult.getData(),
+
+                keyStorePathResult.getData(),
                 keyStoreTypeResult.getData(),
-                
-                trustStorePathResult.getData(), 
-                trustStoreTypeResult.getData(), 
-                
+
+                trustStorePathResult.getData(),
+                trustStoreTypeResult.getData(),
+
                 keyStoreAliasResult.getData()
             );
-        }        
+        }
         return null;
     }
 
@@ -67,12 +129,12 @@ public class NetworkConfigurationsBuilder {
             NetworkConfigurations NETWORK_CONFIGURATIONS = tryToBuild();
 
             if (NETWORK_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed built NETWORK_CONFIGURATIONS module.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build NETWORK_CONFIGURATIONS module.");
 
             return ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was built successfully.", NETWORK_CONFIGURATIONS);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building NETWORK_CONFIGURATIONS module", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building NETWORK_CONFIGURATIONS module.", e);
         }
     }
 }

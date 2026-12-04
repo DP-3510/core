@@ -4,11 +4,13 @@ package core.processing;
 // own
 import core.interfaces.Processing;
 import core.main.ModuleManager;
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class ProcessingController {
 
     private Processing processingClass;
-    
+
     public Processing getProcessingClass() { return this.processingClass; }
     public void setProcessingClass(Processing processingClass) { this.processingClass = processingClass; }
 
@@ -17,34 +19,49 @@ public class ProcessingController {
     }
 
     public void waitForActivation() {
-        
-        while (true) {
-        
+        if (this.processingClass == null) {
+            ProcessingResult.error(LogStatus.ERROR, "Cannot start processing loop, variable [processingClass] is null.");
+            return;
+        }
+
+        while (!Thread.currentThread().isInterrupted()) {
+
             if (!ModuleManager.getMainConfigurations().IS_APP_ACTIVE) {
-                sleep(100);
+                if (!sleep(100))
+                    break;
                 continue;
             }
-        
+
             runServiceLoop();
         }
     }
 
     private void runServiceLoop() {
-        while (ModuleManager.getMainConfigurations().IS_APP_ACTIVE) {
+        while (ModuleManager.getMainConfigurations().IS_APP_ACTIVE && !Thread.currentThread().isInterrupted()) {
             executeDomainLogic();
-            sleep(500);
+
+            if (!sleep(500))
+                break;
         }
     }
 
     private void executeDomainLogic() {
-        this.processingClass.processing();
+        try {
+            this.processingClass.processing();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing domain processing logic.", e);
+        }
     }
 
-    private static void sleep(long ms) {
+    private static boolean sleep(long ms) {
         try {
             Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            return true;
         }
-    }    
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
 }

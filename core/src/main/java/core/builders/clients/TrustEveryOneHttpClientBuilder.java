@@ -17,11 +17,11 @@ public class TrustEveryOneHttpClientBuilder {
         ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
         
         if (clientsConfigurations == null) {
-            return ProcessingResult.error(LogStatus.WARNING, "Can`t build TRUST_EVERY_ONE_HTTP_CLIENT, cause client configurations weren`t load yet.");            
+            return ProcessingResult.error(LogStatus.WARNING, "Cannot build TRUST_EVERY_ONE_HTTP_CLIENT because client configurations were not built yet.");
         }
 
         if (!clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT) {
-            return ProcessingResult.error(LogStatus.WARNING, "TRUST_EVERY_ONE_HTTP_CLIENT is not signed to be build.");
+            return ProcessingResult.error(LogStatus.WARNING, "TRUST_EVERY_ONE_HTTP_CLIENT is not configured to be built.");
         }
 
         try {
@@ -46,7 +46,7 @@ public class TrustEveryOneHttpClientBuilder {
                 .connectTimeout(Duration.ofMillis(clientsConfigurations.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
             .build();
 
-            return ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT was build successfully.", trustEveryOnehttpClient);
+            return ProcessingResult.success(LogStatus.SECURITY, "INSECURE TRUST_EVERY_ONE_HTTP_CLIENT was built successfully. It trusts every certificate and must never be used in production.", trustEveryOnehttpClient);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building TRUST_EVERY_ONE_HTTP_CLIENT", e);

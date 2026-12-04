@@ -6,97 +6,143 @@ import com.fasterxml.jackson.databind.JsonNode;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.adapters.VaultServerAddapter;
+import core.tools.adapters.VaultServerAdapter;
 import core.configs.NetworkConfigurations;
 import core.configs.VaultConfigurations;
-import core.configs.ClientsConfigurations;
 import core.main.ModuleManager;
 import core.secrets.SecretManager;
 
 public class NetworkSecretsLoader {
-    
+
     private JsonNode dataNode;
 
-    private HttpClient setClient() {
-        ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
-        
-        if (clientsConfigurations == null)
-            return null;
+    private ProcessingResult<JsonNode> fetchSecrets(SecretManager secretManager) {
+        VaultServerAdapter vaultServerAdapter = new VaultServerAdapter();
 
-        if (ModuleManager.getCustomHttpClient() == null && ModuleManager.getTrustEveryOneHttpClient() == null)
-            return null;
+        HttpClient customHttpClient = ModuleManager.getCustomHttpClient();
+        HttpClient defaultHttpClient = ModuleManager.getDefaultHttpClient();
+        HttpClient trustEveryOneHttpClient = ModuleManager.getTrustEveryOneHttpClient();
 
-        HttpClient httpClient = ModuleManager.getCustomHttpClient();
+        HttpClient[] httpClients = new HttpClient[3];
+        String[] clientNames = new String[3];
+        int clientCount = 0;
 
-        if (httpClient == null)
-            httpClient = ModuleManager.getTrustEveryOneHttpClient();
+        if (customHttpClient != null) {
+            httpClients[clientCount] = customHttpClient;
+            clientNames[clientCount] = "CUSTOM_HTTP_CLIENT";
+            clientCount++;
+        }
 
-        return httpClient;
+        if (defaultHttpClient != null && defaultHttpClient != customHttpClient) {
+            httpClients[clientCount] = defaultHttpClient;
+            clientNames[clientCount] = "DEFAULT_HTTP_CLIENT";
+            clientCount++;
+        }
+
+        if (trustEveryOneHttpClient != null && trustEveryOneHttpClient != customHttpClient && trustEveryOneHttpClient != defaultHttpClient) {
+            httpClients[clientCount] = trustEveryOneHttpClient;
+            clientNames[clientCount] = "TRUST_EVERY_ONE_HTTP_CLIENT";
+            clientCount++;
+        }
+
+        if (clientCount == 0)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because no HTTP client is available.");
+
+        ProcessingResult<JsonNode> fetchSecretResult = null;
+
+        for (int i = 0; i < clientCount; i++) {
+            fetchSecretResult = vaultServerAdapter.fetchSecrets(httpClients[i], secretManager, "NTW_VAULT_SECRET_PATH", "NTW_VAULT_SECRET_TOKEN");
+
+            if (fetchSecretResult.getSuccess()) {
+                if ("TRUST_EVERY_ONE_HTTP_CLIENT".equals(clientNames[i]))
+                    ProcessingResult.success(LogStatus.SECURITY, "Remote network secrets were fetched through the insecure TRUST_EVERY_ONE_HTTP_CLIENT fallback.", true);
+
+                return fetchSecretResult;
+            }
+        }
+
+        return ProcessingResult.error(LogStatus.ERROR, "Vault request failed through every available HTTP client.");
     }
 
-    private ProcessingResult readResponse(JsonNode dataNode) {
+    private ProcessingResult<Boolean> readResponse(JsonNode dataNode) {
         try {
-            if (dataNode.isMissingNode()) {                
-                return ProcessingResult.error(LogStatus.ERROR,"Vault response doesn't contain the [/data/data] node.");
+            if (dataNode == null || dataNode.isMissingNode()) {
+                return ProcessingResult.error(LogStatus.ERROR, "Vault response does not contain the [/data/data] node.");
             }
 
             this.dataNode = dataNode;
-            return ProcessingResult.success(LogStatus.INFO, "Vault`s response contain data.");
-        } 
+            return ProcessingResult.success(LogStatus.INFO, "Vault response contains data.", true);
+        }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION,"Failed read response from Vault", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Failed to read response from Vault.", e);
         }
     }
 
     private String requireText(JsonNode node, String key) {
         JsonNode value = node.get(key);
-        if (value == null || value.isNull()) {
-            ProcessingResult.error(LogStatus.ERROR,"Missing secret [" + key + "] in Vault response.");
-            return "";
+        if (value == null || value.isNull() || value.asText().isEmpty()) {
+            ProcessingResult.error(LogStatus.ERROR, "Missing secret [" + key + "] in Vault response.");
+            return null;
         }
         return value.asText();
     }
 
-    private void putSecrets() {
+    private ProcessingResult<Boolean> putSecrets() {
         SecretManager secretManager = ModuleManager.getSecretManager();
 
-        secretManager.put("KEY_STORE_PWD", requireText(this.dataNode, "KEY_STORE_PWD").toCharArray());
-        secretManager.put("TRUST_STORE_PWD", requireText(this.dataNode, "TRUST_STORE_PWD").toCharArray());
+        String keyStorePassword = requireText(this.dataNode, "KEY_STORE_PWD");
+        String trustStorePassword = requireText(this.dataNode, "TRUST_STORE_PWD");
+
+        if (keyStorePassword == null || trustStorePassword == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Failed to store network secrets because the Vault response is incomplete.");
+
+        secretManager.put("KEY_STORE_PWD", keyStorePassword.toCharArray());
+        secretManager.put("TRUST_STORE_PWD", trustStorePassword.toCharArray());
+
+        return ProcessingResult.success(LogStatus.INFO, "Network secrets were stored successfully.", true);
     }
 
+    @Deprecated(since = "1.4.5", forRemoval = true)
     public void processing() {
+        processingWithResult();
+    }
+
+    public ProcessingResult<Boolean> processingWithResult() {
         try {
             NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
             VaultConfigurations vaultConfigurations = ModuleManager.getVaultConfigurations();
 
-            if (networkConfigurations != null && networkConfigurations.SSL_ENABLED) {
+            if (networkConfigurations == null || !networkConfigurations.SSL_ENABLED)
+                return ProcessingResult.success(LogStatus.INFO, "Remote network secrets loading was skipped because SSL is disabled.", true);
 
-                if (vaultConfigurations != null && !vaultConfigurations.VAULT_USE) {
-                    ProcessingResult.error(LogStatus.ERROR, "Vault usage is signed as false.");
-                    return;
-                }
+            if (vaultConfigurations == null || !vaultConfigurations.VAULT_USE)
+                return ProcessingResult.success(LogStatus.INFO, "Remote network secrets loading was skipped because Vault is disabled.", true);
 
-                SecretManager secretManager = ModuleManager.getSecretManager();
+            SecretManager secretManager = ModuleManager.getSecretManager();
 
-                if (secretManager.exist("NTW_VAULT_SECRET_PATH") && secretManager.exist("NTW_VAULT_SECRET_TOKEN")) {
-                    VaultServerAddapter vaultServerAdapter = new VaultServerAddapter();
+            if (!secretManager.exist("NTW_VAULT_SECRET_PATH") || !secretManager.exist("NTW_VAULT_SECRET_TOKEN"))
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because Vault coordinates are missing.");
 
-                    ProcessingResult<JsonNode> fetchSecretResult = 
-                    vaultServerAdapter.fetchSecrets(setClient(), secretManager, "NTW_VAULT_SECRET_PATH", "NTW_VAULT_SECRET_TOKEN");
+            ProcessingResult<JsonNode> fetchSecretResult = fetchSecrets(secretManager);
 
-                    if (!fetchSecretResult.getSuccess())
-                        return;
+            if (!fetchSecretResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the Vault request failed.");
 
-                    if (readResponse(fetchSecretResult.getData()).getSuccess()) 
-                        putSecrets();
-                    
-                    secretManager.remove("NTW_VAULT_SECRET_PATH");
-                    secretManager.remove("NTW_VAULT_SECRET_TOKEN");
-                }
-            }
+            ProcessingResult<Boolean> readResponseResult = readResponse(fetchSecretResult.getData());
+            if (!readResponseResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the Vault response is invalid.");
+
+            ProcessingResult<Boolean> putSecretsResult = putSecrets();
+            if (!putSecretsResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because storing them failed.");
+
+            secretManager.remove("NTW_VAULT_SECRET_PATH");
+            secretManager.remove("NTW_VAULT_SECRET_TOKEN");
+
+            return ProcessingResult.success(LogStatus.MESSAGE, "Remote network secrets were loaded successfully.", true);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading network secrets", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading network secrets.", e);
         }
-    }    
+    }
 }
