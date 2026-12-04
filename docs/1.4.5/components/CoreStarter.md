@@ -35,3 +35,10 @@ Successful basic bootstrap sets lifecycle state `BASIC_STARTED`. A fully enabled
 bootstrap sets `STARTED`.
 
 Prefer [CoreBootstrap](CoreBootstrap.md) in upper layers unless direct control is needed.
+
+## Bootstrap ordering
+
+`CUSTOM_HTTP_CLIENT` is built ahead of remote Vault loading whenever its required store passwords
+are already available (preloaded or environment-supplied), so Vault can be reached through it even
+when it is the only configured client. When Vault itself supplies those passwords, construction is
+deferred to the final client build without failing startup.

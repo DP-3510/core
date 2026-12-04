@@ -23,6 +23,11 @@ also accept one, so tests and upper layers do not need to mutate process environ
 `DebuggingConfigurationsBuilder.processing(environment)` or `new DebuggingConfigurationsBuilder(environment).processingWithResult()`
 when an injected environment is required.
 
+During bootstrap the selected `Environment` is also passed through `DataLoadController` into
+`NetworkSecretsEnvLoader` and `VaultSecretsEnvLoader`, so `KEY_STORE_PWD`, `TRUST_STORE_PWD`,
+`NTW_VAULT_SECRET_PATH`, and `NTW_VAULT_SECRET_TOKEN` can be supplied programmatically without
+process environment variables. Legacy no-argument entry points keep reading the process environment.
+
 ## Typed parsing API
 
 `Environment` delegates validation to `Parse` but removes repeated raw `System.getenv` plumbing:
