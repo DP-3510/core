@@ -166,6 +166,32 @@ public class ModuleBuilderController {
         }
     }
 
+    public ProcessingResult<Boolean> buildCustomHttpClient() {
+        try {
+            ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
+
+            if (clientsConfigurations == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot build CUSTOM_HTTP_CLIENT because CLIENTS_CONFIGURATIONS module is null.");
+
+            if (!clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT) {
+                ModuleManager.setCustomHttpClient(null);
+                return ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT is not configured to be built.", true);
+            }
+
+            CustomHttpClientBuilder customHttpClientBuilder = new CustomHttpClientBuilder();
+            ProcessingResult<HttpClient> customHttpClientBuildResult = customHttpClientBuilder.tryToBuild();
+
+            if (!customHttpClientBuildResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build CUSTOM_HTTP_CLIENT.");
+
+            ModuleManager.setCustomHttpClient(customHttpClientBuildResult.getData());
+            return ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was built successfully.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building CUSTOM_HTTP_CLIENT.", e);
+        }
+    }
+
     public ProcessingResult<Boolean> buildTrustEveryOneHttpClient() {
         try {
             ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
@@ -210,17 +236,9 @@ public class ModuleBuilderController {
             if (!defaultHttpClientBuildResult.getSuccess())
                 allClientsWereBuilt = false;
 
-            if (clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT) {
-                CustomHttpClientBuilder customHttpClientBuilder = new CustomHttpClientBuilder();
-                ProcessingResult<HttpClient> customHttpClientBuildResult = customHttpClientBuilder.tryToBuild();
-
-                if (customHttpClientBuildResult.getSuccess())
-                    ModuleManager.setCustomHttpClient(customHttpClientBuildResult.getData());
-                else
-                    allClientsWereBuilt = false;
-            }
-            else
-                ModuleManager.setCustomHttpClient(null);
+            ProcessingResult<Boolean> customHttpClientBuildResult = buildCustomHttpClient();
+            if (!customHttpClientBuildResult.getSuccess())
+                allClientsWereBuilt = false;
 
             ProcessingResult<Boolean> trustEveryOneHttpClientBuildResult = buildTrustEveryOneHttpClient();
             if (!trustEveryOneHttpClientBuildResult.getSuccess())

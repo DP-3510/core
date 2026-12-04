@@ -8,6 +8,9 @@ import core.tools.Environment;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.builders.ModuleBuilderController;
+import core.configs.ClientsConfigurations;
+import core.configs.NetworkConfigurations;
+import core.secrets.SecretManager;
 
 public class CoreStarter {
 
@@ -77,7 +80,7 @@ public class CoreStarter {
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building additional configuration modules. Core startup was stopped.");
             }
 
-            DataLoadController dataLoadController = new DataLoadController();
+            DataLoadController dataLoadController = new DataLoadController(currentEnvironment);
             ProcessingResult<Boolean> envSecretsResult = dataLoadController.loadEnvSecretsWithResult();
             if (!envSecretsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while loading environment secrets.");
@@ -94,6 +97,23 @@ public class CoreStarter {
             if (!trustEveryOneHttpClientResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building TRUST_EVERY_ONE_HTTP_CLIENT.");
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building TRUST_EVERY_ONE_HTTP_CLIENT. Core startup was stopped.");
+            }
+
+            // build CUSTOM_HTTP_CLIENT ahead of remote loading when its secrets are already available,
+            // so Vault can be reached through it even when it is the only configured client
+            SecretManager secretManager = ModuleManager.getSecretManager();
+            NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
+            ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
+
+            if (clientsConfigurations != null &&
+                clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT &&
+                networkConfigurations != null &&
+                networkConfigurations.SSL_ENABLED &&
+                ModuleManager.getCustomHttpClient() == null &&
+                secretManager.exist("TRUST_STORE_PWD") &&
+                (!networkConfigurations.mTLS_ENABLED || secretManager.exist("KEY_STORE_PWD"))
+            ) {
+                moduleBuilderController.buildCustomHttpClient();
             }
 
             ProcessingResult<Boolean> remoteSecretsResult = dataLoadController.loadRemoteSecretsWithResult();

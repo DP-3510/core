@@ -4,18 +4,30 @@ package core.loaders.env.secrets;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Environment;
 import core.secrets.SecretManager;
 import core.main.ModuleManager;
 
 public class VaultSecretsEnvLoader {
 
+    private final Environment environment;
+
+    public VaultSecretsEnvLoader() {
+        this.environment = Environment.system();
+    }
+
+    public VaultSecretsEnvLoader(
+        Environment environment
+    ) {
+        this.environment = environment == null ? Environment.system() : environment;
+    }
+
     private ProcessingResult<Boolean> tryToLoad() {
 
         SecretManager secretsManager = ModuleManager.getSecretManager();
 
-        ProcessingResult<char[]> vaultNtwSecretPathResult = Parse.toCharArray("NTW_VAULT_SECRET_PATH", System.getenv("NTW_VAULT_SECRET_PATH"));
-        ProcessingResult<char[]> vaultNtwSecretTokenResult = Parse.toCharArray("NTW_VAULT_SECRET_TOKEN", System.getenv("NTW_VAULT_SECRET_TOKEN"));
+        ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("NTW_VAULT_SECRET_PATH");
+        ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("NTW_VAULT_SECRET_TOKEN");
 
         if (!vaultNtwSecretPathResult.getSuccess() || !vaultNtwSecretTokenResult.getSuccess())
             return ProcessingResult.error(LogStatus.ERROR, "Failed to load NTW_VAULT_SECRETS.");

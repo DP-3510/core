@@ -4,13 +4,25 @@ package core.loaders.env.secrets;
 // own
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
-import core.tools.Parse;
+import core.tools.Environment;
 import core.main.ModuleManager;
 import core.secrets.SecretManager;
 import core.configs.NetworkConfigurations;
 import core.configs.VaultConfigurations;
 
 public class NetworkSecretsEnvLoader {
+
+    private final Environment environment;
+
+    public NetworkSecretsEnvLoader() {
+        this.environment = Environment.system();
+    }
+
+    public NetworkSecretsEnvLoader(
+        Environment environment
+    ) {
+        this.environment = environment == null ? Environment.system() : environment;
+    }
 
     private ProcessingResult<Boolean> tryToLoad() {
         SecretManager secretsManager = ModuleManager.getSecretManager();
@@ -27,7 +39,7 @@ public class NetworkSecretsEnvLoader {
         boolean allSecretsWereLoaded = true;
 
         if (!secretsManager.exist("KEY_STORE_PWD")) {
-            ProcessingResult<char[]> keyStorePwdResult = Parse.toCharArray("KEY_STORE_PWD", System.getenv("KEY_STORE_PWD"));
+            ProcessingResult<char[]> keyStorePwdResult = environment.parseCharArray("KEY_STORE_PWD");
 
             if (keyStorePwdResult.getSuccess())
                 secretsManager.put("KEY_STORE_PWD", keyStorePwdResult.getData());
@@ -36,7 +48,7 @@ public class NetworkSecretsEnvLoader {
         }
 
         if (!secretsManager.exist("TRUST_STORE_PWD")) {
-            ProcessingResult<char[]> trustStorePwdResult = Parse.toCharArray("TRUST_STORE_PWD", System.getenv("TRUST_STORE_PWD"));
+            ProcessingResult<char[]> trustStorePwdResult = environment.parseCharArray("TRUST_STORE_PWD");
 
             if (trustStorePwdResult.getSuccess())
                 secretsManager.put("TRUST_STORE_PWD", trustStorePwdResult.getData());
