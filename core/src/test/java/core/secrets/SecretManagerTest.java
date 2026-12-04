@@ -1,4 +1,4 @@
-package io.github.dp3510.core.secrets;
+package core.secrets;
 
 import static org.junit.jupiter.api.Assertions.*;
 

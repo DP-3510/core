@@ -1,4 +1,4 @@
-package io.github.dp3510.core.tools;
+package core.tools;
 
 import static org.junit.jupiter.api.Assertions.*;
 

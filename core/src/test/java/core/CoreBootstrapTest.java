@@ -1,14 +1,14 @@
-package io.github.dp3510.core;
+package core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.lifecycle.CoreLifecycleState;
-import io.github.dp3510.core.main.CoreBootstrap;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.Environment;
-import io.github.dp3510.core.tools.debugging.LogOutput;
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import core.configs.DebuggingConfigurations;
+import core.lifecycle.CoreLifecycleState;
+import core.main.CoreBootstrap;
+import core.main.ModuleManager;
+import core.tools.Environment;
+import core.tools.debugging.LogOutput;
+import core.tools.debugging.ProcessingResult;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;

@@ -1,14 +1,14 @@
-package io.github.dp3510.core.builders.env.configurations;
+package core.builders.env.configurations;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.configs.MainConfigurations;
-import io.github.dp3510.core.configs.NetworkConfigurations;
-import io.github.dp3510.core.configs.VaultConfigurations;
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import core.configs.ClientsConfigurations;
+import core.configs.DebuggingConfigurations;
+import core.configs.MainConfigurations;
+import core.configs.NetworkConfigurations;
+import core.configs.VaultConfigurations;
+import core.tools.debugging.ProcessingResult;
 import org.junit.jupiter.api.Test;
 
 public class ConfigurationsDefaultsTest {
@@ -32,7 +32,7 @@ public class ConfigurationsDefaultsTest {
         assumeTrue(System.getenv("INFO_OUT_PUT") == null);
         assumeTrue(System.getenv("MESSAGE_OUT_PUT") == null);
 
-        ProcessingResult<DebuggingConfigurations> result = new DebuggingConfigurationsBuilder().processing();
+        ProcessingResult<DebuggingConfigurations> result = DebuggingConfigurationsBuilder.processing();
 
         assertTrue(result.getSuccess());
         assertFalse(result.getData().INFO_OUT_PUT);

@@ -1,10 +1,10 @@
-package io.github.dp3510.core;
+package core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.main.CoreRuntimeStatus;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import core.main.CoreRuntimeStatus;
+import core.main.ModuleManager;
+import core.tools.debugging.ProcessingResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -15,7 +15,7 @@ public class ModuleManagerRuntimeTest {
 
     @AfterEach
     public void cleanModules() {
-        ModuleManager.removeAdditionalModules(TEST_ADDITIONAL_KEY);
+        ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY);
         ModuleManager.removeModule(TestTypedModule.class);
     }
 
@@ -24,23 +24,23 @@ public class ModuleManagerRuntimeTest {
         String first = "first";
         String replacement = "replacement";
 
-        ModuleManager.removeAdditionalModules(TEST_ADDITIONAL_KEY);
+        ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY);
 
-        assertTrue(ModuleManager.addAdditionalModules(TEST_ADDITIONAL_KEY, first));
-        assertFalse(ModuleManager.addAdditionalModules(TEST_ADDITIONAL_KEY, first));
+        assertTrue(ModuleManager.addAdditionalModule(TEST_ADDITIONAL_KEY, first));
+        assertFalse(ModuleManager.addAdditionalModule(TEST_ADDITIONAL_KEY, first));
         assertSame(first, ModuleManager.getAdditionalModules(TEST_ADDITIONAL_KEY));
 
-        assertTrue(ModuleManager.replaceAdditionalModules(TEST_ADDITIONAL_KEY, replacement));
+        assertTrue(ModuleManager.replaceAdditionalModule(TEST_ADDITIONAL_KEY, replacement));
         assertSame(replacement, ModuleManager.getAdditionalModules(TEST_ADDITIONAL_KEY));
 
-        assertTrue(ModuleManager.removeAdditionalModules(TEST_ADDITIONAL_KEY));
-        assertFalse(ModuleManager.removeAdditionalModules(TEST_ADDITIONAL_KEY));
+        assertTrue(ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY));
+        assertFalse(ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY));
     }
 
     @Test
     public void testRequireAdditionalModuleReturnsTypedResult() {
-        ModuleManager.removeAdditionalModules(TEST_ADDITIONAL_KEY);
-        assertTrue(ModuleManager.addAdditionalModules(TEST_ADDITIONAL_KEY, "module-value"));
+        ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY);
+        assertTrue(ModuleManager.addAdditionalModule(TEST_ADDITIONAL_KEY, "module-value"));
 
         ProcessingResult<String> result = ModuleManager.requireAdditionalModule(TEST_ADDITIONAL_KEY, String.class);
 
@@ -50,8 +50,8 @@ public class ModuleManagerRuntimeTest {
 
     @Test
     public void testRequireAdditionalModuleRejectsWrongType() {
-        ModuleManager.removeAdditionalModules(TEST_ADDITIONAL_KEY);
-        assertTrue(ModuleManager.addAdditionalModules(TEST_ADDITIONAL_KEY, "module-value"));
+        ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY);
+        assertTrue(ModuleManager.addAdditionalModule(TEST_ADDITIONAL_KEY, "module-value"));
 
         ProcessingResult<Integer> result = ModuleManager.requireAdditionalModule(TEST_ADDITIONAL_KEY, Integer.class);
 
@@ -75,10 +75,10 @@ public class ModuleManagerRuntimeTest {
     @Test
     public void testCoreRuntimeStatusCapturesModuleState() {
         TestTypedModule module = new TestTypedModule();
-        ModuleManager.removeAdditionalModules(TEST_ADDITIONAL_KEY);
+        ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY);
         ModuleManager.removeModule(TestTypedModule.class);
 
-        assertTrue(ModuleManager.addAdditionalModules(TEST_ADDITIONAL_KEY, "module-value"));
+        assertTrue(ModuleManager.addAdditionalModule(TEST_ADDITIONAL_KEY, "module-value"));
         assertTrue(ModuleManager.addModule(TestTypedModule.class, module));
 
         CoreRuntimeStatus status = CoreRuntimeStatus.capture();

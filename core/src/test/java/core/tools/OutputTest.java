@@ -1,4 +1,4 @@
-package io.github.dp3510.core.tools;
+package core.tools;
 // java
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -10,8 +10,8 @@ import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 // own
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class OutputTest {
 

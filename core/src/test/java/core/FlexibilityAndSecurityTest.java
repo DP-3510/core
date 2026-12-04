@@ -1,14 +1,14 @@
-package io.github.dp3510.core;
+package core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.builders.env.configurations.MainConfigurationsBuilder;
-import io.github.dp3510.core.configs.MainConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.Environment;
-import io.github.dp3510.core.tools.Output;
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.security.Sensitive;
+import core.builders.env.configurations.MainConfigurationsBuilder;
+import core.configs.MainConfigurations;
+import core.main.ModuleManager;
+import core.tools.Environment;
+import core.tools.Output;
+import core.tools.debugging.ProcessingResult;
+import core.tools.security.Sensitive;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

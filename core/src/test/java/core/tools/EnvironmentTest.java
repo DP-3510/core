@@ -1,8 +1,8 @@
-package io.github.dp3510.core.tools;
+package core.tools;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

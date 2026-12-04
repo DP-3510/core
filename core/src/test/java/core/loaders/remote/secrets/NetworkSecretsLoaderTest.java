@@ -1,4 +1,4 @@
-package io.github.dp3510.core.loaders.remote.secrets;
+package core.loaders.remote.secrets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.configs.NetworkConfigurations;
-import io.github.dp3510.core.configs.VaultConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.secrets.SecretManager;
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import core.configs.ClientsConfigurations;
+import core.configs.NetworkConfigurations;
+import core.configs.VaultConfigurations;
+import core.main.ModuleManager;
+import core.secrets.SecretManager;
+import core.tools.debugging.ProcessingResult;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -68,7 +68,7 @@ public class NetworkSecretsLoaderTest {
         startVaultStub();
         prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient());
 
-        ProcessingResult<Boolean> result = new NetworkSecretsLoader().processing();
+        ProcessingResult<Boolean> result = new NetworkSecretsLoader().processingWithResult();
 
         assertTrue(result.getSuccess());
         assertEquals("key-secret", new String(ModuleManager.getSecretManager().get("KEY_STORE_PWD")));
@@ -80,7 +80,7 @@ public class NetworkSecretsLoaderTest {
         startVaultStub();
         prepareModules(new FailingHttpClient(), new FailingHttpClient(), null);
 
-        ProcessingResult<Boolean> result = new NetworkSecretsLoader().processing();
+        ProcessingResult<Boolean> result = new NetworkSecretsLoader().processingWithResult();
 
         assertFalse(result.getSuccess());
         assertFalse(ModuleManager.getSecretManager().exist("KEY_STORE_PWD"));

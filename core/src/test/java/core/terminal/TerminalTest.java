@@ -1,8 +1,8 @@
-package io.github.dp3510.core.terminal;
+package core.terminal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.interfaces.LxCommandInt;
+import core.interfaces.LxCommandInt;
 import org.junit.jupiter.api.Test;
 
 public class TerminalTest {

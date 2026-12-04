@@ -1,10 +1,10 @@
-package io.github.dp3510.core.builders.clients;
+package core.builders.clients;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import core.configs.ClientsConfigurations;
+import core.main.ModuleManager;
+import core.tools.debugging.ProcessingResult;
 import java.net.http.HttpClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

@@ -1,10 +1,10 @@
-package io.github.dp3510.core.processing;
+package core.processing;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.configs.MainConfigurations;
-import io.github.dp3510.core.interfaces.Processing;
-import io.github.dp3510.core.main.ModuleManager;
+import core.configs.MainConfigurations;
+import core.interfaces.Processing;
+import core.main.ModuleManager;
 import org.junit.jupiter.api.Test;
 
 public class ProcessingControllerTest {
