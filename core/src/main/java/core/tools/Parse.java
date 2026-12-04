@@ -1,0 +1,239 @@
+package core.tools;
+// java
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+// mvn
+// own
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
+
+public class Parse {
+    // CHARS
+    public static ProcessingResult<String> toString(String varName, String varValue) {
+        ProcessingResult<String> result;
+        try {
+            if (varName == null || varName.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                return result;
+            }
+            if (varValue == null || varValue.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [String].");
+                return result;
+            }
+
+            result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", varValue);
+            return result;
+        }
+        catch (Exception e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [String] type", e);
+            return result;
+        }
+    }
+
+    public static ProcessingResult<char[]> toCharArray(String varName, String varValue) {
+        ProcessingResult<char[]> result;
+        try {
+            if (varName == null || varName.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                return result;
+            }
+            if (varValue == null || varValue.isEmpty()) {
+                result =
+                ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Char[]].");
+                return result;
+            }
+            
+            result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", varValue.toCharArray());
+            return result;
+        }
+        catch (Exception e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [char[]] type", e);
+            return result;
+        }
+    }
+
+    // NUMS
+    public static ProcessingResult<Integer> toInt(String varName, String varValue) {
+        ProcessingResult<Integer> result;
+        try {
+            if (varName == null || varName.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                return result;
+            }
+            if (varValue == null || varValue.isEmpty()) {
+                result = 
+                ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Integer].");
+                return result;
+            }
+
+            result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", Integer.parseInt(varValue));
+            return result;
+        }
+        catch (NumberFormatException e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [Integer]", e);
+            return result;
+        }
+    }
+
+    public static ProcessingResult<Integer> toPort(String varName, String varValue) {
+        ProcessingResult<Integer> result;
+        try {
+            ProcessingResult<Integer> parseResult = toInt(varName, varValue);
+            if (!parseResult.getSuccess()) {
+                result = ProcessingResult.error(parseResult.getLogStatus(), parseResult.getMessage());
+                return result;
+            }
+            if (parseResult.getData() < 1 || parseResult.getData() > 65535) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] out of valid port range [1-65535].");
+                return result;
+            }
+    
+            result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", parseResult.getData());
+            return result;
+    
+        }
+        catch (Exception e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [port]", e);
+            return result;
+        }
+    }
+
+    public static ProcessingResult<Long> toLong(String varName, String varValue) {
+        ProcessingResult<Long> result;
+        try {
+            if (varName == null || varName.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                return result;
+            }
+            if (varValue == null || varValue.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Long].");
+                return result;
+            }
+            
+            result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", Long.parseLong(varValue));
+            return result;
+        }
+        catch (Exception e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing variable", e);
+            return result;
+        }
+    }
+
+    // BOOLEAN
+    public static ProcessingResult<Boolean> toBoolean(String varName, String varValue) {
+        ProcessingResult<Boolean> result;
+        try {
+            if (varName == null || varName.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.EXCEPTION, "Can`t parse data, cause variable [varName] is null or empty.");
+                return result;
+            }
+            if (varValue == null || varValue.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Boolean].");
+                return result;
+            }
+            if (!varValue.equalsIgnoreCase("true") && !varValue.equalsIgnoreCase("false")) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is not a valid boolean, value is [" + varValue + "].");
+                return result;
+            }
+            
+            result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", Boolean.parseBoolean(varValue));
+            return result;
+        }
+        catch (Exception e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [Boolean]", e);
+            return result;
+        }
+    }
+
+    // DEFAULTS
+    public static ProcessingResult<String> toString(String varName, String varValue, String defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toString(varName, varValue);
+    }
+
+    public static ProcessingResult<Integer> toInt(String varName, String varValue, int defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toInt(varName, varValue);
+    }
+
+    public static ProcessingResult<Integer> toPort(String varName, String varValue, int defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toPort(varName, varValue);
+    }
+
+    public static ProcessingResult<Long> toLong(String varName, String varValue, long defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toLong(varName, varValue);
+    }
+
+    public static ProcessingResult<Boolean> toBoolean(String varName, String varValue, boolean defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+
+        return toBoolean(varName, varValue);
+    }
+
+    // OTHER
+    public static ProcessingResult<String> toSha256(String input) {
+        ProcessingResult<String> result;
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] hashBytes = md.digest(input.getBytes(StandardCharsets.UTF_8));
+
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0;i < hashBytes.length; i++) {
+                String s = Integer.toHexString(0xff & hashBytes[i]);
+                if (s.length() == 1) hex.append('0');
+                hex.append(s);
+            }
+            
+            result = ProcessingResult.success(LogStatus.INFO, "Data were parsed successfully.", hex.toString());
+            return result;
+        } catch (NoSuchAlgorithmException e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "SHA-256 not available", e);
+            return result;
+        }
+    }
+
+    public static ProcessingResult<String> toSha256(char[] input) {
+        ProcessingResult<String> result;
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+    
+            java.nio.ByteBuffer byteBuffer = StandardCharsets.UTF_8.encode(java.nio.CharBuffer.wrap(input));
+            byte[] inputBytes = new byte[byteBuffer.remaining()];
+            byteBuffer.get(inputBytes);
+    
+            byte[] hashBytes = md.digest(inputBytes);
+    
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < hashBytes.length; i++) {
+                String s = Integer.toHexString(0xff & hashBytes[i]);
+                if (s.length() == 1) {
+                    hex.append('0');
+                }
+                hex.append(s);
+            }
+            
+            Arrays.fill(inputBytes, (byte) 0);
+            Arrays.fill(byteBuffer.array(), (byte) 0);
+            
+            result = ProcessingResult.success(LogStatus.INFO, "Data were parsed successfully.", hex.toString());
+            return result;
+    
+        } catch (NoSuchAlgorithmException e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "SHA-256 not available.", e);
+            return result;
+        }
+    }
+}
