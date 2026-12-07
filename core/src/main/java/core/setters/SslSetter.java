@@ -49,6 +49,9 @@ public class SslSetter implements WebServerFactoryCustomizer<TomcatServletWebSer
             ssl.setKeyAlias(networkConfigurations.KEY_STORE_ALIAS);
             ssl.setEnabledProtocols(new String[] { networkConfigurations.TLS_VERSION });
 
+            if (networkConfigurations.mTLS_ENABLED)
+                ssl.setClientAuth(Ssl.ClientAuth.NEED);
+
             factory.setSsl(ssl);
         }
         
