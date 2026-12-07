@@ -3,7 +3,9 @@
 `core.setters.SslSetter` — Spring `@Configuration` implementing
 `WebServerFactoryCustomizer<TomcatServletWebServerFactory>`. Applies
 `NetworkConfigurations` (port, SSL, stores, alias, protocols) and the
-`SecretManager` passwords to the embedded Tomcat.
+`SecretManager` passwords to the embedded Tomcat. When `mTLS_ENABLED=true`, it also maps the
+connector client authentication mode to `ClientAuth.NEED`, so a client certificate is required
+during the TLS handshake.
 
 Consuming applications must include `core` in the component scan:
 

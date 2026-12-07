@@ -22,8 +22,9 @@ Optional in Phase 2.
 
 ## Purpose
 
-Marks the application as mutual-TLS capable. The custom HTTP client (client certificate mTLS)
-is intended to be built only with this flag enabled.
+Marks the application as mutual-TLS capable. The custom HTTP client uses this flag to decide
+whether client-certificate key managers are installed. Spring Boot server SSL wiring uses the same
+flag to require a client certificate during the TLS handshake.
 
 ## Example
 
@@ -36,6 +37,8 @@ export mTLS_ENABLED=true
 | Class | Method |
 |-------|--------|
 | `NetworkConfigurationsBuilder` | `tryToBuild()` — through `Environment.parseBoolean()` |
+| `CustomHttpClientBuilder` | `tryToBuild()` — installs client-certificate key managers |
+| `SslSetter` | `customize()` — sets Tomcat client authentication to `NEED` |
 | `NetworkStatusCommand` | displays in `$ network-stats` / `$ ntw-stats` |
 
 ## Stored in
