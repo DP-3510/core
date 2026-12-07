@@ -11,6 +11,9 @@ Version `1.4.5` brings the `1.5.0` implementation and hardening work into the ba
 `1.4.x` line. Existing `1.3.0` consumers keep the `core.*` package structure, Maven coordinates,
 legacy class names, and legacy method signatures.
 
+The current development artifact is `1.4.6-SNAPSHOT`. It additionally completes server-side mutual-TLS
+wiring by requiring client certificate authentication when `mTLS_ENABLED=true`.
+
 ## What is new in 1.4.5
 
 - The implementation matches the hardened `1.5.0` runtime while preserving source and binary compatibility
@@ -72,7 +75,7 @@ Dependency:
 <dependency>
     <groupId>DP-3510-frameworks</groupId>
     <artifactId>core</artifactId>
-    <version>1.4.5-SNAPSHOT</version>
+    <version>1.4.6-SNAPSHOT</version>
 </dependency>
 ```
 

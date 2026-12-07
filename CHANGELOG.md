@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
+## [1.4.6] - Unreleased
+
+### Fixed
+
+- `SslSetter` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
+  actually require a client certificate instead of only configuring one-way TLS with a truststore.
+- Added a regression test covering the server-side mutual-TLS client authentication mapping.
+
 ## [1.4.5] - Unreleased
 
 ### Compatibility
