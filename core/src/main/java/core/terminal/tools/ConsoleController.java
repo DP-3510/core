@@ -65,14 +65,14 @@ public class ConsoleController {
     public ProcessingResult<ConsoleController> processing() {
         try {
             if (System.console() == null)
-                return ProcessingResult.error(LogStatus.WARNING, "Console is not attached to an interactive terminal, terminal will work in a simple mode.");
+                return ProcessingResult.error(LogStatus.WARNING, "Console is not attached to an interactive terminal. The terminal will work in simple mode.");
 
             if (this.consoleStreamsInstalled)
-                return ProcessingResult.error(LogStatus.WARNING, "Console stream controller is already installed.");
+                return ProcessingResult.error(LogStatus.WARNING, "The console stream controller is already installed.");
 
             ProcessingResult<String> rawModeEnableResult = enableRawMode();
             if (!rawModeEnableResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to enable raw console mode, terminal will work in a simple mode.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because raw console mode could not be enabled. The terminal will work in simple mode.");
 
             ProcessingResult<Integer> terminalWidthResult = readTerminalWidth();
             if (terminalWidthResult.getSuccess())
@@ -87,7 +87,7 @@ public class ConsoleController {
 
             this.consoleStreamsInstalled = true;
 
-            return ProcessingResult.success(LogStatus.MESSAGE, "Console stream controller was installed, application output will not break terminal input anymore.", this);
+            return ProcessingResult.success(LogStatus.MESSAGE, "The console stream controller was installed; application output will no longer break terminal input.", this);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while installing console stream controller.", e);
@@ -165,16 +165,16 @@ public class ConsoleController {
     private ProcessingResult<String> enableRawMode() {
         ProcessingResult<String> savedConsoleModeResult = executeSttyCommand("-g");
         if (!savedConsoleModeResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to save current console mode.");
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the current console mode could not be saved.");
 
         ProcessingResult<String> rawModeEnableResult = executeSttyCommand("-icanon -echo");
         if (!rawModeEnableResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to disable canonical mode and echo.");
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because canonical mode and echo could not be disabled.");
 
         this.savedConsoleMode = savedConsoleModeResult.getData();
         this.rawModeEnabled = true;
 
-        return ProcessingResult.success(LogStatus.MESSAGE, "Console was switched into raw mode.", this.savedConsoleMode);
+        return ProcessingResult.success(LogStatus.MESSAGE, "The console was switched to raw mode.", this.savedConsoleMode);
     }
 
     private void disableRawMode() {
@@ -190,7 +190,7 @@ public class ConsoleController {
                 rawModeDisableResult = executeSttyCommand("sane");
 
             if (!rawModeDisableResult.getSuccess())
-                ProcessingResult.error(LogStatus.ERROR, "Failed to restore console mode, run command [stty sane] manually if console looks broken.");
+                ProcessingResult.error(LogStatus.ERROR, "The console mode could not be restored; run command [stty sane] manually if the console looks broken.");
 
             this.rawModeEnabled = false;
         }
@@ -202,20 +202,20 @@ public class ConsoleController {
     private ProcessingResult<Integer> readTerminalWidth() {
         ProcessingResult<String> consoleSizeResult = executeSttyCommand("size");
         if (!consoleSizeResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to fetch console size.");
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the console size could not be fetched.");
 
         String[] consoleSizeParts = consoleSizeResult.getData().trim().split(" ");
         if (consoleSizeParts.length != 2)
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, console size output [" + consoleSizeResult.getData() + "] has unexpected format.");
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because console size output [" + consoleSizeResult.getData() + "] has an unexpected format.");
 
         ProcessingResult<Integer> widthResult = Parse.toInt("console width", consoleSizeParts[1]);
         if (!widthResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to parse console width.");
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the console width could not be parsed.");
 
         if (widthResult.getData() < 1)
-            return ProcessingResult.error(LogStatus.ERROR, "Variable [console width] has invalid value [" + widthResult.getData() + "].");
+            return ProcessingResult.error(LogStatus.ERROR, "Variable [console width] has an invalid value [" + widthResult.getData() + "].");
 
-        return ProcessingResult.success(LogStatus.INFO, "Console width was fetched.", widthResult.getData());
+        return ProcessingResult.success(LogStatus.INFO, "The console width was fetched.", widthResult.getData());
     }
 
     private ProcessingResult<String> executeSttyCommand(
@@ -230,15 +230,15 @@ public class ConsoleController {
             boolean wasFinished = process.waitFor(5, TimeUnit.SECONDS);
             if (!wasFinished) {
                 process.destroyForcibly();
-                return ProcessingResult.error(LogStatus.ERROR, "Console command [stty " + arguments + "] timed out.");
+                return ProcessingResult.error(LogStatus.ERROR, "The console command [stty " + arguments + "] timed out.");
             }
 
             String commandOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
 
             if (process.exitValue() != 0)
-                return ProcessingResult.error(LogStatus.ERROR, "Console command [stty " + arguments + "] failed, output [" + commandOutput + "].");
+                return ProcessingResult.error(LogStatus.ERROR, "The console command [stty " + arguments + "] failed; output [" + commandOutput + "].");
 
-            return ProcessingResult.success(LogStatus.INFO, "Console command [stty " + arguments + "] was executed.", commandOutput);
+            return ProcessingResult.success(LogStatus.INFO, "The console command [stty " + arguments + "] was executed.", commandOutput);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing console command [stty " + arguments + "].", e);

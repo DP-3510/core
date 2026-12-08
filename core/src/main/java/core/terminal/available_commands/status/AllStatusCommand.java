@@ -2,11 +2,11 @@ package core.terminal.available_commands.status;
 // java
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class AllStatusCommand implements LxCommandInt {
+public class AllStatusCommand implements LxNonInteractiveCommandInt {
     public void processing() {
         try {
             new MainStatusCommand().processing();

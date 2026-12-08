@@ -427,7 +427,7 @@ public class TerminalInputStream extends InputStream {
         CONSOLE_CONTROLLER.writeRawString("\n");
 
         // history
-        if (!line.isEmpty() && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) {
+        if (line.trim().startsWith("$") && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) {
             HISTORY.add(line);
 
             if (HISTORY.size() > HISTORY_MAX_SIZE)

@@ -4,14 +4,14 @@ import java.util.LinkedHashMap;
 import java.util.Set;
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.main.ModuleManager;
 import core.secrets.SecretManager;
 import core.tools.Output;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class AllSecretsStatusCommand implements LxCommandInt {
+public class AllSecretsStatusCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {

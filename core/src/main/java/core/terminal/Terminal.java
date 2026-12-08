@@ -1,11 +1,13 @@
 package core.terminal;
 // java
+import java.io.InputStream;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Scanner;
 import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
+import core.interfaces.LxCommandControllerInt;
 import core.interfaces.LxCommandInt;
 import core.main.ModuleManager;
 import core.setters.CommandSetter;
@@ -15,12 +17,19 @@ import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class Terminal {
 
+    // VARIABLES
+    private static final String INPUT_PROMPT = "> ";
+
     private final Map<String, LxCommandInt> COMMAND_PER_CLASS_MAP;
+    private final LxCommandControllerInt COMMAND_CONTROLLER;
+    private final boolean daemonThread;
+
     private ConsoleController consoleController;
     private volatile boolean terminalEnabled;
     private Thread terminalThread;
-    private final boolean daemonThread;
+    private Scanner terminalScanner;
 
+    // CONSTRUCTORS
     @SuppressWarnings("this-escape")
     public Terminal() {
         this(false);
@@ -30,29 +39,51 @@ public class Terminal {
     public Terminal(
         boolean daemonThread
     ) {
+        this(daemonThread, new TerminalCommandController(daemonThread));
+    }
+
+    @SuppressWarnings("this-escape")
+    public Terminal(
+        boolean daemonThread,
+        LxCommandControllerInt commandController
+    ) {
         COMMAND_PER_CLASS_MAP = new ConcurrentHashMap<>();
+        COMMAND_CONTROLLER = commandController == null ? new TerminalCommandController(daemonThread) : commandController;
+        this.daemonThread = daemonThread;
+
         consoleController = null;
         terminalEnabled = false;
         terminalThread = null;
-        this.daemonThread = daemonThread;
+        terminalScanner = null;
 
         CommandSetter commandSetter = new CommandSetter();
         commandSetter.setBuildInCommands(this);
     }
 
-    private String normalizeCommandName(
+    // GETTERS
+    public ConsoleController fetchConsoleController() { return this.consoleController; }
+    public boolean fetchTerminalEnabled() { return this.terminalEnabled; }
+    public LxCommandControllerInt fetchCommandController() { return this.COMMAND_CONTROLLER; }
+
+    // VALIDATORS
+    private boolean validateInputArgs(
         String commandName
     ) {
-        if (commandName == null)
-            return null;
+        try {
+            if (commandName == null || commandName.trim().isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [commandName] is null or empty.");
+                return false;
+            }
 
-        String normalized = commandName.trim().toLowerCase(Locale.ROOT);
-        if (normalized.isEmpty())
-            return null;
-
-        return normalized;
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating input arguments.", e);
+            return false;
+        }
     }
 
+    // OTHER
     public LxCommandInt fetchCommand(String commandName) {
         String normalizedCommandName = normalizeCommandName(commandName);
         if (normalizedCommandName == null)
@@ -85,66 +116,68 @@ public class Terminal {
         COMMAND_PER_CLASS_MAP.remove(normalizedCommandName);
     }
 
-    private void processing() {
+    public ProcessingResult<Boolean> invokeCommand(
+        String commandName
+    ) {
         try {
-            Thread.sleep(500);
+            if (!validateInputArgs(commandName))
+                return ProcessingResult.error(LogStatus.ERROR, "Invalid input arguments.");
+
+            String normalizedCommandName = normalizeCommandName(commandName);
+
+            LxCommandInt command = fetchCommand(normalizedCommandName);
+            if (command == null)
+                return ProcessingResult.error(LogStatus.WARNING, "The terminal command [" + normalizedCommandName + "] does not exist.");
+
+            return COMMAND_CONTROLLER.startCommand(normalizedCommandName, command);
         }
-        catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            terminalEnabled = false;
-            ProcessingResult.error(LogStatus.EXCEPTION,
-                "Exception while placing terminal thread on sleep for 500 ms.", e);
-            return;
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while invoking terminal command [" + commandName + "].", e);
         }
+    }
 
-        System.out.println("Terminal enabled.");
-
-        while (terminalEnabled && !Thread.currentThread().isInterrupted()) {
-            try {
-                if (consoleController != null)
-                    consoleController.setWaitingForCommand(true);
-
-                if (!ModuleManager.getScanner().hasNextLine()) {
-                    ProcessingResult.error(LogStatus.ERROR, "Terminal input was closed, terminal thread will be stopped.");
-                    terminalEnabled = false;
-                    break;
-                }
-
-                String input = ModuleManager.getScanner().nextLine();
-
-                if (consoleController != null)
-                    consoleController.setWaitingForCommand(false);
-
-                if (input != null && COMMAND_PER_CLASS_MAP.containsKey(input.toLowerCase())) {
-                    COMMAND_PER_CLASS_MAP.get(input.toLowerCase()).processing();
-                }
-                else {
-                    System.out.println("Input is empty or does not contain any existing command.");
-                }
-            }
-            catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal command.", e);
-            }
+    public ProcessingResult<Boolean> interruptActiveCommand() {
+        try {
+            return COMMAND_CONTROLLER.interruptActiveCommand();
         }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while interrupting active terminal command.", e);
+        }
+    }
+
+    public boolean hasActiveInputCommand() {
+        return COMMAND_CONTROLLER.hasActiveInputCommand();
     }
 
     public synchronized void start() {
         if (terminalThread != null && terminalThread.isAlive())
             return;
 
-        if (ModuleManager.getScanner() == null)
-            ModuleManager.setScanner(new Scanner(System.in));
+        InputStream terminalInputStream = System.in;
 
-        ConsoleController consoleController = new ConsoleController();
-        ProcessingResult<ConsoleController> consoleControllerInstallResult = consoleController.processing();
+        if (this.consoleController != null) {
+            terminalInputStream = this.consoleController.fetchTerminalInputStream();
+        }
+        else {
+            ConsoleController consoleController = new ConsoleController();
+            ProcessingResult<ConsoleController> consoleControllerInstallResult = consoleController.processing();
 
-        if (consoleControllerInstallResult.getSuccess()) {
-            this.consoleController = consoleControllerInstallResult.getData();
-            ModuleManager.setScanner(new Scanner(this.consoleController.fetchTerminalInputStream()));
+            if (consoleControllerInstallResult.getSuccess()) {
+                this.consoleController = consoleControllerInstallResult.getData();
+                terminalInputStream = this.consoleController.fetchTerminalInputStream();
+            }
         }
 
+        terminalScanner = new Scanner(terminalInputStream);
+        ModuleManager.setScanner(new Scanner(COMMAND_CONTROLLER.fetchCommandInputStream()));
+
         terminalEnabled = true;
-        terminalThread = new Thread(this::processing);
+        terminalThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                processing();
+            }
+        });
         terminalThread.setName("terminal-thread");
         terminalThread.setDaemon(daemonThread);
         terminalThread.start();
@@ -177,7 +210,90 @@ public class Terminal {
         return !thread.isAlive();
     }
 
-    // GETTERS
-    public ConsoleController fetchConsoleController() { return this.consoleController; }
-    public boolean fetchTerminalEnabled() { return this.terminalEnabled; }
+    // TOOLS
+    private void processing() {
+        try {
+            Thread.sleep(500);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            terminalEnabled = false;
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while placing terminal thread on sleep for 500 ms.", e);
+            return;
+        }
+
+        System.out.println("Terminal enabled.");
+
+        Scanner scanner = terminalScanner;
+        if (scanner == null) {
+            ProcessingResult.error(LogStatus.ERROR, "Terminal scanner is null; the terminal thread will be stopped.");
+            terminalEnabled = false;
+            return;
+        }
+
+        while (terminalEnabled && !Thread.currentThread().isInterrupted()) {
+            try {
+                if (consoleController != null)
+                    consoleController.setWaitingForCommand(true);
+                else
+                    System.out.print(INPUT_PROMPT);
+
+                if (!scanner.hasNextLine()) {
+                    ProcessingResult.error(LogStatus.ERROR, "Terminal input was closed; the terminal thread will be stopped.");
+                    terminalEnabled = false;
+                    break;
+                }
+
+                String input = scanner.nextLine();
+                processTerminalInput(input);
+            }
+            catch (Exception e) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal command.", e);
+            }
+        }
+    }
+
+    private void processTerminalInput(
+        String input
+    ) {
+        try {
+            if (input == null)
+                return;
+
+            String trimmedInput = input.trim();
+            boolean activeInputCommand = COMMAND_CONTROLLER.hasActiveInputCommand();
+
+            if (trimmedInput.startsWith("$")) {
+                invokeCommand(trimmedInput);
+                return;
+            }
+
+            if (activeInputCommand) {
+                COMMAND_CONTROLLER.writeCommandInput(input);
+                return;
+            }
+
+            if (trimmedInput.isEmpty())
+                System.out.println("Input is empty.");
+            else
+                System.out.println("Input must start with [$] to invoke a terminal command.");
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal input.", e);
+        }
+    }
+
+    private String normalizeCommandName(
+        String commandName
+    ) {
+        if (commandName == null)
+            return null;
+
+        String normalized = commandName.trim().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty())
+            return null;
+
+        return normalized;
+    }
 }

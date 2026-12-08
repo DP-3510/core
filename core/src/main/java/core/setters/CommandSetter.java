@@ -25,6 +25,7 @@ public class CommandSetter {
         terminal.placeCommand("$ clear", new ClearCommand());
         terminal.placeCommand("$ start", new StartCommand());
         terminal.placeCommand("$ stop", new StopCommand());
+        terminal.placeCommand("$ interrupt", new InterruptCommand(terminal));
         terminal.placeCommand("$ terminate", new TerminateCommand());
     }
 
@@ -64,6 +65,8 @@ public class CommandSetter {
     }
 
     private void setConfigurationsAndSecretsManagmentCommands(Terminal terminal) {
+        terminal.placeCommand("$ edit-env", new EditEnvironmentVariableCommand());
+        terminal.placeCommand("$ edit-env-var", new EditEnvironmentVariableCommand());
         terminal.placeCommand("$ rebuild-tools", new RebuildToolsCommand());
         terminal.placeCommand("$ rebuild-conf", new BuildConfigurationsModulesCommand());
         terminal.placeCommand("$ add-modules-stats", new AdditionalModulesStatsCommand());
