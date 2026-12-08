@@ -11,7 +11,7 @@ rows.put("TRUST_EVERY_ONE_HTTP_CLIENT", Output.OutputStatus.FALLBACK);
 Output.printSection("Clients configurations", rows);
 ```
 
-Strict sections produce fixed-width topic lines and nested `[block]` groups. They suppress noisy container metadata such as `[Map size=4]`; the detailed type-oriented tree remains available through `Output.format` for diagnostics.
+Strict sections produce fixed-width topic lines and nested `[block]` groups. Indentation and column alignment use tab characters rather than visual space padding. They suppress noisy container metadata such as `[Map size=4]`; the detailed type-oriented tree remains available through `Output.format` for diagnostics.
 
 ## Module statuses
 

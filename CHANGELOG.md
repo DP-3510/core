@@ -32,6 +32,8 @@ and the project uses semantic versioning once published.
 - Semantic colored module-status summaries through `Output.OutputStatus`, rendered as
   `[MODULE] => [STATUS]`; loaded/active states are green, fallback/failed/missing states are red,
   and disabled/inactive/skipped states are yellow.
+- Strict output now uses tab-character indentation and column alignment for key/value rows and
+  module-status arrows instead of relying only on visual space padding.
 
 ### Changed
 

@@ -32,7 +32,8 @@ public class Output {
 
     private static final String DEFAULT_VARIABLE_NAME = "value";
     private static final String DEFAULT_SECTION_NAME = "Output";
-    private static final String INDENT_STEP = "  ";
+    private static final String INDENT_STEP = "\t";
+    private static final int TAB_WIDTH = 8;
 
     public enum OutputStatus {
         LOADED("\u001B[32m"),
@@ -198,7 +199,7 @@ public class Output {
         String normalizedVariableName = normalizeVariableName(variableName);
 
         if (value instanceof OutputStatus) {
-            appendModuleStatus(sb, normalizedVariableName, (OutputStatus) value, level);
+            appendModuleStatus(sb, normalizedVariableName, (OutputStatus) value, level, nameWidth);
             return;
         }
 
@@ -704,10 +705,13 @@ public class Output {
         StringBuilder sb,
         String moduleName,
         OutputStatus status,
-        int level
+        int level,
+        int nameWidth
     ) {
         appendIndent(sb, level);
-        sb.append("[").append(moduleName).append("] => ").append(status.getColoredText()).append("\n");
+        sb.append("[").append(moduleName).append("]");
+        appendTabsToColumn(sb, level, moduleName.length() + 2, nameWidth + 2);
+        sb.append("=> ").append(status.getColoredText()).append("\n");
     }
 
     private static void appendName(
@@ -718,13 +722,25 @@ public class Output {
     ) {
         appendIndent(sb, level);
         sb.append(variableName);
-
-        int paddingLength = nameWidth - variableName.length();
-        for (int i = 0; i < paddingLength; i++) {
-            sb.append(' ');
-        }
-
+        appendTabsToColumn(sb, level, variableName.length(), nameWidth);
         sb.append(": ");
+    }
+
+    private static void appendTabsToColumn(
+        StringBuilder sb,
+        int level,
+        int contentWidth,
+        int targetWidth
+    ) {
+        int startColumn = level * TAB_WIDTH;
+        int targetColumn = startColumn + targetWidth + 1;
+        int column = startColumn + contentWidth;
+
+        do {
+            sb.append('\t');
+            column = ((column / TAB_WIDTH) + 1) * TAB_WIDTH;
+        }
+        while (column < targetColumn);
     }
 
     private static void appendIndent(
