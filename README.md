@@ -11,8 +11,10 @@ Version `1.4.5` brings the `1.5.0` implementation and hardening work into the ba
 `1.4.x` line. Existing `1.3.0` consumers keep the `core.*` package structure, Maven coordinates,
 legacy class names, and legacy method signatures.
 
-The current development artifact is `1.4.6-SNAPSHOT`. It additionally completes server-side mutual-TLS
-wiring by requiring client certificate authentication when `mTLS_ENABLED=true`.
+The current development artifact is `1.5.0-SNAPSHOT`. It additionally completes server-side mutual-TLS
+wiring by requiring client certificate authentication when `mTLS_ENABLED=true`, introduces asynchronous
+terminal command execution with `$ interrupt`, adds `$ edit-env` runtime environment editing, and exposes
+`Terminal.invokeCommand(...)` as the programmatic command boundary for upper-layer control planes.
 
 ## What is new in 1.4.5
 
@@ -75,7 +77,7 @@ Dependency:
 <dependency>
     <groupId>DP-3510-frameworks</groupId>
     <artifactId>core</artifactId>
-    <version>1.4.6-SNAPSHOT</version>
+    <version>1.5.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -168,12 +170,12 @@ Register terminal commands with `Terminal.placeCommand`, `replaceCommand`, and `
 
 Current-version documentation:
 
-- [1.4.5 documentation](docs/1.4.5/README.md)
-- [Architecture](docs/1.4.5/architecture/README.md)
-- [Environment contracts](docs/1.4.5/arguments/README.md)
-- [Components](docs/1.4.5/components/README.md)
-- [Terminal](docs/1.4.5/terminal/README.md)
-- [Integration](docs/1.4.5/integration/README.md)
+- [1.4.5 documentation](docs/1.5.0/README.md)
+- [Architecture](docs/1.5.0/architecture/README.md)
+- [Environment contracts](docs/1.5.0/arguments/README.md)
+- [Components](docs/1.5.0/components/README.md)
+- [Terminal](docs/1.5.0/terminal/README.md)
+- [Integration](docs/1.5.0/integration/README.md)
 
 Historical documentation:
 
