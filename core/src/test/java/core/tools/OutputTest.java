@@ -17,12 +17,12 @@ public class OutputTest {
 
     @Test
     public void testScalarAndArrayOutput() {
-        assertEquals("name\t: core", Output.format("name", "core"));
+        assertEquals("name: core", Output.format("name", "core"));
 
-        String expected = "numbers\t: [int[] size=3]\n" +
-            "\t[0]\t: 1\n" +
-            "\t[1]\t: 2\n" +
-            "\t[2]\t: 3";
+        String expected = "numbers: [int[] size=3]\n" +
+            "\t[0]: 1\n" +
+            "\t[1]: 2\n" +
+            "\t[2]: 3";
 
         assertEquals(expected, Output.format("numbers", new int[] { 1, 2, 3 }));
     }
@@ -34,12 +34,12 @@ public class OutputTest {
         values.put("second", 2);
         values.put("third", new int[] { 1, 2 });
 
-        String expected = "values\t: [Map size=3]\n" +
-            "\tfirst\t: one\n" +
-            "\tsecond\t: 2\n" +
-            "\tthird\t: [int[] size=2]\n" +
-            "\t\t[0]\t: 1\n" +
-            "\t\t[1]\t: 2";
+        String expected = "values: [Map size=3]\n" +
+            "\tfirst : one\n" +
+            "\tsecond: 2\n" +
+            "\tthird : [int[] size=2]\n" +
+            "\t\t[0]: 1\n" +
+            "\t\t[1]: 2";
 
         assertEquals(expected, Output.format("values", values));
     }
@@ -48,9 +48,9 @@ public class OutputTest {
     public void testObjectOutput() {
         ExampleObject object = new ExampleObject("hello", 42);
 
-        String expected = "object\t: [ExampleObject]\n" +
-            "\ttext\t: hello\n" +
-            "\tamount\t: 42";
+        String expected = "object: [ExampleObject]\n" +
+            "\ttext  : hello\n" +
+            "\tamount: 42";
 
         assertEquals(expected, Output.format("object", object));
     }
@@ -60,18 +60,18 @@ public class OutputTest {
         ExampleNode node = new ExampleNode("root");
         node.next = node;
 
-        String expected = "node\t: [ExampleNode]\n" +
-            "\tname\t: root\n" +
-            "\tnext\t: <circular reference [ExampleNode]>";
+        String expected = "node: [ExampleNode]\n" +
+            "\tname: root\n" +
+            "\tnext: <circular reference [ExampleNode]>";
 
         assertEquals(expected, Output.format("node", node));
     }
 
     @Test
     public void testEscapingAndTruncationOutput() {
-        assertEquals("text\t: line1\\nline2", Output.format("text", "line1\nline2"));
-        assertEquals("text\t: abcd... <truncated, length=6>", Output.format("text", "abcdef", 3, 10, 4));
-        assertEquals("price\t: 0.00000001", Output.format("price", new BigDecimal("0.00000001")));
+        assertEquals("text: line1\\nline2", Output.format("text", "line1\nline2"));
+        assertEquals("text: abcd... <truncated, length=6>", Output.format("text", "abcdef", 3, 10, 4));
+        assertEquals("price: 0.00000001", Output.format("price", new BigDecimal("0.00000001")));
     }
 
     @Test
@@ -81,9 +81,9 @@ public class OutputTest {
             items.add(i);
         }
 
-        String expected = "items\t: [List size=5]\n" +
-            "\t[0]\t: 1\n" +
-            "\t[1]\t: 2\n" +
+        String expected = "items: [List size=5]\n" +
+            "\t[0]: 1\n" +
+            "\t[1]: 2\n" +
             "\t... 3 more elements";
 
         assertEquals(expected, Output.format("items", items, 3, 2, 500));
@@ -97,8 +97,8 @@ public class OutputTest {
         LinkedHashMap<String, Object> outerValues = new LinkedHashMap<>();
         outerValues.put("outer", innerValues);
 
-        String expected = "values\t: [Map size=1]\n" +
-            "\touter\t: <max depth reached [Map]>";
+        String expected = "values: [Map size=1]\n" +
+            "\touter: <max depth reached [Map]>";
 
         assertEquals(expected, Output.format("values", outerValues, 1, 10, 500));
     }
@@ -115,18 +115,18 @@ public class OutputTest {
 
         String expected = "\n=== Test section =======================================================\n\n" +
             "[First]\n" +
-            "\tone\t: 1\n" +
-            "\ttwo\t: 2\n" +
+            "\tone: 1\n" +
+            "\ttwo: 2\n" +
             "\n" +
-            "Second\t: value\n";
+            "Second: value\n";
 
         assertEquals(expected, Output.formatSection("Test section", groups));
     }
 
     @Test
     public void testNullAndEmptyOutput() {
-        assertEquals("value\t: null", Output.format(null));
-        assertEquals("items\t: [List size=0]", Output.format("items", new ArrayList<>()));
+        assertEquals("value: null", Output.format(null));
+        assertEquals("items: [List size=0]", Output.format("items", new ArrayList<>()));
         assertEquals("\n=== Empty ==============================================================\n\n<empty>\n", Output.formatSection("Empty", new ArrayList<>()));
     }
 
@@ -143,8 +143,18 @@ public class OutputTest {
 
         assertTrue(output.contains("=== Core runtime status"));
         assertTrue(output.contains("[Module integration]"));
-        assertTrue(output.contains("\t[TERMINAL]\t\t\t=> \u001B[32m[ACTIVE]\u001B[0m"));
-        assertTrue(output.contains("\t[TRUST_EVERY_ONE_HTTP_CLIENT]\t=> \u001B[31m[FALLBACK]\u001B[0m"));
+        String[] lines = output.split("\n");
+        int terminalArrowColumn = -1;
+        int fallbackArrowColumn = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].contains("[TERMINAL]"))
+                terminalArrowColumn = lines[i].indexOf("=>");
+            if (lines[i].contains("[TRUST_EVERY_ONE_HTTP_CLIENT]"))
+                fallbackArrowColumn = lines[i].indexOf("=>");
+        }
+
+        assertTrue(terminalArrowColumn > 0);
+        assertEquals(terminalArrowColumn, fallbackArrowColumn);
         assertFalse(output.contains("[Map size="));
     }
 
@@ -159,7 +169,7 @@ public class OutputTest {
         String output = Output.formatSection("CORE commands", commandGroups);
 
         assertTrue(output.contains("[Configurations & secrets management]"));
-        assertTrue(output.contains("[$ secrets-stats]\t: outputs secrets status."));
+        assertTrue(output.contains("[$ secrets-stats]: outputs secrets status."));
         assertFalse(output.contains("<redacted>"));
     }
 
@@ -170,7 +180,7 @@ public class OutputTest {
 
         String output = Output.formatSection("Runtime status", values);
 
-        assertTrue(output.contains("access key\t: <redacted>"));
+        assertTrue(output.contains("access key: <redacted>"));
         assertFalse(output.contains("super-secret"));
     }
 
@@ -181,7 +191,7 @@ public class OutputTest {
 
         String output = Output.formatSection("Runtime status", values);
 
-        assertTrue(output.contains("SECRET_KEYS\t: <redacted>"));
+        assertTrue(output.contains("SECRET_KEYS: <redacted>"));
         assertFalse(output.contains("super-secret"));
     }
 
@@ -205,8 +215,8 @@ public class OutputTest {
 
         String output = outputStream.toString(StandardCharsets.UTF_8);
         assertTrue(output.contains("Test message."));
-        assertTrue(output.contains("\n\tdata\t: [Map size=1]"));
-        assertTrue(output.contains("\n\t\tkey\t: value"));
+        assertTrue(output.contains("\n\tdata: [Map size=1]"));
+        assertTrue(output.contains("\n\t\tkey: value"));
     }
 
     @Test

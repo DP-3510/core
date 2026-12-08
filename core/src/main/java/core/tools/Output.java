@@ -33,7 +33,6 @@ public class Output {
     private static final String DEFAULT_VARIABLE_NAME = "value";
     private static final String DEFAULT_SECTION_NAME = "Output";
     private static final String INDENT_STEP = "\t";
-    private static final int TAB_WIDTH = 8;
 
     public enum OutputStatus {
         LOADED("\u001B[32m"),
@@ -710,8 +709,8 @@ public class Output {
     ) {
         appendIndent(sb, level);
         sb.append("[").append(moduleName).append("]");
-        appendTabsToColumn(sb, level, moduleName.length() + 2, nameWidth + 2);
-        sb.append("=> ").append(status.getColoredText()).append("\n");
+        appendPaddingToWidth(sb, moduleName.length() + 2, nameWidth + 2);
+        sb.append(" => ").append(status.getColoredText()).append("\n");
     }
 
     private static void appendName(
@@ -722,25 +721,19 @@ public class Output {
     ) {
         appendIndent(sb, level);
         sb.append(variableName);
-        appendTabsToColumn(sb, level, variableName.length(), nameWidth);
+        appendPaddingToWidth(sb, variableName.length(), nameWidth);
         sb.append(": ");
     }
 
-    private static void appendTabsToColumn(
+    private static void appendPaddingToWidth(
         StringBuilder sb,
-        int level,
         int contentWidth,
         int targetWidth
     ) {
-        int startColumn = level * TAB_WIDTH;
-        int targetColumn = startColumn + targetWidth + 1;
-        int column = startColumn + contentWidth;
-
-        do {
-            sb.append('\t');
-            column = ((column / TAB_WIDTH) + 1) * TAB_WIDTH;
+        int paddingLength = targetWidth - contentWidth;
+        for (int i = 0; i < paddingLength; i++) {
+            sb.append(' ');
         }
-        while (column < targetColumn);
     }
 
     private static void appendIndent(

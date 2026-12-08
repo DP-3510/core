@@ -143,4 +143,4 @@ by later operational logs.
 
 ## Tabular alignment
 
-Since the strict-output refinement, `Output` uses tab characters for indentation and column separation in both detailed trees and strict sections. It does not rely only on repeated spaces. This applies to key/value rows, nested containers, help output, and `[MODULE] => [STATUS]` summaries. Consumers that post-process command output may treat rows as tabular terminal output, while ordinary human-readable spacing remains intact after the final separator.
+Since the strict-output refinement, `Output` uses tab characters for indentation in detailed trees and strict sections. Column positions are calculated with deterministic fixed-width padding, because raw tab stops vary between terminals and cannot guarantee that a table remains aligned. This applies to key/value rows, nested containers, help output, and `[MODULE] => [STATUS]` summaries. Consumers receive stable visual columns regardless of terminal tab-width configuration.
