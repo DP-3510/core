@@ -74,6 +74,19 @@ public class ConfigurationsDefaultsTest {
     }
 
     @Test
+    public void testFileLoggingMixedModeIsAccepted() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_ENABLED", "true");
+        values.put("FILE_LOGGING_BASE_DIRECTORY", "logs");
+        values.put("FILE_LOGGING_MODE", "MIXED");
+
+        ProcessingResult<FileLoggingConfigurations> result = FileLoggingConfigurationsBuilder.processing(Environment.of(values));
+
+        assertTrue(result.getSuccess());
+        assertEquals(FileLoggingConfigurations.MODE_MIXED, result.getData().FILE_LOGGING_MODE);
+    }
+
+    @Test
     public void testNetworkConfigurationsUseDefaultsWhenSslDisabled() {
 
         ProcessingResult<NetworkConfigurations> result = new NetworkConfigurationsBuilder(Environment.of(new HashMap<String, String>())).processing();
