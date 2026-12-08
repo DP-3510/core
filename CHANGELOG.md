@@ -22,10 +22,10 @@ and the project uses semantic versioning once published.
   root-cause type/message/location, bounded cause chains, cycle detection, truncation notes, and
   suppressed-exception counts.
 - Optional file logging with explicit base-directory configuration, independent per-status file
-  output toggles, all-in-one/per-type file modes, and runtime reload through `$ rebuild-conf`.
-- Run-specific file-logging folders: active runs use `running-<start-time>`, graceful shutdown
-  renames them to `<start-time>-<end-time>`, and interrupted runs recovered on the next startup are
-  marked as `!<start-time>-unknown`.
+  output toggles, `ALL_IN_ONE`/`PER_TYPE`/`MIXED` file modes, and runtime reload through `$ rebuild-conf`.
+- Run-specific file-logging folders: active runs use the literal `<run>` folder name, graceful
+  shutdown renames them to `yyyy.MM.dd-NN` using their start date, and interrupted runs recovered on
+  the next startup are marked as `!yyyy.MM.dd-NN`.
 - Strict reusable terminal section formatting in `Output`, including fixed-width topic lines,
   nested `[block]` groups, compact empty-value summaries, and synchronized atomic command-block
   printing through the console output boundary.
@@ -58,6 +58,9 @@ and the project uses semantic versioning once published.
 - `SslSetter` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
   actually require a client certificate instead of only configuring one-way TLS with a truststore.
 - Added a regression test covering the server-side mutual-TLS client authentication mapping.
+- `$ rebuild-conf` now applies a successfully rebuilt file-logging configuration even when an
+  unrelated configuration module fails, so the runtime emission gate and the active file sink cannot
+  keep different output toggles.
 
 ## [1.4.5] - Unreleased
 

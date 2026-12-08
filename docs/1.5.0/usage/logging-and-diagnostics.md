@@ -25,15 +25,17 @@ Callers do not need to manually walk `getCause()` chains for normal operational 
 
 ## File logging
 
-File logging is disabled by default. When enabled, `FILE_LOGGING_BASE_DIRECTORY` is mandatory. `ALL_IN_ONE` writes enabled statuses into one file; `PER_TYPE` writes one file per enabled status. Console and file toggles are independent.
+File logging is disabled by default. When enabled, `FILE_LOGGING_BASE_DIRECTORY` is mandatory. `ALL_IN_ONE` writes enabled statuses into one file; `PER_TYPE` writes one file per enabled status; `MIXED` writes each enabled status both to its per-type file and to the combined file. Console and file toggles are independent.
 
 Run lifecycle:
 
 ```text
-running-<start-time>             active run
-<start-time>-<end-time>          graceful shutdown
-!<start-time>-unknown            recovered interrupted run
+<run>                            active run
+yyyy.MM.dd-NN                    graceful shutdown, archived under the run start date
+!yyyy.MM.dd-NN                   recovered interrupted run
 ```
+
+The angle brackets in `<run>` are literal, so quote the name in shells (`cd '<run>'`). Normal and abnormal folders of one date share the `NN` sequence.
 
 ## Output toggles
 
