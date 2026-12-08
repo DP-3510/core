@@ -113,8 +113,8 @@ public class OutputTest {
         groups.put("First", firstGroup);
         groups.put("Second", "value");
 
-        String expected = "\n=== Test section ===\n\n" +
-            "First : [Map size=2]\n" +
+        String expected = "\n=== Test section =======================================================\n\n" +
+            "[First]\n" +
             "  one: 1\n" +
             "  two: 2\n" +
             "\n" +
@@ -127,7 +127,62 @@ public class OutputTest {
     public void testNullAndEmptyOutput() {
         assertEquals("value: null", Output.format(null));
         assertEquals("items: [List size=0]", Output.format("items", new ArrayList<>()));
-        assertEquals("\n=== Empty ===\n\n<empty>\n", Output.formatSection("Empty", new ArrayList<>()));
+        assertEquals("\n=== Empty ==============================================================\n\n<empty>\n", Output.formatSection("Empty", new ArrayList<>()));
+    }
+
+    @Test
+    public void testStrictSectionOutputUsesBlocksWithoutTypeNoise() {
+        LinkedHashMap<String, Object> moduleRows = new LinkedHashMap<>();
+        moduleRows.put("TERMINAL", Output.OutputStatus.ACTIVE);
+        moduleRows.put("TRUST_EVERY_ONE_HTTP_CLIENT", Output.OutputStatus.FALLBACK);
+
+        LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
+        outputRows.put("Module integration", moduleRows);
+
+        String output = Output.formatSection("Core runtime status", outputRows);
+
+        assertTrue(output.contains("=== Core runtime status"));
+        assertTrue(output.contains("[Module integration]"));
+        assertTrue(output.contains("[TERMINAL] => \u001B[32m[ACTIVE]\u001B[0m"));
+        assertTrue(output.contains("[TRUST_EVERY_ONE_HTTP_CLIENT] => \u001B[31m[FALLBACK]\u001B[0m"));
+        assertFalse(output.contains("[Map size="));
+    }
+
+    @Test
+    public void testHumanReadableSecretLabelsAreNotRedacted() {
+        LinkedHashMap<String, Object> managementCommands = new LinkedHashMap<>();
+        managementCommands.put("[$ secrets-stats]", "outputs secrets status.");
+
+        LinkedHashMap<String, Object> commandGroups = new LinkedHashMap<>();
+        commandGroups.put("Configurations & secrets management", managementCommands);
+
+        String output = Output.formatSection("CORE commands", commandGroups);
+
+        assertTrue(output.contains("[Configurations & secrets management]"));
+        assertTrue(output.contains("[$ secrets-stats]: outputs secrets status."));
+        assertFalse(output.contains("<redacted>"));
+    }
+
+    @Test
+    public void testReadableSecretKeyPhrasesRemainRedacted() {
+        LinkedHashMap<String, Object> values = new LinkedHashMap<>();
+        values.put("access key", "super-secret");
+
+        String output = Output.formatSection("Runtime status", values);
+
+        assertTrue(output.contains("access key: <redacted>"));
+        assertFalse(output.contains("super-secret"));
+    }
+
+    @Test
+    public void testMachineReadableSecretNamesRemainRedacted() {
+        LinkedHashMap<String, Object> values = new LinkedHashMap<>();
+        values.put("SECRET_KEYS", "super-secret");
+
+        String output = Output.formatSection("Runtime status", values);
+
+        assertTrue(output.contains("SECRET_KEYS: <redacted>"));
+        assertFalse(output.contains("super-secret"));
     }
 
     @Test
