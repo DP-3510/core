@@ -24,14 +24,15 @@ public class BuildConfigurationsModulesCommand implements LxNonInteractiveComman
             ProcessingResult<Boolean> basicConfigurationsResult = moduleBuilderController.buildBasicConfigModulesWithResult();
             ProcessingResult<Boolean> additionalConfigurationsResult = moduleBuilderController.buildAdditionalConfigModulesWithResult();
 
+            restartFileLoggingIfNeeded(previousFileLoggingConfigurations, ModuleManager.getFileLoggingConfigurations());
+
             if (basicConfigurationsResult.getSuccess() && additionalConfigurationsResult.getSuccess()) {
-                restartFileLoggingIfNeeded(previousFileLoggingConfigurations, ModuleManager.getFileLoggingConfigurations());
                 LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
                 outputRows.put("CONFIGURATION_MODULES", Output.OutputStatus.LOADED);
                 Output.printSection("Configuration modules rebuild", outputRows);
             }
             else {
-                ProcessingResult.error(LogStatus.ERROR, "Configuration modules rebuild failed. File logging was not restarted.");
+                ProcessingResult.error(LogStatus.ERROR, "Configuration modules rebuild failed.");
                 LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
                 outputRows.put("CONFIGURATION_MODULES", Output.OutputStatus.FAILED);
                 Output.printSection("Configuration modules rebuild", outputRows);

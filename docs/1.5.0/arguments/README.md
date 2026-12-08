@@ -80,8 +80,8 @@ Controls optional persistent file logging. File logging is disabled by default. 
 |----------|---------|---------|
 | `FILE_LOGGING_ENABLED` | `false` | enables persistent file logging |
 | `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | explicit base directory for run folders |
-| `FILE_LOGGING_MODE` | `ALL_IN_ONE` | `ALL_IN_ONE` or `PER_TYPE` |
-| `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | `core.log` | file name used in all-in-one mode |
+| `FILE_LOGGING_MODE` | `ALL_IN_ONE` | `ALL_IN_ONE`, `PER_TYPE`, or `MIXED` |
+| `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | `core.log` | file name used for combined output |
 | `FILE_LOGGING_INFO_OUT_PUT` | `false` | writes `INFO` entries to file |
 | `FILE_LOGGING_MESSAGE_OUT_PUT` | `true` | writes `MESSAGE` entries to file |
 | `FILE_LOGGING_SECURITY_OUT_PUT` | `true` | writes `SECURITY` entries to file |

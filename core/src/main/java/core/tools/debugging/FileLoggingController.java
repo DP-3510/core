@@ -5,6 +5,9 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Iterator;
@@ -15,9 +18,8 @@ import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class FileLoggingController implements AutoCloseable {
 
-    private static final String RUNNING_PREFIX = "running-";
-    private static final String UNKNOWN_END_TIME = "unknown";
-    private static final DateTimeFormatter RUN_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy.MM.dd-HH:mm:ss");
+    private static final String RUN_FOLDER_NAME = "<run>";
+    private static final DateTimeFormatter RUN_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy.MM.dd");
     private static final Object LIFECYCLE_LOCK = new Object();
 
     private volatile static FileLoggingController ACTIVE_CONTROLLER;
@@ -26,6 +28,7 @@ public class FileLoggingController implements AutoCloseable {
     private volatile FileLoggingConfigurations configurations;
 
     private Path runDirectory;
+    private String runStartDate;
     private FileLogSink fileLogSink;
     private boolean running;
 
@@ -67,8 +70,8 @@ public class FileLoggingController implements AutoCloseable {
 
                 recoverInterruptedRuns(baseDirectory);
 
-                String startTime = RUN_TIME_FORMATTER.format(ZonedDateTime.now());
-                runDirectory = fetchUniquePath(baseDirectory, RUNNING_PREFIX + startTime);
+                runStartDate = RUN_DATE_FORMATTER.format(ZonedDateTime.now());
+                runDirectory = fetchUniquePath(baseDirectory, RUN_FOLDER_NAME);
                 Files.createDirectories(runDirectory);
 
                 fileLogSink = new FileLogSink(runDirectory, configurations);
@@ -106,7 +109,7 @@ public class FileLoggingController implements AutoCloseable {
     private void recoverInterruptedRuns(
         Path baseDirectory
     ) throws IOException {
-        DirectoryStream<Path> stream = Files.newDirectoryStream(baseDirectory, RUNNING_PREFIX + "*");
+        DirectoryStream<Path> stream = Files.newDirectoryStream(baseDirectory);
         try {
             Iterator<Path> iterator = stream.iterator();
             while (iterator.hasNext()) {
@@ -115,9 +118,11 @@ public class FileLoggingController implements AutoCloseable {
                     continue;
 
                 String directoryName = interruptedRunDirectory.getFileName().toString();
-                String startTime = directoryName.substring(RUNNING_PREFIX.length());
-                String recoveredName = "!" + startTime + "-" + UNKNOWN_END_TIME;
-                Path recoveredDirectory = fetchUniquePath(baseDirectory, recoveredName);
+                if (!isActiveRunDirectoryName(directoryName))
+                    continue;
+
+                String startDate = fetchInterruptedRunStartDate(interruptedRunDirectory);
+                Path recoveredDirectory = fetchUniqueArchivedPath(baseDirectory, startDate, true);
 
                 Files.move(interruptedRunDirectory, recoveredDirectory);
             }
@@ -125,6 +130,164 @@ public class FileLoggingController implements AutoCloseable {
         finally {
             stream.close();
         }
+    }
+
+    private boolean isActiveRunDirectoryName(
+        String directoryName
+    ) {
+        if (directoryName == null)
+            return false;
+        if (RUN_FOLDER_NAME.equals(directoryName))
+            return true;
+
+        String collisionPrefix = RUN_FOLDER_NAME + "-";
+        if (!directoryName.startsWith(collisionPrefix))
+            return false;
+
+        String collisionIndex = directoryName.substring(collisionPrefix.length());
+        return isActiveRunCollisionIndex(collisionIndex);
+    }
+
+    private boolean isActiveRunCollisionIndex(
+        String collisionIndex
+    ) {
+        if (!containsOnlyDigits(collisionIndex))
+            return false;
+        if (collisionIndex.length() > 1 && collisionIndex.startsWith("0"))
+            return false;
+
+        try {
+            return Integer.parseInt(collisionIndex) >= 2;
+        }
+        catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private boolean containsOnlyDigits(
+        String value
+    ) {
+        if (value == null || value.isEmpty())
+            return false;
+
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) < '0' || value.charAt(i) > '9')
+                return false;
+        }
+
+        return true;
+    }
+
+    private String fetchInterruptedRunStartDate(
+        Path interruptedRunDirectory
+    ) {
+        FileTime startTime = null;
+
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(interruptedRunDirectory, BasicFileAttributes.class);
+            startTime = attributes.creationTime();
+            if (startTime == null || startTime.toMillis() == 0)
+                startTime = attributes.lastModifiedTime();
+        }
+        catch (Exception ignored) {
+
+        }
+
+        if (startTime == null) {
+            try {
+                startTime = Files.getLastModifiedTime(interruptedRunDirectory);
+            }
+            catch (Exception ignored) {
+
+            }
+        }
+
+        if (startTime == null)
+            return RUN_DATE_FORMATTER.format(ZonedDateTime.now());
+
+        return RUN_DATE_FORMATTER.format(ZonedDateTime.ofInstant(startTime.toInstant(), ZoneId.systemDefault()));
+    }
+
+    private Path fetchUniqueArchivedPath(
+        Path baseDirectory,
+        String startDate,
+        boolean interrupted
+    ) throws IOException {
+        int runIndex = fetchNextRunIndex(baseDirectory, startDate);
+        String abnormalPrefix = interrupted ? "!" : "";
+        Path candidate = baseDirectory.resolve(abnormalPrefix + startDate + "-" + formatRunIndex(runIndex));
+
+        while (Files.exists(candidate)) {
+            runIndex++;
+            candidate = baseDirectory.resolve(abnormalPrefix + startDate + "-" + formatRunIndex(runIndex));
+        }
+
+        return candidate;
+    }
+
+    private int fetchNextRunIndex(
+        Path baseDirectory,
+        String startDate
+    ) throws IOException {
+        int nextRunIndex = 1;
+        DirectoryStream<Path> stream = Files.newDirectoryStream(baseDirectory);
+
+        try {
+            Iterator<Path> iterator = stream.iterator();
+            while (iterator.hasNext()) {
+                Path path = iterator.next();
+                String directoryName = path.getFileName().toString();
+                int archivedRunIndex = fetchArchivedRunIndex(directoryName, startDate);
+
+                if (archivedRunIndex >= nextRunIndex && archivedRunIndex < Integer.MAX_VALUE)
+                    nextRunIndex = archivedRunIndex + 1;
+            }
+        }
+        finally {
+            stream.close();
+        }
+
+        return nextRunIndex;
+    }
+
+    private int fetchArchivedRunIndex(
+        String directoryName,
+        String startDate
+    ) {
+        if (directoryName == null)
+            return 0;
+
+        String indexString = null;
+        String normalPrefix = startDate + "-";
+        String abnormalPrefix = "!" + startDate + "-";
+
+        if (directoryName.startsWith(normalPrefix))
+            indexString = directoryName.substring(normalPrefix.length());
+        else if (directoryName.startsWith(abnormalPrefix))
+            indexString = directoryName.substring(abnormalPrefix.length());
+
+        if (indexString == null || indexString.length() < 2 || !containsOnlyDigits(indexString))
+            return 0;
+
+        try {
+            int archivedRunIndex = Integer.parseInt(indexString);
+            if (archivedRunIndex < 1 || !formatRunIndex(archivedRunIndex).equals(indexString))
+                return 0;
+
+            return archivedRunIndex;
+        }
+        catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private String formatRunIndex(
+        int runIndex
+    ) {
+        if (runIndex < 10)
+            return "0" + runIndex;
+
+        return Integer.toString(runIndex);
     }
 
     private Path fetchUniquePath(
@@ -190,16 +353,18 @@ public class FileLoggingController implements AutoCloseable {
             return;
 
         String directoryName = runDirectory.getFileName().toString();
-        if (!directoryName.startsWith(RUNNING_PREFIX))
+        if (!isActiveRunDirectoryName(directoryName))
             return;
 
-        String startTime = directoryName.substring(RUNNING_PREFIX.length());
-        String endTime = RUN_TIME_FORMATTER.format(ZonedDateTime.now());
-        String finishedName = startTime + "-" + endTime;
-        Path finishedDirectory = fetchUniquePath(runDirectory.getParent(), finishedName);
+        String startDate = runStartDate;
+        if (startDate == null)
+            startDate = RUN_DATE_FORMATTER.format(ZonedDateTime.now());
+
+        Path finishedDirectory = fetchUniqueArchivedPath(runDirectory.getParent(), startDate, false);
 
         Files.move(runDirectory, finishedDirectory);
         runDirectory = finishedDirectory;
+        runStartDate = null;
     }
 
     private void closePartiallyStartedResources() {

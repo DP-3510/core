@@ -73,11 +73,18 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
             return;
 
         try {
-            String fileName = fetchFileName(currentConfigurations, logStatus);
-            BufferedWriter writer = fetchWriter(fileName);
-            writer.write(stripConsoleColors(output));
-            writer.newLine();
-            writer.flush();
+            String strippedOutput = stripConsoleColors(output);
+            String[] fileNames = fetchFileNames(currentConfigurations, logStatus);
+
+            for (int i = 0; i < fileNames.length; i++) {
+                if (fileNames[i] == null)
+                    continue;
+
+                BufferedWriter writer = fetchWriter(fileNames[i]);
+                writer.write(strippedOutput);
+                writer.newLine();
+                writer.flush();
+            }
         }
         catch (Exception e) {
             reportFailure(e);
@@ -99,14 +106,33 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
         }
     }
 
-    private String fetchFileName(
+    private String[] fetchFileNames(
         FileLoggingConfigurations currentConfigurations,
         LogStatus logStatus
     ) {
-        if (FileLoggingConfigurations.MODE_PER_TYPE.equals(currentConfigurations.FILE_LOGGING_MODE) && logStatus != null)
-            return logStatus.name().toLowerCase(Locale.ROOT) + ".log";
+        String[] fileNames = new String[2];
 
-        return currentConfigurations.FILE_LOGGING_ALL_IN_ONE_FILE_NAME;
+        if (FileLoggingConfigurations.MODE_PER_TYPE.equals(currentConfigurations.FILE_LOGGING_MODE) && logStatus != null) {
+            fileNames[0] = fetchPerTypeFileName(logStatus);
+            return fileNames;
+        }
+
+        if (FileLoggingConfigurations.MODE_MIXED.equals(currentConfigurations.FILE_LOGGING_MODE) && logStatus != null) {
+            fileNames[0] = fetchPerTypeFileName(logStatus);
+            if (!fileNames[0].equals(currentConfigurations.FILE_LOGGING_ALL_IN_ONE_FILE_NAME))
+                fileNames[1] = currentConfigurations.FILE_LOGGING_ALL_IN_ONE_FILE_NAME;
+
+            return fileNames;
+        }
+
+        fileNames[0] = currentConfigurations.FILE_LOGGING_ALL_IN_ONE_FILE_NAME;
+        return fileNames;
+    }
+
+    private String fetchPerTypeFileName(
+        LogStatus logStatus
+    ) {
+        return logStatus.name().toLowerCase(Locale.ROOT) + ".log";
     }
 
     private BufferedWriter fetchWriter(

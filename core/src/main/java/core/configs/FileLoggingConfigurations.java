@@ -7,6 +7,7 @@ public class FileLoggingConfigurations {
 
     public static final String MODE_ALL_IN_ONE = "ALL_IN_ONE";
     public static final String MODE_PER_TYPE = "PER_TYPE";
+    public static final String MODE_MIXED = "MIXED";
 
     public final boolean FILE_LOGGING_ENABLED;
     public final String FILE_LOGGING_BASE_DIRECTORY;

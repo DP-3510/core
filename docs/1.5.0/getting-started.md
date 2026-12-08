@@ -216,7 +216,13 @@ Per-type mode writes separate files:
 FILE_LOGGING_MODE=PER_TYPE
 ```
 
-Each run creates `running-<start-time>`. Graceful shutdown renames it to `<start-time>-<end-time>`. An interrupted run recovered on the next startup is renamed to `!<start-time>-unknown`.
+Mixed mode writes each enabled status both to its per-type file and to the all-in-one file:
+
+```bash
+FILE_LOGGING_MODE=MIXED
+```
+
+Each run creates a folder named literally `<run>` (quote it in shells as `'<run>'`). Graceful shutdown renames it to `yyyy.MM.dd-NN`, using the run start date and a two-digit sequence index. An interrupted run recovered on the next startup is renamed to `!yyyy.MM.dd-NN`.
 
 ## 10. Inspect the runtime
 
