@@ -20,7 +20,7 @@ public class ProcessingController {
 
     public void waitForActivation() {
         if (this.processingClass == null) {
-            ProcessingResult.error(LogStatus.ERROR, "Cannot start processing loop, variable [processingClass] is null.");
+            ProcessingResult.error(LogStatus.ERROR, "Cannot start the processing loop because variable [processingClass] is null.");
             return;
         }
 

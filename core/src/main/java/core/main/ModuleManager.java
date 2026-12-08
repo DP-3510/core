@@ -13,14 +13,68 @@ import core.lifecycle.CoreLifecycleState;
 import core.lifecycle.CoreLifecycleStatus;
 import core.secrets.SecretManager;
 import core.terminal.Terminal;
+import core.tools.Environment;
+import core.tools.debugging.FileLoggingController;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
 public class ModuleManager {
     
+    // Environment
+    private volatile static Environment ENVIRONMENT = Environment.system();
+
+    public static Environment getEnvironment() {
+        ProcessingResult.success(LogStatus.INFO, "The ENVIRONMENT module was retrieved.");
+
+        return ENVIRONMENT;
+    }
+
+    public static synchronized void setEnvironment(
+        Environment environment
+    ) {
+        if (environment == null)
+            return;
+
+        ENVIRONMENT = environment;
+
+        ProcessingResult.success(LogStatus.INFO, "The ENVIRONMENT module was set.");
+    }
+
+    public static boolean existEnvironmentVariable(
+        String key
+    ) {
+        if (key == null || key.isEmpty())
+            return false;
+
+        return ENVIRONMENT.asMap().containsKey(key);
+    }
+
+    public static synchronized ProcessingResult<Environment> setEnvironmentVariable(
+        String key,
+        String value
+    ) {
+        try {
+            if (key == null || key.isEmpty())
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [environment variable name] is null or empty.");
+
+            if (value == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [environment variable value] is null.");
+
+            Environment updatedEnvironment = ENVIRONMENT.with(key, value);
+            ENVIRONMENT = updatedEnvironment;
+
+            return ProcessingResult.success(LogStatus.INFO, "Environment variable [" + key + "] was set.", updatedEnvironment);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while setting environment variable [" + key + "].", e);
+        }
+    }
+
     // Configs
     private volatile static MainConfigurations MAIN_CONFIGURATIONS = new MainConfigurations();
     private volatile static DebuggingConfigurations DEBUGGING_CONFIGURATIONS = new DebuggingConfigurations();
+    private volatile static FileLoggingConfigurations FILE_LOGGING_CONFIGURATIONS = new FileLoggingConfigurations();
+    private volatile static FileLoggingController FILE_LOGGING_CONTROLLER;
 
     private volatile static NetworkConfigurations NETWORK_CONFIGURATIONS;
     private volatile static VaultConfigurations VAULT_CONFIGURATIONS;
@@ -34,43 +88,57 @@ public class ModuleManager {
     public static DebuggingConfigurations getDebuggingConfigurations() { 
         return DEBUGGING_CONFIGURATIONS;
     }
+    public static FileLoggingConfigurations getFileLoggingConfigurations() {
+        return FILE_LOGGING_CONFIGURATIONS;
+    }
+    public static FileLoggingController getFileLoggingController() {
+        return FILE_LOGGING_CONTROLLER;
+    }
 
     public static NetworkConfigurations getNetworkConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was retrieved.");
+        ProcessingResult.success(LogStatus.INFO, "The NETWORK_CONFIGURATIONS module was retrieved.");
         return NETWORK_CONFIGURATIONS; 
     }
     public static VaultConfigurations getVaultConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was retrieved.");
+        ProcessingResult.success(LogStatus.INFO, "The VAULT_CONFIGURATIONS module was retrieved.");
         return VAULT_CONFIGURATIONS;
     }
 
     public static ClientsConfigurations getClientsConfigurations() { 
-        ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was retrieved.");
+        ProcessingResult.success(LogStatus.INFO, "The CLIENTS_CONFIGURATIONS module was retrieved.");
         return CLIENTS_CONFIGURATIONS;
     }
     
         // Setters
     public static void setMainConfigurations(MainConfigurations mainConfigurations) { 
         MAIN_CONFIGURATIONS = mainConfigurations; 
-        ProcessingResult.success(LogStatus.INFO, "MAIN_CONFIGURATIONS module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The MAIN_CONFIGURATIONS module was set.");
     }
     public static void setDebuggingConfigurations(DebuggingConfigurations debuggingConfigurations) { 
         DEBUGGING_CONFIGURATIONS = debuggingConfigurations; 
-        ProcessingResult.success(LogStatus.INFO, "DEBUGGING_CONFIGURATIONS module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The DEBUGGING_CONFIGURATIONS module was set.");
+    }
+    public static void setFileLoggingConfigurations(FileLoggingConfigurations fileLoggingConfigurations) {
+        FILE_LOGGING_CONFIGURATIONS = fileLoggingConfigurations;
+        ProcessingResult.success(LogStatus.INFO, "The FILE_LOGGING_CONFIGURATIONS module was set.");
+    }
+    public static void setFileLoggingController(FileLoggingController fileLoggingController) {
+        FILE_LOGGING_CONTROLLER = fileLoggingController;
+        ProcessingResult.success(LogStatus.INFO, "The FILE_LOGGING_CONTROLLER module was set.");
     }
 
     public static void setNetworkConfigurations(NetworkConfigurations networkConfigurations) { 
         NETWORK_CONFIGURATIONS = networkConfigurations; 
-        ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The NETWORK_CONFIGURATIONS module was set.");
     }
     public static void setVaultConfigurations(VaultConfigurations vaultConfigurations) { 
         VAULT_CONFIGURATIONS = vaultConfigurations; 
-        ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The VAULT_CONFIGURATIONS module was set.");
     }
 
     public static void setClientsConfigurations(ClientsConfigurations clientsConfigurations) { 
         CLIENTS_CONFIGURATIONS = clientsConfigurations; 
-        ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The CLIENTS_CONFIGURATIONS module was set.");
     }
 
     // Lifecycle
@@ -154,9 +222,9 @@ public class ModuleManager {
 
         T module = getModule(type);
         if (module == null)
-            return ProcessingResult.error(LogStatus.ERROR, "Required typed module [" + type.getName() + "] is not registered.");
+            return ProcessingResult.error(LogStatus.ERROR, "The required typed module [" + type.getName() + "] is not registered.");
 
-        return ProcessingResult.success(LogStatus.INFO, "Required typed module [" + type.getName() + "] was retrieved.", module);
+        return ProcessingResult.success(LogStatus.INFO, "The required typed module [" + type.getName() + "] was retrieved.", module);
     }
 
     public static <T> ProcessingResult<T> requireAdditionalModule(
@@ -170,16 +238,16 @@ public class ModuleManager {
 
         Object module = ADDITIONAL_MODULES.get(key);
         if (module == null)
-            return ProcessingResult.error(LogStatus.ERROR, "Required additional module [" + key + "] is not registered.");
+            return ProcessingResult.error(LogStatus.ERROR, "The required additional module [" + key + "] is not registered.");
         if (!type.isInstance(module))
-            return ProcessingResult.error(LogStatus.ERROR, "Required additional module [" + key + "] has type [" + module.getClass().getName() + "], expected [" + type.getName() + "].");
+            return ProcessingResult.error(LogStatus.ERROR, "The required additional module [" + key + "] has type [" + module.getClass().getName() + "], expected [" + type.getName() + "].");
 
-        return ProcessingResult.success(LogStatus.INFO, "Required additional module [" + key + "] was retrieved.", type.cast(module));
+        return ProcessingResult.success(LogStatus.INFO, "The required additional module [" + key + "] was retrieved.", type.cast(module));
     }
 
     // Additional modules
     public static boolean existAdditionalModules(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [exist] function.");
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [exist] function was invoked.");
 
         if (key == null)
             return false;
@@ -192,7 +260,7 @@ public class ModuleManager {
     }
 
     public static Object getAdditionalModules(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [get] function.");
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [get] function was invoked.");
         
         if (key == null) 
             return null;
@@ -210,7 +278,7 @@ public class ModuleManager {
     }
 
     public static boolean addAdditionalModule(String key, Object configurationsObject) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [add] function.");
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [add] function was invoked.");
         
         if (key == null || configurationsObject == null)
             return false;
@@ -228,7 +296,7 @@ public class ModuleManager {
     }
 
     public static boolean replaceAdditionalModule(String key, Object configurationsObject) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [replace] function.");
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [replace] function was invoked.");
 
         if (key == null || configurationsObject == null)
             return false;
@@ -246,7 +314,7 @@ public class ModuleManager {
     }
 
     public static boolean removeAdditionalModule(String key) {
-        ProcessingResult.success(LogStatus.INFO, "ADDITIONAL_MODULES was invoked with the [remove] function.");
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [remove] function was invoked.");
 
         if (key == null)
             return false;
@@ -284,19 +352,19 @@ public class ModuleManager {
     }
 
     public static HttpClient getCustomHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT module was retrieved.");
+        ProcessingResult.success(LogStatus.INFO, "The CUSTOM_HTTP_CLIENT module was retrieved.");
 
         return CUSTOM_HTTP_CLIENT;
 
     }
     public static HttpClient getDefaultHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT module was retrieved.");
+        ProcessingResult.success(LogStatus.INFO, "The DEFAULT_HTTP_CLIENT module was retrieved.");
 
         return DEFAULT_HTTP_CLIENT;
 
     }
     public static HttpClient getTrustEveryOneHttpClient() { 
-        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT module was retrieved.");
+        ProcessingResult.success(LogStatus.INFO, "The TRUST_EVERY_ONE_HTTP_CLIENT module was retrieved.");
 
         return TRUST_EVERY_ONE_HTTP_CLIENT;
     }
@@ -314,19 +382,19 @@ public class ModuleManager {
     }
 
     public static void setCustomHttpClient(HttpClient customHttpClient) { 
-        ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The CUSTOM_HTTP_CLIENT module was set.");
 
         CUSTOM_HTTP_CLIENT = customHttpClient;
 
     }
     public static void setDefaultHttpClient(HttpClient defaultHttpClient) { 
-        ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The DEFAULT_HTTP_CLIENT module was set.");
 
         DEFAULT_HTTP_CLIENT = defaultHttpClient;
 
     }
     public static void setTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) { 
-        ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT module was set.");
+        ProcessingResult.success(LogStatus.INFO, "The TRUST_EVERY_ONE_HTTP_CLIENT module was set.");
 
         TRUST_EVERY_ONE_HTTP_CLIENT = trustEveryOneHttpClient;
     }
@@ -335,7 +403,7 @@ public class ModuleManager {
     private volatile static Terminal TERMINAL;
         // Getters
         public static Terminal getTerminal() { 
-            ProcessingResult.success(LogStatus.MESSAGE, "TERMINAL module was retrieved.");
+            ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was retrieved.");
             return TERMINAL;
         }
         
@@ -351,7 +419,7 @@ public class ModuleManager {
 
             synchronized (ModuleManager.class) {
                 if (TERMINAL == null) {
-                    ProcessingResult.success(LogStatus.MESSAGE, "TERMINAL module was initialized, wait until it will be enabled.");
+                    ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.");
                     TERMINAL = new Terminal(daemonThread);
                 }
             }

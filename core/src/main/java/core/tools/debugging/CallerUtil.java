@@ -8,11 +8,22 @@ public class CallerUtil {
     private static StackTraceElement getCallerElement() {
         StackTraceElement[] stack = Thread.currentThread().getStackTrace();
 
-        for (StackTraceElement frame : stack) {
+        for (int i = 0; i < stack.length; i++) {
+            StackTraceElement frame = stack[i];
             String className = frame.getClassName();
 
-            if (className.equals("java.lang.Thread"))   continue;
-            if (className.equals("core.tools.debugging.CallerUtil")) continue;
+            if (className.equals("java.lang.Thread"))
+                continue;
+            if (className.equals("core.tools.debugging.CallerUtil"))
+                continue;
+            if (className.equals("core.tools.debugging.ProcessingResult"))
+                continue;
+            if (className.equals("core.tools.debugging.ExceptionDiagnostics"))
+                continue;
+            if (className.startsWith("java.lang.reflect."))
+                continue;
+            if (className.startsWith("jdk.internal.reflect."))
+                continue;
 
             return frame;
         }
@@ -21,14 +32,25 @@ public class CallerUtil {
     }
 
     public static String getCaller() {
-        StackTraceElement caller = getCallerElement();
+        return formatStackTraceElement(getCallerElement());
+    }
 
-        if (caller == null)
+    public static String formatStackTraceElement(
+        StackTraceElement element
+    ) {
+        if (element == null)
             return "unknown";
 
-        return caller.getFileName()
-            + " => " + caller.getClassName()
-            + " => " + caller.getMethodName()
-            + " (line " + caller.getLineNumber() + ")";
+        String fileName = element.getFileName() == null ? "Unknown Source" : element.getFileName();
+        int lineNumber = element.getLineNumber();
+
+        return element.getClassName()
+            + "."
+            + element.getMethodName()
+            + "("
+            + fileName
+            + ":"
+            + lineNumber
+            + ")";
     }
 }

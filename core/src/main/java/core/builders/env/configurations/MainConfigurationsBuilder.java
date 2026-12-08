@@ -5,6 +5,7 @@ package core.builders.env.configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Environment;
+import core.main.ModuleManager;
 import core.configs.MainConfigurations;
 
 public class MainConfigurationsBuilder {
@@ -12,13 +13,13 @@ public class MainConfigurationsBuilder {
     private final Environment environment;
 
     public MainConfigurationsBuilder() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public MainConfigurationsBuilder(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
     
     private MainConfigurations tryToBuild() {
@@ -46,12 +47,12 @@ public class MainConfigurationsBuilder {
             MainConfigurations MAIN_CONFIGURATIONS = tryToBuild();
             
             if (MAIN_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed built MAIN_CONFIGURATIONS.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the MAIN_CONFIGURATIONS module.");
 
-            return ProcessingResult.success(LogStatus.INFO, "MAIN_CONFIGURATIONS module was built successfully.", MAIN_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "The MAIN_CONFIGURATIONS module was built successfully.", MAIN_CONFIGURATIONS);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building MAIN_CONFIGURATIONS module", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the MAIN_CONFIGURATIONS module.", e);
         }
     }
 }

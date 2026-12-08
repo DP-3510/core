@@ -13,13 +13,13 @@ public class VaultSecretsEnvLoader {
     private final Environment environment;
 
     public VaultSecretsEnvLoader() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public VaultSecretsEnvLoader(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
 
     private ProcessingResult<Boolean> tryToLoad() {
@@ -46,10 +46,10 @@ public class VaultSecretsEnvLoader {
     public ProcessingResult<Boolean> processingWithResult() {
         try {
             if (ModuleManager.getVaultConfigurations() == null || !ModuleManager.getVaultConfigurations().VAULT_USE)
-                return ProcessingResult.success(LogStatus.INFO, "Vault secrets loading was skipped because Vault is disabled.", true);
+                return ProcessingResult.success(LogStatus.INFO, "Loading Vault secrets was skipped because Vault is disabled.", true);
 
             if (ModuleManager.getNetworkConfigurations() == null || !ModuleManager.getNetworkConfigurations().SSL_ENABLED)
-                return ProcessingResult.success(LogStatus.INFO, "Vault network secrets loading was skipped because SSL is disabled.", true);
+                return ProcessingResult.success(LogStatus.INFO, "Loading Vault network secrets was skipped because SSL is disabled.", true);
 
             return tryToLoad();
         }

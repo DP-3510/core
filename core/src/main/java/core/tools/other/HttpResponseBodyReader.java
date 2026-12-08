@@ -64,7 +64,7 @@ public class HttpResponseBodyReader implements Runnable {
                 bodyStream.close();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while closing http response body stream", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while closing HTTP response body stream.", e);
         }
     }
 }

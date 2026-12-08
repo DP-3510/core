@@ -15,11 +15,11 @@ public class Parse {
         ProcessingResult<String> result;
         try {
             if (varName == null || varName.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                result = ProcessingResult.error(LogStatus.ERROR, "Cannot parse data because the variable name is null or empty.");
                 return result;
             }
             if (varValue == null || varValue.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [String].");
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty; expected type is [String].");
                 return result;
             }
 
@@ -27,7 +27,7 @@ public class Parse {
             return result;
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [String] type", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [String] type.", e);
             return result;
         }
     }
@@ -36,12 +36,12 @@ public class Parse {
         ProcessingResult<char[]> result;
         try {
             if (varName == null || varName.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                result = ProcessingResult.error(LogStatus.ERROR, "Cannot parse data because the variable name is null or empty.");
                 return result;
             }
             if (varValue == null || varValue.isEmpty()) {
                 result =
-                ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Char[]].");
+                ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty; expected type is [char[]].");
                 return result;
             }
             
@@ -49,7 +49,7 @@ public class Parse {
             return result;
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [char[]] type", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [char[]] type.", e);
             return result;
         }
     }
@@ -59,12 +59,12 @@ public class Parse {
         ProcessingResult<Integer> result;
         try {
             if (varName == null || varName.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                result = ProcessingResult.error(LogStatus.ERROR, "Cannot parse data because the variable name is null or empty.");
                 return result;
             }
             if (varValue == null || varValue.isEmpty()) {
                 result = 
-                ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Integer].");
+                ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty; expected type is [Integer].");
                 return result;
             }
 
@@ -72,7 +72,7 @@ public class Parse {
             return result;
         }
         catch (NumberFormatException e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [Integer]", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [Integer].", e);
             return result;
         }
     }
@@ -86,7 +86,7 @@ public class Parse {
                 return result;
             }
             if (parseResult.getData() < 1 || parseResult.getData() > 65535) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] out of valid port range [1-65535].");
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is outside the valid port range [1-65535].");
                 return result;
             }
     
@@ -95,7 +95,7 @@ public class Parse {
     
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [port]", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [port].", e);
             return result;
         }
     }
@@ -104,11 +104,11 @@ public class Parse {
         ProcessingResult<Long> result;
         try {
             if (varName == null || varName.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Can`t parse data, cause variable [varName] is null or empty.");
+                result = ProcessingResult.error(LogStatus.ERROR, "Cannot parse data because the variable name is null or empty.");
                 return result;
             }
             if (varValue == null || varValue.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Long].");
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty; expected type is [Long].");
                 return result;
             }
             
@@ -116,7 +116,7 @@ public class Parse {
             return result;
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing variable", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing variable.", e);
             return result;
         }
     }
@@ -126,11 +126,11 @@ public class Parse {
         ProcessingResult<Boolean> result;
         try {
             if (varName == null || varName.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.EXCEPTION, "Can`t parse data, cause variable [varName] is null or empty.");
+                result = ProcessingResult.error(LogStatus.EXCEPTION, "Cannot parse data because the variable name is null or empty.");
                 return result;
             }
             if (varValue == null || varValue.isEmpty()) {
-                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty, expected variable type [Boolean].");
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty; expected type is [Boolean].");
                 return result;
             }
             if (!varValue.equalsIgnoreCase("true") && !varValue.equalsIgnoreCase("false")) {
@@ -142,7 +142,7 @@ public class Parse {
             return result;
         }
         catch (Exception e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [Boolean]", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [Boolean].", e);
             return result;
         }
     }
@@ -150,35 +150,35 @@ public class Parse {
     // DEFAULTS
     public static ProcessingResult<String> toString(String varName, String varValue, String defaultValue) {
         if (varValue == null || varValue.isEmpty())
-            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set; the default value is used.", defaultValue);
 
         return toString(varName, varValue);
     }
 
     public static ProcessingResult<Integer> toInt(String varName, String varValue, int defaultValue) {
         if (varValue == null || varValue.isEmpty())
-            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set; the default value is used.", defaultValue);
 
         return toInt(varName, varValue);
     }
 
     public static ProcessingResult<Integer> toPort(String varName, String varValue, int defaultValue) {
         if (varValue == null || varValue.isEmpty())
-            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set; the default value is used.", defaultValue);
 
         return toPort(varName, varValue);
     }
 
     public static ProcessingResult<Long> toLong(String varName, String varValue, long defaultValue) {
         if (varValue == null || varValue.isEmpty())
-            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set; the default value is used.", defaultValue);
 
         return toLong(varName, varValue);
     }
 
     public static ProcessingResult<Boolean> toBoolean(String varName, String varValue, boolean defaultValue) {
         if (varValue == null || varValue.isEmpty())
-            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set, default value is used.", defaultValue);
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set; the default value is used.", defaultValue);
 
         return toBoolean(varName, varValue);
     }
@@ -197,10 +197,10 @@ public class Parse {
                 hex.append(s);
             }
             
-            result = ProcessingResult.success(LogStatus.INFO, "Data were parsed successfully.", hex.toString());
+            result = ProcessingResult.success(LogStatus.INFO, "Data were hashed successfully.", hex.toString());
             return result;
         } catch (NoSuchAlgorithmException e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "SHA-256 not available", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "SHA-256 is not available.", e);
             return result;
         }
     }
@@ -228,11 +228,11 @@ public class Parse {
             Arrays.fill(inputBytes, (byte) 0);
             Arrays.fill(byteBuffer.array(), (byte) 0);
             
-            result = ProcessingResult.success(LogStatus.INFO, "Data were parsed successfully.", hex.toString());
+            result = ProcessingResult.success(LogStatus.INFO, "Data were hashed successfully.", hex.toString());
             return result;
     
         } catch (NoSuchAlgorithmException e) {
-            result = ProcessingResult.error(LogStatus.EXCEPTION, "SHA-256 not available.", e);
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "SHA-256 is not available.", e);
             return result;
         }
     }

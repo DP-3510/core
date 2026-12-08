@@ -5,6 +5,7 @@ package core.builders.env.configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Environment;
+import core.main.ModuleManager;
 import core.configs.ClientsConfigurations;
 
 public class ClientsConfigurationsBuilder {
@@ -12,13 +13,13 @@ public class ClientsConfigurationsBuilder {
     private final Environment environment;
 
     public ClientsConfigurationsBuilder() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public ClientsConfigurationsBuilder(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
 
     private static final long DEFAULT_CONNECTION_TIMEOUT_MS = 5000;
@@ -133,12 +134,12 @@ public class ClientsConfigurationsBuilder {
             ClientsConfigurations CLIENTS_CONFIGURATIONS = tryToBuild();
 
             if (CLIENTS_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed to build CLIENTS_CONFIGURATIONS module.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the CLIENTS_CONFIGURATIONS module.");
 
-            return ProcessingResult.success(LogStatus.INFO, "CLIENTS_CONFIGURATIONS module was built successfully.", CLIENTS_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "The CLIENTS_CONFIGURATIONS module was built successfully.", CLIENTS_CONFIGURATIONS);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building CLIENTS_CONFIGURATIONS module.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the CLIENTS_CONFIGURATIONS module.", e);
         }
     }
 }

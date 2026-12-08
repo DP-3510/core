@@ -31,23 +31,23 @@ public class VaultServerAdapter {
 
         if (client == null)
             return ProcessingResult.error(LogStatus.ERROR,
-                    "Cannot fetch Vault secrets, [httpClient] is null.");
+                    "Cannot fetch Vault secrets because [httpClient] is null.");
 
         if (objectMapper == null)
             return ProcessingResult.error(LogStatus.ERROR,
-                    "Cannot fetch Vault secrets, [objectMapper] is null.");
+                    "Cannot fetch Vault secrets because [objectMapper] is null.");
 
         if (vaultConfigurations == null)
             return ProcessingResult.error(LogStatus.SECURITY,
-                    "Cannot fetch Vault secrets, [VAULT_CONFIGURATIONS] module is null.");
+                    "Cannot fetch Vault secrets because the [VAULT_CONFIGURATIONS] module is null.");
 
         if (!vaultConfigurations.VAULT_USE)
             return ProcessingResult.error(LogStatus.SECURITY,
-                    "Current [VAULT_CONFIGURATIONS] module does not support Vault interaction.");
+                    "The current [VAULT_CONFIGURATIONS] module does not support Vault interaction.");
 
         if (secretManager == null)
             return ProcessingResult.error(LogStatus.SECURITY,
-                    "Cannot fetch Vault secrets, [vaultSecretManager] is null.");
+                    "Cannot fetch Vault secrets because [vaultSecretManager] is null.");
 
         char[] secretPath = null;
         char[] secretToken = null;
@@ -57,10 +57,10 @@ public class VaultServerAdapter {
             secretToken = secretManager.get(tokenKey);
 
             if (secretPath == null || secretPath.length == 0)
-                return ProcessingResult.error(LogStatus.SECURITY, "Cannot fetch Vault secrets, secret path is missing.");
+                return ProcessingResult.error(LogStatus.SECURITY, "Cannot fetch Vault secrets because the secret path is missing.");
 
             if (secretToken == null || secretToken.length == 0)
-                return ProcessingResult.error(LogStatus.SECURITY, "Cannot fetch Vault secrets, secret token is missing.");
+                return ProcessingResult.error(LogStatus.SECURITY, "Cannot fetch Vault secrets because the secret token is missing.");
 
             String currentUri =
             vaultConfigurations.VAULT_ADDR + "/v1/" + new String(secretPath);
@@ -75,11 +75,11 @@ public class VaultServerAdapter {
 
             ProcessingResult<HttpResponse<String>> responseResult = requestsSender.trySend(request, HttpResponse.BodyHandlers.ofString());
             if (!responseResult.getSuccess())
-                return ProcessingResult.error(LogStatus.SECURITY, "Failed to send request to Vault.");
+                return ProcessingResult.error(LogStatus.SECURITY, "The request to Vault could not be sent.");
 
 
             if (responseResult.getData().statusCode() != 200) {
-                return ProcessingResult.error(LogStatus.SECURITY, "Failed to send request to Vault, status code [" + responseResult.getData().statusCode() + "].");
+                return ProcessingResult.error(LogStatus.SECURITY, "The Vault request failed with status code [" + responseResult.getData().statusCode() + "].");
             }
 
             JsonNode dataNode = objectMapper.readTree(responseResult.getData().body()).at("/data/data");
@@ -87,7 +87,7 @@ public class VaultServerAdapter {
 
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sending request to Vault.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sending the request to Vault.", e);
         }
         finally {
             if (secretPath != null)

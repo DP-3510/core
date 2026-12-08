@@ -5,6 +5,7 @@ package core.builders.env.configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Environment;
+import core.main.ModuleManager;
 import core.configs.NetworkConfigurations;
 
 public class NetworkConfigurationsBuilder {
@@ -12,13 +13,13 @@ public class NetworkConfigurationsBuilder {
     private final Environment environment;
 
     public NetworkConfigurationsBuilder() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public NetworkConfigurationsBuilder(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
 
     private static final int DEFAULT_APP_PORT = 8080;
@@ -129,12 +130,12 @@ public class NetworkConfigurationsBuilder {
             NetworkConfigurations NETWORK_CONFIGURATIONS = tryToBuild();
 
             if (NETWORK_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed to build NETWORK_CONFIGURATIONS module.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the NETWORK_CONFIGURATIONS module.");
 
-            return ProcessingResult.success(LogStatus.INFO, "NETWORK_CONFIGURATIONS module was built successfully.", NETWORK_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "The NETWORK_CONFIGURATIONS module was built successfully.", NETWORK_CONFIGURATIONS);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building NETWORK_CONFIGURATIONS module.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the NETWORK_CONFIGURATIONS module.", e);
         }
     }
 }

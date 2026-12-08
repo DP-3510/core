@@ -2,6 +2,8 @@ package core.lifecycle;
 // java
 // mvn
 // own
+import core.main.ModuleManager;
+import core.tools.debugging.FileLoggingController;
 
 public class ShutdownController {
 
@@ -37,6 +39,10 @@ public class ShutdownController {
     public static void shutdown(
         int status
     ) {
+        FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
+        if (fileLoggingController != null)
+            fileLoggingController.stopWithResult();
+
         SHUTDOWN_HANDLER.shutdown(status);
     }
 }
