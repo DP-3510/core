@@ -5,6 +5,7 @@ package core.main;
 import core.lifecycle.CoreLifecycleState;
 import core.loaders.DataLoadController;
 import core.tools.Environment;
+import core.tools.debugging.FileLoggingController;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.builders.ModuleBuilderController;
@@ -19,13 +20,13 @@ public class CoreStarter {
 
     public CoreStarter() {
         this.APP_VERSION = null;
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public CoreStarter(
         String appVersion
     ) {
-        this(appVersion, Environment.system());
+        this(appVersion, ModuleManager.getEnvironment());
     }
 
     public CoreStarter(
@@ -33,7 +34,7 @@ public class CoreStarter {
         Environment environment
     ) {
         this.APP_VERSION = appVersion;
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
 
         if (appVersion != null)
             ModuleManager.setAppVersion(appVersion);
@@ -57,6 +58,8 @@ public class CoreStarter {
         Environment currentEnvironment = environment == null ? this.environment : environment;
 
         try {
+            ModuleManager.setEnvironment(currentEnvironment);
+
             ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
 
             ProcessingResult<Boolean> basicConfigurationsResult = moduleBuilderController.buildBasicConfigModules(currentEnvironment);
@@ -66,6 +69,14 @@ public class CoreStarter {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building basic modules.");
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building basic modules. Core startup was stopped.");
             }
+
+            FileLoggingController fileLoggingController = new FileLoggingController(ModuleManager.getFileLoggingConfigurations());
+            ProcessingResult<Boolean> fileLoggingStartResult = fileLoggingController.startWithResult();
+            if (!fileLoggingStartResult.getSuccess()) {
+                ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while starting file logging.");
+                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while starting file logging. Core startup was stopped.");
+            }
+            ModuleManager.setFileLoggingController(fileLoggingController);
 
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.BASIC_STARTED, "Core basic bootstrap completed.");
 

@@ -3,14 +3,15 @@ package core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.main.ModuleManager;
 import core.configs.MainConfigurations;
+import core.lifecycle.CoreLifecycleState;
 import core.tools.Output;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class MainStatusCommand implements LxCommandInt {
+public class MainStatusCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {
@@ -27,7 +28,12 @@ public class MainStatusCommand implements LxCommandInt {
             applicationRows.put("APP_NAME", mainConfigurations.APP_NAME);
             applicationRows.put("APP_VERSION", ModuleManager.getAppVersion());
 
+            LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
+            moduleIntegrationRows.put("CORE", fetchCoreStatus(ModuleManager.getCoreLifecycleStatus().getState()));
+            moduleIntegrationRows.put("APPLICATION", mainConfigurations.IS_APP_ACTIVE ? Output.OutputStatus.ACTIVE : Output.OutputStatus.INACTIVE);
+
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
+            outputRows.put("Module integration", moduleIntegrationRows);
             outputRows.put("Core", coreRows);
             outputRows.put("Application", applicationRows);
 
@@ -36,5 +42,18 @@ public class MainStatusCommand implements LxCommandInt {
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [MainStatusCommand].", e);
         }
+    }
+
+    private Output.OutputStatus fetchCoreStatus(
+        CoreLifecycleState state
+    ) {
+        if (state == CoreLifecycleState.STARTED || state == CoreLifecycleState.BASIC_STARTED)
+            return Output.OutputStatus.ACTIVE;
+        if (state == CoreLifecycleState.FAILED)
+            return Output.OutputStatus.FAILED;
+        if (state == CoreLifecycleState.NOT_STARTED)
+            return Output.OutputStatus.INACTIVE;
+
+        return Output.OutputStatus.UNKNOWN;
     }
 }

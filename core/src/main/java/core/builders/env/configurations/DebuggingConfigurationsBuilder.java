@@ -5,6 +5,7 @@ package core.builders.env.configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Environment;
+import core.main.ModuleManager;
 import core.configs.DebuggingConfigurations;
 
 public class DebuggingConfigurationsBuilder {
@@ -12,13 +13,13 @@ public class DebuggingConfigurationsBuilder {
     private final Environment environment;
 
     public DebuggingConfigurationsBuilder() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public DebuggingConfigurationsBuilder(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
     
     private DebuggingConfigurations tryToBuild() {
@@ -68,12 +69,12 @@ public class DebuggingConfigurationsBuilder {
         try {
             DebuggingConfigurations DEBUGGING_CONFIGURATIONS = tryToBuild();
             if (DEBUGGING_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed built DEBUGGING_CONFIGURATIONS.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the DEBUGGING_CONFIGURATIONS module.");
             
-            return ProcessingResult.success(LogStatus.INFO, "DEBUGGING_CONFIGURATIONS module was built successfully.", DEBUGGING_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "The DEBUGGING_CONFIGURATIONS module was built successfully.", DEBUGGING_CONFIGURATIONS);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building DEBUGGING_CONFIGURATIONS module", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the DEBUGGING_CONFIGURATIONS module.", e);
         }
     }
 }

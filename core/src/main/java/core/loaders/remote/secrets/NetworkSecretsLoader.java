@@ -67,21 +67,21 @@ public class NetworkSecretsLoader {
     private ProcessingResult<Boolean> readResponse(JsonNode dataNode) {
         try {
             if (dataNode == null || dataNode.isMissingNode()) {
-                return ProcessingResult.error(LogStatus.ERROR, "Vault response does not contain the [/data/data] node.");
+                return ProcessingResult.error(LogStatus.ERROR, "The Vault response does not contain the [/data/data] node.");
             }
 
             this.dataNode = dataNode;
-            return ProcessingResult.success(LogStatus.INFO, "Vault response contains data.", true);
+            return ProcessingResult.success(LogStatus.INFO, "The Vault response contains secret data.", true);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Failed to read response from Vault.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the response from Vault.", e);
         }
     }
 
     private String requireText(JsonNode node, String key) {
         JsonNode value = node.get(key);
         if (value == null || value.isNull() || value.asText().isEmpty()) {
-            ProcessingResult.error(LogStatus.ERROR, "Missing secret [" + key + "] in Vault response.");
+            ProcessingResult.error(LogStatus.ERROR, "Missing secret [" + key + "] in the Vault response.");
             return null;
         }
         return value.asText();
@@ -113,10 +113,10 @@ public class NetworkSecretsLoader {
             VaultConfigurations vaultConfigurations = ModuleManager.getVaultConfigurations();
 
             if (networkConfigurations == null || !networkConfigurations.SSL_ENABLED)
-                return ProcessingResult.success(LogStatus.INFO, "Remote network secrets loading was skipped because SSL is disabled.", true);
+                return ProcessingResult.success(LogStatus.INFO, "Loading remote network secrets was skipped because SSL is disabled.", true);
 
             if (vaultConfigurations == null || !vaultConfigurations.VAULT_USE)
-                return ProcessingResult.success(LogStatus.INFO, "Remote network secrets loading was skipped because Vault is disabled.", true);
+                return ProcessingResult.success(LogStatus.INFO, "Loading remote network secrets was skipped because Vault is disabled.", true);
 
             SecretManager secretManager = ModuleManager.getSecretManager();
 

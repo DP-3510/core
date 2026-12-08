@@ -10,22 +10,20 @@ public final class LogOutput {
             String output,
             boolean errorStream
         );
+
+        default void print(
+            String output,
+            boolean errorStream,
+            ProcessingResult.LogStatus logStatus
+        ) {
+            print(output, errorStream);
+        }
     }
 
     private static final Object OUTPUT_LOCK = new Object();
 
-    private volatile static Sink SINK = new Sink() {
-        @Override
-        public void print(
-            String output,
-            boolean errorStream
-        ) {
-            if (errorStream)
-                System.err.println(output);
-            else
-                System.out.println(output);
-        }
-    };
+    private volatile static Sink SINK = new ConsoleLogSink();
+    private volatile static Sink FILE_SINK;
 
     private LogOutput() {
 
@@ -41,26 +39,58 @@ public final class LogOutput {
     }
 
     public static void resetSink() {
-        SINK = new Sink() {
-            @Override
-            public void print(
-                String output,
-                boolean errorStream
-            ) {
-                if (errorStream)
-                    System.err.println(output);
-                else
-                    System.out.println(output);
-            }
-        };
+        SINK = new ConsoleLogSink();
+    }
+
+    public static void setFileSink(
+        Sink sink
+    ) {
+        FILE_SINK = sink;
+    }
+
+    public static void clearFileSink(
+        Sink sink
+    ) {
+        if (FILE_SINK == sink)
+            FILE_SINK = null;
+    }
+
+    public static void printCommandOutput(
+        String output
+    ) {
+        synchronized (OUTPUT_LOCK) {
+            System.out.print(output);
+        }
     }
 
     public static void print(
         String output,
         boolean errorStream
     ) {
+        print(output, errorStream, null);
+    }
+
+    public static void print(
+        String output,
+        boolean errorStream,
+        ProcessingResult.LogStatus logStatus
+    ) {
+        print(output, errorStream, logStatus, true);
+    }
+
+    public static void print(
+        String output,
+        boolean errorStream,
+        ProcessingResult.LogStatus logStatus,
+        boolean consoleOutput
+    ) {
         synchronized (OUTPUT_LOCK) {
-            SINK.print(output, errorStream);
+            if (consoleOutput)
+                SINK.print(output, errorStream);
+
+            Sink fileSink = FILE_SINK;
+            if (fileSink != null)
+                fileSink.print(output, errorStream, logStatus);
         }
     }
 }

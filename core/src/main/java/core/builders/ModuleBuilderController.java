@@ -33,7 +33,7 @@ public class ModuleBuilderController {
     }
 
     public ProcessingResult<Boolean> buildBasicConfigModulesWithResult() {
-        return buildBasicConfigModules(Environment.system());
+        return buildBasicConfigModules(ModuleManager.getEnvironment());
     }
 
     public ProcessingResult<Boolean> buildBasicConfigModules(
@@ -47,6 +47,14 @@ public class ModuleBuilderController {
 
             if (debuggingConfigurationsBuildResult.getSuccess())
                 ModuleManager.setDebuggingConfigurations(debuggingConfigurationsBuildResult.getData());
+            else
+                allModulesWereBuilt = false;
+
+            // file logging
+            ProcessingResult<FileLoggingConfigurations> fileLoggingConfigurationsBuildResult = FileLoggingConfigurationsBuilder.processing(environment);
+
+            if (fileLoggingConfigurationsBuildResult.getSuccess())
+                ModuleManager.setFileLoggingConfigurations(fileLoggingConfigurationsBuildResult.getData());
             else
                 allModulesWereBuilt = false;
 
@@ -75,7 +83,7 @@ public class ModuleBuilderController {
     }
 
     public ProcessingResult<Boolean> buildAdditionalConfigModulesWithResult() {
-        return buildAdditionalConfigModules(Environment.system());
+        return buildAdditionalConfigModules(ModuleManager.getEnvironment());
     }
 
     public ProcessingResult<Boolean> buildAdditionalConfigModules(
@@ -145,7 +153,7 @@ public class ModuleBuilderController {
             ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
 
             if (clientsConfigurations == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot build DEFAULT_HTTP_CLIENT because CLIENTS_CONFIGURATIONS module is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot build DEFAULT_HTTP_CLIENT because the CLIENTS_CONFIGURATIONS module is null.");
 
             if (!clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT) {
                 ModuleManager.setDefaultHttpClient(null);
@@ -171,7 +179,7 @@ public class ModuleBuilderController {
             ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
 
             if (clientsConfigurations == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot build CUSTOM_HTTP_CLIENT because CLIENTS_CONFIGURATIONS module is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot build CUSTOM_HTTP_CLIENT because the CLIENTS_CONFIGURATIONS module is null.");
 
             if (!clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT) {
                 ModuleManager.setCustomHttpClient(null);
@@ -197,7 +205,7 @@ public class ModuleBuilderController {
             ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
 
             if (clientsConfigurations == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot build TRUST_EVERY_ONE_HTTP_CLIENT because CLIENTS_CONFIGURATIONS module is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot build TRUST_EVERY_ONE_HTTP_CLIENT because the CLIENTS_CONFIGURATIONS module is null.");
 
             if (!clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT) {
                 ModuleManager.setTrustEveryOneHttpClient(null);
@@ -228,7 +236,7 @@ public class ModuleBuilderController {
             ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
 
             if (clientsConfigurations == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot build HTTP clients because CLIENTS_CONFIGURATIONS module is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot build HTTP clients because the CLIENTS_CONFIGURATIONS module is null.");
 
             boolean allClientsWereBuilt = true;
 

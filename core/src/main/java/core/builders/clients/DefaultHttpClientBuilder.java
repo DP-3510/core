@@ -16,7 +16,7 @@ public class DefaultHttpClientBuilder {
         ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
 
         if (clientsConfigurations == null) {
-            return ProcessingResult.error(LogStatus.WARNING, "Cannot build DEFAULT_HTTP_CLIENT because client configurations were not built yet.");
+            return ProcessingResult.error(LogStatus.WARNING, "Cannot build DEFAULT_HTTP_CLIENT because the client configurations have not been built yet.");
         }
 
         if (!clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT) {

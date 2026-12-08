@@ -3,12 +3,13 @@ package core.terminal.available_commands.main;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.tools.Output;
+import core.tools.debugging.LogOutput;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class HelpCommand implements LxCommandInt {
+public class HelpCommand implements LxNonInteractiveCommandInt {
     
     private String commandText;
 
@@ -19,6 +20,7 @@ public class HelpCommand implements LxCommandInt {
             mainCommands.put("[$ clear]", "clears terminal.");
             mainCommands.put("[$ start]", "sets business activity of application to true.");
             mainCommands.put("[$ stop]", "sets business activity of application to false.");
+            mainCommands.put("[$ interrupt]", "interrupts active terminal command processing.");
             mainCommands.put("[$ terminate]", "stops application.");
 
             LinkedHashMap<String, Object> statusCommands = new LinkedHashMap<>();
@@ -41,10 +43,12 @@ public class HelpCommand implements LxCommandInt {
             statusCommands.put("[$ src-stats]", "outputs secrets status.");
 
             LinkedHashMap<String, Object> managementCommands = new LinkedHashMap<>();
+            managementCommands.put("[$ edit-env]", "edits a runtime environment variable value.");
+            managementCommands.put("[$ edit-env-var]", "edits a runtime environment variable value.");
             managementCommands.put("[$ rebuild-tools]", "rebuilds tools used by core and the application.");
-            managementCommands.put("[$ rebuild-conf]", "builds all required configurations from the container env.");
+            managementCommands.put("[$ rebuild-conf]", "rebuilds core configuration modules from the runtime environment.");
             managementCommands.put("[$ add-modules-stats]", "shows all keys in the additional modules map.");
-            managementCommands.put("[$ load-ntw-secrets]", "loads network secrets from env or Vault, depending on configurations.");
+            managementCommands.put("[$ load-ntw-secrets]", "loads network secrets from environment or Vault, depending on configurations.");
             managementCommands.put("[$ remove-secrets]", "removes secrets from the secret manager in the module manager.");
 
             LinkedHashMap<String, Object> commandGroups = new LinkedHashMap<>();
@@ -61,7 +65,7 @@ public class HelpCommand implements LxCommandInt {
 
     @Override
     public void processing() {
-        System.out.print(commandText);
+        LogOutput.printCommandOutput(commandText);
     }
 
     public String fetchCommandText() {

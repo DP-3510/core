@@ -5,6 +5,7 @@ package core.loaders;
 import core.loaders.env.secrets.*;
 import core.loaders.remote.secrets.NetworkSecretsLoader;
 import core.tools.Environment;
+import core.main.ModuleManager;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -13,13 +14,13 @@ public class DataLoadController {
     private final Environment environment;
 
     public DataLoadController() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public DataLoadController(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
 
     @Deprecated(since = "1.4.5", forRemoval = true)

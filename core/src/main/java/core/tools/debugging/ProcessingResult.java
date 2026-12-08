@@ -4,6 +4,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 // mvn
 // own
+import core.configs.FileLoggingConfigurations;
 import core.main.ModuleManager;
 import core.tools.Output;
 
@@ -101,7 +102,7 @@ public class ProcessingResult<T> {
     }
 
     public static <T> ProcessingResult<T> success(T data) {
-        return new ProcessingResult<>(true, LogStatus.INFO, "Success", null, data);
+        return new ProcessingResult<>(true, LogStatus.INFO, "Success.", null, data);
     }
 
     public static <T> ProcessingResult<T> successWithDataOutput(
@@ -169,27 +170,8 @@ public class ProcessingResult<T> {
     }
 
     // TOOLS
-    private static String parseStackTrace(Throwable t) {
-        if (t == null) return null;
-    
-        StackTraceElement[] trace = t.getStackTrace();
-        String originStr = (trace != null && trace.length > 0) 
-            ? trace[0].getClassName() + "." + trace[0].getMethodName() + "(" + trace[0].getFileName() + ":" + trace[0].getLineNumber() + ")"
-            : "Unknown Source";
-    
-        String main = "[" + t.getClass().getSimpleName() + "] " + t.getMessage() + " | " + originStr;
-    
-        Throwable cause = t.getCause();
-        if (cause == null) return main;
-    
-        StackTraceElement[] causeTrace = cause.getStackTrace();
-        String causeOriginStr = (causeTrace != null && causeTrace.length > 0)
-            ? causeTrace[0].getClassName() + "." + causeTrace[0].getMethodName() + "(" + causeTrace[0].getFileName() + ":" + causeTrace[0].getLineNumber() + ")"
-            : "Unknown Source";
-            
-        String causeLine = " | Caused by: [" + cause.getClass().getSimpleName() + "] " + cause.getMessage() + " " + causeOriginStr;
-    
-        return "\n" + main + causeLine;  
+    private static String parseStackTrace(Throwable throwable) {
+        return ExceptionDiagnostics.build(throwable);
     }
 
     private String getColoredPrefix(LogStatus status) {
@@ -225,7 +207,7 @@ public class ProcessingResult<T> {
     private void tryOutPut() {
         if (stackTrace != null)
             return;
-        if (!isOutPutEnabled())
+        if (!isOutPutEnabled() && !isFileOutPutEnabled())
             return;
 
         printOutput(null);
@@ -234,10 +216,26 @@ public class ProcessingResult<T> {
     private void tryOutPutWithStackTrace() {
         if (stackTrace == null)
             return;
-        if (!isOutPutEnabled())
+        if (!isOutPutEnabled() && !isFileOutPutEnabled())
             return;
 
         printOutput(stackTrace);
+    }
+
+    private boolean isFileOutPutEnabled() {
+        FileLoggingConfigurations fileLoggingConfigurations = ModuleManager.getFileLoggingConfigurations();
+        if (fileLoggingConfigurations == null || !fileLoggingConfigurations.FILE_LOGGING_ENABLED)
+            return false;
+
+        switch (logStatus) {
+            case INFO:      return fileLoggingConfigurations.FILE_LOGGING_INFO_OUT_PUT;
+            case MESSAGE:   return fileLoggingConfigurations.FILE_LOGGING_MESSAGE_OUT_PUT;
+            case SECURITY:  return fileLoggingConfigurations.FILE_LOGGING_SECURITY_OUT_PUT;
+            case WARNING:   return fileLoggingConfigurations.FILE_LOGGING_WARNING_OUT_PUT;
+            case ERROR:     return fileLoggingConfigurations.FILE_LOGGING_ERROR_OUT_PUT;
+            case EXCEPTION: return fileLoggingConfigurations.FILE_LOGGING_EXCEPTION_OUT_PUT;
+            default:        return false;
+        }
     }
 
     private void printOutput(
@@ -247,13 +245,13 @@ public class ProcessingResult<T> {
         outputBuilder.append(getLog());
 
         if (stackTrace != null)
-            outputBuilder.append(", ").append(stackTrace);
+            outputBuilder.append(stackTrace);
 
         if (this.dataOutput) {
             String formattedData = Output.format("data", this.data);
             outputBuilder.append("\n\t").append(formattedData.replace("\n", "\n\t"));
         }
 
-        LogOutput.print(outputBuilder.toString(), logStatus == LogStatus.ERROR || logStatus == LogStatus.EXCEPTION || logStatus == LogStatus.SECURITY);
+        LogOutput.print(outputBuilder.toString(), logStatus == LogStatus.ERROR || logStatus == LogStatus.EXCEPTION || logStatus == LogStatus.SECURITY, logStatus, isOutPutEnabled());
     }
 }

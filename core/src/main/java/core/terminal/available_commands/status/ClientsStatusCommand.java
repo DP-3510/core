@@ -3,21 +3,23 @@ package core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.main.ModuleManager;
 import core.configs.ClientsConfigurations;
 import core.tools.Output;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class ClientsStatusCommand implements LxCommandInt {
+public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {
             ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
 
             if (clientsConfigurations == null) {
-                Output.printSection("Clients configurations", "Clients configurations module was not built yet.");
+                LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
+                missingRows.put("CLIENTS_CONFIGURATIONS", Output.OutputStatus.MISSING);
+                Output.printSection("Clients configurations", missingRows);
                 return;
             }
 
@@ -39,7 +41,25 @@ public class ClientsStatusCommand implements LxCommandInt {
             LinkedHashMap<String, Object> requestRows = new LinkedHashMap<>();
             requestRows.put("HTTP_REQUESTS_TIME_OUT_MS", clientsConfigurations.HTTP_REQUESTS_TIME_OUT_MS);
 
+            LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
+            moduleIntegrationRows.put("CUSTOM_HTTP_CLIENT", fetchClientStatus(
+                ModuleManager.getCustomHttpClient() != null,
+                clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT,
+                false
+            ));
+            moduleIntegrationRows.put("DEFAULT_HTTP_CLIENT", fetchClientStatus(
+                ModuleManager.getDefaultHttpClient() != null,
+                clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT,
+                false
+            ));
+            moduleIntegrationRows.put("TRUST_EVERY_ONE_HTTP_CLIENT", fetchClientStatus(
+                ModuleManager.getTrustEveryOneHttpClient() != null,
+                clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+                true
+            ));
+
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
+            outputRows.put("Module integration", moduleIntegrationRows);
             outputRows.put("Custom HTTP client", customClientRows);
             outputRows.put("Default HTTP client", defaultClientRows);
             outputRows.put("Trust every one HTTP client", trustEveryOneClientRows);
@@ -50,5 +70,20 @@ public class ClientsStatusCommand implements LxCommandInt {
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [ClientsStatusCommand].", e);
         }
+    }
+
+    private Output.OutputStatus fetchClientStatus(
+        boolean available,
+        boolean configured,
+        boolean fallbackClient
+    ) {
+        if (!configured)
+            return Output.OutputStatus.DISABLED;
+        if (!available)
+            return Output.OutputStatus.MISSING;
+        if (fallbackClient)
+            return Output.OutputStatus.FALLBACK;
+
+        return Output.OutputStatus.LOADED;
     }
 }

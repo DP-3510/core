@@ -5,13 +5,17 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.configs.ClientsConfigurations;
+import core.configs.FileLoggingConfigurations;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.main.CoreRuntimeStatus;
+import core.main.ModuleManager;
 import core.tools.Output;
+import core.tools.debugging.FileLoggingController;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class RuntimeStatusCommand implements LxCommandInt {
+public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
 
     @Override
     public void processing() {
@@ -30,16 +34,7 @@ public class RuntimeStatusCommand implements LxCommandInt {
             applicationRows.put("APP_NAME", status.APP_NAME);
             applicationRows.put("APP_VERSION", status.APP_VERSION);
 
-            LinkedHashMap<String, Object> toolRows = new LinkedHashMap<>();
-            toolRows.put("TERMINAL_AVAILABLE", status.TERMINAL_AVAILABLE);
-            toolRows.put("TERMINAL_ENABLED", status.TERMINAL_ENABLED);
-            toolRows.put("OBJECT_MAPPER_AVAILABLE", status.OBJECT_MAPPER_AVAILABLE);
-            toolRows.put("SCANNER_AVAILABLE", status.SCANNER_AVAILABLE);
-
-            LinkedHashMap<String, Object> clientRows = new LinkedHashMap<>();
-            clientRows.put("CUSTOM_HTTP_CLIENT_AVAILABLE", status.CUSTOM_HTTP_CLIENT_AVAILABLE);
-            clientRows.put("DEFAULT_HTTP_CLIENT_AVAILABLE", status.DEFAULT_HTTP_CLIENT_AVAILABLE);
-            clientRows.put("TRUST_EVERY_ONE_HTTP_CLIENT_AVAILABLE", status.TRUST_EVERY_ONE_HTTP_CLIENT_AVAILABLE);
+            LinkedHashMap<String, Object> moduleIntegrationRows = fetchModuleIntegrationRows(status);
 
             LinkedHashSet<String> typedModuleTypeNames = new LinkedHashSet<>();
             Iterator<Class<?>> typedModuleTypeIterator = status.TYPED_MODULE_TYPES.iterator();
@@ -60,8 +55,7 @@ public class RuntimeStatusCommand implements LxCommandInt {
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("Core", coreRows);
             outputRows.put("Application", applicationRows);
-            outputRows.put("Runtime tools", toolRows);
-            outputRows.put("HTTP clients", clientRows);
+            outputRows.put("Module integration", moduleIntegrationRows);
             outputRows.put("Modules", moduleRows);
             outputRows.put("Secrets", secretRows);
 
@@ -70,5 +64,71 @@ public class RuntimeStatusCommand implements LxCommandInt {
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [RuntimeStatusCommand].", e);
         }
+    }
+
+    private LinkedHashMap<String, Object> fetchModuleIntegrationRows(
+        CoreRuntimeStatus status
+    ) {
+        LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
+
+        if (status.TERMINAL_ENABLED)
+            moduleIntegrationRows.put("TERMINAL", Output.OutputStatus.ACTIVE);
+        else if (status.TERMINAL_AVAILABLE)
+            moduleIntegrationRows.put("TERMINAL", Output.OutputStatus.INACTIVE);
+        else
+            moduleIntegrationRows.put("TERMINAL", Output.OutputStatus.MISSING);
+
+        moduleIntegrationRows.put("OBJECT_MAPPER", status.OBJECT_MAPPER_AVAILABLE ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+        moduleIntegrationRows.put("SCANNER", status.SCANNER_AVAILABLE ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+        moduleIntegrationRows.put("FILE_LOGGING", fetchFileLoggingStatus());
+        moduleIntegrationRows.put("NETWORK_CONFIGURATIONS", ModuleManager.getNetworkConfigurations() != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+        moduleIntegrationRows.put("VAULT_CONFIGURATIONS", ModuleManager.getVaultConfigurations() != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+
+        ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
+        moduleIntegrationRows.put("CLIENTS_CONFIGURATIONS", clientsConfigurations != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+        moduleIntegrationRows.put("CUSTOM_HTTP_CLIENT", fetchClientStatus(
+            status.CUSTOM_HTTP_CLIENT_AVAILABLE,
+            clientsConfigurations != null && clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT,
+            false
+        ));
+        moduleIntegrationRows.put("DEFAULT_HTTP_CLIENT", fetchClientStatus(
+            status.DEFAULT_HTTP_CLIENT_AVAILABLE,
+            clientsConfigurations != null && clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT,
+            false
+        ));
+        moduleIntegrationRows.put("TRUST_EVERY_ONE_HTTP_CLIENT", fetchClientStatus(
+            status.TRUST_EVERY_ONE_HTTP_CLIENT_AVAILABLE,
+            clientsConfigurations != null && clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+            true
+        ));
+
+        return moduleIntegrationRows;
+    }
+
+    private Output.OutputStatus fetchFileLoggingStatus() {
+        FileLoggingConfigurations fileLoggingConfigurations = ModuleManager.getFileLoggingConfigurations();
+        FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
+
+        if (fileLoggingController != null && fileLoggingController.isRunning())
+            return Output.OutputStatus.ACTIVE;
+        if (fileLoggingConfigurations != null && fileLoggingConfigurations.FILE_LOGGING_ENABLED)
+            return Output.OutputStatus.MISSING;
+
+        return Output.OutputStatus.DISABLED;
+    }
+
+    private Output.OutputStatus fetchClientStatus(
+        boolean available,
+        boolean configured,
+        boolean fallbackClient
+    ) {
+        if (!configured)
+            return Output.OutputStatus.DISABLED;
+        if (!available)
+            return Output.OutputStatus.MISSING;
+        if (fallbackClient)
+            return Output.OutputStatus.FALLBACK;
+
+        return Output.OutputStatus.LOADED;
     }
 }

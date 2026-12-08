@@ -19,6 +19,7 @@ import java.util.UUID;
 import core.tools.security.Sensitive;
 // mvn
 // own
+import core.tools.debugging.LogOutput;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -32,6 +33,31 @@ public class Output {
     private static final String DEFAULT_VARIABLE_NAME = "value";
     private static final String DEFAULT_SECTION_NAME = "Output";
     private static final String INDENT_STEP = "  ";
+
+    public enum OutputStatus {
+        LOADED("\u001B[32m"),
+        ACTIVE("\u001B[32m"),
+        FALLBACK("\u001B[31m"),
+        FAILED("\u001B[31m"),
+        MISSING("\u001B[31m"),
+        DISABLED("\u001B[33m"),
+        INACTIVE("\u001B[33m"),
+        SKIPPED("\u001B[33m"),
+        UNKNOWN("\u001B[90m");
+
+        private static final String RESET = "\u001B[0m";
+        private final String color;
+
+        OutputStatus(
+            String color
+        ) {
+            this.color = color;
+        }
+
+        public String getColoredText() {
+            return color + "[" + name() + "]" + RESET;
+        }
+    }
 
     // CONSTRUCTORS
     private Output(
@@ -52,7 +78,7 @@ public class Output {
         Object value
     ) {
         try {
-            System.out.println(format(variableName, value));
+            LogOutput.printCommandOutput(format(variableName, value) + "\n");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing variable output.", e);
@@ -64,7 +90,7 @@ public class Output {
         Object value
     ) {
         try {
-            System.out.print(formatSection(sectionName, value));
+            LogOutput.printCommandOutput(formatSection(sectionName, value));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing section output.", e);
@@ -99,13 +125,13 @@ public class Output {
             StringBuilder sb = new StringBuilder();
             IdentityHashMap<Object, Boolean> activeReferences = new IdentityHashMap<>();
 
-            appendVariable(sb, normalizedVariableName, value, 0, 0, activeReferences, outputLimits, normalizedVariableName.length());
+            appendVariable(sb, normalizedVariableName, value, 0, 0, activeReferences, outputLimits, normalizedVariableName.length(), false);
             removeLastLineBreak(sb);
 
             return sb.toString();
         }
         catch (Exception e) {
-            return "Cannot format variable [" + variableName + "], exception [" + e.getClass().getSimpleName() + "].";
+            return "Cannot format variable [" + variableName + "] because exception [" + e.getClass().getSimpleName() + "] occurred.";
         }
     }
 
@@ -128,7 +154,7 @@ public class Output {
             String normalizedSectionName = normalizeSectionName(sectionName);
 
             StringBuilder sb = new StringBuilder();
-            sb.append("\n=== ").append(normalizedSectionName).append(" ===\n\n");
+            sb.append("\n=== ").append(normalizedSectionName).append(" ").append(fetchSectionLine(normalizedSectionName)).append("\n\n");
 
             if (isSensitiveName(normalizedSectionName)) {
                 sb.append("<redacted>\n");
@@ -144,7 +170,7 @@ public class Output {
             activeReferences.put(value, true);
 
             try {
-                appendContainerContent(sb, value, 0, 0, activeReferences, outputLimits, true);
+                appendContainerContent(sb, value, 0, 0, activeReferences, outputLimits, true, true);
             }
             finally {
                 activeReferences.remove(value);
@@ -153,7 +179,7 @@ public class Output {
             return sb.toString();
         }
         catch (Exception e) {
-            return "\n=== " + normalizeSectionName(sectionName) + " ===\n\nCannot format section, exception [" + e.getClass().getSimpleName() + "].\n";
+            return "\n=== " + normalizeSectionName(sectionName) + " ===\n\nCannot format the section because exception [" + e.getClass().getSimpleName() + "] occurred.\n";
         }
     }
 
@@ -166,11 +192,17 @@ public class Output {
         int depth,
         IdentityHashMap<Object, Boolean> activeReferences,
         OutputLimits outputLimits,
-        int nameWidth
+        int nameWidth,
+        boolean strictSection
     ) {
         String normalizedVariableName = normalizeVariableName(variableName);
 
-        if (isSensitiveName(normalizedVariableName)) {
+        if (value instanceof OutputStatus) {
+            appendModuleStatus(sb, normalizedVariableName, (OutputStatus) value, level);
+            return;
+        }
+
+        if (isSensitiveName(normalizedVariableName) && !(strictSection && value instanceof Map)) {
             appendName(sb, normalizedVariableName, level, nameWidth);
             sb.append("<redacted>\n");
             return;
@@ -179,6 +211,12 @@ public class Output {
         if (isSimpleValue(value)) {
             appendName(sb, normalizedVariableName, level, nameWidth);
             sb.append(formatScalar(value, outputLimits)).append("\n");
+            return;
+        }
+
+        if (strictSection && isEmptyContainer(value)) {
+            appendName(sb, normalizedVariableName, level, nameWidth);
+            sb.append("<empty>\n");
             return;
         }
 
@@ -194,12 +232,16 @@ public class Output {
             return;
         }
 
-        appendName(sb, normalizedVariableName, level, nameWidth);
-        sb.append("[").append(buildTypeHeader(value)).append("]\n");
+        if (strictSection)
+            appendSectionBlockName(sb, normalizedVariableName, level);
+        else {
+            appendName(sb, normalizedVariableName, level, nameWidth);
+            sb.append("[").append(buildTypeHeader(value)).append("]\n");
+        }
 
         activeReferences.put(value, true);
         try {
-            appendContainerContent(sb, value, level + 1, depth + 1, activeReferences, outputLimits, false);
+            appendContainerContent(sb, value, level + 1, depth + 1, activeReferences, outputLimits, false, strictSection);
         }
         finally {
             activeReferences.remove(value);
@@ -213,7 +255,8 @@ public class Output {
         int depth,
         IdentityHashMap<Object, Boolean> activeReferences,
         OutputLimits outputLimits,
-        boolean sectionRoot
+        boolean sectionRoot,
+        boolean strictSection
     ) {
         ArrayList<OutputEntry> entries = new ArrayList<>();
         int totalSize = -1;
@@ -243,7 +286,7 @@ public class Output {
             int index = 0;
             while (iterator.hasNext() && index < outputLimits.MAX_ITEMS) {
                 Map.Entry<?, ?> entry = iterator.next();
-                entries.add(new OutputEntry(formatMapKey(entry.getKey(), outputLimits), isSensitiveName(String.valueOf(entry.getKey())) ? "<redacted>" : entry.getValue()));
+                entries.add(new OutputEntry(formatMapKey(entry.getKey(), outputLimits), isSensitiveName(String.valueOf(entry.getKey())) && !(entry.getValue() instanceof Map) ? "<redacted>" : entry.getValue()));
                 index++;
             }
         }
@@ -272,14 +315,14 @@ public class Output {
         }
 
         if (entries.size() < 1) {
-            if (sectionRoot) {
+            if (sectionRoot || strictSection) {
                 appendIndent(sb, level);
                 sb.append("<empty>\n");
             }
             return;
         }
 
-        appendEntries(sb, entries, level, depth, activeReferences, outputLimits, sectionRoot);
+        appendEntries(sb, entries, level, depth, activeReferences, outputLimits, sectionRoot, strictSection);
 
         if (totalSize > entries.size()) {
             appendIndent(sb, level);
@@ -298,7 +341,8 @@ public class Output {
         int depth,
         IdentityHashMap<Object, Boolean> activeReferences,
         OutputLimits outputLimits,
-        boolean separateComplexEntries
+        boolean separateComplexEntries,
+        boolean strictSection
     ) {
         int nameWidth = 0;
         for (int i = 0; i < entries.size(); i++) {
@@ -309,7 +353,7 @@ public class Output {
         for (int i = 0; i < entries.size(); i++) {
             OutputEntry entry = entries.get(i);
             try {
-                appendVariable(sb, entry.name, entry.value, level, depth, activeReferences, outputLimits, nameWidth);
+                appendVariable(sb, entry.name, entry.value, level, depth, activeReferences, outputLimits, nameWidth, strictSection);
             }
             catch (Exception e) {
                 appendName(sb, entry.name, level, nameWidth);
@@ -328,15 +372,45 @@ public class Output {
         if (value == null)
             return false;
 
-        String name = value.toLowerCase().replace("_", "").replace("-", "").replace(".", "");
-        return name.contains("password") ||
-            name.contains("pwd") ||
-            name.contains("token") ||
-            name.contains("secret") ||
-            name.contains("credential") ||
-            name.contains("privatekey") ||
-            name.contains("apikey") ||
-            name.contains("accesskey");
+        String compactName = value.toLowerCase().replace("_", "").replace("-", "").replace(".", "");
+        if (compactName.endsWith("count"))
+            return false;
+
+        if (!value.contains(" ") && !value.contains("\t")) {
+            return compactName.contains("password") ||
+                compactName.contains("pwd") ||
+                compactName.contains("token") ||
+                compactName.contains("secret") ||
+                compactName.contains("credential") ||
+                compactName.contains("privatekey") ||
+                compactName.contains("apikey") ||
+                compactName.contains("accesskey");
+        }
+
+        String spacedName = value.replaceAll("([a-z])([A-Z])", "$1 $2").toLowerCase();
+        String[] tokens = spacedName.split("[^a-z0-9]+");
+
+        for (int i = 0; i < tokens.length; i++) {
+            if (tokens[i].equals("password") ||
+                tokens[i].equals("pwd") ||
+                tokens[i].equals("token") ||
+                tokens[i].equals("secret") ||
+                tokens[i].equals("credential") ||
+                tokens[i].equals("credentials") ||
+                tokens[i].equals("apikey") ||
+                tokens[i].equals("accesskey") ||
+                tokens[i].equals("privatekey")
+            ) {
+                return true;
+            }
+
+            if (i + 1 < tokens.length && tokens[i + 1].equals("key")) {
+                if (tokens[i].equals("private") || tokens[i].equals("api") || tokens[i].equals("access"))
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static boolean isSensitiveField(
@@ -390,6 +464,21 @@ public class Output {
         return entries;
     }
 
+    private static boolean isEmptyContainer(
+        Object value
+    ) {
+        if (value == null)
+            return false;
+        if (value.getClass().isArray())
+            return Array.getLength(value) == 0;
+        if (value instanceof Map)
+            return ((Map<?, ?>) value).isEmpty();
+        if (value instanceof Collection)
+            return ((Collection<?>) value).isEmpty();
+
+        return false;
+    }
+
     private static boolean isSimpleValue(
         Object value
     ) {
@@ -439,6 +528,8 @@ public class Output {
         try {
             if (value == null)
                 return "null";
+            if (value instanceof OutputStatus)
+                return ((OutputStatus) value).getColoredText();
 
             String text;
             if (value instanceof BigDecimal)
@@ -580,6 +671,43 @@ public class Output {
         }
 
         return sb.toString();
+    }
+
+    private static String fetchSectionLine(
+        String sectionName
+    ) {
+        int targetLength = 72;
+        int currentLength = 5 + sectionName.length();
+        StringBuilder sb = new StringBuilder();
+
+        int lineLength = targetLength - currentLength;
+        if (lineLength < 3)
+            lineLength = 3;
+
+        for (int i = 0; i < lineLength; i++) {
+            sb.append('=');
+        }
+
+        return sb.toString();
+    }
+
+    private static void appendSectionBlockName(
+        StringBuilder sb,
+        String variableName,
+        int level
+    ) {
+        appendIndent(sb, level);
+        sb.append("[").append(variableName).append("]\n");
+    }
+
+    private static void appendModuleStatus(
+        StringBuilder sb,
+        String moduleName,
+        OutputStatus status,
+        int level
+    ) {
+        appendIndent(sb, level);
+        sb.append("[").append(moduleName).append("] => ").append(status.getColoredText()).append("\n");
     }
 
     private static void appendName(

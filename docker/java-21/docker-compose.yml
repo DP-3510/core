@@ -20,6 +20,7 @@ services:
     volumes:
       - ${APP_ROOT_PATH}/data:${APP_DATA_PATH}
       - ${APP_ROOT_PATH}/tls:${APP_TLS_PATH}:ro
+      - ${APP_ROOT_PATH}/logs:${APP_LOGS_PATH}
       - ${SHARED_DATA_PATH}:/shared-data:ro
     ports:                # optional
       - ${APP_NET_PORT}:${CONTAINER_PORT}

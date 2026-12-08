@@ -3,21 +3,23 @@ package core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.main.ModuleManager;
 import core.configs.VaultConfigurations;
 import core.tools.Output;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class VaultStatusCommand implements LxCommandInt {
+public class VaultStatusCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {
             VaultConfigurations vaultConfigurations = ModuleManager.getVaultConfigurations();
 
             if (vaultConfigurations == null) {
-                Output.printSection("Vault configurations", "Vault configurations module was not built yet.");
+                LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
+                missingRows.put("VAULT_CONFIGURATIONS", Output.OutputStatus.MISSING);
+                Output.printSection("Vault configurations", missingRows);
                 return;
             }
 
@@ -30,7 +32,12 @@ public class VaultStatusCommand implements LxCommandInt {
             connectionRows.put("VAULT_PORT", vaultConfigurations.VAULT_PORT);
             connectionRows.put("VAULT_ADDR", vaultConfigurations.VAULT_ADDR);
 
+            LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
+            moduleIntegrationRows.put("VAULT_CONFIGURATIONS", Output.OutputStatus.LOADED);
+            moduleIntegrationRows.put("VAULT", vaultConfigurations.VAULT_USE ? Output.OutputStatus.ACTIVE : Output.OutputStatus.DISABLED);
+
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
+            outputRows.put("Module integration", moduleIntegrationRows);
             outputRows.put("Usage", usageRows);
             outputRows.put("Connection", connectionRows);
 

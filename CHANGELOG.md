@@ -3,10 +3,56 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
-## [1.4.6] - Unreleased
+## [1.5.0] - Unreleased
+
+### Added
+
+- `$ edit-env` / `$ edit-env-var` interactive terminal commands for editing existing runtime
+  environment variables; secret-like values are redacted when the current value is shown.
+- `$ interrupt` terminal command and the `LxInterruptibleCommandInt` cooperative interruption
+  contract for stopping active command processing without stopping the application.
+- `TerminalCommandController` and `Terminal.invokeCommand(...)` as the programmatic command
+  invocation boundary for future REST/control-plane integrations.
+- `LxNonInteractiveCommandInt` for commands that do not consume terminal input and can run while
+  an interactive command is active.
+- Runtime environment storage in `ModuleManager`, including `setEnvironmentVariable(...)`; core
+  builders and loaders now consume the runtime environment by default, so `$ rebuild-conf` and
+  secret reload commands observe terminal edits.
+- Built-in compact exception diagnostics in `ProcessingResult`: reported-caller location, direct
+  root-cause type/message/location, bounded cause chains, cycle detection, truncation notes, and
+  suppressed-exception counts.
+- Optional file logging with explicit base-directory configuration, independent per-status file
+  output toggles, all-in-one/per-type file modes, and runtime reload through `$ rebuild-conf`.
+- Run-specific file-logging folders: active runs use `running-<start-time>`, graceful shutdown
+  renames them to `<start-time>-<end-time>`, and interrupted runs recovered on the next startup are
+  marked as `!<start-time>-unknown`.
+- Strict reusable terminal section formatting in `Output`, including fixed-width topic lines,
+  nested `[block]` groups, compact empty-value summaries, and synchronized atomic command-block
+  printing through the console output boundary.
+- Semantic colored module-status summaries through `Output.OutputStatus`, rendered as
+  `[MODULE] => [STATUS]`; loaded/active states are green, fallback/failed/missing states are red,
+  and disabled/inactive/skipped states are yellow.
+
+### Changed
+
+- Terminal commands now execute on separate command threads instead of blocking the terminal
+  input loop. The `> ` prompt remains active while commands and application output are running.
+- Interactive command input is routed through an interruption-aware command input stream, so
+  `$ interrupt` can unblock commands waiting in `Scanner.nextLine()`.
+- Terminal history is limited to `$ ...` commands, so interactive input values are not stored for
+  history recall.
+- Core operational log and terminal messages were reviewed and normalized for clearer English,
+  consistent HTTP/URI terminology, punctuation, articles, and sentence structure.
+- Core stats, help, business-activity, rebuild, runtime, network, vault, client, debugging, and
+  additional-module commands now use the centralized strict output blocks and module-integration
+  summaries instead of manually formatted or type-noisy output.
 
 ### Fixed
 
+- `CoreBootstrap` no longer emits a duplicate `Core bootstrap completed successfully.` message after
+  `CoreStarter` has already reported the same successful startup.
+- Human-readable help labels such as `$ secrets-stats` and `Configurations & secrets management` are
+  no longer redacted merely because they contain descriptive plural secret-related words.
 - `SslSetter` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
   actually require a client certificate instead of only configuring one-way TLS with a truststore.
 - Added a regression test covering the server-side mutual-TLS client authentication mapping.

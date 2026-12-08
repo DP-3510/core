@@ -25,7 +25,7 @@ public class CustomHttpClientBuilder {
         SecretManager secretManager = ModuleManager.getSecretManager();
 
         if (clientsConfigurations == null || networkConfigurations == null) {
-            return ProcessingResult.error(LogStatus.WARNING, "Cannot build CUSTOM_HTTP_CLIENT because client or network configurations were not built yet.");
+            return ProcessingResult.error(LogStatus.WARNING, "Cannot build CUSTOM_HTTP_CLIENT because the client or network configurations have not been built yet.");
         }
 
         if (!clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT) {

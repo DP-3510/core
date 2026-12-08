@@ -2,11 +2,11 @@ package core.terminal.available_commands.main;
 // java
 // mvn
 // own
-import core.interfaces.LxCommandInt;
+import core.interfaces.LxNonInteractiveCommandInt;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 
-public class ClearCommand implements LxCommandInt {
+public class ClearCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {

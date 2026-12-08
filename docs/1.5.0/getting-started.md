@@ -1,0 +1,249 @@
+# Getting started with core from zero
+
+This guide shows how to create a new Java application on `DP-3510-frameworks:core:1.5.0-SNAPSHOT` from an empty project to a running, configurable service.
+
+## 1. What core provides
+
+Core is the L0 runtime layer. It is a library, not an application server. It provides:
+
+- immutable runtime `Environment` configuration;
+- main, debugging, file-logging, network, Vault, and HTTP-client configuration modules;
+- environment and Vault secret loading;
+- secure HTTP clients and an explicit insecure trust-all fallback;
+- synchronized operational logging through `ProcessingResult` and `LogOutput`;
+- optional per-run file logging;
+- compact root-cause exception diagnostics;
+- an interactive asynchronous terminal with replaceable command modules;
+- strict terminal output blocks and colored module-status summaries;
+- shared module registration through `ModuleManager`;
+- lifecycle state through `CoreLifecycleStatus` and runtime snapshots through `CoreRuntimeStatus`.
+
+Core does not provide business logic, REST controllers, database access, or a mandatory web framework. Those belong to L1/L2 layers or the application.
+
+## 2. Create the application project
+
+A minimal Maven project needs Java 21 and the core dependency:
+
+```xml
+<properties>
+    <maven.compiler.release>21</maven.compiler.release>
+</properties>
+
+<dependency>
+    <groupId>DP-3510-frameworks</groupId>
+    <artifactId>core</artifactId>
+    <version>1.5.0-SNAPSHOT</version>
+</dependency>
+```
+
+During snapshot development, install core locally first:
+
+```bash
+cd core/core
+mvn clean install
+```
+
+## 3. Create the application entry point
+
+The simplest application bootstraps core and then starts its own logic:
+
+```java
+import core.main.CoreBootstrap;
+import core.tools.debugging.ProcessingResult;
+
+public class Main {
+    public static void main(String[] args) {
+        ProcessingResult<Boolean> coreResult = CoreBootstrap.builder()
+            .appVersion("1.0.0")
+            .startTerminal(true)
+            .build()
+            .start();
+
+        if (!coreResult.getSuccess()) {
+            return;
+        }
+
+        // Start application-specific processing here.
+    }
+}
+```
+
+`startTerminal(true)` initializes and starts the interactive terminal after a successful core bootstrap. If the application has its own lifecycle, start the terminal separately:
+
+```java
+import core.main.ModuleManager;
+
+ModuleManager.initTerminal();
+ModuleManager.getTerminal().start();
+```
+
+## 4. Start with zero environment configuration
+
+Core has safe defaults. With no environment variables it can perform a basic bootstrap. For a full operational service, set at least:
+
+```bash
+CORE_AUTO_START=true
+IS_APP_ACTIVE=false
+APP_NAME=my-application
+```
+
+Important feature-specific values are required only when the feature is enabled. For example, file logging requires `FILE_LOGGING_BASE_DIRECTORY` only when `FILE_LOGGING_ENABLED=true`.
+
+## 5. Use immutable environment injection in tests or embedded hosts
+
+Applications and tests do not need to mutate process environment variables:
+
+```java
+import core.main.CoreBootstrap;
+import core.tools.Environment;
+
+import java.util.HashMap;
+import java.util.Map;
+
+Map<String, String> values = new HashMap<>();
+values.put("CORE_AUTO_START", "false");
+values.put("APP_NAME", "test-app");
+values.put("IS_APP_ACTIVE", "false");
+
+CoreBootstrap.builder()
+    .appVersion("test")
+    .environment(Environment.of(values))
+    .startTerminal(false)
+    .build()
+    .start();
+```
+
+At runtime, an existing variable can be edited through `$ edit-env`, after which `$ rebuild-conf` rebuilds configuration modules that depend on it.
+
+## 6. Add application modules correctly
+
+Core shared state lives in `ModuleManager`. Prefer typed module registration for upper-layer contracts:
+
+```java
+public interface MyServiceInt {
+    void processing();
+}
+
+public class MyService implements MyServiceInt {
+    @Override
+    public void processing() {
+        // implementation
+    }
+}
+```
+
+```java
+import core.main.ModuleManager;
+
+MyService service = new MyService();
+ModuleManager.addModule(MyServiceInt.class, service);
+
+MyServiceInt loaded = ModuleManager.getModule(MyServiceInt.class);
+```
+
+Use string-keyed additional modules only for legacy or dynamic integration points. New code should prefer typed registration.
+
+## 7. Add terminal commands
+
+Terminal commands are modules. Non-interactive commands implement `LxNonInteractiveCommandInt`:
+
+```java
+import core.interfaces.LxNonInteractiveCommandInt;
+import core.main.ModuleManager;
+import core.terminal.Terminal;
+
+public class PingCommand implements LxNonInteractiveCommandInt {
+    @Override
+    public void processing() {
+        System.out.println("pong");
+    }
+}
+```
+
+Register the command after the terminal exists:
+
+```java
+Terminal terminal = ModuleManager.getTerminal();
+if (terminal != null) {
+    terminal.placeCommand("$ ping", new PingCommand());
+}
+```
+
+Do not execute long-running work on the terminal input thread. Core already starts commands on separate command threads. Cooperative cancellation is available through thread interruption; long-running commands should check `Thread.currentThread().isInterrupted()` or implement `LxInterruptibleCommandInt` for custom cleanup.
+
+Programmatic invocation is available for future control planes:
+
+```java
+terminal.invokeCommand("$ ping");
+terminal.interruptActiveCommand();
+```
+
+## 8. Return operational status with ProcessingResult
+
+Core operational methods should report status instead of throwing or silently ignoring failure:
+
+```java
+import core.tools.debugging.ProcessingResult;
+import core.tools.debugging.ProcessingResult.LogStatus;
+
+public ProcessingResult<Boolean> processing() {
+    try {
+        // work
+        return ProcessingResult.success(LogStatus.MESSAGE, "Processing completed.", true);
+    }
+    catch (Exception e) {
+        return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing.", e);
+    }
+}
+```
+
+Constructing a `ProcessingResult` emits the operational log when that status is enabled. Exception results automatically include compact root-cause diagnostics.
+
+## 9. Enable file logging
+
+File logging is disabled by default. A minimal explicit configuration is:
+
+```bash
+FILE_LOGGING_ENABLED=true
+FILE_LOGGING_BASE_DIRECTORY=/srv/my-application/logs
+FILE_LOGGING_MODE=ALL_IN_ONE
+FILE_LOGGING_ALL_IN_ONE_FILE_NAME=core.log
+```
+
+Per-type mode writes separate files:
+
+```bash
+FILE_LOGGING_MODE=PER_TYPE
+```
+
+Each run creates `running-<start-time>`. Graceful shutdown renames it to `<start-time>-<end-time>`. An interrupted run recovered on the next startup is renamed to `!<start-time>-unknown`.
+
+## 10. Inspect the runtime
+
+Useful terminal commands:
+
+```text
+$ runtime-stats       live runtime and module integration summary
+$ main-stats          core/application configuration
+$ debugging-stats     console and file-output configuration
+$ network-stats       TLS/network configuration
+$ clients-stats       HTTP-client configuration and module state
+$ vault-stats         Vault configuration
+$ add-modules-stats   registered additional and typed modules
+$ all-stats           all status sections
+$ help                registered core commands
+```
+
+Statuses use the reusable form `[MODULE] => [STATUS]`. Green means loaded/active, red means fallback/failed/missing, and yellow means disabled/inactive/skipped.
+
+## 11. Recommended layer structure
+
+A core-based application should be layered:
+
+```text
+L0 core             bootstrap, configuration, secrets, terminal, output, logging
+L1 integration SDK  external-service integration modules
+L2 application      business configuration, modules, commands, processing
+```
+
+L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.

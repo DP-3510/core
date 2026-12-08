@@ -15,13 +15,13 @@ public class NetworkSecretsEnvLoader {
     private final Environment environment;
 
     public NetworkSecretsEnvLoader() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public NetworkSecretsEnvLoader(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
 
     private ProcessingResult<Boolean> tryToLoad() {
@@ -29,11 +29,11 @@ public class NetworkSecretsEnvLoader {
         NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
 
         if (networkConfigurations == null) {
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot load network secrets because NETWORK_CONFIGURATIONS module was not built yet.");
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot load network secrets because the NETWORK_CONFIGURATIONS module has not been built yet.");
         }
 
         if (!networkConfigurations.SSL_ENABLED) {
-            return ProcessingResult.success(LogStatus.INFO, "Network secrets loading was skipped because SSL is disabled.", true);
+            return ProcessingResult.success(LogStatus.INFO, "Loading network secrets was skipped because SSL is disabled.", true);
         }
 
         boolean allSecretsWereLoaded = true;
@@ -72,7 +72,7 @@ public class NetworkSecretsEnvLoader {
             VaultConfigurations vaultConfigurations = ModuleManager.getVaultConfigurations();
 
             if (vaultConfigurations != null && vaultConfigurations.VAULT_USE)
-                return ProcessingResult.success(LogStatus.INFO, "Environment network secrets loading was skipped because Vault is enabled.", true);
+                return ProcessingResult.success(LogStatus.INFO, "Loading environment network secrets was skipped because Vault is enabled.", true);
 
             return tryToLoad();
         }

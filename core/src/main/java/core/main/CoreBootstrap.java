@@ -30,18 +30,18 @@ public class CoreBootstrap {
             ProcessingResult<Boolean> coreStartResult = coreStarter.processingWithResult();
 
             if (!coreStartResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot finish core bootstrap because core startup failed.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot complete core bootstrap because core startup failed.");
 
             if (startTerminal) {
                 ModuleManager.initTerminal();
 
                 if (ModuleManager.getTerminal() == null)
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot finish core bootstrap because TERMINAL module is null.");
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot complete core bootstrap because the TERMINAL module is null.");
 
                 ModuleManager.getTerminal().start();
             }
 
-            return ProcessingResult.success(LogStatus.MESSAGE, "Core bootstrap completed successfully.", true);
+            return coreStartResult;
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing core bootstrap.", e);
@@ -51,7 +51,7 @@ public class CoreBootstrap {
     public static class Builder {
 
         private String appVersion;
-        private Environment environment = Environment.system();
+        private Environment environment = ModuleManager.getEnvironment();
         private boolean startTerminal;
 
         public Builder appVersion(

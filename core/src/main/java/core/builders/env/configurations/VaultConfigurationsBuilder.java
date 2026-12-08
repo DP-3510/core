@@ -5,6 +5,7 @@ package core.builders.env.configurations;
 import core.tools.debugging.ProcessingResult;
 import core.tools.debugging.ProcessingResult.LogStatus;
 import core.tools.Environment;
+import core.main.ModuleManager;
 import core.configs.VaultConfigurations;
 
 public class VaultConfigurationsBuilder {
@@ -12,13 +13,13 @@ public class VaultConfigurationsBuilder {
     private final Environment environment;
 
     public VaultConfigurationsBuilder() {
-        this.environment = Environment.system();
+        this.environment = ModuleManager.getEnvironment();
     }
 
     public VaultConfigurationsBuilder(
         Environment environment
     ) {
-        this.environment = environment == null ? Environment.system() : environment;
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
     }
 
     private static final String DEFAULT_VAULT_PROTOCOL = "https";
@@ -75,13 +76,13 @@ public class VaultConfigurationsBuilder {
             VaultConfigurations VAULT_CONFIGURATIONS = tryToBuild();
 
             if (VAULT_CONFIGURATIONS == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Failed to build VAULT_CONFIGURATIONS module.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the VAULT_CONFIGURATIONS module.");
 
-            return ProcessingResult.success(LogStatus.INFO, "VAULT_CONFIGURATIONS module was built successfully.", VAULT_CONFIGURATIONS);
+            return ProcessingResult.success(LogStatus.INFO, "The VAULT_CONFIGURATIONS module was built successfully.", VAULT_CONFIGURATIONS);
 
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building VAULT_CONFIGURATIONS module.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the VAULT_CONFIGURATIONS module.", e);
         }
     }
 }
