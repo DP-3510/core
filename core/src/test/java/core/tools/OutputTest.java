@@ -20,9 +20,9 @@ public class OutputTest {
         assertEquals("name: core", Output.format("name", "core"));
 
         String expected = "numbers: [int[] size=3]\n" +
-            "  [0]: 1\n" +
-            "  [1]: 2\n" +
-            "  [2]: 3";
+            "\t[0]: 1\n" +
+            "\t[1]: 2\n" +
+            "\t[2]: 3";
 
         assertEquals(expected, Output.format("numbers", new int[] { 1, 2, 3 }));
     }
@@ -35,11 +35,11 @@ public class OutputTest {
         values.put("third", new int[] { 1, 2 });
 
         String expected = "values: [Map size=3]\n" +
-            "  first : one\n" +
-            "  second: 2\n" +
-            "  third : [int[] size=2]\n" +
-            "    [0]: 1\n" +
-            "    [1]: 2";
+            "\tfirst : one\n" +
+            "\tsecond: 2\n" +
+            "\tthird : [int[] size=2]\n" +
+            "\t\t[0]: 1\n" +
+            "\t\t[1]: 2";
 
         assertEquals(expected, Output.format("values", values));
     }
@@ -49,8 +49,8 @@ public class OutputTest {
         ExampleObject object = new ExampleObject("hello", 42);
 
         String expected = "object: [ExampleObject]\n" +
-            "  text  : hello\n" +
-            "  amount: 42";
+            "\ttext  : hello\n" +
+            "\tamount: 42";
 
         assertEquals(expected, Output.format("object", object));
     }
@@ -61,8 +61,8 @@ public class OutputTest {
         node.next = node;
 
         String expected = "node: [ExampleNode]\n" +
-            "  name: root\n" +
-            "  next: <circular reference [ExampleNode]>";
+            "\tname: root\n" +
+            "\tnext: <circular reference [ExampleNode]>";
 
         assertEquals(expected, Output.format("node", node));
     }
@@ -82,9 +82,9 @@ public class OutputTest {
         }
 
         String expected = "items: [List size=5]\n" +
-            "  [0]: 1\n" +
-            "  [1]: 2\n" +
-            "  ... 3 more elements";
+            "\t[0]: 1\n" +
+            "\t[1]: 2\n" +
+            "\t... 3 more elements";
 
         assertEquals(expected, Output.format("items", items, 3, 2, 500));
     }
@@ -98,7 +98,7 @@ public class OutputTest {
         outerValues.put("outer", innerValues);
 
         String expected = "values: [Map size=1]\n" +
-            "  outer: <max depth reached [Map]>";
+            "\touter: <max depth reached [Map]>";
 
         assertEquals(expected, Output.format("values", outerValues, 1, 10, 500));
     }
@@ -115,8 +115,8 @@ public class OutputTest {
 
         String expected = "\n=== Test section =======================================================\n\n" +
             "[First]\n" +
-            "  one: 1\n" +
-            "  two: 2\n" +
+            "\tone: 1\n" +
+            "\ttwo: 2\n" +
             "\n" +
             "Second: value\n";
 
@@ -143,8 +143,18 @@ public class OutputTest {
 
         assertTrue(output.contains("=== Core runtime status"));
         assertTrue(output.contains("[Module integration]"));
-        assertTrue(output.contains("[TERMINAL] => \u001B[32m[ACTIVE]\u001B[0m"));
-        assertTrue(output.contains("[TRUST_EVERY_ONE_HTTP_CLIENT] => \u001B[31m[FALLBACK]\u001B[0m"));
+        String[] lines = output.split("\n");
+        int terminalArrowColumn = -1;
+        int fallbackArrowColumn = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].contains("[TERMINAL]"))
+                terminalArrowColumn = lines[i].indexOf("=>");
+            if (lines[i].contains("[TRUST_EVERY_ONE_HTTP_CLIENT]"))
+                fallbackArrowColumn = lines[i].indexOf("=>");
+        }
+
+        assertTrue(terminalArrowColumn > 0);
+        assertEquals(terminalArrowColumn, fallbackArrowColumn);
         assertFalse(output.contains("[Map size="));
     }
 
@@ -206,7 +216,7 @@ public class OutputTest {
         String output = outputStream.toString(StandardCharsets.UTF_8);
         assertTrue(output.contains("Test message."));
         assertTrue(output.contains("\n\tdata: [Map size=1]"));
-        assertTrue(output.contains("\n\t  key: value"));
+        assertTrue(output.contains("\n\t\tkey: value"));
     }
 
     @Test

@@ -32,7 +32,7 @@ public class Output {
 
     private static final String DEFAULT_VARIABLE_NAME = "value";
     private static final String DEFAULT_SECTION_NAME = "Output";
-    private static final String INDENT_STEP = "  ";
+    private static final String INDENT_STEP = "\t";
 
     public enum OutputStatus {
         LOADED("\u001B[32m"),
@@ -198,7 +198,7 @@ public class Output {
         String normalizedVariableName = normalizeVariableName(variableName);
 
         if (value instanceof OutputStatus) {
-            appendModuleStatus(sb, normalizedVariableName, (OutputStatus) value, level);
+            appendModuleStatus(sb, normalizedVariableName, (OutputStatus) value, level, nameWidth);
             return;
         }
 
@@ -704,10 +704,13 @@ public class Output {
         StringBuilder sb,
         String moduleName,
         OutputStatus status,
-        int level
+        int level,
+        int nameWidth
     ) {
         appendIndent(sb, level);
-        sb.append("[").append(moduleName).append("] => ").append(status.getColoredText()).append("\n");
+        sb.append("[").append(moduleName).append("]");
+        appendPaddingToWidth(sb, moduleName.length() + 2, nameWidth + 2);
+        sb.append(" => ").append(status.getColoredText()).append("\n");
     }
 
     private static void appendName(
@@ -718,13 +721,19 @@ public class Output {
     ) {
         appendIndent(sb, level);
         sb.append(variableName);
+        appendPaddingToWidth(sb, variableName.length(), nameWidth);
+        sb.append(": ");
+    }
 
-        int paddingLength = nameWidth - variableName.length();
+    private static void appendPaddingToWidth(
+        StringBuilder sb,
+        int contentWidth,
+        int targetWidth
+    ) {
+        int paddingLength = targetWidth - contentWidth;
         for (int i = 0; i < paddingLength; i++) {
             sb.append(' ');
         }
-
-        sb.append(": ");
     }
 
     private static void appendIndent(

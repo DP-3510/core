@@ -139,3 +139,8 @@ managers, TLS objects, or unknown security-sensitive objects.
 same output lock as operational log entries, so one formatted command block cannot be interrupted in
 the middle by an asynchronous `ProcessingResult` line. Independent sections can still be separated
 by later operational logs.
+
+
+## Tabular alignment
+
+Since the strict-output refinement, `Output` uses tab characters for indentation in detailed trees and strict sections. Column positions are calculated with deterministic fixed-width padding, because raw tab stops vary between terminals and cannot guarantee that a table remains aligned. This applies to key/value rows, nested containers, help output, and `[MODULE] => [STATUS]` summaries. Consumers receive stable visual columns regardless of terminal tab-width configuration.
