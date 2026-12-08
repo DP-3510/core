@@ -34,8 +34,11 @@ public class FileLoggingConfigurationsBuilder {
             return false;
         }
 
-        if (!FileLoggingConfigurations.MODE_ALL_IN_ONE.equals(mode) && !FileLoggingConfigurations.MODE_PER_TYPE.equals(mode)) {
-            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_MODE] must be [ALL_IN_ONE] or [PER_TYPE].");
+        if (!FileLoggingConfigurations.MODE_ALL_IN_ONE.equals(mode) &&
+            !FileLoggingConfigurations.MODE_PER_TYPE.equals(mode) &&
+            !FileLoggingConfigurations.MODE_MIXED.equals(mode)
+        ) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_MODE] must be [ALL_IN_ONE], [PER_TYPE] or [MIXED].");
             return false;
         }
 
