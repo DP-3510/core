@@ -1,6 +1,6 @@
 # Core Framework Documentation
 
-Documentation for the **`DP-3510-frameworks:core`** library, version `1.4.5-SNAPSHOT`.
+Documentation for the **`DP-3510-frameworks:core`** library, version `1.5.0-SNAPSHOT`.
 
 Core is the L0 infrastructure-first operational runtime of the framework stack. It reads configuration
 from environment variables, manages secrets directly from the environment or through HashiCorp Vault,
@@ -31,6 +31,8 @@ operational debugging.
 
 | Section | Location | Description |
 |---------|----------|-------------|
+| **Getting started** | [getting-started.md](getting-started.md) | Build a core-based application from zero |
+| **Usage guides** | [usage/](usage/) | Configuration, terminal, logging, output, modules |
 | **Overview & architecture** | [architecture/](architecture/) | How the library is structured, boot phases, threads |
 | **Boot contracts (environment variables)** | [arguments/](arguments/) | One file per variable — type, default, purpose, examples |
 | **Components** | [components/](components/) | Detailed docs for each class |
@@ -86,6 +88,6 @@ Everything an application can customize on boot:
 
 ## Version
 
-`1.4.5-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
+`1.5.0-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
 resource at runtime and `MainConfigurations.CORE_VERSION` exposes it. Bump `core/pom.xml` when
 releasing; the runtime value follows automatically.

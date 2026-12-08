@@ -23,7 +23,7 @@ Dependency:
 <dependency>
     <groupId>DP-3510-frameworks</groupId>
     <artifactId>core</artifactId>
-    <version>1.4.5-SNAPSHOT</version>
+    <version>1.5.0-SNAPSHOT</version>
 </dependency>
 ```
 
