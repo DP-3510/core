@@ -119,7 +119,7 @@ public class CommandInputStream extends InputStream {
         }
     }
 
-    // WRITE
+    // IMPL
     public ProcessingResult<Boolean> writeLine(
         String line
     ) {

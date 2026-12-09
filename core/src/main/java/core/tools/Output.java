@@ -66,7 +66,7 @@ public class Output {
 
     }
 
-    // WRITE
+    // IMPL
     public static void print(
         Object value
     ) {

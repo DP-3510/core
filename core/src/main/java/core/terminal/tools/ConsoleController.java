@@ -123,7 +123,7 @@ public class ConsoleController {
         this.waitingForCommand = waitingForCommand;
     }
 
-    // WRITE
+    // IMPL
     public void writeChunk(
         byte[] outputBytes,
         int offset,
@@ -257,7 +257,7 @@ public class ConsoleController {
             this.TARGET_STREAM = targetStream;
         }
 
-        // WRITE
+        // IMPL
         @Override
         public void write(
             int outputByte
