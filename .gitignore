@@ -28,3 +28,10 @@ replay_pid*
 .vscode/
 target/
 .m2/
+
+# Local environment and secrets
+.env
+*.env
+
+# Local pipeline planning artifacts
+plan/

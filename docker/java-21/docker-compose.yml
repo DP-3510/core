@@ -1,3 +1,5 @@
+# Template for a consuming Java application JAR that uses core; core itself is a library.
+# Copy each *.env.example template to the matching *.env file and edit the local copy before use.
 name: app-name
 services:
   java-app:
@@ -16,7 +18,7 @@ services:
       - ./core-env/secrets.env
 #      - ./add-env/infr.env
 #      - ./add-env/add.env
-      - /srv/docker-fs/conts/shared-data/configs/shared.env
+#      - ./add-env/shared.env  # optional operator-created shared env file
     volumes:
       - ${APP_ROOT_PATH}/data:${APP_DATA_PATH}
       - ${APP_ROOT_PATH}/tls:${APP_TLS_PATH}:ro
@@ -31,5 +33,6 @@ services:
     entrypoint: ["sh", "-c", "java ${JAVA_OPTS} -jar ${APP_DATA_PATH}/${JAR_NAME}"]
 
 networks:                # optional
+  # Create or configure this external Docker network before using a static ipv4_address.
   docker_subnet:
     external: true
