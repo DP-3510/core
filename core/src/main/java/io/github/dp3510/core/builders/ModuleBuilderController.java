@@ -3,7 +3,7 @@ package io.github.dp3510.core.builders;
 import java.net.http.HttpClient;
 import java.util.Scanner;
 // mvn
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 // own
 import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

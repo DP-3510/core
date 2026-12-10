@@ -2,7 +2,7 @@ package io.github.dp3510.core.tools.adapters;
 // java
 import java.net.http.HttpClient;
 // mvn
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 // own
 import io.github.dp3510.core.secrets.SecretManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

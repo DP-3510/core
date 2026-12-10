@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.concurrent.ConcurrentHashMap;
 // mvn
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 // own
 import io.github.dp3510.core.configs.*;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;

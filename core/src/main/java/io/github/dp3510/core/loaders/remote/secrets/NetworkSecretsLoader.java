@@ -2,7 +2,7 @@ package io.github.dp3510.core.loaders.remote.secrets;
 // java
 import java.net.http.HttpClient;
 // mvn
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -80,11 +80,11 @@ public class NetworkSecretsLoader {
 
     private String requireText(JsonNode node, String key) {
         JsonNode value = node.get(key);
-        if (value == null || value.isNull() || value.asText().isEmpty()) {
+        if (value == null || value.isNull() || value.asString().isEmpty()) {
             ProcessingResult.error(LogStatus.ERROR, "Missing secret [" + key + "] in the Vault response.");
             return null;
         }
-        return value.asText();
+        return value.asString();
     }
 
     private ProcessingResult<Boolean> putSecrets() {
