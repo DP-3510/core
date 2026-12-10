@@ -2,7 +2,7 @@ package io.github.dp3510.core.setters;
 // java
 // mvn
 import org.springframework.boot.web.server.Ssl;
-import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Configuration;
 // own
