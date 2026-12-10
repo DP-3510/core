@@ -7,6 +7,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: Verify core
@@ -15,6 +18,26 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check patch whitespace
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          git diff --check
+
+          base_sha=""
+          if [ -n "$PR_BASE_SHA" ]; then
+            base_sha="$PR_BASE_SHA"
+          elif [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            base_sha="$PUSH_BEFORE_SHA"
+          fi
+
+          if [ -n "$base_sha" ]; then
+            git diff --check "$base_sha...HEAD"
+          fi
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -32,3 +55,10 @@ jobs:
           name: jacoco-report
           path: core/target/site/jacoco/
           if-no-files-found: ignore
+
+# Trigger scope intentionally remains limited to pushes to main, pull requests targeting main, and
+# manual dispatch. Internal purpose branches such as impr are not exposed in public CI without an
+# explicit maintainer decision. Verify such branches locally before review with:
+#
+#   git diff --check
+#   mvn -B -ntp -f core/pom.xml clean verify
