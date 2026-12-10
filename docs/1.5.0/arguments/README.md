@@ -76,21 +76,21 @@ Controls which `ProcessingResult` log statuses are printed and the time toggle f
 Controls optional persistent file logging. File logging is disabled by default. When enabled,
 `FILE_LOGGING_BASE_DIRECTORY` is required; core intentionally does not choose an implicit path.
 
-| Variable | Default | Details |
-|----------|---------|---------|
-| `FILE_LOGGING_ENABLED` | `false` | enables persistent file logging |
-| `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | explicit base directory for run folders |
-| `FILE_LOGGING_MODE` | `ALL_IN_ONE` | `ALL_IN_ONE`, `PER_TYPE`, or `MIXED` |
-| `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | `core.log` | file name used for combined output |
-| `FILE_LOGGING_INFO_OUT_PUT` | `false` | writes `INFO` entries to file |
-| `FILE_LOGGING_MESSAGE_OUT_PUT` | `true` | writes `MESSAGE` entries to file |
-| `FILE_LOGGING_SECURITY_OUT_PUT` | `true` | writes `SECURITY` entries to file |
-| `FILE_LOGGING_WARNING_OUT_PUT` | `true` | writes `WARNING` entries to file |
-| `FILE_LOGGING_ERROR_OUT_PUT` | `true` | writes `ERROR` entries to file |
-| `FILE_LOGGING_EXCEPTION_OUT_PUT` | `true` | writes `EXCEPTION` entries to file |
+| Variable | Default | File |
+|----------|---------|------|
+| `FILE_LOGGING_ENABLED` | `false` | [file-logging/FILE_LOGGING_ENABLED.md](file-logging/FILE_LOGGING_ENABLED.md) |
+| `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | [file-logging/FILE_LOGGING_BASE_DIRECTORY.md](file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
+| `FILE_LOGGING_MODE` | `ALL_IN_ONE` | [file-logging/FILE_LOGGING_MODE.md](file-logging/FILE_LOGGING_MODE.md) |
+| `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | `core.log` | [file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md](file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md) |
+| `FILE_LOGGING_INFO_OUT_PUT` | `false` | [file-logging/FILE_LOGGING_INFO_OUT_PUT.md](file-logging/FILE_LOGGING_INFO_OUT_PUT.md) |
+| `FILE_LOGGING_MESSAGE_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md](file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md) |
+| `FILE_LOGGING_SECURITY_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md](file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md) |
+| `FILE_LOGGING_WARNING_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_WARNING_OUT_PUT.md](file-logging/FILE_LOGGING_WARNING_OUT_PUT.md) |
+| `FILE_LOGGING_ERROR_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_ERROR_OUT_PUT.md](file-logging/FILE_LOGGING_ERROR_OUT_PUT.md) |
+| `FILE_LOGGING_EXCEPTION_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_EXCEPTION_OUT_PUT.md](file-logging/FILE_LOGGING_EXCEPTION_OUT_PUT.md) |
 
-See [../components/FileLogging.md](../components/FileLogging.md) for the run-folder lifecycle and
-crash-recovery format.
+See [../components/FileLogging.md](../components/FileLogging.md) for the run-folder lifecycle,
+crash-recovery format, and exact `$ rebuild-conf` restart behavior.
 
 **Loaded in:** Phase 1 (always)
 
@@ -104,17 +104,17 @@ Controls server port, SSL/TLS, and keystore/truststore paths.
 |----------|---------|---------|
 | `APP_PORT` | `8080` | [network/APP_PORT.md](network/APP_PORT.md) |
 | `SSL_ENABLED` | `false` | [network/SSL_ENABLED.md](network/SSL_ENABLED.md) |
-| `SSL_CONTEXT_NAME` | `not-set` | [network/SSL_CONTEXT_NAME.md](network/SSL_CONTEXT_NAME.md) |
+| `SSL_CONTEXT_NAME` | `TLS` | [network/SSL_CONTEXT_NAME.md](network/SSL_CONTEXT_NAME.md) |
 | `TLS_VERSION` | `TLSv1.3` | [network/TLS_VERSION.md](network/TLS_VERSION.md) |
 | `mTLS_ENABLED` | `false` | [network/mTLS_ENABLED.md](network/mTLS_ENABLED.md) |
 | `KEY_STORE_PATH` | `not-set` | [network/KEY_STORE_PATH.md](network/KEY_STORE_PATH.md) |
-| `KEY_STORE_TYPE` | `JKS` | [network/KEY_STORE_TYPE.md](network/KEY_STORE_TYPE.md) |
+| `KEY_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/KEY_STORE_TYPE.md](network/KEY_STORE_TYPE.md) |
 | `TRUST_STORE_PATH` | `not-set` | [network/TRUST_STORE_PATH.md](network/TRUST_STORE_PATH.md) |
-| `TRUST_STORE_TYPE` | `JKS` | [network/TRUST_STORE_TYPE.md](network/TRUST_STORE_TYPE.md) |
+| `TRUST_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/TRUST_STORE_TYPE.md](network/TRUST_STORE_TYPE.md) |
 | `KEY_STORE_ALIAS` | `not-set` | [network/KEY_STORE_ALIAS.md](network/KEY_STORE_ALIAS.md) |
 
-The third column links to the detailed contract; store paths/types/aliases are required only when
-`SSL_ENABLED=true`.
+The third column links to the detailed contract. Store paths and `KEY_STORE_ALIAS` are required only
+when `SSL_ENABLED=true`; store types are optional then and default to `PKCS12`.
 
 **Loaded in:** Phase 2 (when `CORE_AUTO_START=true`)
 
@@ -128,10 +128,10 @@ Controls whether secrets are fetched from HashiCorp Vault and where it lives.
 |----------|---------|------|
 | `VAULT_USE` | `false` | [vault/VAULT_USE.md](vault/VAULT_USE.md) |
 | `VAULT_PROTOCOL` | `https` | [vault/VAULT_PROTOCOL.md](vault/VAULT_PROTOCOL.md) |
-| `VAULT_HOST` | `localhost` | [vault/VAULT_HOST.md](vault/VAULT_HOST.md) |
+| `VAULT_HOST` | no independent default; required when `VAULT_USE=true` | [vault/VAULT_HOST.md](vault/VAULT_HOST.md) |
 | `VAULT_PORT` | `8200` | [vault/VAULT_PORT.md](vault/VAULT_PORT.md) |
 
-Connection values are required only when `VAULT_USE=true`.
+`VAULT_HOST` is required only when `VAULT_USE=true`; protocol and port have independent defaults.
 
 **Loaded in:** Phase 2 (when `CORE_AUTO_START=true`)
 

@@ -1,6 +1,6 @@
 # HttpRequestSender
 
-`core.tools.other.HttpRequestSender` — retrying HTTP sender built on `java.net.http`.
+`io.github.dp3510.core.tools.other.HttpRequestSender` — retrying HTTP sender built on `java.net.http`.
 
 ```java
 HttpRequestSender sender = new HttpRequestSender(client);       // 5 attempts

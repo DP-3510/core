@@ -1,6 +1,6 @@
 # Output
 
-`core.tools.Output` — the human-readable output formatter and printer of the framework.
+`io.github.dp3510.core.tools.Output` — the human-readable output formatter and printer of the framework.
 It turns scalars, arrays, collections, maps and objects into terminal output. It has two
 related modes:
 
@@ -35,15 +35,15 @@ a named block and noisy container metadata such as `[Map size=4]` is not printed
   [APPLICATION] => [INACTIVE]
 
 [Core]
-  CORE_VERSION      : 1.5.0-SNAPSHOT
+  CORE_VERSION      : 1.5.0-beta-01-SNAPSHOT
   CORE_AUTO_START   : false
   CORE_STATE        : BASIC_STARTED
   CORE_STATE_MESSAGE: Core basic bootstrap completed.
 
 [Application]
   IS_APP_ACTIVE: false
-  APP_NAME     : infra-plane
-  APP_VERSION  : 1.3.0-SNAPSHOT
+  APP_NAME     : example-application
+  APP_VERSION  : 1.0.0
 ```
 
 Empty collections and maps are summarized as `<empty>`. Item limits and truncation markers still

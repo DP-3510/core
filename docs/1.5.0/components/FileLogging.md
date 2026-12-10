@@ -7,7 +7,7 @@ disabled by default and requires an explicit base directory when enabled.
 
 ```bash
 FILE_LOGGING_ENABLED=true
-FILE_LOGGING_BASE_DIRECTORY=/srv/docker-fs/conts/nets/infra-net-01/infra-plane/logs
+FILE_LOGGING_BASE_DIRECTORY=./logs
 FILE_LOGGING_MODE=ALL_IN_ONE
 FILE_LOGGING_ALL_IN_ONE_FILE_NAME=core.log
 
@@ -19,19 +19,38 @@ FILE_LOGGING_ERROR_OUT_PUT=true
 FILE_LOGGING_EXCEPTION_OUT_PUT=true
 ```
 
-`FILE_LOGGING_MODE` supports:
+The process user must be able to create and write below the configured base directory. `./logs` is a
+neutral relative example; production installations normally choose an explicit application-writable
+location.
+
+Every variable has its own contract page in the file-logging section of the
+[environment variables index](../arguments/README.md). Missing or empty values fall back to the
+documented defaults; an invalid non-empty value — an unparsable boolean, an unsupported mode, an
+invalid file name, or a missing base directory while file logging is enabled — fails the
+file-logging configuration build instead of silently falling back.
+
+## Output modes
+
+`FILE_LOGGING_MODE` supports exactly three values. The value is uppercased before validation, so
+mixed-case spellings such as `mixed` are accepted. The per-status output toggles apply in every
+mode: an entry whose status is disabled is never written to any file.
 
 - `ALL_IN_ONE` — entries with enabled statuses and entries without a status are written to
   `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`;
-- `PER_TYPE` — entries with enabled statuses are written to separate lowercase files such as
-  `message.log`, `warning.log`, `error.log`, or `exception.log`; entries without a status are written
-  only to `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`;
-- `MIXED` — entries with enabled statuses are written both to their per-type files and to
+- `PER_TYPE` — entries with enabled statuses are written to separate lowercase files named after the
+  status (`info.log`, `message.log`, `security.log`, `warning.log`, `error.log`, `exception.log`);
+  entries without a status are written only to `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`;
+- `MIXED` — entries with enabled statuses are written both to their per-type file and to
   `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`; entries without a status are written only to
-  `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`.
+  `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`. In `MIXED` mode an entry is written only once when its
+  per-type file name happens to equal `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`.
 
 The file-output toggles are independent from the console `INFO_OUT_PUT`-style toggles. For example,
-`INFO` can be written to a file even when it is muted in the console.
+`INFO` can be written to a file even when it is muted in the console, and enabling a console toggle
+alone never activates file output. Entries printed without a status — direct
+`LogOutput.print(output, errorStream)` calls — bypass the per-status toggles and follow the mode
+routing described above. Terminal command output produced through `Output` sections or `$`-command
+text (`printCommandOutput`) is console-only and never reaches log files.
 
 ## Run-folder lifecycle
 
@@ -47,6 +66,10 @@ The angle brackets are part of the folder name. Quote or escape them in shell co
 cd '<run>'
 ```
 
+If that name already exists — as a directory or even as a regular file — core appends `-2`, `-3`,
+and so on to the complete candidate directory name until no such path exists, producing active
+folders such as `<run>-2` or `<run>-3`.
+
 During graceful shutdown the folder is renamed to the run start date plus a sequence index:
 
 ```text
@@ -54,14 +77,20 @@ During graceful shutdown the folder is renamed to the run start date plus a sequ
 ```
 
 The date format is `yyyy.MM.dd`; hours, minutes, seconds, and the shutdown end time are intentionally
-not embedded in folder names. The sequence index has at least two digits (`01`, `02`, ..., `99`,
-then `100`) and is allocated separately for each date. Normal and abnormal runs of the same date share
-one sequence, so core never allocates `2026.12.08-01` when `!2026.12.08-01` already exists, or vice
-versa. A run that crosses midnight is archived under its start date.
+not embedded in folder names. The sequence index has at least two digits: indexes below 10 are
+zero-padded (`01`, `02`, ..., `09`), indexes from 10 upward use plain decimal (`10`, ..., `99`,
+then `100`). The index is allocated per date as one plus the highest index already present for that
+date, scanning normal and abnormal archive names alike, and any still-colliding candidate is skipped
+by incrementing until the complete name does not exist. Normal and abnormal runs of the same date
+therefore share one sequence, so core never allocates `2026.12.08-01` when `!2026.12.08-01` already
+exists, or vice versa. Only canonically formatted archive names participate in this allocation;
+unrelated or non-canonical names in the base directory are never renamed or removed. A run that
+crosses midnight is archived under its start date.
 
 If the process crashes or is killed before the rename, a `<run>` folder or one of its numbered
 collision variants remains. On the next startup, before creating the new run folder, core renames
-every interrupted run folder to the same date/index format with a leading `!`:
+every interrupted run folder to the same date/index format with a leading `!` applied to the whole
+name:
 
 ```text
 !2026.12.08-02
@@ -69,30 +98,118 @@ every interrupted run folder to the same date/index format with a leading `!`:
 
 The leading `!` marks the run as abnormal. Its date is derived from the folder creation time. If the
 creation time is unavailable, core falls back to the folder's last-modified time and then to the
-current date. Core does not parse file content for this date, and folder names no longer contain an end time.
+current date. Core does not parse file content for this date, and folder names no longer contain an
+end time.
 
-If the active folder name collides, core uses `<run>-2`, `<run>-3`, and so on. A base directory must
-belong to one application instance; otherwise one instance can interpret another instance's active
-`<run>` folder as an interrupted run.
+Recovery recognizes exactly the names `<run>` and `<run>-N` where `N` is a digits-only integer of
+value `2` or greater written without leading zeros and parseable as a Java signed `int`; digit
+strings exceeding `2147483647` overflow the integer parse and are not recognized. Names outside
+this canonical form — for example `<run>-1`, `<run>-02`, or the obsolete historical
+`running-<date>-<time>` folder format — are not treated as interrupted runs: they are neither
+renamed nor removed, and `<run>-1`/`<run>-02` are also never produced by the collision logic.
+Only directories are recovered; regular files are ignored by recovery and left in place. A regular
+file influences allocation only when its exact path is the candidate currently being probed:
+allocation probes the complete candidates in order — `<run>` first, then `<run>-2`, `<run>-3`,
+and so on — regardless of whether the occupying paths are files or directories, and the first
+free candidate becomes the active folder. A regular file named `<run>` therefore causes probing
+to continue at `<run>-2`, which becomes the active folder only when that exact candidate is free;
+when both `<run>` and `<run>-2` exist, the result is `<run>-3`, and so on, while a regular file
+named `<run>-2` matters only when `<run>` itself is also occupied.
+
+A base directory must belong to one application instance; otherwise one instance can interpret
+another instance's active `<run>` folder as an interrupted run.
+
+The rename on graceful shutdown happens only when the active folder still exists and still carries
+its recognized active name; if the folder was moved or renamed externally, shutdown leaves it as it
+is. A JVM shutdown hook finishes the active controller when the process exits without an explicit
+stop, so a normal process exit still produces the date-index archive name.
+
+These literal names and rename semantics are platform-sensitive; file logging with the current `<run>`
+implementation is not claimed to work on Windows. See [platform support](../platform-support.md).
 
 ## Output behavior
 
-- Files are created lazily when the first enabled entry of the corresponding type is written.
+- Files are created lazily when the first enabled entry of the corresponding type is written, and
+  entries are appended in UTF-8.
 - Writers flush after every entry so crash investigation keeps as much evidence as possible.
 - Console color control sequences are removed from file entries.
 - File output uses the same synchronized `LogOutput` boundary as console output, so entries are not
   interleaved inside one write operation.
 - `FileLogSink` never reports its own write failures through `ProcessingResult`; that would recurse
   back into logging. It reports the first failure directly to standard error instead.
-- `$ rebuild-conf` applies output-toggle changes in the active sink without changing the run folder.
-  Lifecycle changes such as enabling/disabling file logging or changing its base directory restart
-  file logging; unchanged rebuilds keep the current run folder.
-- When another configuration module fails during `$ rebuild-conf`, a successfully rebuilt file-logging
-  configuration is still applied to the active sink. This keeps the emission gate and the sink gate
-  consistent while the rebuild failure itself is still reported as failed.
 
 File logging starts after its configuration has been built. A small number of very early bootstrap
-messages required to discover that configuration can therefore appear only in the console.
+messages required to discover that configuration can therefore appear only in the console. When
+file logging is enabled and its startup fails — for example because the base directory cannot be
+created — core bootstrap stops with a failure instead of continuing without persistent logging.
+
+## Rebuild behavior (`$ rebuild-conf`)
+
+The `$ rebuild-conf` terminal command (`BuildConfigurationsModulesCommand`) rebuilds all
+configuration modules from the runtime environment. The exact ordering is:
+
+1. The command snapshots the previous file-logging configuration module.
+2. It invokes both the basic configuration builder (debugging, file-logging, main) and the
+   additional configuration builder (Vault, network, clients). Both builders always run; neither is
+   skipped when the other one fails. Inside each builder, every successfully built module is
+   installed into `ModuleManager` immediately, even when a sibling module fails.
+3. Only then — before the aggregate success or failure is reported — the command invokes its
+   `restartFileLoggingIfNeeded` logic, applying the file-logging restart decision described below.
+4. Finally the rebuild is reported as loaded or failed. The report is failed when any module failed,
+   even if the file-logging update itself was already applied.
+
+Because the restart decision runs before the aggregate report and successful modules are installed
+immediately, a successfully rebuilt file-logging configuration is applied even when another module
+fails the same rebuild. This keeps the emission gate — which reads the `ModuleManager`
+configuration module — and the sink gate — which reads the active sink's own configuration copy —
+consistent, while the rebuild itself is still truthfully reported as failed. Conversely, when the
+file-logging module itself fails to build (for example an invalid `FILE_LOGGING_MODE`), the
+previous module stays installed, the running file logging continues unchanged, and the rebuild is
+reported as failed.
+
+The restart decision first compares the rebuilt configuration with the previously installed one:
+the identical-settings guard runs before every controller-state or lifecycle branch. Only when the
+settings differ — or the defensive previous-module guard described below prevents comparison —
+does the command choose among the remaining branches:
+
+- **Unchanged settings** — when the rebuilt configuration is identical in every lifecycle and output
+  field, nothing happens, regardless of controller state: a missing or stopped controller is never
+  restarted by an unchanged rebuild, and an active run folder is kept. Rebuilds that only touch
+  unrelated variables behave the same way, so file output continues uninterrupted.
+- **In-place update** — when file logging is active, lifecycle settings (`FILE_LOGGING_ENABLED`,
+  `FILE_LOGGING_BASE_DIRECTORY`, `FILE_LOGGING_MODE`, `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`) are
+  unchanged, and file logging remains enabled, the new configuration is pushed into the live sink
+  and the same run folder keeps serving output. Output-toggle-only changes therefore take effect
+  immediately without a restart.
+- **Lifecycle restart** — every remaining changed-settings case: any lifecycle change, first-time
+  enablement, or a changed-settings rebuild whose in-place conditions are not met, including a
+  missing or non-running controller. The command stops the active controller first, gracefully
+  renaming its run folder to the date-index archive name when one is active. A replacement
+  controller is then started with the new settings, creating a fresh `<run>` folder (including
+  interrupted-run recovery) in the configured base directory.
+- **Disabling** — switching `FILE_LOGGING_ENABLED` to `false` follows the lifecycle restart path:
+  the active run folder is gracefully archived when one exists, and because a disabled
+  configuration starts as a successful no-op, the non-running replacement controller is installed
+  and file logging stays off until a later rebuild enables it again.
+- **Failed replacement** — if the replacement controller fails to start (for example because the new
+  base directory is not writable), the command logs `Cannot restart file logging after configuration
+  rebuild.` and does not install the replacement. `ModuleManager` keeps its previous reference —
+  the stopped controller when one was active, or no controller at all — so file logging remains
+  inactive. Because identical settings are always a no-op, re-running `$ rebuild-conf` with
+  unchanged variables does not retry the start; reactivation requires a settings change or an
+  application restart. The restart failure is reported through that error log entry only: the
+  aggregate rebuild report is governed exclusively by the two configuration builders, so a failed
+  restart with otherwise successfully built modules still leaves the rebuild report itself
+  unaffected.
+
+Two defensive guards complete the exact decision logic: a missing rebuilt file-logging
+configuration module leaves file logging completely untouched, and the in-place update branch
+additionally requires a previously installed configuration module. The module is always present in
+practice because `ModuleManager` initializes it with safe defaults.
+
+These behaviors are covered by the integration tests `FileLoggingIntegrationTest` and
+`FileLoggingRebuildIntegrationTest`, including the in-place update, the partial-rebuild application
+when another module fails, the uninterrupted rebuild, and the lifecycle restart cases.
 
 ## Module structure
 

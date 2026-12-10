@@ -1,6 +1,6 @@
 # CoreBootstrap
 
-`core.main.CoreBootstrap` — preferred upper-layer bootstrap facade.
+`io.github.dp3510.core.main.CoreBootstrap` — preferred upper-layer bootstrap facade.
 
 ```java
 ProcessingResult<Boolean> result = CoreBootstrap.builder()

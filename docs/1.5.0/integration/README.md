@@ -1,7 +1,7 @@
 # Integration guide
 
-How to consume `DP-3510-frameworks:core` version `1.4.5` from an application or upper framework
-layer.
+How to consume `io.github.dp-3510:core` version `1.5.0-beta-01-SNAPSHOT` from an application or upper
+framework layer.
 
 Core is an infrastructure-first operational runtime, not a web framework or Spring Boot replacement.
 It prepares configuration, secrets, clients, terminal operations, output, modules, and lifecycle state
@@ -13,36 +13,62 @@ plain long-running Java process.
 Build and install locally until public release publication is completed:
 
 ```bash
-cd core
-mvn clean install
+mvn -B -ntp -f core/pom.xml clean install
 ```
+
+Run the command from the core repository clone root.
 
 Dependency:
 
 ```xml
 <dependency>
-    <groupId>DP-3510-frameworks</groupId>
+    <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-SNAPSHOT</version>
+    <version>1.5.0-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
-Requirements: Java 21. `spring-boot-starter-web` is optional in core; Spring applications provide
+Requirements: Java 21. `spring-boot-starter-webmvc` is optional in core; Spring applications provide
 their own Spring Boot dependency.
 
 ## 2. Compatibility and imports
 
-Core `1.4.5` keeps the `core.*` package structure used by `1.3.x`, so existing imports do not need to
-change. Spring applications can scan the root package when needed:
+Core `1.5.0-beta-01-SNAPSHOT` uses the `io.github.dp3510.core` package root. Spring applications should
+prefer compile-time import of the SSL customizer:
 
 ```java
-@SpringBootApplication(scanBasePackages = {"your.app", "core"})
+import io.github.dp3510.core.setters.SslSetter;
+import org.springframework.context.annotation.Import;
+
+@Import(SslSetter.class)
+@SpringBootApplication
+public class Application {
+}
 ```
+
+When component scanning is used instead, the core package name must be exact:
+
+```java
+@SpringBootApplication(scanBasePackages = {"your.app", "io.github.dp3510.core"})
+```
+
+The scan string is not compile-checked. A stale value such as `"core"` can compile while silently
+leaving `SslSetter` unregistered, so core's port/SSL customization is not applied; without other
+Spring configuration, embedded Tomcat starts on its default port with SSL off. Existing downstream
+infra-plane integration evidence scans
+`{"infra_plane", "core"}`; that stale string is cited only as a migration warning, and downstream
+repositories are not edited in this core initiative.
+
+During migration, do not mix the old `DP-3510-frameworks:core` artifact with the current
+`io.github.dp-3510:core` artifact on one classpath. Because their Maven coordinates and Java package
+names differ, the two artifacts can coexist as distinct binaries while each copy owns independent
+static `ModuleManager` state. Modules, runtime environment, secrets, terminal ownership, and lifecycle
+state can then split between the two copies. Remove the old artifact before recompiling a consumer on
+the current artifact.
 
 Corrected public names `VaultServerAdapter`, `CommandSetter`, and `buildBasicConfigModules` are
 available beside the legacy `VaultServerAddapter`, `Command_Setter`, and `builBasicConfigModules`
-names. New code should prefer the corrected names; existing `1.3.x` code can continue using the legacy
-names.
+names under the current package root. New code should prefer the corrected names.
 
 ## 3. Bootstrap through CoreBootstrap
 
@@ -122,7 +148,7 @@ BUILD_DEFAULT_HTTP_CLIENT=true
 HTTP_REQUESTS_TIME_OUT_MS=30000
 ```
 
-### HTTPS with environment secrets
+### HTTPS with environment secrets and a one-way TLS custom client
 
 ```bash
 CORE_AUTO_START=true
@@ -131,31 +157,39 @@ SSL_ENABLED=true
 SSL_CONTEXT_NAME=TLS
 TLS_VERSION=TLSv1.3
 mTLS_ENABLED=false
-KEY_STORE_PATH=/secure/service-keystore.p12
+KEY_STORE_PATH=./certs/service-keystore.p12
 KEY_STORE_TYPE=PKCS12
 KEY_STORE_ALIAS=service
 KEY_STORE_PWD=...
-TRUST_STORE_PATH=/secure/service-truststore.p12
+TRUST_STORE_PATH=./certs/service-truststore.p12
 TRUST_STORE_TYPE=PKCS12
 TRUST_STORE_PWD=...
+BUILD_CUSTOM_HTTP_CLIENT=true
 ```
 
-### Vault-backed HTTPS/mTLS
+With `mTLS_ENABLED=false`, `CustomHttpClientBuilder` uses the truststore for one-way TLS and does not
+install client-certificate key managers. `KEY_STORE_PWD` is still shown here because environment
+network-secret loading and server-side SSL wiring have separate requirements.
+
+### Vault-backed HTTPS/mTLS custom client
 
 ```bash
 CORE_AUTO_START=true
 SSL_ENABLED=true
 mTLS_ENABLED=true
+BUILD_CUSTOM_HTTP_CLIENT=true
 VAULT_USE=true
 VAULT_PROTOCOL=https
-VAULT_HOST=vault.example.internal
+VAULT_HOST=vault.example.invalid
 VAULT_PORT=8200
 NTW_VAULT_SECRET_PATH=secret/data/service/network
 NTW_VAULT_SECRET_TOKEN=...
 ```
 
-The Vault payload must contain `KEY_STORE_PWD` and `TRUST_STORE_PWD`. Prefer configuring trust for
-the Vault certificate. The trust-all client is only an explicit final fallback.
+The Vault payload must contain `KEY_STORE_PWD` and `TRUST_STORE_PWD`. With `mTLS_ENABLED=true`, the
+custom client uses the truststore for server verification and the keystore for client-certificate
+authentication. Prefer configuring trust for the Vault certificate. The trust-all client is only an
+explicit final fallback.
 
 ## 6. Upper-layer module integration
 
@@ -176,9 +210,9 @@ MyAdapter resolvedAdapter = adapterResult.getData();
 Use string keys only when a dynamic or cross-layer key is required. Required access can still be typed:
 
 ```java
-boolean registered = ModuleManager.addAdditionalModule("market-data-adapter", adapter);
+boolean registered = ModuleManager.addAdditionalModule("example-adapter", adapter);
 ProcessingResult<MyAdapter> adapterResult =
-    ModuleManager.requireAdditionalModule("market-data-adapter", MyAdapter.class);
+    ModuleManager.requireAdditionalModule("example-adapter", MyAdapter.class);
 ```
 
 ## 7. Terminal integration

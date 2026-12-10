@@ -14,11 +14,12 @@ Network configuration
 
 ## Required when
 
-Required only when `SSL_ENABLED=true`. Supported values: `JKS`, `PKCS12`.
+Optional; parsed only when `SSL_ENABLED=true`. Supported values depend on the JVM `KeyStore`
+implementation and commonly include `PKCS12` and `JKS`.
 
 ## Default
 
-`JKS`
+`PKCS12` when SSL configuration is parsed; the disabled/no-arg state remains `not-set`.
 
 ## Purpose
 

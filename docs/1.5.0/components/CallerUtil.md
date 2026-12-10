@@ -1,6 +1,6 @@
 # CallerUtil
 
-`core.tools.debugging.CallerUtil` — stack-frame formatting and caller-location helper.
+`io.github.dp3510.core.tools.debugging.CallerUtil` — stack-frame formatting and caller-location helper.
 
 Since 1.5.0 the utility skips its own infrastructure frames (`Thread`, `CallerUtil`,
 `ProcessingResult`, and `ExceptionDiagnostics`) and reflection frames. `getCaller()` therefore

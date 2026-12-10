@@ -1,6 +1,6 @@
 # CoreRuntimeStatus
 
-`core.main.CoreRuntimeStatus` — immutable live operational snapshot of the core
+`io.github.dp3510.core.main.CoreRuntimeStatus` — immutable live operational snapshot of the core
 runtime.
 
 ```java

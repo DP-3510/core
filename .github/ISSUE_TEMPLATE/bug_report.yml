@@ -3,20 +3,80 @@ description: Report incorrect core behavior
 title: "[Bug]: "
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. Do not include secrets, credentials, private keys, tokens,
+        passwords, production data, or private local paths. Configuration key names are useful;
+        secret values must never be included.
+
+        Do not use this public form for a suspected security vulnerability. Follow `SECURITY.md`
+        and use GitHub private vulnerability reporting instead.
   - type: input
-    id: version
+    id: core_version
     attributes:
       label: Core version
-      placeholder: 1.4.5
+      description: Maven version, commit SHA, or both.
+      placeholder: 1.5.0-beta-01-SNAPSHOT
     validations:
       required: true
   - type: input
-    id: java
+    id: java_version
     attributes:
       label: Java version
-      placeholder: "21"
+      description: Output of `java -version`, or the closest short equivalent.
+      placeholder: OpenJDK 21.0.x
     validations:
       required: true
+  - type: input
+    id: os_platform
+    attributes:
+      label: Operating system and platform
+      description: Include OS, release/distribution, architecture, and container use when relevant.
+      placeholder: Ubuntu 24.04 x86_64, Docker container
+    validations:
+      required: true
+  - type: input
+    id: core_line
+    attributes:
+      label: Core coordinate and package line
+      description: Identify the Maven coordinates and Java package root used by the application.
+      placeholder: io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT / io.github.dp3510.core
+    validations:
+      required: true
+  - type: dropdown
+    id: terminal_context
+    attributes:
+      label: Terminal context
+      description: Select the closest interactive-terminal usage mode.
+      options:
+        - Terminal not used
+        - Simple terminal mode
+        - Enhanced interactive terminal mode
+        - Unknown or not applicable
+    validations:
+      required: true
+  - type: dropdown
+    id: file_logging_context
+    attributes:
+      label: File-logging context
+      description: Select whether file logging was enabled and which mode was used.
+      options:
+        - File logging disabled
+        - Enabled - ALL_IN_ONE
+        - Enabled - PER_TYPE
+        - Enabled - MIXED
+        - Unknown or not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: configuration_keys
+    attributes:
+      label: Relevant configuration keys
+      description: List only relevant configuration/environment key names. Never include values for passwords, tokens, secrets, private keys, or credentials.
+      placeholder: FILE_LOGGING_ENABLED, FILE_LOGGING_MODE, SSL_ENABLED
+    validations:
+      required: false
   - type: textarea
     id: expected
     attributes:
@@ -33,6 +93,13 @@ body:
     id: reproduction
     attributes:
       label: Minimal reproduction
-      description: Include configuration keys when relevant, but never secret values.
+      description: Include the smallest useful code, bootstrap, terminal, or configuration sequence. Include configuration keys when relevant, but never secret values.
     validations:
       required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal or file-logging output
+      description: Say whether the output came from the interactive terminal, simple output, or a file log. Redact secrets, credentials, private local paths, and production data.
+    validations:
+      required: false

@@ -1,6 +1,6 @@
 # ModuleManager
 
-`core.main.ModuleManager` — process-wide runtime registry for core and upper-layer
+`io.github.dp3510.core.main.ModuleManager` — process-wide runtime registry for core and upper-layer
 modules. Registry fields are `volatile`; string-keyed and type-keyed module storage use concurrent maps.
 
 The registry is intentionally process-scoped: the supported model is one core runtime per JVM service.

@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What changed and why? Keep this short. -->
+<!-- What changed and why? Keep this short and identify the user-visible or operational effect. -->
 
 ## Type of change
 
@@ -8,15 +8,30 @@
 - [ ] Feature
 - [ ] Breaking change
 - [ ] Documentation
-- [ ] Build/release infrastructure
+- [ ] Build/test infrastructure
+- [ ] Security or community hygiene
+
+## Compatibility impact
+
+<!-- State whether this affects Maven coordinates, the Java package/binary API, dependency generation,
+configuration keys or defaults, startup/lifecycle behavior, terminal behavior, file logging, or
+platform-sensitive behavior. Write "none" explicitly when there is no compatibility impact. -->
 
 ## Verification
 
-- [ ] `cd core && mvn clean verify` passes
-- [ ] Documentation is updated
+- [ ] `mvn -B -ntp -f core/pom.xml clean verify` passes locally
+- [ ] `git diff --check` passes
 - [ ] Tests are added or updated where behavior changed
-- [ ] No secrets, credentials, or local environment files are included
+- [ ] Documentation is updated or explicitly not affected
+- [ ] Migration or compatibility notes are updated where consumers are affected
+- [ ] Relevant `expl/` examples are updated or explicitly not affected
+- [ ] Platform-sensitive terminal, file-logging, path, or process behavior is documented or explicitly not affected
+- [ ] No secrets, credentials, private keys, tokens, passwords, local environment files, production data, or private local paths are included
 
-## Compatibility
+## Security and privacy
 
-<!-- Does this change configuration defaults, public API, startup behavior, or terminal behavior? -->
+<!-- Describe security- or privacy-relevant impact. Confirm that report output, examples, tests, and logs do not expose sensitive values. -->
+
+## Additional notes
+
+<!-- Add reviewer context, follow-up work, or known limitations. -->

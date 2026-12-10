@@ -1,6 +1,6 @@
 # TerminalInputStream
 
-`core.terminal.tools.TerminalInputStream` — the raw-mode line editor, new in 1.3.0. An
+`io.github.dp3510.core.terminal.tools.TerminalInputStream` — the raw-mode line editor, new in 1.3.0. An
 `InputStream` that owns `System.in` and feeds the standard `Scanner` placed in
 `ModuleManager`, so every existing interactive command keeps working unchanged.
 

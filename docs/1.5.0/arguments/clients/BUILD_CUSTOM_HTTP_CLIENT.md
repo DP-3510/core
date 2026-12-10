@@ -14,7 +14,7 @@ Clients configuration
 
 ## Required when
 
-Optional in Phase 2. When `true`, SSL must be enabled and keystore secrets must be available.
+Optional in Phase 2. When `true`, `SSL_ENABLED=true` and truststore secret material must be available.
 
 ## Default
 
@@ -22,7 +22,15 @@ Optional in Phase 2. When `true`, SSL must be enabled and keystore secrets must 
 
 ## Purpose
 
-Whether the custom mTLS `HttpClient` is built. Needs `SSL_ENABLED=true`, `mTLS_ENABLED`, a valid keystore/truststore and both passwords present in `SecretManager`; otherwise the build is skipped with a warning.
+Whether the custom TLS `HttpClient` is built. The builder always requires `SSL_ENABLED=true`, a valid
+truststore, and `TRUST_STORE_PWD` in `SecretManager`. With `mTLS_ENABLED=false` it creates a one-way
+TLS client and does not install client-certificate key managers. With `mTLS_ENABLED=true` it additionally
+requires a valid keystore and `KEY_STORE_PWD` and creates an mTLS client. Otherwise the build fails with
+a warning or exception result.
+
+Network configuration parsing still reads both store path values when SSL is enabled, and the
+environment network-secret loader or server-side `SslSetter` can require both passwords independently
+of this client-builder distinction.
 
 ## Example
 
@@ -34,7 +42,8 @@ export BUILD_CUSTOM_HTTP_CLIENT=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsConfigurationsBuilder` | `processing()` — via `Parse` |
+| `ClientsConfigurationsBuilder` | `processing()` — via `Environment.parseBoolean()` |
+| `CustomHttpClientBuilder` | `tryToBuild()` — gates the custom client build |
 | `ClientsStatusCommand` | displays in `$ clients-stats` / `$ clnt-stats` |
 
 ## Stored in

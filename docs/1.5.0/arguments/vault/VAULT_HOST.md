@@ -18,16 +18,17 @@ Required only when `VAULT_USE=true`.
 
 ## Default
 
-`localhost`
+No independent host default. When `VAULT_USE=false`, the host is not parsed from the environment and
+the stored value is `not-set`; when `VAULT_USE=true`, an explicit non-empty value is required.
 
 ## Purpose
 
-Host of the Vault server. Combined into `VAULT_ADDR`.
+Host of the Vault server. Combined into `VAULT_ADDR` when Vault is enabled.
 
 ## Example
 
 ```bash
-export VAULT_HOST=vault.internal
+export VAULT_HOST=vault.example.invalid
 ```
 
 ## Used by

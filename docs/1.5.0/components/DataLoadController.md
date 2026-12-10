@@ -1,6 +1,6 @@
 # DataLoadController
 
-`core.loaders.DataLoadController` — orchestrates secret loading (Phase 2).
+`io.github.dp3510.core.loaders.DataLoadController` — orchestrates secret loading (Phase 2).
 
 | Method | Loaders run |
 |--------|-------------|

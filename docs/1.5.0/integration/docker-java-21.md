@@ -8,39 +8,62 @@ The template mirrors the `DP-3510/docker-images` repository, directory `java-21`
 
 ## Files
 
+The repository tracks `.example` templates only. Docker Compose references the operator-created real
+files shown in the copy instructions below.
+
 ```text
 docker/java-21/
-├── .env                         # container, paths, network, JVM, and JAR values
-├── docker-compose.yml           # Java 21 container definition
+├── .env.example                # template for container, paths, network, JVM, and JAR values
+├── docker-compose.yml          # Java 21 container definition
 ├── add-env/
-│   ├── add.env                  # application-specific additional configuration
-│   └── infr.env                 # infrastructure integration configuration
+│   ├── add.env.example         # template for application-specific additional configuration
+│   └── infr.env.example        # template for infrastructure integration configuration
 └── core-env/
-    ├── main.env                 # core main configuration
-    ├── debugging.env            # core logging configuration
-    ├── network.env              # application network/SSL configuration
-    ├── clients.env              # HTTP client configuration
-    ├── vault.env                # Vault configuration
-    └── secrets.env              # secret placeholders; do not commit real values
+    ├── main.env.example        # template for core main configuration
+    ├── debugging.env.example   # template for core logging configuration
+    ├── network.env.example     # template for application network/SSL configuration
+    ├── clients.env.example     # template for HTTP client configuration
+    ├── vault.env.example       # template for Vault configuration
+    └── secrets.env.example     # secret placeholders; never commit real values
 ```
+
+## Copy the templates before editing
+
+Copy `docker/java-21/` into the application deployment workspace or keep it in the application
+repository. From the directory containing `docker-compose.yml`, create the real environment files
+with these exact commands:
+
+```bash
+cp .env.example .env
+cp add-env/add.env.example add-env/add.env
+cp add-env/infr.env.example add-env/infr.env
+for file in core-env/*.env.example; do
+    cp "$file" "${file%.example}"
+done
+```
+
+The commands create `.env`, `add-env/add.env`, `add-env/infr.env`, and one real `core-env/*.env`
+file beside each `core-env/*.env.example` template. These real files are local operator files. They
+are intentionally not committed templates, and real values must never be committed. If the optional
+`add-env/shared.env` line in `docker-compose.yml` is enabled, create that file locally as well.
 
 ## How to use it
 
-1. Copy `docker/java-21/` into the application deployment workspace or keep it in the application
-   repository.
-2. Edit `.env`:
+1. Edit the operator-created `.env`:
    - `APP_ROOT_PATH` — host directory containing application data and TLS files;
    - `APP_DATA_PATH` — application data path inside the container;
    - `APP_TLS_PATH` — TLS path inside the container;
    - `APP_IPV4` and `APP_NET_PORT` — external network values;
    - `CONTAINER_PORT` and `CONTAINER_NAME` — container values;
    - `JAR_NAME` — executable application JAR copied into the data directory.
-3. Edit every file in `core-env/` according to the core environment contracts documented in
-   [arguments/](../arguments/).
+2. Edit every operator-created file in `core-env/` according to the core environment contracts
+   documented in [arguments/](../arguments/).
+3. Edit the operator-created files in `add-env/` for application-specific and infrastructure
+   integration values when those files are used.
 4. Replace template choices such as `true / false`, `5000x`, `name-version-SNAPSHOT.jar`, and
    `RAM_Q` with one concrete value. The template is not meant to be used without editing.
 5. Put real secrets only into a protected deployment environment. Never commit real passwords,
-   Vault tokens, keystores, or truststores.
+   Vault tokens, keystores, truststores, or operator-created `.env`/`*.env` files.
 6. Start the application with Docker Compose from the directory containing `docker-compose.yml`:
 
 ```bash
@@ -68,9 +91,10 @@ operating terminal commands.
 
 ## Secrets and TLS
 
-`core-env/secrets.env` contains placeholders only. Prefer Vault or protected deployment secrets for
-real values. The TLS directory is mounted read-only inside the container. Do not place private keys
-or secret env files in a public repository.
+`core-env/secrets.env.example` contains placeholders only. The operator-created
+`core-env/secrets.env` is the local file used at runtime. Prefer Vault or protected deployment
+secrets for real values. The TLS directory is mounted read-only inside the container. Do not place
+private keys or secret env files in a public repository.
 
 ## Core version notes
 

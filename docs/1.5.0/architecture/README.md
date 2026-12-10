@@ -9,22 +9,23 @@ application's domain logic.
 ## Package layout
 
 ```
-core.main              CoreStarter, CoreBootstrap, ModuleManager, CoreRuntimeStatus
-core.configs           Immutable configuration objects
-core.builders          Configuration and HTTP-client builders
-core.loaders           Environment/Vault secret loading orchestration
-core.secrets           Thread-safe SecretManager
-core.setters           CommandSetter and Spring SslSetter
-core.terminal          Terminal and built-in commands
-core.terminal.tools    ConsoleController, TerminalInputStream, and CommandInputStream
-core.interfaces        Contracts used by core and upper layers
-core.lifecycle         Shutdown boundary and core lifecycle status
-core.tools             Environment, Parse, Output, debugging, HTTP utilities
-core.processing        Business activation loop
+io.github.dp3510.core.main              CoreStarter, CoreBootstrap, ModuleManager, CoreRuntimeStatus
+io.github.dp3510.core.configs           Configuration objects, mostly immutable after construction
+io.github.dp3510.core.builders          Configuration and HTTP-client builders
+io.github.dp3510.core.loaders           Environment/Vault secret loading orchestration
+io.github.dp3510.core.secrets           Thread-safe SecretManager
+io.github.dp3510.core.setters           CommandSetter and Spring SslSetter
+io.github.dp3510.core.terminal          Terminal and built-in commands
+io.github.dp3510.core.terminal.tools    ConsoleController, TerminalInputStream, and CommandInputStream
+io.github.dp3510.core.interfaces        Contracts used by core and upper layers
+io.github.dp3510.core.lifecycle         Shutdown boundary and core lifecycle status
+io.github.dp3510.core.tools             Environment, Parse, Output, debugging, HTTP utilities
+io.github.dp3510.core.processing        Business activation loop
 ```
 
-The root package remains `core` in `1.4.5`. This preserves the package structure used by
-`1.3.x` consumers; the reverse-DNS package migration is reserved for a future breaking line.
+The current root package is `io.github.dp3510.core`. The historical `1.4.x` compatibility line
+used the old `core` package root for `1.3.x` consumers; that historical root must not be used for
+new imports.
 
 ## Bootstrap API
 
@@ -51,12 +52,19 @@ For lower-level control, call `new CoreStarter(appVersion, environment).processi
 
 ### Phase 1 — always
 
-1. Build `DebuggingConfigurations` and `MainConfigurations` from the selected `Environment`.
-2. Build basic tools (`ObjectMapper` and a console scanner when absent).
-3. Mark lifecycle as `BASIC_STARTED` after successful basic bootstrap.
-4. Stop immediately with an error result if any required step fails.
+1. Store the selected `Environment` in `ModuleManager`.
+2. Build `DebuggingConfigurations`, `FileLoggingConfigurations`, and `MainConfigurations` from that
+   environment, in that order.
+3. Build basic tools (`ObjectMapper` and a console scanner when absent).
+4. Create a `FileLoggingController` from the built file-logging configuration and start it. A disabled
+   configuration is a successful no-op; an enabled configuration creates or recovers the run-folder
+   structure before startup continues.
+5. Store the file-logging controller, mark lifecycle as `BASIC_STARTED`, and emit the core-started
+   milestone.
+6. Stop immediately with an error result if any required step fails.
 
-Missing variables use safe defaults. Invalid supplied values fail the builder that consumes them.
+Missing variables use safe defaults. Invalid supplied values fail the builder that consumes them. When
+`CORE_AUTO_START=false`, bootstrap intentionally stops after this basic phase with a successful result.
 
 ### Phase 2 — only when `CORE_AUTO_START=true`
 
@@ -64,9 +72,12 @@ Missing variables use safe defaults. Invalid supplied values fail the builder th
 2. Load environment-provided network secrets when required.
 3. Build the default secure HTTP client.
 4. Build the trust-all client only when explicitly enabled.
-5. Load remote Vault network secrets.
-6. Build configured HTTP clients.
-7. Mark lifecycle as `STARTED` only after all enabled phases succeed.
+5. Attempt an early custom-client build when it is configured, SSL is enabled, and its already available
+   secrets are sufficient (`TRUST_STORE_PWD`, plus `KEY_STORE_PWD` when `mTLS_ENABLED=true`). This early
+   attempt lets Vault use the custom client; the final client build remains authoritative.
+6. Load remote Vault network secrets.
+7. Build all configured HTTP clients.
+8. Mark lifecycle as `STARTED` only after all enabled phases succeed.
 
 Every phase failure updates `CoreLifecycleStatus` to `FAILED` and returns an error result. Startup no
 longer silently continues in a partially initialized state.
@@ -101,8 +112,11 @@ one JVM remain out of scope for this line.
 
 ## Configuration model
 
-Configuration objects are immutable POJOs with public final fields. Builders parse values through
-`Parse` and read from an immutable `Environment` abstraction:
+Most configuration objects are immutable after construction and expose public final fields. The named
+exceptions are `MainConfigurations.CORE_AUTO_START` and `MainConfigurations.IS_APP_ACTIVE`, which are
+mutable `volatile` runtime-control fields. Configuration rebuilds replace configuration objects rather
+than mutating their final fields. Builders parse values through `Parse` and read from an immutable
+`Environment` abstraction:
 
 - `Environment.system()` reads process environment variables.
 - `ModuleManager.getEnvironment()` exposes the runtime source selected during bootstrap and editable
@@ -137,7 +151,7 @@ printing secret values.
 
 Vault loading tries clients in this order:
 
-1. custom mTLS client, when built;
+1. custom HTTP client, when built;
 2. default secure client, when built;
 3. trust-all client, only when `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`.
 

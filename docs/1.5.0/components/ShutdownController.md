@@ -1,6 +1,6 @@
 # ShutdownController
 
-`core.lifecycle.ShutdownController` — replaceable process-shutdown boundary.
+`io.github.dp3510.core.lifecycle.ShutdownController` — replaceable process-shutdown boundary.
 
 By default it delegates to `System.exit(status)`. Embedded applications can install a custom handler
 so `$ terminate` does not forcibly kill the host process:

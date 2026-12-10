@@ -3,6 +3,43 @@ description: Propose a core improvement
 title: "[Feature]: "
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem first and the proposed design second. Do not include secrets,
+        credentials, private keys, tokens, passwords, production data, or private local paths.
+  - type: input
+    id: core_version
+    attributes:
+      label: Target core version
+      description: Version or development line the request targets.
+      placeholder: 1.5.0-beta-01-SNAPSHOT
+    validations:
+      required: true
+  - type: input
+    id: java_version
+    attributes:
+      label: Java version context
+      description: Java version used by the consuming application, when relevant.
+      placeholder: OpenJDK 21
+    validations:
+      required: false
+  - type: input
+    id: os_platform
+    attributes:
+      label: Operating system and platform context
+      description: Include OS/platform when the request is platform-sensitive.
+      placeholder: Linux, Windows, macOS, container, or not applicable
+    validations:
+      required: false
+  - type: input
+    id: core_line
+    attributes:
+      label: Core coordinate and package line
+      description: Identify the Maven coordinates and Java package root affected by the request.
+      placeholder: io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT / io.github.dp3510.core
+    validations:
+      required: false
   - type: textarea
     id: problem
     attributes:
@@ -14,10 +51,54 @@ body:
     id: proposal
     attributes:
       label: Proposal
+      description: Describe the behavior, API, configuration, documentation, or operational change you propose.
     validations:
       required: true
   - type: textarea
     id: compatibility
     attributes:
       label: Compatibility impact
-      description: Does this affect existing configuration, APIs, startup behavior, or terminal behavior?
+      description: Explain effects on Maven coordinates, Java package/binary compatibility, dependency generation, configuration keys/defaults, startup behavior, terminal behavior, file logging, and supported platforms.
+    validations:
+      required: true
+  - type: dropdown
+    id: terminal_context
+    attributes:
+      label: Terminal context
+      description: Select the closest terminal mode if the request affects terminal behavior.
+      options:
+        - Not applicable
+        - Terminal not used
+        - Simple terminal mode
+        - Enhanced interactive terminal mode
+        - Unknown
+    validations:
+      required: false
+  - type: dropdown
+    id: file_logging_context
+    attributes:
+      label: File-logging context
+      description: Select the closest file-logging mode if the request affects file logging.
+      options:
+        - Not applicable
+        - File logging disabled
+        - Enabled - ALL_IN_ONE
+        - Enabled - PER_TYPE
+        - Enabled - MIXED
+        - Unknown
+    validations:
+      required: false
+  - type: textarea
+    id: configuration_keys
+    attributes:
+      label: Relevant configuration keys
+      description: List only relevant configuration/environment key names. Never include values for passwords, tokens, secrets, private keys, or credentials.
+      placeholder: CORE_AUTO_START, FILE_LOGGING_ENABLED
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false

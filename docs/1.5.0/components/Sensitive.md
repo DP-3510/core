@@ -1,6 +1,6 @@
 # Sensitive
 
-`core.tools.security.Sensitive` — field annotation used by `Output` to redact secret-bearing object
+`io.github.dp3510.core.tools.security.Sensitive` — field annotation used by `Output` to redact secret-bearing object
 fields.
 
 ```java

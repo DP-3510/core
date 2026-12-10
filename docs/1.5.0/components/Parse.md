@@ -1,6 +1,6 @@
 # Parse
 
-`core.tools.Parse` — environment string to typed value, always returning `ProcessingResult`.
+`io.github.dp3510.core.tools.Parse` — environment string to typed value, always returning `ProcessingResult`.
 Each parser has a strict overload and a default-value overload:
 
 | Method | Validation |

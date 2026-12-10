@@ -14,16 +14,17 @@ Network configuration
 
 ## Required when
 
-Required only when `SSL_ENABLED=true`.
+Never required merely because `SSL_ENABLED=true`; the network builder parses it with a default.
 
 ## Default
 
-`not-set`
+`TLS`
 
 ## Purpose
 
-Name of the `SSLContext` / TLS provider to use. Reserved for the SSL setup; consumed by layers
-that need to select a context by name.
+Name of the `SSLContext` / TLS provider to use. `CustomHttpClientBuilder` passes this value to
+`SSLContext.getInstance(...)`; when the custom client is built, the value must name a context supported
+by the JVM.
 
 ## Example
 
@@ -35,7 +36,8 @@ export SSL_CONTEXT_NAME=TLS
 
 | Class | Method |
 |-------|--------|
-| `NetworkConfigurationsBuilder` | `tryToBuild()` — through `Environment.parseString()` |
+| `NetworkConfigurationsBuilder` | `tryToBuild()` — through `Environment.parseString()` with default `TLS` |
+| `CustomHttpClientBuilder` | `tryToBuild()` — `SSLContext.getInstance(...)` |
 | `NetworkStatusCommand` | displays in `$ network-stats` / `$ ntw-stats` |
 
 ## Stored in

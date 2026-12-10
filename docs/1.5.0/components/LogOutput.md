@@ -1,6 +1,6 @@
 # LogOutput
 
-`core.tools.debugging.LogOutput` — synchronized output boundary used by
+`io.github.dp3510.core.tools.debugging.LogOutput` — synchronized output boundary used by
 `ProcessingResult`.
 
 By default, normal log entries are written to standard output. `ERROR`, `EXCEPTION`, and `SECURITY`

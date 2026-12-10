@@ -5,6 +5,24 @@ and the project uses semantic versioning once published.
 
 ## [1.5.0] - Unreleased
 
+### Breaking
+
+- Changed the Maven group ID from `DP-3510-frameworks` to `io.github.dp-3510`. Maven treats the old
+  and new coordinates as different artifacts rather than versions of one artifact.
+- Renamed every Java package from `core.*` to `io.github.dp3510.core.*`. This is source and binary
+  incompatible: old imports must be rewritten and all consumers must be recompiled.
+- Migrated the optional Spring integration surface to the Spring Boot `4.2.0` generation and the
+  optional `spring-boot-starter-webmvc` dependency. Consumers using `SslSetter` must align with a
+  compatible Boot 4 line; Boot 3 compatibility is not claimed.
+- Migrated public Jackson-bearing types to Jackson 3 through `tools.jackson.core:jackson-databind`,
+  resolved as Boot-managed `3.1.8`. Consumers using `ObjectMapper`, `JsonNode`, Vault parsing, or
+  module-builder APIs must align with Jackson 3 rather than Jackson 2.
+- Moved core's own tests to Boot-managed JUnit `6.1.3` by removing the stale explicit JUnit 5 pin.
+- The coordinated development artifact is `1.5.0-beta-01-SNAPSHOT` even though these changes are
+  breaking. The maintainer treats the line as pre-first-public development; this is a documented
+  semantic-versioning tension, not a claim of compatibility for old consumers. No non-SNAPSHOT release
+  date or Maven Central publication is recorded here.
+
 ### Added
 
 - `$ edit-env` / `$ edit-env-var` interactive terminal commands for editing existing runtime
@@ -66,9 +84,12 @@ and the project uses semantic versioning once published.
 
 ### Compatibility
 
+The notes in this section record the historical pre-migration compatibility design. They do not
+describe compatibility of the current renamed `1.5.0-beta-01-SNAPSHOT` artifact.
+
 - Kept the `DP-3510-frameworks` Maven group ID used by the `1.3.x` line.
-- Kept all Java packages under `core.*`; the reverse-DNS package migration remains reserved for a
-  future breaking release line.
+- Kept all Java packages under `core.*`; the reverse-DNS package migration was reserved for a
+  future breaking release line in that pre-migration design.
 - Kept the legacy `VaultServerAddapter` and `Command_Setter` class names as compatibility types.
 - Kept the legacy `builBasicConfigModules` method name beside the corrected `buildBasicConfigModules`.
 - Kept legacy no-argument `void` startup, builder, loader, and module-registration signatures.

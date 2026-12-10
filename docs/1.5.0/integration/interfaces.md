@@ -15,9 +15,9 @@ Used by upper-layer application starters. A layer starter first starts the lower
 its own modules and commands.
 
 ```java
-import core.interfaces.LxAppStarterInt;
-import core.tools.debugging.ProcessingResult;
-import core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.interfaces.LxAppStarterInt;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class L2AppStarter implements LxAppStarterInt {
 
@@ -48,8 +48,8 @@ Implemented once per terminal command. Command implementations should catch exce
 failures through `ProcessingResult`.
 
 ```java
-import core.interfaces.LxCommandInt;
-import core.main.ModuleManager;
+import io.github.dp3510.core.interfaces.LxCommandInt;
+import io.github.dp3510.core.main.ModuleManager;
 import java.util.Scanner;
 
 public class ValidateIntegrityCommand implements LxCommandInt {

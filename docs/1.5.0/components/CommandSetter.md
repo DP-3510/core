@@ -1,6 +1,6 @@
 # CommandSetter
 
-`core.setters.CommandSetter` — registers the built-in terminal commands on a fresh `Terminal`
+`io.github.dp3510.core.setters.CommandSetter` — registers the built-in terminal commands on a fresh `Terminal`
 (constructor of `Terminal` calls it automatically). The legacy `Command_Setter` spelling remains
 available as a compatibility subclass. Since 1.3.0 registration is grouped:
 

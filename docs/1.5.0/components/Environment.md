@@ -1,6 +1,6 @@
 # Environment
 
-`core.tools.Environment` — immutable injectable configuration source and typed
+`io.github.dp3510.core.tools.Environment` — immutable injectable configuration source and typed
 environment parser.
 
 ```java

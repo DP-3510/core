@@ -43,6 +43,9 @@ process logging, and Spring integration.
 custom sink, but it is not a per-application logging framework. The interactive terminal redirects
 process streams and owns console input while running.
 
+Platform-specific terminal and file-logging constraints, including the verified Linux CI baseline and
+the absence of Windows/macOS parity claims, are documented in [platform support](platform-support.md).
+
 ## Terminal input can block
 
 `Terminal.stop()` interrupts the terminal thread, but interactive console input can remain blocked

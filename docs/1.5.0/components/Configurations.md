@@ -1,12 +1,13 @@
 # Configurations
 
-`core.configs` — six immutable POJOs. Same pattern for all of them:
+`io.github.dp3510.core.configs` — six configuration objects. Most state is immutable after construction; the common
+pattern is:
 
 - `public final` fields, grouped in logical pairs;
 - no-arg constructor with defaults (`false`, `0`, `"not-set"`, `ARE_SET = false`);
 - full constructor with `ARE_SET = true`;
-- mutable `volatile` flags only where runtime toggling is intended
-  (`MainConfigurations.IS_APP_ACTIVE`).
+- mutable `volatile` fields only for the named runtime controls `MainConfigurations.CORE_AUTO_START`
+  and `MainConfigurations.IS_APP_ACTIVE`.
 
 | Class | Fields | Built by |
 |-------|--------|----------|

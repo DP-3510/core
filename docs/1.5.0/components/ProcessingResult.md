@@ -1,6 +1,6 @@
 # ProcessingResult
 
-`core.tools.debugging.ProcessingResult<T>` — the universal result wrapper and logger of the
+`io.github.dp3510.core.tools.debugging.ProcessingResult<T>` — the universal result wrapper and logger of the
 framework. Constructing one **prints it** (according to `DebuggingConfigurations` toggles), so
 an unused result is the normal way to log. Nothing throws across module boundaries.
 

@@ -13,7 +13,12 @@ Terminal commands run through `TerminalCommandController` on separate command th
 
 ## Interactive input
 
-Input typed without `$` is routed to the active input-consuming command. Terminal history stores only `$ ...` commands, not interactive input values.
+Input typed without `$` is routed to the active input-consuming command. When no input-consuming
+command is active, input empty after trimming prints exactly `Input is empty.` and non-empty trimmed
+input without `$` prints exactly `Input must start with [$] to invoke a terminal command.` Input beginning with `$` always takes
+the terminal-command path through `Terminal.invokeCommand(...)`; an unknown name reports
+`The terminal command [<normalized-name>] does not exist.` as a warning. Terminal history stores only
+`$ ...` commands, not interactive input values.
 
 ## Interruption
 
@@ -35,3 +40,6 @@ terminal.interruptActiveCommand();
 ## Output isolation
 
 `Output.printSection` and `Output.print` use the synchronized console boundary shared with operational logs. One formatted output block cannot be interrupted in the middle by a log line.
+
+The raw-mode console stream that protects typed input is platform-dependent; simple mode does not
+provide the same input redraw isolation. See [platform support](../platform-support.md).

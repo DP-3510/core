@@ -1,6 +1,6 @@
 # Terminal CLI
 
-`core.terminal`
+`io.github.dp3510.core.terminal`
 
 An interactive command loop on its own non-daemon thread (`terminal-thread`). Since 1.3.0 it
 runs in a **separate console stream**: application output never breaks the line you are
@@ -61,6 +61,10 @@ each read. Simple mode cannot erase and redraw input around concurrent applicati
 attached TTY for the protected console stream. The terminal is best suited to an attached container
 (`docker run -it`, `stdin_open: true` and `tty: true` in Compose).
 
+The Unix shell/TTY requirements, simple-mode fallback, Linux CI verification status, and Docker TTY
+expectations are documented in [platform support](../platform-support.md); Windows and macOS parity is
+not claimed.
+
 ---
 
 ## Built-in commands
@@ -103,15 +107,23 @@ Commands are matched case-insensitively. Registered by `CommandSetter` in three 
 | `$ load-ntw-secrets` | loads network secrets from environment or Vault, depending on configurations |
 | `$ remove-secrets` | removes secrets from the secret manager in the module manager |
 
-Unknown non-command input prints: `Input is empty or does not contain any existing command.`
-Input beginning with `$` is reserved for terminal commands and is passed to
-`Terminal.invokeCommand(...)`; unknown command names return a warning. While an interactive command is
-active, input without the `$` prefix is routed to that command. This is what allows `$ interrupt`,
-`$ help`, and status commands to remain available during command processing.
+Terminal input routing is exact:
+
+- trimmed input beginning with `$` is reserved for terminal commands and is passed to
+  `Terminal.invokeCommand(...)`;
+- unknown command names return a warning with the message `The terminal command [<normalized-name>] does not exist.`;
+- when no input-consuming command is active, input empty after trimming prints exactly `Input is empty.`;
+- when no input-consuming command is active, non-empty trimmed input without the `$` prefix prints exactly
+  `Input must start with [$] to invoke a terminal command.`;
+- while an interactive input-consuming command is active, input without the `$` prefix is routed to
+  that command instead.
+
+The `$` prefix takes precedence even while another command is active. This is what allows
+`$ interrupt`, `$ help`, and status commands to remain available during command processing.
 
 ### Structured command output
 
-Built-in informational commands render their rows through `core.tools.Output` instead of manually
+Built-in informational commands render their rows through `io.github.dp3510.core.tools.Output` instead of manually
 concatenated `String.format` templates. `$ runtime-stats` uses `CoreRuntimeStatus.capture()` and includes
 lifecycle, application identity, runtime tools, HTTP client availability, string-keyed modules, typed modules,
 and secret key metadata without exposing secret values. Output is grouped, indented and aligned automatically:
@@ -120,7 +132,7 @@ and secret key metadata without exposing secret values. Output is grouped, inden
 === Main configurations ===
 
 Core       : [Map size=2]
-  CORE_VERSION   : 1.5.0-SNAPSHOT
+  CORE_VERSION   : 1.5.0-beta-01-SNAPSHOT
   CORE_AUTO_START: false
 
 Application: [Map size=3]
@@ -193,7 +205,7 @@ for this API; initializing the terminal module is enough to construct the comman
 
 ```java
 Terminal terminal = ModuleManager.getTerminal();
-ProcessingResult<Boolean> startResult = terminal.invokeCommand("$ load-binance-usdm-market-data");
+ProcessingResult<Boolean> startResult = terminal.invokeCommand("$ fetch-report");
 ProcessingResult<Boolean> interruptResult = terminal.interruptActiveCommand();
 ```
 

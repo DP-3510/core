@@ -1,6 +1,6 @@
 # ExceptionDiagnostics
 
-`core.tools.debugging.ExceptionDiagnostics` — built-in compact exception diagnostic renderer used
+`io.github.dp3510.core.tools.debugging.ExceptionDiagnostics` — built-in compact exception diagnostic renderer used
 by `ProcessingResult` since 1.5.0.
 
 For a `Throwable`, it renders:

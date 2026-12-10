@@ -1,51 +1,77 @@
 # DP-3510 Core
 
-`DP-3510-frameworks:core` is the Java 21 infrastructure-first operational runtime for DP-3510 services.
-It prepares the deployable service foundation — environment-driven configuration, secrets, HTTP clients,
-SSL wiring, terminal commands, structured operational output, lifecycle state, and shared modules — so
-upper layers can focus on SDK capabilities and domain logic instead of rewriting bootstrap plumbing.
-It is not a web framework or a Spring Boot replacement; it can run below Spring applications or plain
-long-running Java services.
+`io.github.dp-3510:core` is a Java 21 library for JVM applications. It provides environment-driven
+bootstrap, configuration, secrets, HTTP clients, SSL wiring for compatible Spring Boot applications,
+terminal commands, structured operational output, lifecycle state, and shared modules. It is a library
+JAR, not a standalone application server, web framework, or Spring Boot replacement; it can run below
+Spring applications or plain long-running Java services.
 
-Version `1.4.5` brings the `1.5.0` implementation and hardening work into the backward-compatible
-`1.4.x` line. Existing `1.3.0` consumers keep the `core.*` package structure, Maven coordinates,
-legacy class names, and legacy method signatures.
+The current development artifact is `1.5.0-beta-01-SNAPSHOT`. It is not available as a Maven Central release:
+this repository has not completed publication, and a `-SNAPSHOT` version is not a Maven Central release
+version. During development, build and install the snapshot locally before consuming it from another
+project.
 
-The current development artifact is `1.5.0-SNAPSHOT`. It additionally completes server-side mutual-TLS
-wiring by requiring client certificate authentication when `mTLS_ENABLED=true`, introduces asynchronous
-terminal command execution with `$ interrupt`, adds `$ edit-env` runtime environment editing, and exposes
-`Terminal.invokeCommand(...)` as the programmatic command boundary for upper-layer control planes.
+This development line contains breaking coordinate, package, and dependency migrations. Consumers of
+the historical `DP-3510-frameworks:core` and `core.*` line must use the new Maven coordinates, rewrite
+imports to `io.github.dp3510.core.*`, align compatible Spring Boot/Jackson versions, remove mixed old
+artifacts, and recompile. See the [migration guide](docs/1.5.0/migration.md).
 
-## What is new in 1.4.5
+## Current migration and versioning frame
 
-- The implementation matches the hardened `1.5.0` runtime while preserving source and binary compatibility
-  with the public `1.3.0` API where Java method signatures allow it.
-- Packages remain under `core.*`; the reverse-DNS package migration is reserved for the future breaking line.
-- Corrected public names `VaultServerAdapter`, `CommandSetter`, and `buildBasicConfigModules` are available
-  together with the legacy `VaultServerAddapter`, `Command_Setter`, and `builBasicConfigModules` names.
-- Legacy no-argument `void` methods remain available. Result-returning overloads and `...WithResult`
-  methods expose bootstrap and loading status without breaking existing callers.
-- Legacy-only names and `void` methods are `@Deprecated(since = "1.4.5", forRemoval = true)` — a
-  compile-time warning that never breaks existing consumers. New code should use the result-returning API.
-- Configuration can be injected through `core.tools.Environment`, so upper layers and tests are not
-  forced to mutate process environment variables.
+- Maven coordinates are now `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`; the historical group ID was
+  `DP-3510-frameworks`.
+- Java packages are now under `io.github.dp3510.core.*`; the historical package root was `core.*`.
+- The package rename is source and binary incompatible. The coordinate rename also means Maven treats
+  the old and new artifacts as different artifacts.
+- The optional Spring integration is aligned with Spring Boot `4.2.0`; core's public Jackson types use
+  the Boot-managed Jackson `3.1.8` generation. Consumers using those surfaces must align their own
+  dependency versions.
+- The maintainer uses `1.5.0-beta-01-SNAPSHOT` as the coordinated pre-release development version
+  while treating this as a pre-first-public development line, even though these are breaking changes.
+  That is a deliberate versioning exception, not a claim of semantic-version compatibility for old
+  consumers. A future non-SNAPSHOT release decision must address this tension explicitly.
+- Existing deprecated compatibility APIs and public misspellings are preserved under the new package
+  root in this migration. Examples include `VaultServerAddapter`, `Command_Setter`,
+  `builBasicConfigModules`, `setBuildInCommands`, and the `configurations_secrets_managment` package
+  segment. They are not cleaned up in this step.
+
+The historical `1.4.x` design kept `core.*` packages and source/binary compatibility for the old
+pre-migration API line. That design is now historical context only; it does not describe compatibility
+of the current renamed `1.5.0-beta-01-SNAPSHOT` artifact.
+
+## Feature highlights of the current development line
+
+- Corrected public names `VaultServerAdapter`, `CommandSetter`, and `buildBasicConfigModules` are
+  available together with the preserved legacy names.
+- Result-returning overloads and `...WithResult` methods expose bootstrap and loading status while
+  legacy no-argument `void` methods remain present as deprecated API shapes.
+- Configuration can be injected through `io.github.dp3510.core.tools.Environment`, so upper layers
+  and tests are not forced to mutate process environment variables.
 - `Environment` provides typed parsing methods (`parseBoolean`, `parseInt`, `parsePort`, `parseLong`,
   `parseString`, and `parseCharArray`) with optional defaults.
-- `CoreBootstrap` is the preferred upper-layer bootstrap facade and returns `ProcessingResult<Boolean>`.
+- `CoreBootstrap` is the preferred upper-layer bootstrap facade and returns
+  `ProcessingResult<Boolean>`.
 - Type-safe upper-layer module registration is available through `ModuleManager.addModule(Class<T>, T)`
   and `ModuleManager.getModule(Class<T>)`.
 - Required module access is available through `ModuleManager.requireModule` and
-  `ModuleManager.requireAdditionalModule`. Status-returning string-keyed registration is available through
-  `addAdditionalModule`, `replaceAdditionalModule`, and `removeAdditionalModule`.
-- Live operational snapshots are available through `CoreRuntimeStatus` and the `$ runtime-stats` terminal command.
-- Terminal initialization is idempotent; command names are normalized and terminal threads can be daemonized.
+  `ModuleManager.requireAdditionalModule`. Status-returning string-keyed registration is available
+  through `addAdditionalModule`, `replaceAdditionalModule`, and `removeAdditionalModule`.
+- Live operational snapshots are available through `CoreRuntimeStatus` and the `$ runtime-stats`
+  terminal command.
+- Terminal initialization is idempotent; command names are normalized and terminal threads can be
+  daemonized.
 - Vault secret loading uses custom and default secure clients first; the trust-all client is only an
   explicit opt-in final fallback.
 - `Output` redacts `@Sensitive` fields and secret-like variable, field, map-key, and section names.
-- Shutdown behavior is replaceable through `core.lifecycle.ShutdownController` for embedded hosts.
-- HTTP retry logging was corrected, invalid retry counts are rejected, and optional retry delays are supported.
+- Shutdown behavior is replaceable through `io.github.dp3510.core.lifecycle.ShutdownController` for
+  embedded hosts.
+- HTTP retry logging was corrected, invalid retry counts are rejected, and optional retry delays are
+  supported.
 - Core lifecycle state is observable through `CoreLifecycleStatus`.
 - Process logging is synchronized and routed through replaceable `LogOutput`.
+- Optional file logging writes run-specific files using literal `<run>` active folders and date-index
+  archive names; platform limitations are documented in the
+  [platform-support guide](docs/1.5.0/platform-support.md).
 - Environment variables have safe defaults; feature-specific values are required only when used.
 - Maven metadata, CI, tests, coverage, release artifacts, and open-source project files were added.
 
@@ -53,12 +79,19 @@ terminal command execution with `$ interrupt`, adds `$ edit-env` runtime environ
 
 - Java 21
 - Maven 3.8+ for building from source
+- Spring Boot `4.2.0` or a deliberately verified compatible Boot 4 line when using `SslSetter`
+- Jackson `3.1.8` or the exact Boot-managed compatible line when consuming core's Jackson-bearing
+  APIs
+
+See the [migration guide](docs/1.5.0/migration.md) before mixing core with existing Spring or Jackson
+dependencies.
 
 ## Build and test
 
+Run the canonical verification command from the repository root:
+
 ```bash
-cd core
-mvn clean verify
+mvn -B -ntp -f core/pom.xml clean verify
 ```
 
 The build treats compiler warnings as errors, runs JUnit tests, and produces a JaCoCo report at
@@ -66,26 +99,35 @@ The build treats compiler warnings as errors, runs JUnit tests, and produces a J
 
 ## Install locally
 
+Maven Central does not provide the current snapshot. Install it into the local Maven repository from
+this source tree:
+
 ```bash
-cd core
-mvn clean install
+mvn -B -ntp -f core/pom.xml clean install
 ```
 
 Dependency:
 
 ```xml
 <dependency>
-    <groupId>DP-3510-frameworks</groupId>
+    <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-SNAPSHOT</version>
+    <version>1.5.0-beta-01-SNAPSHOT</version>
 </dependency>
 ```
+
+During migration, do not mix the old `DP-3510-frameworks:core` artifact with the current artifact on
+one classpath. Because their Maven coordinates and Java package names differ, the two artifacts can
+coexist as distinct binaries while each copy owns independent static `ModuleManager` state, so modules,
+environment, secrets, terminal ownership, and lifecycle state can split. Remove the old artifact before
+recompiling a consumer; see the [migration guide](docs/1.5.0/migration.md) and the
+[integration guide](docs/1.5.0/integration/README.md).
 
 ## Bootstrap
 
 ```java
-import core.main.CoreBootstrap;
-import core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.main.CoreBootstrap;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 ProcessingResult<Boolean> result = CoreBootstrap.builder()
     .appVersion("1.0.0")
@@ -97,8 +139,9 @@ ProcessingResult<Boolean> result = CoreBootstrap.builder()
 With an injected configuration source:
 
 ```java
-import core.main.CoreBootstrap;
-import core.tools.Environment;
+import io.github.dp3510.core.main.CoreBootstrap;
+import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 ProcessingResult<Boolean> result = CoreBootstrap.builder()
     .appVersion("1.0.0")
@@ -108,10 +151,10 @@ ProcessingResult<Boolean> result = CoreBootstrap.builder()
     .start();
 ```
 
-Legacy startup remains valid:
+Legacy startup remains present in the renamed API:
 
 ```java
-import core.main.CoreStarter;
+import io.github.dp3510.core.main.CoreStarter;
 
 new CoreStarter("1.0.0").processing();
 ```
@@ -126,11 +169,15 @@ ProcessingResult<Boolean> injectedResult = new CoreStarter("1.0.0").processing(E
 Optional terminal startup:
 
 ```java
-import core.main.ModuleManager;
+import io.github.dp3510.core.main.ModuleManager;
 
 ModuleManager.initTerminal();
 ModuleManager.getTerminal().start();
 ```
+
+The enhanced interactive terminal is Unix-specific in the current implementation. Read the
+[platform-support guide](docs/1.5.0/platform-support.md) before relying on terminal behavior outside
+Linux or inside detached containers.
 
 ## Upper-layer integration
 
@@ -170,7 +217,9 @@ Register terminal commands with `Terminal.placeCommand`, `replaceCommand`, and `
 
 Current-version documentation:
 
-- [1.4.5 documentation](docs/1.5.0/README.md)
+- [1.5.0-beta-01-SNAPSHOT documentation](docs/1.5.0/README.md)
+- [Migration guide](docs/1.5.0/migration.md)
+- [Platform support](docs/1.5.0/platform-support.md)
 - [Architecture](docs/1.5.0/architecture/README.md)
 - [Environment contracts](docs/1.5.0/arguments/README.md)
 - [Components](docs/1.5.0/components/README.md)
@@ -179,11 +228,13 @@ Current-version documentation:
 
 Historical documentation:
 
-- [1.4.0 documentation](docs/1.4.0/README.md)
+No separate 1.4.0 documentation tree is present in this repository. Compatibility notes in the
+`1.4.5` changelog section describe the historical pre-migration design, not current compatibility.
 
 Project files:
 
 - [Changelog](CHANGELOG.md)
+- [Release process](RELEASING.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Code of conduct](CODE_OF_CONDUCT.md)

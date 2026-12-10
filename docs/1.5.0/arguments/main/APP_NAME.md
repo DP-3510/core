@@ -31,7 +31,7 @@ the `Request-Maker-Id` header by consuming layers. Immutable after bootstrap (`f
 ## Example
 
 ```bash
-export APP_NAME=market-data-collector
+export APP_NAME=example-application
 ```
 
 ## Used by

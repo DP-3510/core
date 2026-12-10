@@ -1,6 +1,6 @@
 # CoreStarter
 
-`core.main.CoreStarter` — low-level bootstrap entry point.
+`io.github.dp3510.core.main.CoreStarter` — low-level bootstrap entry point.
 
 ## Constructors
 
@@ -38,7 +38,12 @@ Prefer [CoreBootstrap](CoreBootstrap.md) in upper layers unless direct control i
 
 ## Bootstrap ordering
 
-`CUSTOM_HTTP_CLIENT` is built ahead of remote Vault loading whenever its required store passwords
-are already available (preloaded or environment-supplied), so Vault can be reached through it even
-when it is the only configured client. When Vault itself supplies those passwords, construction is
-deferred to the final client build without failing startup.
+File-logging configuration is built with the other basic configuration modules. `CoreStarter` then
+starts `FileLoggingController` before marking lifecycle state `BASIC_STARTED`; when file logging is
+disabled, that start is a successful no-op.
+
+`CUSTOM_HTTP_CLIENT` is attempted ahead of remote Vault loading whenever it is configured, SSL is
+enabled, and its already available secrets are sufficient: `TRUST_STORE_PWD` for one-way TLS, plus
+`KEY_STORE_PWD` when `mTLS_ENABLED=true`. This lets Vault be reached through the custom client when it
+is the only configured client. When Vault itself supplies those passwords, construction is deferred to
+the final client build without failing startup at the early attempt.

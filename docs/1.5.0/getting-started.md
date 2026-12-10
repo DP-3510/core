@@ -1,6 +1,6 @@
 # Getting started with core from zero
 
-This guide shows how to create a new Java application on `DP-3510-frameworks:core:1.5.0-SNAPSHOT` from an empty project to a running, configurable service.
+This guide shows how to create a new Java application on `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT` from an empty project to a running, configurable service.
 
 ## 1. What core provides
 
@@ -30,26 +30,28 @@ A minimal Maven project needs Java 21 and the core dependency:
 </properties>
 
 <dependency>
-    <groupId>DP-3510-frameworks</groupId>
+    <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-SNAPSHOT</version>
+    <version>1.5.0-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
 During snapshot development, install core locally first:
 
 ```bash
-cd core/core
-mvn clean install
+mvn -B -ntp -f core/pom.xml clean install
 ```
+
+Run the command from the core repository clone root. The Maven module is the `core/` child of that
+clone root, so no additional nested directory change is needed.
 
 ## 3. Create the application entry point
 
 The simplest application bootstraps core and then starts its own logic:
 
 ```java
-import core.main.CoreBootstrap;
-import core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.main.CoreBootstrap;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class Main {
     public static void main(String[] args) {
@@ -71,7 +73,7 @@ public class Main {
 `startTerminal(true)` initializes and starts the interactive terminal after a successful core bootstrap. If the application has its own lifecycle, start the terminal separately:
 
 ```java
-import core.main.ModuleManager;
+import io.github.dp3510.core.main.ModuleManager;
 
 ModuleManager.initTerminal();
 ModuleManager.getTerminal().start();
@@ -94,8 +96,8 @@ Important feature-specific values are required only when the feature is enabled.
 Applications and tests do not need to mutate process environment variables:
 
 ```java
-import core.main.CoreBootstrap;
-import core.tools.Environment;
+import io.github.dp3510.core.main.CoreBootstrap;
+import io.github.dp3510.core.tools.Environment;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -133,7 +135,7 @@ public class MyService implements MyServiceInt {
 ```
 
 ```java
-import core.main.ModuleManager;
+import io.github.dp3510.core.main.ModuleManager;
 
 MyService service = new MyService();
 ModuleManager.addModule(MyServiceInt.class, service);
@@ -148,9 +150,9 @@ Use string-keyed additional modules only for legacy or dynamic integration point
 Terminal commands are modules. Non-interactive commands implement `LxNonInteractiveCommandInt`:
 
 ```java
-import core.interfaces.LxNonInteractiveCommandInt;
-import core.main.ModuleManager;
-import core.terminal.Terminal;
+import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.terminal.Terminal;
 
 public class PingCommand implements LxNonInteractiveCommandInt {
     @Override
@@ -183,8 +185,8 @@ terminal.interruptActiveCommand();
 Core operational methods should report status instead of throwing or silently ignoring failure:
 
 ```java
-import core.tools.debugging.ProcessingResult;
-import core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public ProcessingResult<Boolean> processing() {
     try {
@@ -205,10 +207,13 @@ File logging is disabled by default. A minimal explicit configuration is:
 
 ```bash
 FILE_LOGGING_ENABLED=true
-FILE_LOGGING_BASE_DIRECTORY=/srv/my-application/logs
+FILE_LOGGING_BASE_DIRECTORY=./logs
 FILE_LOGGING_MODE=ALL_IN_ONE
 FILE_LOGGING_ALL_IN_ONE_FILE_NAME=core.log
 ```
+
+The process user must have permission to create and write below the configured base directory.
+`./logs` is a neutral relative example, not a required host path.
 
 Per-type mode writes separate files:
 
@@ -222,7 +227,7 @@ Mixed mode writes each enabled status both to its per-type file and to the all-i
 FILE_LOGGING_MODE=MIXED
 ```
 
-Each run creates a folder named literally `<run>` (quote it in shells as `'<run>'`). Graceful shutdown renames it to `yyyy.MM.dd-NN`, using the run start date and a two-digit sequence index. An interrupted run recovered on the next startup is renamed to `!yyyy.MM.dd-NN`.
+Each run creates a folder named literally `<run>` (quote it in shells as `'<run>'`). Graceful shutdown renames it to `yyyy.MM.dd-NN`, using the run start date and a sequence index of at least two digits, zero-padded below 10. An interrupted run recovered on the next startup is renamed to `!yyyy.MM.dd-NN`.
 
 ## 10. Inspect the runtime
 

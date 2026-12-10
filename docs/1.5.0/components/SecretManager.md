@@ -1,6 +1,6 @@
 # SecretManager
 
-`core.secrets.SecretManager` — in-memory `Map<String, char[]>`, fetched from
+`io.github.dp3510.core.secrets.SecretManager` — in-memory `Map<String, char[]>`, fetched from
 `ModuleManager.getSecretManager()`.
 
 ```java

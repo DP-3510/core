@@ -1,6 +1,6 @@
 # ConsoleController
 
-`core.terminal.tools.ConsoleController` — the console stream gate, new in 1.3.0. One instance
+`io.github.dp3510.core.terminal.tools.ConsoleController` — the console stream gate, new in 1.3.0. One instance
 is created by `Terminal.start()`.
 
 ## processing()

@@ -1,6 +1,6 @@
 # CoreLifecycleStatus
 
-`core.lifecycle.CoreLifecycleStatus` — immutable snapshot of core bootstrap state.
+`io.github.dp3510.core.lifecycle.CoreLifecycleStatus` — immutable snapshot of core bootstrap state.
 
 States are defined by `CoreLifecycleState`:
 

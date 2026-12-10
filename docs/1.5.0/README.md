@@ -1,12 +1,17 @@
 # Core Framework Documentation
 
-Documentation for the **`DP-3510-frameworks:core`** library, version `1.5.0-SNAPSHOT`.
+Documentation for the **`io.github.dp-3510:core`** library, version `1.5.0-beta-01-SNAPSHOT`.
 
-Core is the L0 infrastructure-first operational runtime of the framework stack. It reads configuration
-from environment variables, manages secrets directly from the environment or through HashiCorp Vault,
-builds HTTP clients with optional mTLS, wires SSL into Spring Boot's embedded Tomcat when Spring is used,
-provides an interactive terminal that runs in its own console stream, and exposes runtime/module state for
-operational debugging.
+Core is a Java 21 library for JVM applications. It reads configuration from environment variables,
+manages secrets directly from the environment or through HashiCorp Vault, builds HTTP clients with
+optional mTLS, wires SSL into compatible Spring Boot embedded Tomcat applications when Spring is used,
+provides an interactive terminal that can run in its own console stream, and exposes runtime/module
+state for operational debugging. It is a library JAR, not a standalone application server.
+
+`1.5.0-beta-01-SNAPSHOT` is a development snapshot and is not available as a Maven Central release. This line
+contains breaking coordinate, package, and dependency migrations relative to the historical
+`DP-3510-frameworks:core` and `core.*` line; read the [migration guide](migration.md) before consuming
+or upgrading it.
 
 ## What this library is
 
@@ -38,13 +43,15 @@ operational debugging.
 | **Components** | [components/](components/) | Detailed docs for each class |
 | **Terminal CLI** | [terminal/](terminal/) | Interactive commands, line editing, output isolation |
 | **Integration guide** | [integration/](integration/) | How to consume core from an application |
+| **Migration guide** | [migration.md](migration.md) | Breaking coordinate/package/dependency migration, compatibility matrix, downstream checklist |
+| **Platform support** | [platform-support.md](platform-support.md) | Linux verification, Unix terminal behavior, Windows/macOS non-parity caveats, file-logging filenames |
 | **Known design constraints** | [known-issues.md](known-issues.md) | Remaining limitations and compatibility constraints |
 
 ## Quick start (for consuming applications)
 
 ```java
-import core.main.CoreBootstrap;
-import core.main.ModuleManager;
+import io.github.dp3510.core.main.CoreBootstrap;
+import io.github.dp3510.core.main.ModuleManager;
 
 public class Main {
     public static void main(String[] args) {
@@ -63,12 +70,32 @@ public class Main {
 Core can bootstrap with no environment variables. Enable full initialization with
 `CORE_AUTO_START=true`; feature-specific settings are required only when that feature is enabled.
 
-If your application embeds a web server and wants core's SSL wiring, include `core` in the Spring
-component scan so `SslSetter` is registered:
+If your application embeds a web server and wants core's SSL wiring, prefer compile-time-safe import
+of `SslSetter`:
 
 ```java
-@SpringBootApplication(scanBasePackages = {"your.app", "core"})
+import io.github.dp3510.core.setters.SslSetter;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Import;
+
+@Import(SslSetter.class)
+@SpringBootApplication
+public class Application {
+}
 ```
+
+Component scanning can be used instead, but the core package string must be exactly
+`io.github.dp3510.core`:
+
+```java
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication(scanBasePackages = {"your.app", "io.github.dp3510.core"})
+```
+
+A stale scan string such as `"core"` still compiles because it is only text, but it silently leaves
+`SslSetter` unregistered, so core's port/SSL customization is not applied; without other Spring
+configuration, embedded Tomcat starts on its default port with SSL off.
 
 ## Boot contracts summary
 
@@ -88,6 +115,9 @@ Everything an application can customize on boot:
 
 ## Version
 
-`1.5.0-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
-resource at runtime and `MainConfigurations.CORE_VERSION` exposes it. Bump `core/pom.xml` when
-releasing; the runtime value follows automatically.
+`1.5.0-beta-01-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
+resource at runtime and `MainConfigurations.CORE_VERSION` exposes it. A snapshot cannot be the Maven
+Central release version. Any future non-SNAPSHOT release requires the manual version, signing,
+namespace, migration, and portal-review decisions documented in [RELEASING.md](../../RELEASING.md).
+The use of `1.5.0-beta-01-SNAPSHOT` despite breaking migration is intentional but tense with strict
+semantic-versioning expectations; see [migration.md](migration.md).
