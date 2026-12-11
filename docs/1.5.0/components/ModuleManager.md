@@ -16,6 +16,7 @@ The registry is intentionally process-scoped: the supported model is one core ru
 | `ObjectMapper`, `Scanner` | `set/getObjectMapper`, `set/getScanner` |
 | `HttpClient` custom / default / trust-everything | `set/getCustomHttpClient`, `set/getDefaultHttpClient`, `set/getTrustEveryOneHttpClient` |
 | `Terminal` | `initTerminal()`, `initTerminal(boolean)`, `getTerminal()` — initialization is idempotent |
+| `LxTerminalProgressControllerInt` | `initTerminalProgressController()`, `getTerminalProgressController()`, `setTerminalProgressController(...)` — idempotent process-wide progress controller (since 1.5.1-beta) |
 | `SecretManager` | `getSecretManager()` |
 | App version | `setAppVersion(String)`, `getAppVersion()` |
 | Lifecycle | `getCoreLifecycleStatus()` |

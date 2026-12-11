@@ -6,7 +6,7 @@ terminal commands, structured operational output, lifecycle state, and shared mo
 JAR, not a standalone application server, web framework, or Spring Boot replacement; it can run below
 Spring applications or plain long-running Java services.
 
-The current development artifact is `1.5.0-beta-01-SNAPSHOT`. It is not available as a Maven Central release:
+The current development artifact is `1.5.1-beta-01-SNAPSHOT`. It is not available as a Maven Central release:
 this repository has not completed publication, and a `-SNAPSHOT` version is not a Maven Central release
 version. During development, build and install the snapshot locally before consuming it from another
 project.
@@ -18,7 +18,7 @@ artifacts, and recompile. See the [migration guide](docs/1.5.0/migration.md).
 
 ## Current migration and versioning frame
 
-- Maven coordinates are now `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`; the historical group ID was
+- Maven coordinates are now `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`; the historical group ID was
   `DP-3510-frameworks`.
 - Java packages are now under `io.github.dp3510.core.*`; the historical package root was `core.*`.
 - The package rename is source and binary incompatible. The coordinate rename also means Maven treats
@@ -26,7 +26,7 @@ artifacts, and recompile. See the [migration guide](docs/1.5.0/migration.md).
 - The optional Spring integration is aligned with Spring Boot `4.2.0`; core's public Jackson types use
   the Boot-managed Jackson `3.1.8` generation. Consumers using those surfaces must align their own
   dependency versions.
-- The maintainer uses `1.5.0-beta-01-SNAPSHOT` as the coordinated pre-release development version
+- The maintainer uses `1.5.1-beta-01-SNAPSHOT` as the coordinated pre-release development version
   while treating this as a pre-first-public development line, even though these are breaking changes.
   That is a deliberate versioning exception, not a claim of semantic-version compatibility for old
   consumers. A future non-SNAPSHOT release decision must address this tension explicitly.
@@ -37,7 +37,7 @@ artifacts, and recompile. See the [migration guide](docs/1.5.0/migration.md).
 
 The historical `1.4.x` design kept `core.*` packages and source/binary compatibility for the old
 pre-migration API line. That design is now historical context only; it does not describe compatibility
-of the current renamed `1.5.0-beta-01-SNAPSHOT` artifact.
+of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
 
 ## Feature highlights of the current development line
 
@@ -58,6 +58,9 @@ of the current renamed `1.5.0-beta-01-SNAPSHOT` artifact.
   through `addAdditionalModule`, `replaceAdditionalModule`, and `removeAdditionalModule`.
 - Live operational snapshots are available through `CoreRuntimeStatus` and the `$ runtime-stats`
   terminal command.
+- Reusable terminal progress output renders a colored `<[####....] 38%>`-style line for bootstrap and
+  long-running commands, composes with the interactive input footer, turns red on interruption or
+  failure, and is driven through `TerminalProgressRunner` or `TerminalProgressCommandAdapter`.
 - Terminal initialization is idempotent; command names are normalized and terminal threads can be
   daemonized.
 - Vault secret loading uses custom and default secure clients first; the trust-all client is only an
@@ -112,7 +115,7 @@ Dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-beta-01-SNAPSHOT</version>
+    <version>1.5.1-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -217,7 +220,8 @@ Register terminal commands with `Terminal.placeCommand`, `replaceCommand`, and `
 
 Current-version documentation:
 
-- [1.5.0-beta-01-SNAPSHOT documentation](docs/1.5.0/README.md)
+- [1.5.1-beta-01-SNAPSHOT documentation](docs/1.5.0/README.md) (the `docs/1.5.0` tree covers the
+  unreleased 1.5.x line)
 - [Migration guide](docs/1.5.0/migration.md)
 - [Platform support](docs/1.5.0/platform-support.md)
 - [Architecture](docs/1.5.0/architecture/README.md)

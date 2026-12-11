@@ -1,6 +1,6 @@
 # Integration guide
 
-How to consume `io.github.dp-3510:core` version `1.5.0-beta-01-SNAPSHOT` from an application or upper
+How to consume `io.github.dp-3510:core` version `1.5.1-beta-01-SNAPSHOT` from an application or upper
 framework layer.
 
 Core is an infrastructure-first operational runtime, not a web framework or Spring Boot replacement.
@@ -24,7 +24,7 @@ Dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-beta-01-SNAPSHOT</version>
+    <version>1.5.1-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -33,7 +33,7 @@ their own Spring Boot dependency.
 
 ## 2. Compatibility and imports
 
-Core `1.5.0-beta-01-SNAPSHOT` uses the `io.github.dp3510.core` package root. Spring applications should
+Core `1.5.1-beta-01-SNAPSHOT` uses the `io.github.dp3510.core` package root. Spring applications should
 prefer compile-time import of the SSL customizer:
 
 ```java
@@ -227,6 +227,13 @@ terminal.start();
 Command names are normalized case-insensitively. Use `replaceCommand` to override built-ins and
 `removeCommand` to disable commands. Use `ModuleManager.initTerminal(true)` when the terminal thread
 must be a daemon.
+
+Long-running upper-layer work can reuse core's terminal progress output through
+`ModuleManager.getTerminalProgressController()`: `TerminalProgressRunner` for synchronous
+compositions and `TerminalProgressCommandAdapter` for interruption-aware `$` commands. Only one live
+progress session may be active per controller, so layer sessions must be sequential with the
+`core-bootstrap` session, which always completes before terminal startup. See
+[../components/TerminalProgress.md](../components/TerminalProgress.md).
 
 ## 8. Observability and lifecycle
 

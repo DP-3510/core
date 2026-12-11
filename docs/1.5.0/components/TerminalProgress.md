@@ -1,0 +1,190 @@
+# Terminal progress
+
+`io.github.dp3510.core.tools.progress` and `io.github.dp3510.core.terminal.tools` — reusable
+terminal progress output for long-running bootstrap steps and terminal commands (since
+`1.5.1-beta-01-SNAPSHOT`).
+
+Core bootstrap uses this module to show its startup progress, and upper layers can reuse the same
+contracts for their own synchronous compositions or `$`-command work. All ANSI/cursor handling,
+footer composition, renderer selection, and final-state emission are owned by core; consumers only
+compose the public contracts.
+
+## Visual contract
+
+A progress line looks like:
+
+```text
+<[####........................................................] 38%>
+```
+
+The bar width adapts to the detected terminal width and is clamped to safe minimums. Colors:
+
+- running `#` cells are **green** and the numeric percent is **yellow**;
+- a successful `COMPLETED` state renders the whole line green at 100%;
+- `INTERRUPTED` and `FAILED` states render `#` cells and the numeric percent **red** — failure and
+  interruption share the red visual treatment, while the immutable `TerminalProgressStatus` and the
+  final `ProcessingResult` message/log level distinguish them.
+
+## State model
+
+`TerminalProgressState` is an immutable snapshot: progress id/name, `TerminalProgressMode`
+(`PERCENT` or `STEPS`), percent, completed steps, skipped steps, total steps, `TerminalProgressStatus`
+(`RUNNING`, `COMPLETED`, `INTERRUPTED`, `FAILED`), an interrupted flag, and an update sequence.
+`isFinal()` is true for every non-`RUNNING` status.
+
+- `PERCENT` mode is driven by `updatePercent(int)`; step counters stay zero.
+- `STEPS` mode is driven by `updateSteps(long)`, `advanceStep()`, `advanceSteps(long)`, and
+  `advanceSkippedSteps(long)`. Percent is floor-derived from
+  `(completedSteps + skippedSteps) * 100 / totalSteps`. Skipped steps count toward scope completion —
+  for example intentionally bypassed feature units — without being reported as completed work.
+- `markInterrupted()` makes interruption sticky: once set, it dominates later failure or completion
+  finalization.
+- `complete()`, `completeInterrupted()`, and `completeFailed()` freeze the state and emit exactly
+  one final `ProcessingResult<TerminalProgressState>` each. Normal completion forces percent to 100
+  and resolves all step units without erasing the recorded skipped count.
+
+Every session update/finalization returns a muted `INFO` `ProcessingResult`; live visual frames
+themselves never go through `ProcessingResult` or file logging.
+
+## Controller and module wiring
+
+`ModuleManager` owns the process-wide controller:
+
+```java
+ModuleManager.initTerminalProgressController();                 // idempotent, also run by bootstrap
+LxTerminalProgressControllerInt controller = ModuleManager.getTerminalProgressController();
+ModuleManager.setTerminalProgressController(customController);  // replaceable for tests/hosts
+```
+
+`TerminalProgressController` allows **one active live session** per controller; a conflicting start
+is rejected. It resolves the renderer once at session creation through
+`TerminalProgressRendererResolver`, so renderers are interchangeable modules selected by
+environment, not hardcoded branches.
+
+## Starting a session
+
+```java
+ProcessingResult<LxTerminalProgressInt> startResult =
+    controller.startStepProgress("my-bootstrap", 6);
+
+if (!startResult.getSuccess())
+    return;
+
+LxTerminalProgressInt progress = startResult.getData();
+progress.advanceStep();
+progress.advanceSteps(2);
+progress.advanceSkippedSteps(1);   // STEPS mode only
+progress.updatePercent(50);        // PERCENT mode only, via startProgress(name)
+progress.markInterrupted();        // cooperative interruption signal
+ProcessingResult<TerminalProgressState> finalResult = progress.complete();
+```
+
+`startProgress(name)` creates a `PERCENT` session; `startStepProgress(name, totalSteps)` creates a
+`STEPS` session. `completeInterrupted()` and `completeFailed()` are the other terminal outcomes.
+`fetchState()` reads the current immutable state without side effects.
+
+Direct session users are responsible for cooperative interruption and exactly-once finalization;
+the terminal command controller itself is unchanged and does not finalize sessions for them.
+
+## Renderers and environments
+
+The resolver picks one renderer per session:
+
+| Renderer | Selected when | Live behavior |
+|----------|---------------|---------------|
+| `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress row composed into the recomposed console footer **above** the editable input row |
+| `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | best-effort transient single line on a real TTY; no cursor movement, erase sequences, or input ownership |
+| `SimpleTerminalProgressRenderer` | no TTY, narrow terminal, detached/CI output, or simple terminal mode | no live frames at all; state is tracked silently |
+
+Important behavior details:
+
+- In enhanced terminal mode the "bottom" position is a **continuously recomposed footer block** —
+  progress row plus input row erased and redrawn atomically through `ConsoleController`. It is not a
+  permanently fixed scroll-region row.
+- Pre-terminal bootstrap frames are **best-effort transient** output: they can interleave with
+  ordinary bootstrap logs because no console footer ownership exists yet. They bypass file logging.
+- Simple/non-interactive mode has **final output only** — no live frames.
+- Terminal width is read once at session creation; terminal resize during a session is unsupported.
+- Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
+
+## Final output
+
+Finalization removes the transient live frame first, then constructs the mandatory final
+`ProcessingResult<TerminalProgressState>` **exactly once**, outside all locks. Its message embeds the
+**colored** final bar line, so terminal output preserves the completion/interruption/failure colors.
+The message contains ANSI color sequences but never cursor-movement or erase sequences; file logging
+strips ANSI color attributes, so file output stays plain and safe.
+
+## Recommended usage patterns
+
+### Synchronous compositions — `TerminalProgressRunner`
+
+For synchronous work such as layer bootstrap (the SDK L1 startup uses this shape), use
+`TerminalProgressRunner`, which owns session start, task execution, and exactly-once finalization:
+
+```java
+TerminalProgressRunner runner =
+    new TerminalProgressRunner(ModuleManager.getTerminalProgressController());
+
+ProcessingResult<Boolean> result = runner.processing("my-bootstrap", 6, new LxTerminalProgressTaskInt() {
+    @Override
+    public ProcessingResult<Boolean> processing(LxTerminalProgressInt progress) {
+        // ... advance steps, return the task result ...
+        return ProcessingResult.success(LogStatus.INFO, "Task finished.", true);
+    }
+});
+```
+
+Finalization precedence is exact: sticky interruption or an interrupted thread finalizes as
+`INTERRUPTED`; an unsuccessful/exceptional task result finalizes as `FAILED`; otherwise `COMPLETED`.
+If session creation itself fails the task is not run and an error is returned.
+
+### Terminal commands — `TerminalProgressCommandAdapter`
+
+For `$` commands that must honor `$ interrupt`, compose the task through
+`TerminalProgressCommandAdapter` (in `io.github.dp3510.core.terminal.tools`) and register the adapter
+as the command. It implements `LxInterruptibleCommandInt`: it runs the task on a worker thread,
+detects interruption through the existing interrupt hook and join path, marks progress interrupted,
+and finalizes **before** command cleanup — without changing `$ interrupt` controller mechanics.
+
+```java
+Terminal terminal = ModuleManager.getTerminal();
+terminal.placeCommand("$ my-command", new TerminalProgressCommandAdapter(
+    "my-command",
+    4,
+    ModuleManager.getTerminalProgressController(),
+    new LxTerminalProgressTaskInt() {
+        @Override
+        public ProcessingResult<Boolean> processing(LxTerminalProgressInt progress) {
+            // ... cooperative work; check Thread.currentThread().isInterrupted() ...
+            return ProcessingResult.success(LogStatus.INFO, "Done.", true);
+        }
+    }));
+```
+
+A percent-based overload omits `totalSteps` and calls `startProgress` internally. Re-running the same
+adapter is supported; overlapping executions of one adapter are rejected. Legacy commands do **not**
+gain progress automatically — they must use a session directly with correct finalization discipline
+or be composed through the adapter.
+
+### Core bootstrap
+
+`CoreStarter` drives bootstrap progress through `CoreBootstrapProgressController`
+(`io.github.dp3510.core.main`), which composes one `STEPS` session named `core-bootstrap` with `13`
+canonical units. When `CORE_AUTO_START=false`, the six full-bootstrap units are recorded through one
+aggregate `advanceSkippedSteps(6)` call and normal completion still reaches 100%. Bootstrap finishes
+and deactivates its session before the optional terminal startup, so core bootstrap and later layer
+sessions are always sequential, never nested live footers. Bootstrap progress is observability: it
+never fails bootstrap, and `$ interrupt` cannot target it because the terminal starts afterward.
+
+## Limitations
+
+- One active live progress session per progress controller; concurrent live starts are rejected.
+- Enhanced-mode positioning is a recomposed footer adjacent to input, not a fixed scroll-region row.
+- Pre-terminal frames are best-effort transient and may interleave with bootstrap logs.
+- Simple/non-interactive mode emits no live frames; only the final `ProcessingResult` line is visible.
+- Terminal width is sampled once; resize during a session is unsupported.
+- Live frames bypass file logging by design; only the final colored line reaches normal log/file
+  output (file logs contain the plain-text version).
+- Direct session users must finalize exactly once and handle interruption cooperatively; only
+  `TerminalProgressCommandAdapter` and `TerminalProgressRunner` encode that discipline for you.

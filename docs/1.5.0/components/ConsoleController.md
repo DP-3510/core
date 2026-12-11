@@ -24,8 +24,14 @@ Every output chunk (a log line, command output) goes through `writeChunk(...)` u
 2. write the output to the original stream;
 3. if the chunk ended with a newline, redraw the prompt + everything typed so far below it.
 
-Output without a trailing newline (progress bars) is left as-is on screen; the next typed
+Output without a trailing newline is left as-is on screen; the next typed
 character first drops to a fresh line, so nothing is ever lost.
+
+Since `1.5.1-beta-01-SNAPSHOT` the gate also owns the interactive progress footer: when a
+`TerminalProgressController` session is active, the progress row and the `> ` input row are composed
+into one footer block that is erased and redrawn atomically with input, so progress never breaks typed
+input. The block is recomposed on every change — it is not a permanently fixed scroll-region row. See
+[TerminalProgress](TerminalProgress.md).
 
 ## Other API
 

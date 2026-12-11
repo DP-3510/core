@@ -37,6 +37,10 @@ yyyy.MM.dd-NN                    graceful shutdown, archived under the run start
 
 The angle brackets in `<run>` are literal, so quote the name in shells (`cd '<run>'`). Normal and abnormal folders of one date share the `NN` sequence.
 
+Terminal progress live frames never reach file logging — they are transient console output only. The
+single final progress `ProcessingResult` line is logged normally, and file sinks strip ANSI color
+sequences, so file output always contains the plain-text bar.
+
 ## Output toggles
 
 Console toggles use `INFO_OUT_PUT`, `MESSAGE_OUT_PUT`, `SECURITY_OUT_PUT`, `WARNING_OUT_PUT`, `ERROR_OUT_PUT`, and `EXCEPTION_OUT_PUT`. File toggles use the same status names with the `FILE_LOGGING_` prefix.

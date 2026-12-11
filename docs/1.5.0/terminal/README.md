@@ -132,7 +132,7 @@ and secret key metadata without exposing secret values. Output is grouped, inden
 === Main configurations ===
 
 Core       : [Map size=2]
-  CORE_VERSION   : 1.5.0-beta-01-SNAPSHOT
+  CORE_VERSION   : 1.5.1-beta-01-SNAPSHOT
   CORE_AUTO_START: false
 
 Application: [Map size=3]
@@ -197,6 +197,31 @@ should check `Thread.currentThread().isInterrupted()`. Commands can additionally
 `LxInterruptibleCommandInt` when they need to close custom resources or flip a domain-specific stop
 flag. Commands waiting inside `ModuleManager.getScanner().nextLine()` are unblocked by the interruption
 bridge.
+
+### Progress output
+
+Long-running commands and bootstrap steps can render a reusable progress line through the core progress
+module (`io.github.dp3510.core.tools.progress`, see
+[../components/TerminalProgress.md](../components/TerminalProgress.md)). The line looks like
+`<[####........................................................] 38%>`: running `#` cells are green and
+the numeric percent is yellow; a successful completion renders all green; interrupted and failed states
+render red.
+
+In enhanced terminal mode the live progress row is composed into the same synchronized footer block as
+the `> ` input row — it is erased and redrawn atomically above the input line, so progress never breaks
+typed input. It is a continuously recomposed footer adjacent to input, not a permanently fixed
+scroll-region row. Without an interactive TTY (simple mode, detached containers, CI) there are no live
+frames; only the single final colored `ProcessingResult` line is printed, and file logs always contain
+the plain-text version because ANSI color sequences are stripped on file output.
+
+For `$` commands, prefer `TerminalProgressCommandAdapter`
+(`io.github.dp3510.core.terminal.tools`): register the adapter as the command and it supplies correct
+`$ interrupt` behavior — the task runs on a worker thread, interruption marks the progress red through
+the sticky interrupted state, and exactly one final progress result is emitted before command cleanup.
+Legacy commands do not gain progress automatically; a command that wants a progress bar must either
+compose its work through the adapter or drive an `LxTerminalProgressInt` session directly and finalize
+it exactly once (`complete()`, `completeInterrupted()`, or `completeFailed()`). Only one live progress
+session may be active per progress controller at a time.
 
 For programmatic invocation and a future REST/control plane, use the same boundary as the terminal.
 `invokeCommand(...)` is asynchronous: the result reports whether the command thread was accepted and

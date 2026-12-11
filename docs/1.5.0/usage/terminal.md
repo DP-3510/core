@@ -37,6 +37,26 @@ terminal.interruptActiveCommand();
 
 `invokeCommand` is asynchronous and is the intended foundation for future REST/control-plane command invocation.
 
+## Progress output
+
+Core provides a reusable terminal progress module (`io.github.dp3510.core.tools.progress`) that renders a
+colored `<[####....] 38%>`-style line for long-running work. Two ready-made compositions cover the common
+cases:
+
+- `TerminalProgressRunner` (`tools.progress`) for synchronous compositions: it starts a step-based session
+  through `ModuleManager.getTerminalProgressController()`, runs an `LxTerminalProgressTaskInt`, and
+  finalizes exactly once — interrupted work finalizes red as `INTERRUPTED`, failed work as `FAILED`,
+  successful work as `COMPLETED`.
+- `TerminalProgressCommandAdapter` (`terminal.tools`) for `$` commands: register the adapter itself as the
+  command and `$ interrupt` produces the correct red interrupted final state without changing the
+  interruption mechanics.
+
+In enhanced terminal mode the live progress row is part of the recomposed console footer above the input
+row; pre-terminal bootstrap frames are best-effort transient output; simple/non-TTY mode shows only the
+final colored `ProcessingResult` line, and file logs always strip ANSI colors. Legacy commands gain no
+progress automatically — see [../components/TerminalProgress.md](../components/TerminalProgress.md) for
+the full contract, renderer selection, state model, and limitations.
+
 ## Output isolation
 
 `Output.printSection` and `Output.print` use the synchronized console boundary shared with operational logs. One formatted output block cannot be interrupted in the middle by a log line.

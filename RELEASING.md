@@ -6,8 +6,8 @@ not authorize adding release automation.
 
 ## Current status
 
-- The current artifact is `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`.
-- `1.5.0-beta-01-SNAPSHOT` is a development snapshot. It is not a Maven Central release version and is not
+- The current artifact is `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`.
+- `1.5.1-beta-01-SNAPSHOT` is a development snapshot. It is not a Maven Central release version and is not
   available as a published Maven Central release.
 - This initiative prepares metadata, documentation, build shape, and local validation guidance only.
 - No real Maven Central publication, credential use, GPG signing, upload, tag, or automated release
@@ -64,13 +64,14 @@ Maven Central requires a non-SNAPSHOT version. This initiative does not make tha
 not edit the POM version for release.
 
 If the current line is released without a further product/version decision, the expected first release
-version is `1.5.0`, after which development should move to a new snapshot according to the maintainer's
+follows the coordinated `1.5.1-beta-01-SNAPSHOT` development line — for example `1.5.1-beta-01` or a
+later `1.5.1` — after which development should move to a new snapshot according to the maintainer's
 version policy. That expectation is not a release promise.
 
 The decision must be explicit because the current development line contains breaking coordinate,
-package, and dependency migrations while using coordinated snapshot `1.5.0-beta-01-SNAPSHOT`. Strict
+package, and dependency migrations while using coordinated snapshot `1.5.1-beta-01-SNAPSHOT`. Strict
 semantic versioning treats incompatible API changes as major-version changes for published consumers.
-Keeping the release line at `1.5.0` can therefore be defended only as a pre-first-public-release/product
+Keeping the release line at `1.5.x` can therefore be defended only as a pre-first-public-release/product
 decision, and even then it must not be described as compatibility with old `DP-3510-frameworks:core`
 or `core.*` consumers.
 If evidence later proves that old artifacts were publicly distributed, reconsider the major version
@@ -98,9 +99,9 @@ authentication, namespace ownership, upload behavior, or portal validation.
 For the current snapshot shape, expected local artifacts include:
 
 ```bash
-test -f core/target/core-1.5.0-beta-01-SNAPSHOT.jar
-test -f core/target/core-1.5.0-beta-01-SNAPSHOT-sources.jar
-test -f core/target/core-1.5.0-beta-01-SNAPSHOT-javadoc.jar
+test -f core/target/core-1.5.1-beta-01-SNAPSHOT.jar
+test -f core/target/core-1.5.1-beta-01-SNAPSHOT-sources.jar
+test -f core/target/core-1.5.1-beta-01-SNAPSHOT-javadoc.jar
 ```
 
 Those artifact checks are a dry-run shape check only. Unsigned artifacts are not publishable release

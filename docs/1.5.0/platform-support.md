@@ -1,4 +1,4 @@
-# Platform support — `1.5.0-beta-01-SNAPSHOT`
+# Platform support — `1.5.1-beta-01-SNAPSHOT`
 
 Core is a Java 21 library for JVM applications. It is not a standalone application server and it does
 not provide a separately verified operating-system distribution. This page describes what is verified,
@@ -55,6 +55,11 @@ Simple mode is a degraded interaction mode:
 
 macOS and other Unix-like systems may implement the same `sh`/`stty`/`/dev/tty` mechanism, but this
 repository does not verify them. Treat them as unverified rather than supported platforms.
+
+Terminal progress rendering follows the same environment split: the interactive footer renderer
+requires the installed enhanced console, the pre-terminal renderer produces best-effort transient
+frames only when a real console is attached, and simple/non-TTY output emits only the final progress
+`ProcessingResult` line. See [components/TerminalProgress.md](components/TerminalProgress.md).
 
 ### Windows terminal caveat
 

@@ -1,6 +1,6 @@
 # Getting started with core from zero
 
-This guide shows how to create a new Java application on `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT` from an empty project to a running, configurable service.
+This guide shows how to create a new Java application on `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT` from an empty project to a running, configurable service.
 
 ## 1. What core provides
 
@@ -32,7 +32,7 @@ A minimal Maven project needs Java 21 and the core dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-beta-01-SNAPSHOT</version>
+    <version>1.5.1-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -78,6 +78,10 @@ import io.github.dp3510.core.main.ModuleManager;
 ModuleManager.initTerminal();
 ModuleManager.getTerminal().start();
 ```
+
+Since `1.5.1-beta-01-SNAPSHOT` bootstrap shows a `core-bootstrap` progress bar while it runs: a transient
+single line on a real terminal before the terminal starts, and only the final colored `ProcessingResult`
+line in non-interactive output. See [components/TerminalProgress.md](components/TerminalProgress.md).
 
 ## 4. Start with zero environment configuration
 

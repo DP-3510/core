@@ -3,6 +3,29 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
+## [1.5.1] - Unreleased
+
+### Added
+
+- Reusable terminal progress output in `io.github.dp3510.core.tools.progress`: percent- and
+  step-based sessions with immutable `TerminalProgressState`, interchangeable interactive,
+  pre-terminal, and simple renderers selected by environment, a process-wide
+  `TerminalProgressController` registered in `ModuleManager`, `TerminalProgressRunner` for
+  synchronous compositions, and `TerminalProgressCommandAdapter` for interruption-aware `$`
+  commands. Running progress cells are green with a yellow percent, completion is green, and
+  interrupted or failed states are red; the final state is emitted exactly once as a colored
+  `ProcessingResult` line while file logs keep the plain-text form.
+- `CoreStarter` bootstrap progress through `CoreBootstrapProgressController`: a 13-unit
+  `core-bootstrap` step-mode session with aggregate skipped-step accounting when
+  `CORE_AUTO_START=false`, finalized exactly once without changing bootstrap results or terminal
+  startup order.
+
+### Changed
+
+- The coordinated development artifact advanced from `1.5.0-beta-01-SNAPSHOT` to
+  `1.5.1-beta-01-SNAPSHOT` on the same unreleased 1.5.x line. The `docs/1.5.0` documentation tree
+  continues to document the line, including the progress API.
+
 ## [1.5.0] - Unreleased
 
 ### Breaking
@@ -18,8 +41,9 @@ and the project uses semantic versioning once published.
   resolved as Boot-managed `3.1.8`. Consumers using `ObjectMapper`, `JsonNode`, Vault parsing, or
   module-builder APIs must align with Jackson 3 rather than Jackson 2.
 - Moved core's own tests to Boot-managed JUnit `6.1.3` by removing the stale explicit JUnit 5 pin.
-- The coordinated development artifact is `1.5.0-beta-01-SNAPSHOT` even though these changes are
-  breaking. The maintainer treats the line as pre-first-public development; this is a documented
+- The coordinated development artifact for this line was `1.5.0-beta-01-SNAPSHOT`; development
+  continued as `1.5.1-beta-01-SNAPSHOT` (see the 1.5.1 section). The maintainer treats the line as
+  pre-first-public development; this is a documented
   semantic-versioning tension, not a claim of compatibility for old consumers. No non-SNAPSHOT release
   date or Maven Central publication is recorded here.
 
@@ -85,7 +109,7 @@ and the project uses semantic versioning once published.
 ### Compatibility
 
 The notes in this section record the historical pre-migration compatibility design. They do not
-describe compatibility of the current renamed `1.5.0-beta-01-SNAPSHOT` artifact.
+describe compatibility of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
 
 - Kept the `DP-3510-frameworks` Maven group ID used by the `1.3.x` line.
 - Kept all Java packages under `core.*`; the reverse-DNS package migration was reserved for a

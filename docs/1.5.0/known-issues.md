@@ -1,6 +1,6 @@
 # Known design constraints and migration notes
 
-This file describes intentional constraints and remaining limitations in `1.4.5`.
+This file describes intentional constraints and remaining limitations in the current `1.5.x` line.
 
 ## Compatibility API shape
 
@@ -59,6 +59,25 @@ Since 1.5.0 `$ interrupt` interrupts the active terminal command thread, but Jav
 cooperative. Long-running commands must respond to `InterruptedException` and check the interrupted
 status in loops. Commands that ignore interruption cannot be stopped safely; core intentionally does
 not use the unsafe deprecated `Thread.stop()` operation.
+
+## Terminal progress limitations
+
+Since `1.5.1-beta-01-SNAPSHOT` core provides reusable terminal progress output. Its documented
+constraints:
+
+- only one live progress session may be active per progress controller; concurrent live starts are
+  rejected, so layers must sequence their sessions (core bootstrap finishes before terminal startup);
+- the enhanced-mode "bottom" position is a continuously recomposed footer block adjacent to the input
+  row, not a permanently fixed scroll-region row;
+- pre-terminal bootstrap frames are best-effort transient output and can interleave with ordinary
+  bootstrap logs because no console footer ownership exists before terminal startup;
+- simple/non-interactive mode has no live frames — only the single final colored `ProcessingResult`
+  line is emitted;
+- terminal width is read once when the session starts; resize during a session is unsupported;
+- live frames bypass file logging; the final line is file-logged in plain text after ANSI stripping;
+- legacy commands do not gain progress automatically — they must compose through
+  `TerminalProgressCommandAdapter` or drive an `LxTerminalProgressInt` session with exactly-once
+  finalization and cooperative interruption.
 
 ## Trust-all Vault fallback is dangerous
 

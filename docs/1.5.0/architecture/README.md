@@ -20,6 +20,7 @@ io.github.dp3510.core.terminal.tools    ConsoleController, TerminalInputStream, 
 io.github.dp3510.core.interfaces        Contracts used by core and upper layers
 io.github.dp3510.core.lifecycle         Shutdown boundary and core lifecycle status
 io.github.dp3510.core.tools             Environment, Parse, Output, debugging, HTTP utilities
+io.github.dp3510.core.tools.progress    Terminal progress sessions, renderers, and runner
 io.github.dp3510.core.processing        Business activation loop
 ```
 
@@ -81,6 +82,12 @@ Missing variables use safe defaults. Invalid supplied values fail the builder th
 
 Every phase failure updates `CoreLifecycleStatus` to `FAILED` and returns an error result. Startup no
 longer silently continues in a partially initialized state.
+
+Since `1.5.1-beta-01-SNAPSHOT` the whole boot sequence is wrapped in one `core-bootstrap` progress
+session (13 step-mode units, owned by `CoreBootstrapProgressController`) that finalizes exactly once
+before startup returns. Because the terminal starts only after core bootstrap, the session uses the
+pre-terminal renderer: best-effort transient frames on a real TTY and final-output-only behavior in
+simple/non-interactive mode. Progress never changes bootstrap results or terminal startup order.
 
 ## Runtime state and integration model
 
@@ -169,6 +176,14 @@ starts command modules on separate command threads, keeps the `> ` prompt availa
 input into the active input-consuming command, and supports cooperative interruption through `$ interrupt`.
 `Terminal.invokeCommand(...)` exposes the same asynchronous invocation boundary programmatically for
 upper layers and future control-plane implementations.
+
+Since `1.5.1-beta-01-SNAPSHOT` the console footer also carries an optional progress row: when a
+`TerminalProgressController` session is active, the progress line and the `> ` input row are composed
+into one footer block that is erased and redrawn atomically through `ConsoleController`. The position
+is a continuously recomposed footer adjacent to input, not a fixed scroll-region row. `$ interrupt`
+keeps its existing mechanics; correct red interrupted progress for commands is supplied by
+`TerminalProgressCommandAdapter`, while synchronous compositions use `TerminalProgressRunner`. See
+[../components/TerminalProgress.md](../components/TerminalProgress.md).
 
 Interactive input streams can block while waiting for console input. Hosts that need deterministic
 shutdown should either avoid the terminal or provide controlled input.

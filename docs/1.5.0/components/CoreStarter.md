@@ -31,6 +31,16 @@ All forms run the two boot phases described in [architecture](../architecture/).
 checked. Failure updates the core lifecycle status to `FAILED`, logs a clear error, and stops startup
 instead of continuing with a partial core state.
 
+Since `1.5.1-beta-01-SNAPSHOT` bootstrap renders a `core-bootstrap` progress session through
+`CoreBootstrapProgressController` (`io.github.dp3510.core.main`): a 13-unit step-mode bar covering the
+basic and full bootstrap milestones. When `CORE_AUTO_START=false`, the six full-bootstrap units are
+recorded as skipped and completion still reaches 100%. The session always finalizes exactly once —
+completed, failed, or interrupted — and emits one final colored `ProcessingResult` line. Because the
+terminal starts only after core startup, bootstrap uses the pre-terminal renderer: best-effort
+transient frames on a real TTY and final-output-only behavior otherwise. Progress is observability
+only; it never changes bootstrap results, public signatures, or terminal startup order, and `$ interrupt`
+cannot target it.
+
 Successful basic bootstrap sets lifecycle state `BASIC_STARTED`. A fully enabled successful
 bootstrap sets `STARTED`.
 

@@ -1,6 +1,6 @@
 # Core Framework Documentation
 
-Documentation for the **`io.github.dp-3510:core`** library, version `1.5.0-beta-01-SNAPSHOT`.
+Documentation for the **`io.github.dp-3510:core`** library, version `1.5.1-beta-01-SNAPSHOT`.
 
 Core is a Java 21 library for JVM applications. It reads configuration from environment variables,
 manages secrets directly from the environment or through HashiCorp Vault, builds HTTP clients with
@@ -8,10 +8,15 @@ optional mTLS, wires SSL into compatible Spring Boot embedded Tomcat application
 provides an interactive terminal that can run in its own console stream, and exposes runtime/module
 state for operational debugging. It is a library JAR, not a standalone application server.
 
-`1.5.0-beta-01-SNAPSHOT` is a development snapshot and is not available as a Maven Central release. This line
+`1.5.1-beta-01-SNAPSHOT` is a development snapshot and is not available as a Maven Central release. This line
 contains breaking coordinate, package, and dependency migrations relative to the historical
 `DP-3510-frameworks:core` and `core.*` line; read the [migration guide](migration.md) before consuming
 or upgrading it.
+
+This `docs/1.5.0` tree documents the whole unreleased 1.5.x line. The coordinated artifact advanced
+from `1.5.0-beta-01-SNAPSHOT` to `1.5.1-beta-01-SNAPSHOT` during the line (adding the reusable terminal
+progress API described in [components/TerminalProgress.md](components/TerminalProgress.md)); no separate
+`docs/1.5.1` tree exists yet.
 
 ## What this library is
 
@@ -115,9 +120,9 @@ Everything an application can customize on boot:
 
 ## Version
 
-`1.5.0-beta-01-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
+`1.5.1-beta-01-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
 resource at runtime and `MainConfigurations.CORE_VERSION` exposes it. A snapshot cannot be the Maven
 Central release version. Any future non-SNAPSHOT release requires the manual version, signing,
 namespace, migration, and portal-review decisions documented in [RELEASING.md](../../RELEASING.md).
-The use of `1.5.0-beta-01-SNAPSHOT` despite breaking migration is intentional but tense with strict
+The use of `1.5.1-beta-01-SNAPSHOT` despite breaking migration is intentional but tense with strict
 semantic-versioning expectations; see [migration.md](migration.md).

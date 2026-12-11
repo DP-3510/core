@@ -1,21 +1,21 @@
-# Migration guide — `1.5.0-beta-01-SNAPSHOT`
+# Migration guide — `1.5.1-beta-01-SNAPSHOT`
 
 This guide explains the breaking migration from the historical core coordinate/package line to the
-current `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT` development artifact.
+current `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT` development artifact.
 
 ## Status and scope
 
-- `1.5.0-beta-01-SNAPSHOT` is a development snapshot, not a Maven Central release. Build and install it
+- `1.5.1-beta-01-SNAPSHOT` is a development snapshot, not a Maven Central release. Build and install it
   locally during development; do not write consumer documentation that assumes it can already be
   downloaded from Maven Central.
 - The migration is breaking for old coordinate and package consumers. This documentation does not
   claim semantic-version compatibility with `DP-3510-frameworks:core` or `core.*` consumers.
-- The maintainer uses `1.5.0-beta-01-SNAPSHOT` as the coordinated pre-release development version
+- The maintainer uses `1.5.1-beta-01-SNAPSHOT` as the coordinated pre-release development version
   while applying breaking coordinate, package, and dependency migrations and while treating the line
   as pre-first-public development. That treatment is a deliberate semantic-versioning tension, not
   proof that the break is harmless. A future non-SNAPSHOT release decision must state how the
   maintainer resolved that tension.
-- Except for the user-directed coordinated `1.5.0-beta-01-SNAPSHOT` artifact-version amendment, this
+- Except for the user-directed coordinated `1.5.1-beta-01-SNAPSHOT` artifact-version amendment, this
   core initiative does **not** migrate downstream repositories. The SDK and infra-plane coordinate,
   package, dependency, and Spring migration work belongs to their own later initiatives.
 
@@ -27,7 +27,7 @@ current `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT` development artifact.
 | Current renamed development line | `io.github.dp-3510:core` | `io.github.dp3510.core.*` | Requires dependency edit, import rewrite, dependency alignment, removal of old artifacts, and recompilation. |
 
 The artifact ID `core` did not change during the coordinate/package migration; the current coordinated
-development version is `1.5.0-beta-01-SNAPSHOT`. Both the Maven group ID and every Java binary type
+development version is `1.5.1-beta-01-SNAPSHOT`. Both the Maven group ID and every Java binary type
 name did change.
 
 ## Breaking changes
@@ -138,7 +138,7 @@ Use this checklist for each consuming application or library:
    <dependency>
        <groupId>io.github.dp-3510</groupId>
        <artifactId>core</artifactId>
-       <version>1.5.0-beta-01-SNAPSHOT</version>
+       <version>1.5.1-beta-01-SNAPSHOT</version>
    </dependency>
    ```
 
@@ -190,7 +190,7 @@ Use this checklist for each consuming application or library:
 ## Semantic-versioning tension
 
 Strict semantic versioning treats incompatible API changes as major-version changes for published
-consumers. This repository nevertheless uses `1.5.0-beta-01-SNAPSHOT` because the maintainer is treating
+consumers. This repository nevertheless uses `1.5.1-beta-01-SNAPSHOT` because the maintainer is treating
 the line as coordinated pre-first-public development. That choice can be reasonable only if the old
 line was never meaningfully published to external consumers; the old-artifact distribution question is
 not fully proven here.
@@ -199,6 +199,6 @@ The correct way to handle the tension is transparency:
 
 - do not call the renamed artifact compatible with old consumers;
 - do not hide the breaking coordinate/package/dependency migration;
-- do not infer that the coordinated `1.5.0-beta-01-SNAPSHOT` version makes the change non-breaking;
+- do not infer that the coordinated `1.5.1-beta-01-SNAPSHOT` version makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicitly before real
   publication.
