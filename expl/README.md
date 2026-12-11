@@ -1,6 +1,6 @@
 # EXPL operator guide
 
-This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`.
+This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`.
 Core is a Java 21 library JAR, not a standalone application server. The examples show how a consuming
 application or upper framework layer can configure, integrate, deploy, and smoke-test that library. They are
 not service definitions and they are not a second production implementation.
@@ -53,6 +53,7 @@ expl/
 ├── consumer-maven/
 │   ├── pom.xml
 │   ├── src/main/java/consumer_example/Main.java
+│   ├── src/main/java/consumer_example/TerminalProgressExample.java
 │   └── src/test/java/consumer_example/CoreBootstrapConsumerTest.java
 ├── docker/
 │   └── java-21-template-expectations.md
@@ -194,7 +195,7 @@ alignment, and verification order — inside the consuming application.
 ### `downstream/maven-dependency.example.xml`
 
 [This file](downstream/maven-dependency.example.xml) is the copyable Maven dependency fragment for
-`io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`.
+`io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`.
 
 Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses the same core
 snapshot. Do not wrap it in a second `<dependencies>` element if the target POM already has one. Change the
@@ -230,7 +231,7 @@ binary artifact and runs its smoke test. These commands do not publish anything.
 ### `consumer-maven/pom.xml`
 
 [This file](consumer-maven/pom.xml) is the complete Maven project file for the canonical consumer. It uses
-Java 21, depends on `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`, uses JUnit `6.1.3` for the smoke test,
+Java 21, depends on `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`, uses JUnit `6.1.3` for the smoke test,
 and configures Surefire `3.6.1` so `clean verify` executes the test.
 
 Copy the whole `consumer-maven/` directory when creating a temporary smoke-test consumer, or adapt this POM
@@ -248,6 +249,20 @@ Copy/adapt it as a smoke-test entry point only. In a real application, replace t
 provide intentional configuration, decide explicitly whether the process owns the interactive terminal, keep
 one clear bootstrap owner, and continue to application startup only after inspecting the result. Do not treat
 this zero-environment example as a complete production configuration.
+
+### `consumer-maven/src/main/java/consumer_example/TerminalProgressExample.java`
+
+[This file](consumer-maven/src/main/java/consumer_example/TerminalProgressExample.java) is a copyable
+terminal-progress usage demonstration. `Main` invokes it after bootstrap; it initializes the
+`ModuleManager` progress controller, runs a four-step `STEPS` session through `TerminalProgressRunner`
+with an anonymous `LxTerminalProgressTaskInt`, and returns the runner's `ProcessingResult`. `Main` exits
+nonzero when the example fails.
+
+Copy/adapt it when an application needs synchronous progress output for bootstrap-style work. The runner
+owns session start and exactly-once finalization (interrupted, failed, or completed); `$` commands that
+must honor `$ interrupt` should instead compose through `TerminalProgressCommandAdapter`. See
+[../docs/1.5.0/components/TerminalProgress.md](../docs/1.5.0/components/TerminalProgress.md) for the full
+progress contract, renderer behavior, and limitations.
 
 ### `consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java`
 

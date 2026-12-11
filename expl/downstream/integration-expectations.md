@@ -1,7 +1,7 @@
 # Downstream integration expectations
 
 This note is the concrete integration contract for applications and upper framework layers consuming
-`io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`.
+`io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`.
 
 Core is a Java 21 library JAR. It has no application `main` method, no standalone server process, no
 database ownership, and no core-owned deployment port. The consuming application owns its entry point,
@@ -22,7 +22,7 @@ Use this dependency in the consumer:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.0-beta-01-SNAPSHOT</version>
+    <version>1.5.1-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -104,6 +104,16 @@ or Vault JSON parsing must align with the core dependency generation instead of 
 types. The verified core build resolves `tools.jackson.core:jackson-databind` through the Spring Boot
 4.2.0 BOM line.
 
+## Terminal progress for upper layers
+
+Core owns all terminal progress rendering. Upper layers that need progress output for synchronous
+bootstrap-style work should compose `TerminalProgressRunner` with
+`ModuleManager.getTerminalProgressController()`; `$` commands that must honor `$ interrupt` should
+compose `TerminalProgressCommandAdapter`. Core bootstrap and later layer sessions must be sequential —
+only one live progress session may be active per controller. See
+[../docs/1.5.0/components/TerminalProgress.md](../docs/1.5.0/components/TerminalProgress.md) for the
+contract, color semantics, renderer fallback behavior, and limitations.
+
 ## Mixed old/new artifact warning
 
 Never mix `DP-3510-frameworks:core` and `io.github.dp-3510:core` on one application classpath. Maven
@@ -119,7 +129,8 @@ before recompiling and testing a migrated consumer.
 
 `expl/consumer-maven` is the only canonical compilable consumer example for this repository. It uses the
 coordinate above, Java 21, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-environment
-in-memory bootstrap without terminal startup, secrets, Vault, MongoDB, Spring, or a host-specific path.
+in-memory bootstrap without terminal startup, secrets, Vault, MongoDB, Spring, or a host-specific path,
+then runs a copyable `TerminalProgressRunner` step-progress demonstration.
 After installing core locally, verify it with:
 
 ```bash

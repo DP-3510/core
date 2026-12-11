@@ -23,5 +23,10 @@ public class Main {
 
         if (!bootstrapResult.getSuccess())
             System.exit(1);
+
+        ProcessingResult<Boolean> progressResult = TerminalProgressExample.runStepProgressExample();
+
+        if (!progressResult.getSuccess())
+            System.exit(1);
     }
 }
