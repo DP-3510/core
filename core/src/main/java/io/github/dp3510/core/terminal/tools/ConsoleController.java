@@ -4,11 +4,8 @@ import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.TimeUnit;
 // mvn
 // own
-import io.github.dp3510.core.tools.Parse;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -17,17 +14,29 @@ public class ConsoleController {
     // VARIABLES
     private static final String INPUT_PROMPT = "> ";
 
+    // the live footer lease is shared by all console controller instances because
+    // the underlying console is process-wide; only the owning session may render
+    // or commit the footer, and the lease is held until the final commit finishes
+    private static final Object FOOTER_LEASE_LOCK = new Object();
+    private static final Object UNSCOPED_FOOTER_OWNER = new Object();
+    private static Object ACTIVE_FOOTER_OWNER = null;
+
     private final PrintStream ORIGINAL_OUT;
     private final PrintStream ORIGINAL_ERR;
     private final InputStream ORIGINAL_IN;
 
     private final TerminalInputStream TERMINAL_INPUT_STREAM;
+    private final SttyCommandExecutor STTY_COMMAND_EXECUTOR;
+    private final TerminalWidthProbe TERMINAL_WIDTH_PROBE;
 
     private String savedConsoleMode;
     private int terminalWidth;
     private boolean rawModeEnabled;
-    private boolean consoleStreamsInstalled;
-    private boolean waitingForCommand;
+    private volatile boolean consoleStreamsInstalled;
+    private volatile boolean waitingForCommand;
+
+    private String footerLineColoredText;
+    private boolean footerLineActive;
 
     // CONSTRUCTORS
     @SuppressWarnings("this-escape")
@@ -36,17 +45,32 @@ public class ConsoleController {
         PrintStream originalErr,
         InputStream originalIn
     ) {
+        this(originalOut, originalErr, originalIn, 80);
+    }
+
+    @SuppressWarnings("this-escape")
+    ConsoleController(
+        PrintStream originalOut,
+        PrintStream originalErr,
+        InputStream originalIn,
+        int terminalWidth
+    ) {
         this.ORIGINAL_OUT = originalOut;
         this.ORIGINAL_ERR = originalErr;
         this.ORIGINAL_IN = originalIn;
 
         this.TERMINAL_INPUT_STREAM = new TerminalInputStream(this, originalIn);
+        this.STTY_COMMAND_EXECUTOR = new SttyCommandExecutor();
+        this.TERMINAL_WIDTH_PROBE = new TerminalWidthProbe(this.STTY_COMMAND_EXECUTOR);
 
         this.savedConsoleMode = "not-set";
-        this.terminalWidth = 80;
+        this.terminalWidth = terminalWidth < 1 ? 80 : terminalWidth;
         this.rawModeEnabled = false;
         this.consoleStreamsInstalled = false;
         this.waitingForCommand = true;
+
+        this.footerLineColoredText = null;
+        this.footerLineActive = false;
     }
 
     public ConsoleController(
@@ -60,6 +84,29 @@ public class ConsoleController {
     public String fetchInputPrompt() { return INPUT_PROMPT; }
     public int fetchTerminalWidth() { return this.terminalWidth; }
     public boolean fetchWaitingForCommand() { return this.waitingForCommand; }
+    public boolean fetchConsoleStreamsInstalled() { return this.consoleStreamsInstalled; }
+
+    public synchronized boolean fetchFooterLineActive() { return this.footerLineActive; }
+    public synchronized String fetchFooterLineColoredText() { return this.footerLineColoredText; }
+
+    // VALIDATORS
+    private boolean validateInputArgs(
+        TerminalFooterLine footerLine
+    ) {
+        try {
+            if (!TerminalFooterLineValidator.validateStructure(footerLine))
+                return false;
+
+            if (!TerminalFooterLineValidator.validateWidth(footerLine, this.terminalWidth))
+                return false;
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating console footer input arguments.", e);
+            return false;
+        }
+    }
 
     // OTHER
     public ProcessingResult<ConsoleController> processing() {
@@ -81,7 +128,12 @@ public class ConsoleController {
             System.setOut(new PrintStream(new ConsoleOutputStream(ORIGINAL_OUT), true));
             System.setErr(new PrintStream(new ConsoleOutputStream(ORIGINAL_ERR), true));
 
-            Thread consoleRestoreHook = new Thread(this::restoreConsole);
+            Thread consoleRestoreHook = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    ConsoleController.this.restoreConsole();
+                }
+            });
             consoleRestoreHook.setName("console-restore-hook");
             Runtime.getRuntime().addShutdownHook(consoleRestoreHook);
 
@@ -95,26 +147,41 @@ public class ConsoleController {
     }
 
     public void restoreConsole() {
+        boolean rawModeShouldBeDisabled = false;
+        Exception caughtException = null;
+
         synchronized (this) {
             try {
                 if (!this.consoleStreamsInstalled)
                     return;
 
-                TERMINAL_INPUT_STREAM.eraseInputLine();
+                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
 
                 System.setOut(ORIGINAL_OUT);
                 System.setErr(ORIGINAL_ERR);
 
                 ORIGINAL_OUT.println();
 
-                disableRawMode();
+                this.footerLineColoredText = null;
+                this.footerLineActive = false;
+
+                synchronized (FOOTER_LEASE_LOCK) {
+                    ACTIVE_FOOTER_OWNER = null;
+                }
 
                 this.consoleStreamsInstalled = false;
+                rawModeShouldBeDisabled = true;
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while restoring console stream.", e);
+                caughtException = e;
             }
         }
+
+        if (rawModeShouldBeDisabled)
+            disableRawMode();
+
+        if (caughtException != null)
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while restoring console stream.", caughtException);
     }
 
     public void setWaitingForCommand(
@@ -130,14 +197,16 @@ public class ConsoleController {
         int length,
         PrintStream targetStream
     ) {
+        Exception caughtException = null;
+
         synchronized (this) {
             try {
-                if (outputBytes == null || length < 1)
+                if (outputBytes == null || length < 1 || offset < 0 || offset + length > outputBytes.length)
                     return;
 
                 boolean endsWithNewLine = outputBytes[offset + length - 1] == '\n';
 
-                TERMINAL_INPUT_STREAM.eraseInputLine();
+                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
 
                 targetStream.write(outputBytes, offset, length);
                 targetStream.flush();
@@ -145,12 +214,207 @@ public class ConsoleController {
                 TERMINAL_INPUT_STREAM.markCursorAtLineStart(endsWithNewLine);
 
                 if (endsWithNewLine)
-                    TERMINAL_INPUT_STREAM.redrawInputLine();
+                    TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing application output into console stream.", e);
+                caughtException = e;
             }
         }
+
+        if (caughtException != null)
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing application output into console stream.", caughtException);
+    }
+
+    public ProcessingResult<Boolean> renderFooterLine(
+        TerminalFooterLine footerLine
+    ) {
+        return renderFooterLine(footerLine, UNSCOPED_FOOTER_OWNER);
+    }
+
+    public ProcessingResult<Boolean> renderFooterLine(
+        TerminalFooterLine footerLine,
+        Object footerOwner
+    ) {
+        try {
+            if (!validateInputArgs(footerLine))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            Object resolvedFooterOwner = resolveFooterOwner(footerOwner);
+            Exception caughtException = null;
+            boolean frameWasRendered = false;
+            boolean footerIsOwnedByAnotherSession = false;
+
+            synchronized (this) {
+                synchronized (FOOTER_LEASE_LOCK) {
+                    try {
+                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
+                            footerIsOwnedByAnotherSession = true;
+                        }
+                        else {
+                            ACTIVE_FOOTER_OWNER = resolvedFooterOwner;
+
+                            this.footerLineColoredText = footerLine.getColoredText();
+                            this.footerLineActive = true;
+
+                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
+                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                                frameWasRendered = true;
+                            }
+                            else if (TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
+                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                                frameWasRendered = true;
+                            }
+                        }
+                    }
+                    catch (Exception e) {
+                        caughtException = e;
+                    }
+                }
+            }
+
+            if (caughtException != null)
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal footer line.", caughtException);
+
+            if (footerIsOwnedByAnotherSession)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal footer line because the live footer is owned by another progress session.");
+
+            if (frameWasRendered)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was rendered.", true);
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was stored until the current output line is completed.", false);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer line rendering.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> commitFooterLine(
+        TerminalFooterLine footerLine
+    ) {
+        return commitFooterLine(footerLine, UNSCOPED_FOOTER_OWNER);
+    }
+
+    public ProcessingResult<Boolean> commitFooterLine(
+        TerminalFooterLine footerLine,
+        Object footerOwner
+    ) {
+        try {
+            Object resolvedFooterOwner = resolveFooterOwner(footerOwner);
+
+            if (!validateInputArgs(footerLine)) {
+                // a final commit without a usable line must still deactivate the live frame
+                // and release the lease so the console footer is never wedged
+                releaseFooterLease(resolvedFooterOwner);
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+            }
+
+            Exception caughtException = null;
+            boolean footerWasDeactivated = false;
+            boolean footerIsOwnedByAnotherSession = false;
+
+            synchronized (this) {
+                synchronized (FOOTER_LEASE_LOCK) {
+                    try {
+                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
+                            footerIsOwnedByAnotherSession = true;
+                        }
+                        else {
+                            footerWasDeactivated = this.footerLineActive;
+
+                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
+                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+                                footerWasDeactivated = true;
+                            }
+                            else if (!TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
+                                writeRawString("\n");
+                                TERMINAL_INPUT_STREAM.markCursorAtLineStart(true);
+                            }
+
+                            this.footerLineColoredText = null;
+                            this.footerLineActive = false;
+
+                            if (ACTIVE_FOOTER_OWNER == resolvedFooterOwner)
+                                ACTIVE_FOOTER_OWNER = null;
+
+                            if (TERMINAL_INPUT_STREAM.isInputLineActive())
+                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                        }
+                    }
+                    catch (Exception e) {
+                        caughtException = e;
+                    }
+                }
+            }
+
+            if (caughtException != null)
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing terminal footer line.", caughtException);
+
+            if (footerIsOwnedByAnotherSession)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal footer line because the live footer is owned by another progress session.");
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was deactivated.", footerWasDeactivated);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer line commit.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> releaseFooterLease(
+        Object footerOwner
+    ) {
+        try {
+            Object resolvedFooterOwner = resolveFooterOwner(footerOwner);
+            boolean leaseWasReleased = false;
+
+            synchronized (this) {
+                synchronized (FOOTER_LEASE_LOCK) {
+                    if (ACTIVE_FOOTER_OWNER == resolvedFooterOwner) {
+                        ACTIVE_FOOTER_OWNER = null;
+                        leaseWasReleased = true;
+
+                        TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+
+                        this.footerLineColoredText = null;
+                        this.footerLineActive = false;
+
+                        if (TERMINAL_INPUT_STREAM.isInputLineActive())
+                            TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                    }
+                }
+            }
+
+            if (leaseWasReleased)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal footer lease was released.", true);
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal footer lease is not owned by the requested session.", false);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while releasing terminal footer lease.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> clearConsole() {
+        Exception caughtException = null;
+
+        synchronized (this) {
+            try {
+                if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn())
+                    TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+
+                writeRawString("\u001B[H\u001B[2J");
+                TERMINAL_INPUT_STREAM.markCursorAtLineStart(true);
+                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+            }
+            catch (Exception e) {
+                caughtException = e;
+            }
+        }
+
+        if (caughtException != null)
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing enhanced console.", caughtException);
+
+        return ProcessingResult.success(LogStatus.INFO, "Enhanced console was cleared.", true);
     }
 
     public void writeRawString(
@@ -162,12 +426,21 @@ public class ConsoleController {
     }
 
     // TOOLS
+    private Object resolveFooterOwner(
+        Object footerOwner
+    ) {
+        if (footerOwner == null)
+            return UNSCOPED_FOOTER_OWNER;
+
+        return footerOwner;
+    }
+
     private ProcessingResult<String> enableRawMode() {
-        ProcessingResult<String> savedConsoleModeResult = executeSttyCommand("-g");
+        ProcessingResult<String> savedConsoleModeResult = STTY_COMMAND_EXECUTOR.processing("-g");
         if (!savedConsoleModeResult.getSuccess())
             return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the current console mode could not be saved.");
 
-        ProcessingResult<String> rawModeEnableResult = executeSttyCommand("-icanon -echo");
+        ProcessingResult<String> rawModeEnableResult = STTY_COMMAND_EXECUTOR.processing("-icanon -echo");
         if (!rawModeEnableResult.getSuccess())
             return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because canonical mode and echo could not be disabled.");
 
@@ -185,9 +458,9 @@ public class ConsoleController {
             ProcessingResult<String> rawModeDisableResult;
 
             if (this.savedConsoleMode != null && !this.savedConsoleMode.isEmpty() && !this.savedConsoleMode.equals("not-set"))
-                rawModeDisableResult = executeSttyCommand(this.savedConsoleMode);
+                rawModeDisableResult = STTY_COMMAND_EXECUTOR.processing(this.savedConsoleMode);
             else
-                rawModeDisableResult = executeSttyCommand("sane");
+                rawModeDisableResult = STTY_COMMAND_EXECUTOR.processing("sane");
 
             if (!rawModeDisableResult.getSuccess())
                 ProcessingResult.error(LogStatus.ERROR, "The console mode could not be restored; run command [stty sane] manually if the console looks broken.");
@@ -200,49 +473,7 @@ public class ConsoleController {
     }
 
     private ProcessingResult<Integer> readTerminalWidth() {
-        ProcessingResult<String> consoleSizeResult = executeSttyCommand("size");
-        if (!consoleSizeResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the console size could not be fetched.");
-
-        String[] consoleSizeParts = consoleSizeResult.getData().trim().split(" ");
-        if (consoleSizeParts.length != 2)
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because console size output [" + consoleSizeResult.getData() + "] has an unexpected format.");
-
-        ProcessingResult<Integer> widthResult = Parse.toInt("console width", consoleSizeParts[1]);
-        if (!widthResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the console width could not be parsed.");
-
-        if (widthResult.getData() < 1)
-            return ProcessingResult.error(LogStatus.ERROR, "Variable [console width] has an invalid value [" + widthResult.getData() + "].");
-
-        return ProcessingResult.success(LogStatus.INFO, "The console width was fetched.", widthResult.getData());
-    }
-
-    private ProcessingResult<String> executeSttyCommand(
-        String arguments
-    ) {
-        try {
-            ProcessBuilder processBuilder = new ProcessBuilder("sh", "-c", "stty " + arguments + " < /dev/tty");
-            processBuilder.redirectErrorStream(true);
-
-            Process process = processBuilder.start();
-
-            boolean wasFinished = process.waitFor(5, TimeUnit.SECONDS);
-            if (!wasFinished) {
-                process.destroyForcibly();
-                return ProcessingResult.error(LogStatus.ERROR, "The console command [stty " + arguments + "] timed out.");
-            }
-
-            String commandOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-
-            if (process.exitValue() != 0)
-                return ProcessingResult.error(LogStatus.ERROR, "The console command [stty " + arguments + "] failed; output [" + commandOutput + "].");
-
-            return ProcessingResult.success(LogStatus.INFO, "The console command [stty " + arguments + "] was executed.", commandOutput);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing console command [stty " + arguments + "].", e);
-        }
+        return TERMINAL_WIDTH_PROBE.processing();
     }
 
     private class ConsoleOutputStream extends OutputStream {

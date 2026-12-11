@@ -141,6 +141,8 @@ public class ModuleBuilderController {
             if (ModuleManager.getScanner() == null)
                 ModuleManager.setScanner(new Scanner(System.in));
 
+            ModuleManager.initTerminalProgressController();
+
             return ProcessingResult.success(LogStatus.INFO, "Basic core tools were built successfully.", true);
         }
         catch (Exception e) {

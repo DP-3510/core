@@ -1,0 +1,844 @@
+package io.github.dp3510.core.tools.progress;
+// java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+// mvn
+// own
+import io.github.dp3510.core.interfaces.LxTerminalProgressContextualCompletionInt;
+import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
+import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgressContextualCompletionInt {
+
+    // VARIABLES
+    private static final int COMPLETION_NORMAL = 1;
+    private static final int COMPLETION_INTERRUPTED = 2;
+    private static final int COMPLETION_FAILED = 3;
+
+    private final Object STATE_LOCK;
+    private final Object RENDER_LOCK;
+
+    private final String PROGRESS_ID;
+    private final String PROGRESS_NAME;
+    private final TerminalProgressMode MODE;
+    private final long TOTAL_STEPS;
+    private final LxTerminalProgressRendererInt RENDERER;
+    private final TerminalProgressLineBuilder LINE_BUILDER;
+
+    private volatile TerminalProgressState state;
+
+    private boolean renderOperationActive;
+    private long renderDriverEpoch;
+    private TerminalFooterLine pendingFooterLine;
+    private TerminalProgressState pendingRenderState;
+    private boolean pendingRenderFinal;
+    private String lastRenderedColoredText;
+    private boolean finalRenderCommitted;
+    private ProcessingResult<Boolean> finalRenderResult;
+
+    // CONSTRUCTORS
+    TerminalProgress(
+        String progressId,
+        String progressName,
+        TerminalProgressMode mode,
+        long totalSteps,
+        LxTerminalProgressRendererInt renderer,
+        TerminalProgressLineBuilder lineBuilder
+    ) {
+        this.STATE_LOCK = new Object();
+        this.RENDER_LOCK = new Object();
+
+        this.PROGRESS_ID = progressId;
+        this.PROGRESS_NAME = progressName;
+        this.MODE = mode;
+        this.TOTAL_STEPS = mode == TerminalProgressMode.STEPS ? totalSteps : 0;
+        this.RENDERER = renderer == null ? new SimpleTerminalProgressRenderer(TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH) : renderer;
+        this.LINE_BUILDER = lineBuilder == null ? new TerminalProgressLineBuilder() : lineBuilder;
+
+        this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0);
+
+        this.renderOperationActive = false;
+        this.renderDriverEpoch = 0;
+        this.pendingFooterLine = null;
+        this.pendingRenderState = null;
+        this.pendingRenderFinal = false;
+        this.lastRenderedColoredText = null;
+        this.finalRenderCommitted = false;
+        this.finalRenderResult = null;
+    }
+
+    // GETTERS
+    @Override
+    public TerminalProgressState fetchState() { return this.state; }
+
+    // VALIDATORS
+    private boolean validatePercentInputArgs(
+        int percent
+    ) {
+        try {
+            if (percent < 0 || percent > 100) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [percent] has an invalid value [" + percent + "].");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal progress percent input arguments.", e);
+            return false;
+        }
+    }
+
+    private boolean validateCompletedStepsInputArgs(
+        long completedSteps
+    ) {
+        try {
+            if (completedSteps < 0) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [completedSteps] has an invalid value [" + completedSteps + "].");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal progress completed-steps input arguments.", e);
+            return false;
+        }
+    }
+
+    private boolean validateStepsInputArgs(
+        long steps
+    ) {
+        try {
+            if (steps < 1) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [steps] has an invalid value [" + steps + "].");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal progress steps input arguments.", e);
+            return false;
+        }
+    }
+
+    // IMPL
+    @Override
+    public ProcessingResult<TerminalProgressState> updatePercent(
+        int percent
+    ) {
+        try {
+            if (!validatePercentInputArgs(percent))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            TerminalProgressState currentState = null;
+            TerminalProgressState nextState = null;
+            boolean alreadyFinal = false;
+            boolean wrongMode = false;
+
+            synchronized (STATE_LOCK) {
+                currentState = this.state;
+
+                if (currentState.isFinal())
+                    alreadyFinal = true;
+                else if (this.MODE != TerminalProgressMode.PERCENT)
+                    wrongMode = true;
+                else {
+                    nextState = buildNextState(percent, 0, 0, currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    this.state = nextState;
+                }
+            }
+
+            if (alreadyFinal)
+                return ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] is already final.", currentState);
+
+            if (wrongMode)
+                return ProcessingResult.error(LogStatus.ERROR, "Terminal progress [" + this.PROGRESS_NAME + "] does not use PERCENT mode.", currentState);
+
+            renderAcceptedState(nextState, false);
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] percent was updated.", nextState);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while updating terminal progress percent.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> updateSteps(
+        long completedSteps
+    ) {
+        try {
+            if (!validateCompletedStepsInputArgs(completedSteps))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            TerminalProgressState currentState = null;
+            TerminalProgressState nextState = null;
+            boolean alreadyFinal = false;
+            boolean wrongMode = false;
+            boolean outOfRange = false;
+
+            synchronized (STATE_LOCK) {
+                currentState = this.state;
+
+                if (currentState.isFinal())
+                    alreadyFinal = true;
+                else if (this.MODE != TerminalProgressMode.STEPS)
+                    wrongMode = true;
+                else if (completedSteps > this.TOTAL_STEPS - currentState.getSkippedSteps())
+                    outOfRange = true;
+                else {
+                    int nextPercent = calculateStepPercent(completedSteps, currentState.getSkippedSteps(), this.TOTAL_STEPS);
+                    nextState = buildNextState(nextPercent, completedSteps, currentState.getSkippedSteps(), currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    this.state = nextState;
+                }
+            }
+
+            if (alreadyFinal)
+                return ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] is already final.", currentState);
+
+            if (wrongMode)
+                return ProcessingResult.error(LogStatus.ERROR, "Terminal progress [" + this.PROGRESS_NAME + "] does not use STEPS mode.", currentState);
+
+            if (outOfRange)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [completedSteps] exceeds the remaining terminal progress step range.", currentState);
+
+            renderAcceptedState(nextState, false);
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] steps were updated.", nextState);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while updating terminal progress steps.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> advanceStep() {
+        return advanceSteps(1);
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> advanceSteps(
+        long steps
+    ) {
+        try {
+            if (!validateStepsInputArgs(steps))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            TerminalProgressState currentState = null;
+            TerminalProgressState nextState = null;
+            boolean alreadyFinal = false;
+            boolean wrongMode = false;
+            boolean outOfRange = false;
+
+            synchronized (STATE_LOCK) {
+                currentState = this.state;
+
+                if (currentState.isFinal())
+                    alreadyFinal = true;
+                else if (this.MODE != TerminalProgressMode.STEPS)
+                    wrongMode = true;
+                else if (steps > this.TOTAL_STEPS - currentState.getCompletedSteps() - currentState.getSkippedSteps())
+                    outOfRange = true;
+                else {
+                    long nextCompletedSteps = currentState.getCompletedSteps() + steps;
+                    int nextPercent = calculateStepPercent(nextCompletedSteps, currentState.getSkippedSteps(), this.TOTAL_STEPS);
+                    nextState = buildNextState(nextPercent, nextCompletedSteps, currentState.getSkippedSteps(), currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    this.state = nextState;
+                }
+            }
+
+            if (alreadyFinal)
+                return ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] is already final.", currentState);
+
+            if (wrongMode)
+                return ProcessingResult.error(LogStatus.ERROR, "Terminal progress [" + this.PROGRESS_NAME + "] does not use STEPS mode.", currentState);
+
+            if (outOfRange)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [steps] exceeds the remaining terminal progress step range.", currentState);
+
+            renderAcceptedState(nextState, false);
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] steps were advanced.", nextState);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while advancing terminal progress steps.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> advanceSkippedSteps(
+        long steps
+    ) {
+        try {
+            if (!validateStepsInputArgs(steps))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            TerminalProgressState currentState = null;
+            TerminalProgressState nextState = null;
+            boolean alreadyFinal = false;
+            boolean wrongMode = false;
+            boolean outOfRange = false;
+
+            synchronized (STATE_LOCK) {
+                currentState = this.state;
+
+                if (currentState.isFinal())
+                    alreadyFinal = true;
+                else if (this.MODE != TerminalProgressMode.STEPS)
+                    wrongMode = true;
+                else if (steps > this.TOTAL_STEPS - currentState.getCompletedSteps() - currentState.getSkippedSteps())
+                    outOfRange = true;
+                else {
+                    long nextSkippedSteps = currentState.getSkippedSteps() + steps;
+                    int nextPercent = calculateStepPercent(currentState.getCompletedSteps(), nextSkippedSteps, this.TOTAL_STEPS);
+                    nextState = buildNextState(nextPercent, currentState.getCompletedSteps(), nextSkippedSteps, currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    this.state = nextState;
+                }
+            }
+
+            if (alreadyFinal)
+                return ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] is already final.", currentState);
+
+            if (wrongMode)
+                return ProcessingResult.error(LogStatus.ERROR, "Terminal progress [" + this.PROGRESS_NAME + "] does not use STEPS mode.", currentState);
+
+            if (outOfRange)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [skipped steps] exceeds the remaining terminal progress step range.", currentState);
+
+            renderAcceptedState(nextState, false);
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] skipped steps were advanced.", nextState);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while advancing terminal progress skipped steps.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> markInterrupted() {
+        try {
+            TerminalProgressState currentState = null;
+            TerminalProgressState nextState = null;
+            boolean alreadyFinal = false;
+            boolean alreadyInterrupted = false;
+
+            synchronized (STATE_LOCK) {
+                currentState = this.state;
+
+                if (currentState.isFinal())
+                    alreadyFinal = true;
+                else if (currentState.getInterrupted())
+                    alreadyInterrupted = true;
+                else {
+                    nextState = buildNextState(currentState.getPercent(), currentState.getCompletedSteps(), currentState.getSkippedSteps(), true, TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    this.state = nextState;
+                }
+            }
+
+            if (alreadyFinal)
+                return ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] is already final.", currentState);
+
+            if (alreadyInterrupted)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] interruption is already marked.", currentState);
+
+            renderAcceptedState(nextState, false);
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] interruption was marked.", nextState);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while marking terminal progress interruption.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> complete() {
+        return completeWithMode(COMPLETION_NORMAL, null);
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> complete(
+        TerminalProgressFinalMessageContext finalMessageContext
+    ) {
+        return completeWithMode(COMPLETION_NORMAL, finalMessageContext);
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> completeInterrupted() {
+        return completeWithMode(COMPLETION_INTERRUPTED, null);
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> completeInterrupted(
+        TerminalProgressFinalMessageContext finalMessageContext
+    ) {
+        return completeWithMode(COMPLETION_INTERRUPTED, finalMessageContext);
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> completeFailed() {
+        return completeWithMode(COMPLETION_FAILED, null);
+    }
+
+    @Override
+    public ProcessingResult<TerminalProgressState> completeFailed(
+        TerminalProgressFinalMessageContext finalMessageContext
+    ) {
+        return completeWithMode(COMPLETION_FAILED, finalMessageContext);
+    }
+
+    // IMPL INTERNAL
+    ProcessingResult<TerminalProgressState> renderInitial() {
+        try {
+            TerminalProgressState initialState = this.state;
+            renderAcceptedState(initialState, false);
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] initial frame was processed.", initialState);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering initial terminal progress frame.", e);
+        }
+    }
+
+    // TOOLS
+    private ProcessingResult<TerminalProgressState> completeWithMode(
+        int completionMode,
+        TerminalProgressFinalMessageContext finalMessageContext
+    ) {
+        try {
+            TerminalProgressState currentState = null;
+            TerminalProgressState finalState = null;
+            boolean alreadyFinal = false;
+
+            synchronized (STATE_LOCK) {
+                currentState = this.state;
+
+                if (currentState.isFinal())
+                    alreadyFinal = true;
+                else {
+                    boolean finalInterrupted = currentState.getInterrupted() || completionMode == COMPLETION_INTERRUPTED;
+                    TerminalProgressStatus finalStatus;
+                    int finalPercent = currentState.getPercent();
+                    long finalCompletedSteps = currentState.getCompletedSteps();
+                    long finalSkippedSteps = currentState.getSkippedSteps();
+
+                    if (!finalInterrupted && completionMode == COMPLETION_NORMAL) {
+                        finalStatus = TerminalProgressStatus.COMPLETED;
+                        finalPercent = 100;
+
+                        if (this.MODE == TerminalProgressMode.STEPS)
+                            finalCompletedSteps = this.TOTAL_STEPS - finalSkippedSteps;
+                    }
+                    else if (finalInterrupted) {
+                        finalStatus = TerminalProgressStatus.INTERRUPTED;
+                    }
+                    else {
+                        finalStatus = TerminalProgressStatus.FAILED;
+                    }
+
+                    finalState = buildNextState(finalPercent, finalCompletedSteps, finalSkippedSteps, finalInterrupted, finalStatus, currentState.getUpdateSequence() + 1);
+                    this.state = finalState;
+                }
+            }
+
+            if (alreadyFinal)
+                return ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] is already final.", currentState);
+
+            // the live frame must be deactivated before the final result is built;
+            // fall back to the default-width line and finally to a lease-releasing
+            // commit without a line so the console footer can never stay owned
+            TerminalFooterLine commitFooterLine = null;
+            ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(finalState);
+
+            if (footerLineResult.getSuccess() && footerLineResult.getData() != null)
+                commitFooterLine = footerLineResult.getData();
+            else {
+                TerminalFooterLine fallbackMessageLine = fetchFinalMessageLine(finalState, footerLineResult);
+                if (fallbackMessageLine != null)
+                    commitFooterLine = fallbackMessageLine;
+            }
+
+            if (commitFooterLine != null)
+                renderState(finalState, true, commitFooterLine);
+            else
+                deactivateLiveFrameSafely();
+
+            TerminalFooterLine finalMessageLine = fetchFinalMessageLine(finalState, footerLineResult);
+            String finalColoredLine = finalMessageLine == null ? buildEmergencyFinalLine(finalState) : finalMessageLine.getColoredText();
+
+            if (finalState.getStatus() == TerminalProgressStatus.COMPLETED)
+                return ProcessingResult.success(LogStatus.MESSAGE, buildFinalMessage(finalState, finalColoredLine, finalMessageContext), finalState);
+
+            if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED)
+                return ProcessingResult.error(LogStatus.WARNING, buildFinalMessage(finalState, finalColoredLine, finalMessageContext), finalState);
+
+            return ProcessingResult.error(LogStatus.ERROR, buildFinalMessage(finalState, finalColoredLine, finalMessageContext), finalState);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing terminal progress.", e);
+        }
+    }
+
+    private void renderAcceptedState(
+        TerminalProgressState stateToRender,
+        boolean finalFrame
+    ) {
+        ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(stateToRender);
+        if (!footerLineResult.getSuccess())
+            return;
+
+        renderState(stateToRender, finalFrame, footerLineResult.getData());
+    }
+
+    private ProcessingResult<TerminalFooterLine> buildFooterLine(
+        TerminalProgressState stateToBuild
+    ) {
+        try {
+            int terminalWidth = this.RENDERER.fetchTerminalWidth();
+            return LINE_BUILDER.processing(stateToBuild, terminalWidth);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress footer line.", e);
+        }
+    }
+
+
+    private String buildFinalMessage(
+        TerminalProgressState finalState,
+        String finalColoredLine,
+        TerminalProgressFinalMessageContext finalMessageContext
+    ) {
+        String messagePrefix = null;
+
+        if (finalMessageContext != null) {
+            if (finalState.getStatus() == TerminalProgressStatus.COMPLETED)
+                messagePrefix = finalMessageContext.getCompletedMessagePrefix();
+
+            if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED)
+                messagePrefix = finalMessageContext.getInterruptedMessagePrefix();
+
+            if (finalState.getStatus() == TerminalProgressStatus.FAILED)
+                messagePrefix = finalMessageContext.getFailedMessagePrefix();
+        }
+
+        if (messagePrefix != null && !messagePrefix.trim().isEmpty()) {
+            if (!containsUnsafeControlCharacters(messagePrefix))
+                return messagePrefix + " Final state: " + finalColoredLine + "; completed [" + finalState.getCompletedSteps() + "], skipped [" + finalState.getSkippedSteps() + "], total [" + finalState.getTotalSteps() + "].";
+
+            ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] final message prefix was rejected because it contains control characters.");
+        }
+
+        String safeProgressName = this.PROGRESS_NAME;
+        if (safeProgressName == null || containsUnsafeControlCharacters(safeProgressName))
+            safeProgressName = this.PROGRESS_ID;
+
+        if (safeProgressName == null || containsUnsafeControlCharacters(safeProgressName))
+            safeProgressName = "progress";
+
+        if (finalState.getStatus() == TerminalProgressStatus.COMPLETED)
+            return "Terminal progress [" + safeProgressName + "] completed: " + finalColoredLine + ".";
+
+        if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED)
+            return "Terminal progress [" + safeProgressName + "] interrupted: " + finalColoredLine + ".";
+
+        return "Terminal progress [" + safeProgressName + "] failed: " + finalColoredLine + ".";
+    }
+
+    private TerminalFooterLine fetchFinalMessageLine(
+        TerminalProgressState finalState,
+        ProcessingResult<TerminalFooterLine> footerLineResult
+    ) {
+        if (footerLineResult != null && footerLineResult.getSuccess() && footerLineResult.getData() != null)
+            return footerLineResult.getData();
+
+        try {
+            ProcessingResult<TerminalFooterLine> fallbackLineResult = LINE_BUILDER.processing(finalState, TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH);
+            if (fallbackLineResult != null && fallbackLineResult.getSuccess())
+                return fallbackLineResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the fallback terminal progress line.", e);
+        }
+
+        return null;
+    }
+
+    private ProcessingResult<Boolean> renderState(
+        TerminalProgressState stateToRender,
+        boolean finalFrame,
+        TerminalFooterLine footerLine
+    ) {
+        try {
+            boolean shouldDriveRenderLoop = false;
+            long renderEpochSnapshot = -1;
+            boolean frameWasSkipped = false;
+            String skipMessage = "Terminal progress frame was not rendered.";
+
+            synchronized (RENDER_LOCK) {
+                if (!finalFrame) {
+                    if (stateToRender.getUpdateSequence() < this.state.getUpdateSequence()) {
+                        frameWasSkipped = true;
+                        skipMessage = "Terminal progress frame was skipped because a newer state exists.";
+                    }
+                    else if (this.pendingFooterLine == null && this.lastRenderedColoredText != null && this.lastRenderedColoredText.equals(footerLine.getColoredText())) {
+                        frameWasSkipped = true;
+                        skipMessage = "Terminal progress frame was skipped because its content did not change.";
+                    }
+                }
+
+                if (!frameWasSkipped) {
+                    if (finalFrame) {
+                        this.pendingFooterLine = footerLine;
+                        this.pendingRenderState = stateToRender;
+                        this.pendingRenderFinal = true;
+                    }
+                    else if (!this.pendingRenderFinal) {
+                        this.pendingFooterLine = footerLine;
+                        this.pendingRenderState = stateToRender;
+                        this.pendingRenderFinal = false;
+                    }
+
+                    if (!this.renderOperationActive) {
+                        this.renderOperationActive = true;
+                        this.renderDriverEpoch++;
+                        renderEpochSnapshot = this.renderDriverEpoch;
+                        shouldDriveRenderLoop = true;
+                    }
+                }
+            }
+
+            if (frameWasSkipped)
+                return ProcessingResult.success(LogStatus.INFO, skipMessage, false);
+
+            if (!shouldDriveRenderLoop) {
+                if (finalFrame) {
+                    boolean finalCommitCompleted = awaitFinalRenderCommit();
+                    if (!finalCommitCompleted)
+                        return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the final terminal progress render commit did not complete.");
+
+                    synchronized (RENDER_LOCK) {
+                        if (this.finalRenderResult != null)
+                            return this.finalRenderResult;
+                    }
+
+                    return ProcessingResult.success(LogStatus.INFO, "Final terminal progress frame was committed.", true);
+                }
+
+                return ProcessingResult.success(LogStatus.INFO, "Terminal progress frame was queued.", false);
+            }
+
+            return driveRenderLoop(renderEpochSnapshot);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal progress frame rendering.", e);
+        }
+    }
+
+    private ProcessingResult<Boolean> driveRenderLoop(
+        long renderEpochSnapshot
+    ) {
+        ProcessingResult<Boolean> lastRenderResult = null;
+
+        try {
+            while (true) {
+                TerminalFooterLine footerLineToRender = null;
+                TerminalProgressState stateToRender = null;
+                boolean finalFrameToRender = false;
+                boolean frameShouldRender = true;
+
+                synchronized (RENDER_LOCK) {
+                    if (this.pendingFooterLine == null) {
+                        this.renderOperationActive = false;
+                        RENDER_LOCK.notifyAll();
+                        break;
+                    }
+
+                    footerLineToRender = this.pendingFooterLine;
+                    stateToRender = this.pendingRenderState;
+                    finalFrameToRender = this.pendingRenderFinal;
+
+                    this.pendingFooterLine = null;
+                    this.pendingRenderState = null;
+                    this.pendingRenderFinal = false;
+
+                    if (!finalFrameToRender) {
+                        if (stateToRender.getUpdateSequence() < this.state.getUpdateSequence())
+                            frameShouldRender = false;
+                        else if (this.lastRenderedColoredText != null && this.lastRenderedColoredText.equals(footerLineToRender.getColoredText()))
+                            frameShouldRender = false;
+                    }
+                }
+
+                if (!frameShouldRender)
+                    continue;
+
+                ProcessingResult<Boolean> renderResult = invokeRenderer(finalFrameToRender, footerLineToRender);
+
+                synchronized (RENDER_LOCK) {
+                    if (finalFrameToRender) {
+                        this.finalRenderCommitted = true;
+                        this.finalRenderResult = renderResult;
+                        RENDER_LOCK.notifyAll();
+                    }
+                    else if (renderResult.getSuccess()) {
+                        this.lastRenderedColoredText = footerLineToRender.getColoredText();
+                    }
+                }
+
+                lastRenderResult = renderResult;
+            }
+        }
+        finally {
+            // the render operation must always be released and a stranded final frame must
+            // still be committed so waiting finalizers keep their commit ordering guarantee
+            TerminalFooterLine strandedFinalLine = null;
+
+            synchronized (RENDER_LOCK) {
+                if (!this.finalRenderCommitted && this.pendingRenderFinal && this.pendingFooterLine != null) {
+                    strandedFinalLine = this.pendingFooterLine;
+                    this.pendingFooterLine = null;
+                    this.pendingRenderState = null;
+                    this.pendingRenderFinal = false;
+                }
+
+                // a newer driver may already own the render operation; only the
+                // current epoch may release it
+                if (this.renderDriverEpoch == renderEpochSnapshot)
+                    this.renderOperationActive = false;
+
+                RENDER_LOCK.notifyAll();
+            }
+
+            if (strandedFinalLine != null) {
+                ProcessingResult<Boolean> strandedRenderResult = invokeRenderer(true, strandedFinalLine);
+
+                synchronized (RENDER_LOCK) {
+                    this.finalRenderCommitted = true;
+                    this.finalRenderResult = strandedRenderResult;
+                    RENDER_LOCK.notifyAll();
+                }
+            }
+        }
+
+        if (lastRenderResult != null)
+            return lastRenderResult;
+
+        return ProcessingResult.success(LogStatus.INFO, "No terminal progress frame required rendering.", false);
+    }
+
+    private ProcessingResult<Boolean> invokeRenderer(
+        boolean finalFrame,
+        TerminalFooterLine footerLine
+    ) {
+        try {
+            if (this.RENDERER == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot render terminal progress frame because the renderer is null.");
+
+            ProcessingResult<Boolean> renderResult;
+            if (finalFrame)
+                renderResult = this.RENDERER.commitFinal(footerLine);
+            else
+                renderResult = this.RENDERER.render(footerLine);
+
+            if (renderResult == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Terminal progress renderer returned no result.");
+
+            return renderResult;
+        }
+        catch (Throwable t) {
+            if (t instanceof InterruptedException)
+                Thread.currentThread().interrupt();
+
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing terminal progress frame.", t);
+        }
+    }
+
+    private void deactivateLiveFrameSafely() {
+        try {
+            if (this.RENDERER != null)
+                this.RENDERER.commitFinal(null);
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while deactivating the terminal progress live frame.", t);
+        }
+    }
+
+    private boolean awaitFinalRenderCommit() {
+        boolean waitWasInterrupted = false;
+
+        synchronized (RENDER_LOCK) {
+            while (!this.finalRenderCommitted) {
+                try {
+                    RENDER_LOCK.wait();
+                }
+                catch (InterruptedException e) {
+                    // keep waiting so the final result is never emitted before the
+                    // live frame deactivation commits; the interrupt is restored after
+                    waitWasInterrupted = true;
+                }
+            }
+        }
+
+        if (waitWasInterrupted)
+            Thread.currentThread().interrupt();
+
+        return this.finalRenderCommitted;
+    }
+
+    private TerminalProgressState buildNextState(
+        int percent,
+        long completedSteps,
+        long skippedSteps,
+        boolean interrupted,
+        TerminalProgressStatus status,
+        long updateSequence
+    ) {
+        return new TerminalProgressState(this.PROGRESS_ID, this.PROGRESS_NAME, this.MODE, percent, completedSteps, skippedSteps, this.TOTAL_STEPS, status, interrupted, updateSequence);
+    }
+
+    private int calculateStepPercent(
+        long completedSteps,
+        long skippedSteps,
+        long totalSteps
+    ) {
+        BigDecimal resolvedSteps = BigDecimal.valueOf(completedSteps + skippedSteps);
+        BigDecimal percentValue = resolvedSteps.multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(totalSteps), 0, RoundingMode.DOWN);
+        return percentValue.intValue();
+    }
+
+    private String buildEmergencyFinalLine(
+        TerminalProgressState finalState
+    ) {
+        int emergencyBarWidth = Math.max(
+            TerminalProgressLineBuilder.MIN_BAR_WIDTH,
+            TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH - TerminalProgressLineBuilder.FIXED_VISIBLE_OVERHEAD - TerminalProgressLineBuilder.WRAP_SAFETY_MARGIN
+        );
+
+        return "<[" + repeatChars('.', emergencyBarWidth) + "] " + finalState.getPercent() + "%>";
+    }
+
+    private String repeatChars(
+        char repeatChar,
+        int count
+    ) {
+        StringBuilder repeatBuilder = new StringBuilder();
+        for (int i = 0; i < count; i++)
+            repeatBuilder.append(repeatChar);
+
+        return repeatBuilder.toString();
+    }
+
+    private static boolean containsUnsafeControlCharacters(
+        String text
+    ) {
+        if (text == null)
+            return false;
+
+        for (int i = 0; i < text.length(); i++) {
+            char currentChar = text.charAt(i);
+            if (currentChar < 32 || currentChar == 127)
+                return true;
+        }
+
+        return false;
+    }
+}

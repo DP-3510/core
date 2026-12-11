@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import tools.jackson.databind.ObjectMapper;
 // own
 import io.github.dp3510.core.configs.*;
+import io.github.dp3510.core.interfaces.LxTerminalProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.secrets.SecretManager;
@@ -17,6 +18,7 @@ import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.tools.debugging.FileLoggingController;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.progress.TerminalProgressController;
 
 public class ModuleManager {
     
@@ -399,12 +401,57 @@ public class ModuleManager {
         TRUST_EVERY_ONE_HTTP_CLIENT = trustEveryOneHttpClient;
     }
 
+    // Terminal progress
+    private volatile static LxTerminalProgressControllerInt TERMINAL_PROGRESS_CONTROLLER;
+
+    public static LxTerminalProgressControllerInt getTerminalProgressController() {
+        ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was retrieved.");
+
+        return TERMINAL_PROGRESS_CONTROLLER;
+    }
+
+    public static void setTerminalProgressController(
+        LxTerminalProgressControllerInt terminalProgressController
+    ) {
+        TERMINAL_PROGRESS_CONTROLLER = terminalProgressController;
+
+        ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was set.");
+    }
+
+    public static void initTerminalProgressController() {
+        if (TERMINAL_PROGRESS_CONTROLLER != null)
+            return;
+
+        boolean wasInitialized = false;
+        synchronized (ModuleManager.class) {
+            if (TERMINAL_PROGRESS_CONTROLLER == null) {
+                TERMINAL_PROGRESS_CONTROLLER = new TerminalProgressController();
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was initialized.");
+    }
+
     // Terminal
     private volatile static Terminal TERMINAL;
         // Getters
+        public static Terminal fetchTerminal() {
+            return TERMINAL;
+        }
+
         public static Terminal getTerminal() { 
             ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was retrieved.");
             return TERMINAL;
+        }
+
+        public static void setTerminal(
+            Terminal terminal
+        ) {
+            TERMINAL = terminal;
+
+            ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was set.");
         }
         
         public static void initTerminal() {

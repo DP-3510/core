@@ -30,6 +30,7 @@ public class TerminalInputStream extends InputStream {
     private boolean promptDrawn;
     private boolean lineActive;
     private boolean inputLineDrawn;
+    private boolean footerLineDrawn;
     private boolean cursorAtLineStart;
     private boolean skipNextLineFeed;
     private int pushedBackByte;
@@ -53,6 +54,7 @@ public class TerminalInputStream extends InputStream {
         this.promptDrawn = false;
         this.lineActive = false;
         this.inputLineDrawn = false;
+        this.footerLineDrawn = false;
         this.cursorAtLineStart = true;
         this.skipNextLineFeed = false;
         this.pushedBackByte = -1;
@@ -108,42 +110,64 @@ public class TerminalInputStream extends InputStream {
         }
     }
 
-    // OTHER
+    // GETTERS
+    public boolean fetchCursorAtLineStart() {
+        synchronized (CONSOLE_CONTROLLER) {
+            return this.cursorAtLineStart;
+        }
+    }
+
+    public boolean fetchFooterBlockDrawn() {
+        synchronized (CONSOLE_CONTROLLER) {
+            return this.inputLineDrawn || this.footerLineDrawn;
+        }
+    }
+
     public boolean isInputLineActive() {
         synchronized (CONSOLE_CONTROLLER) {
             return this.lineActive;
         }
     }
 
+    // IMPL
     public void eraseInputLine() {
-        synchronized (CONSOLE_CONTROLLER) {
-            try {
-                if (!this.inputLineDrawn)
-                    return;
-
-                writeEraseSequence();
-
-                this.inputLineDrawn = false;
-                this.cursorAtLineStart = true;
-            }
-            catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while erasing terminal input line.", e);
-            }
-        }
+        eraseFooter();
     }
 
     public void redrawInputLine() {
+        redrawFooter();
+    }
+
+    public void eraseFooter() {
+        Exception caughtException = null;
+
         synchronized (CONSOLE_CONTROLLER) {
             try {
-                if (!this.lineActive)
-                    return;
-
-                drawPromptAndBuffer();
+                eraseFooterUnsafe();
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while redrawing terminal input line.", e);
+                caughtException = e;
             }
         }
+
+        if (caughtException != null)
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while erasing terminal footer.", caughtException);
+    }
+
+    public void redrawFooter() {
+        Exception caughtException = null;
+
+        synchronized (CONSOLE_CONTROLLER) {
+            try {
+                redrawFooterUnsafe();
+            }
+            catch (Exception e) {
+                caughtException = e;
+            }
+        }
+
+        if (caughtException != null)
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while redrawing terminal footer.", caughtException);
     }
 
     public void markCursorAtLineStart(
@@ -152,6 +176,15 @@ public class TerminalInputStream extends InputStream {
         synchronized (CONSOLE_CONTROLLER) {
             this.cursorAtLineStart = cursorAtLineStart;
         }
+    }
+
+    // IMPL INTERNAL
+    void eraseFooterUnderLock() {
+        eraseFooterUnsafe();
+    }
+
+    void redrawFooterUnderLock() {
+        redrawFooterUnsafe();
     }
 
     // TOOLS
@@ -180,33 +213,47 @@ public class TerminalInputStream extends InputStream {
     }
 
     private void startLineSession() {
+        Exception caughtException = null;
+
         synchronized (CONSOLE_CONTROLLER) {
             try {
-                if (this.inputLineDrawn)
-                    return;
-
-                if (!this.cursorAtLineStart) {
-                    CONSOLE_CONTROLLER.writeRawString("\n");
-                    this.cursorAtLineStart = true;
-                }
-
-                if (CONSOLE_CONTROLLER.fetchWaitingForCommand()) {
-                    CONSOLE_CONTROLLER.writeRawString(CONSOLE_CONTROLLER.fetchInputPrompt());
-                    this.promptDrawn = true;
-                    this.lineActive = true;
-                    this.inputLineDrawn = true;
-                    this.cursorAtLineStart = false;
-                }
+                startLineSessionUnsafe();
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal input line session.", e);
+                caughtException = e;
             }
+        }
+
+        if (caughtException != null)
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal input line session.", caughtException);
+    }
+
+    private void startLineSessionUnsafe() {
+        if (this.inputLineDrawn)
+            return;
+
+        boolean inputShouldBeActive = CONSOLE_CONTROLLER.fetchWaitingForCommand();
+
+        if (this.footerLineDrawn && inputShouldBeActive)
+            eraseFooterUnsafe();
+        else if (!this.footerLineDrawn && !this.cursorAtLineStart) {
+            CONSOLE_CONTROLLER.writeRawString("\n");
+            this.cursorAtLineStart = true;
+        }
+
+        if (inputShouldBeActive) {
+            this.promptDrawn = true;
+            this.lineActive = true;
+            redrawFooterUnsafe();
         }
     }
 
     private boolean processKey(
         int inputByte
     ) {
+        Exception caughtException = null;
+        boolean lineSubmitted = false;
+
         synchronized (CONSOLE_CONTROLLER) {
             try {
                 // duplicated line feed after carriage return is skipped
@@ -221,39 +268,42 @@ public class TerminalInputStream extends InputStream {
                     if (inputByte == '\r')
                         this.skipNextLineFeed = true;
                     submitLine();
-                    return true;
+                    lineSubmitted = true;
                 }
-
-                // escape sequences
-                if (inputByte == 27)
-                    return processEscapeSequence();
-
-                // control keys
-                if (inputByte == 1) { moveCursorHome(); return false; }
-                if (inputByte == 3) { clearLine(); return false; }
-                if (inputByte == 5) { moveCursorEnd(); return false; }
-                if (inputByte == 21) { clearLineBeforeCursor(); return false; }
-                if (inputByte == 8 || inputByte == 127) { backspace(); return false; }
-
-                // printable
-                if (inputByte >= 32 && inputByte < 127) {
+                else if (inputByte == 27) {
+                    lineSubmitted = processEscapeSequence();
+                }
+                else if (inputByte == 1) {
+                    moveCursorHome();
+                }
+                else if (inputByte == 3) {
+                    clearLine();
+                }
+                else if (inputByte == 5) {
+                    moveCursorEnd();
+                }
+                else if (inputByte == 21) {
+                    clearLineBeforeCursor();
+                }
+                else if (inputByte == 8 || inputByte == 127) {
+                    backspace();
+                }
+                else if (inputByte >= 32 && inputByte < 127) {
                     insertChars(String.valueOf((char) inputByte));
-                    return false;
                 }
-
-                // utf-8 multi byte characters
-                if (inputByte >= 128) {
+                else if (inputByte >= 128) {
                     insertChars(readMultiByteChar(inputByte));
-                    return false;
                 }
-
-                return false;
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal input key [" + inputByte + "].", e);
-                return false;
+                caughtException = e;
             }
         }
+
+        if (caughtException != null)
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal input key [" + inputByte + "].", caughtException);
+
+        return lineSubmitted;
     }
 
     private boolean processEscapeSequence() throws IOException {
@@ -422,9 +472,15 @@ public class TerminalInputStream extends InputStream {
 
     private void submitLine() {
         String line = BUFFER.toString();
+        boolean wasPromptDrawn = this.promptDrawn;
 
-        // echo new line
-        CONSOLE_CONTROLLER.writeRawString("\n");
+        eraseFooterUnsafe();
+
+        StringBuilder submittedLineOutput = new StringBuilder();
+        if (wasPromptDrawn)
+            submittedLineOutput.append(CONSOLE_CONTROLLER.fetchInputPrompt());
+        submittedLineOutput.append(line).append("\n");
+        CONSOLE_CONTROLLER.writeRawString(submittedLineOutput.toString());
 
         // history
         if (line.trim().startsWith("$") && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) {
@@ -446,15 +502,58 @@ public class TerminalInputStream extends InputStream {
         this.inputLineDrawn = false;
         this.promptDrawn = false;
         this.cursorAtLineStart = true;
+
+        redrawFooterUnsafe();
     }
 
     private void drawInputLine() {
-        if (this.inputLineDrawn)
-            writeEraseSequence();
+        if (this.inputLineDrawn || this.footerLineDrawn)
+            eraseFooterUnsafe();
         else if (!this.cursorAtLineStart)
             CONSOLE_CONTROLLER.writeRawString("\n");
 
-        drawPromptAndBuffer();
+        redrawFooterUnsafe();
+    }
+
+    private void eraseFooterUnsafe() {
+        if (!this.inputLineDrawn && !this.footerLineDrawn)
+            return;
+
+        int rowsAboveCursor = 0;
+        if (this.inputLineDrawn) {
+            int terminalWidth = Math.max(1, CONSOLE_CONTROLLER.fetchTerminalWidth());
+            int inputCursorRow = fetchCursorColumn() / terminalWidth;
+            rowsAboveCursor = inputCursorRow;
+
+            if (this.footerLineDrawn)
+                rowsAboveCursor++;
+        }
+
+        StringBuilder eraseSequence = new StringBuilder("\r");
+        if (rowsAboveCursor > 0)
+            eraseSequence.append(String.format("\u001B[%dA", rowsAboveCursor));
+        eraseSequence.append("\u001B[J");
+
+        CONSOLE_CONTROLLER.writeRawString(eraseSequence.toString());
+
+        this.inputLineDrawn = false;
+        this.footerLineDrawn = false;
+        this.cursorAtLineStart = true;
+    }
+
+    private void redrawFooterUnsafe() {
+        if (CONSOLE_CONTROLLER.fetchFooterLineActive() && CONSOLE_CONTROLLER.fetchFooterLineColoredText() != null) {
+            CONSOLE_CONTROLLER.writeRawString(CONSOLE_CONTROLLER.fetchFooterLineColoredText());
+            this.footerLineDrawn = true;
+            this.cursorAtLineStart = false;
+        }
+
+        if (this.lineActive) {
+            if (this.footerLineDrawn)
+                CONSOLE_CONTROLLER.writeRawString("\n");
+
+            drawPromptAndBuffer();
+        }
     }
 
     private void drawPromptAndBuffer() {
@@ -472,22 +571,8 @@ public class TerminalInputStream extends InputStream {
             positionCursor();
     }
 
-    private void writeEraseSequence() {
-        int terminalWidth = CONSOLE_CONTROLLER.fetchTerminalWidth();
-        int cursorColumn = fetchCursorColumn();
-
-        int cursorRow = cursorColumn / terminalWidth;
-
-        StringBuilder eraseSequence = new StringBuilder("\r");
-        if (cursorRow > 0)
-            eraseSequence.append(String.format("\u001B[%dA", cursorRow));
-        eraseSequence.append("\u001B[J");
-
-        CONSOLE_CONTROLLER.writeRawString(eraseSequence.toString());
-    }
-
     private void positionCursor() {
-        int terminalWidth = CONSOLE_CONTROLLER.fetchTerminalWidth();
+        int terminalWidth = Math.max(1, CONSOLE_CONTROLLER.fetchTerminalWidth());
 
         int cursorColumn = fetchCursorColumn();
         int endColumn = fetchEndColumn();

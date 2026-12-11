@@ -1,0 +1,306 @@
+package io.github.dp3510.core.terminal.tools;
+// java
+// mvn
+// own
+import io.github.dp3510.core.interfaces.LxInterruptibleCommandInt;
+import io.github.dp3510.core.interfaces.LxTerminalProgressControllerInt;
+import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
+import io.github.dp3510.core.interfaces.LxTerminalProgressTaskInt;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.progress.TerminalProgressState;
+
+public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt {
+
+    // VARIABLES
+    private final Object TASK_LOCK;
+    private final String PROGRESS_NAME;
+    private final long TOTAL_STEPS;
+    private final boolean STEP_BASED;
+    private final LxTerminalProgressControllerInt PROGRESS_CONTROLLER;
+    private final LxTerminalProgressTaskInt TASK;
+
+    private volatile boolean interruptionRequested;
+    private volatile boolean taskFailed;
+    private volatile boolean processingStarted;
+    private volatile LxTerminalProgressInt progress;
+    private volatile Thread taskThread;
+
+    // CONSTRUCTORS
+    public TerminalProgressCommandAdapter(
+        String progressName,
+        LxTerminalProgressControllerInt progressController,
+        LxTerminalProgressTaskInt task
+    ) {
+        this.TASK_LOCK = new Object();
+        this.PROGRESS_NAME = progressName;
+        this.TOTAL_STEPS = 0;
+        this.STEP_BASED = false;
+        this.PROGRESS_CONTROLLER = progressController;
+        this.TASK = task;
+
+        this.interruptionRequested = false;
+        this.taskFailed = false;
+        this.processingStarted = false;
+        this.progress = null;
+        this.taskThread = null;
+    }
+
+    public TerminalProgressCommandAdapter(
+        String progressName,
+        long totalSteps,
+        LxTerminalProgressControllerInt progressController,
+        LxTerminalProgressTaskInt task
+    ) {
+        this.TASK_LOCK = new Object();
+        this.PROGRESS_NAME = progressName;
+        this.TOTAL_STEPS = totalSteps;
+        this.STEP_BASED = true;
+        this.PROGRESS_CONTROLLER = progressController;
+        this.TASK = task;
+
+        this.interruptionRequested = false;
+        this.taskFailed = false;
+        this.processingStarted = false;
+        this.progress = null;
+        this.taskThread = null;
+    }
+
+    // VALIDATORS
+    private boolean validateInputArgs() {
+        try {
+            if (this.PROGRESS_NAME == null || this.PROGRESS_NAME.trim().isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [progressName] is null or empty.");
+                return false;
+            }
+
+            if (containsUnsafeControlCharacters(this.PROGRESS_NAME)) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [progressName] contains control characters.");
+                return false;
+            }
+
+            if (this.PROGRESS_CONTROLLER == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [progressController] is null.");
+                return false;
+            }
+
+            if (this.TASK == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [task] is null.");
+                return false;
+            }
+
+            if (this.STEP_BASED && this.TOTAL_STEPS < 1) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [totalSteps] has an invalid value [" + this.TOTAL_STEPS + "].");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal progress command adapter input arguments.", e);
+            return false;
+        }
+    }
+
+    // IMPL
+    @Override
+    public void processing() {
+        try {
+            if (!validateInputArgs()) {
+                ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+                return;
+            }
+
+            boolean alreadyRunning = false;
+            synchronized (TASK_LOCK) {
+                if (this.processingStarted)
+                    alreadyRunning = true;
+                else
+                    this.processingStarted = true;
+            }
+
+            if (alreadyRunning) {
+                ProcessingResult.error(LogStatus.WARNING, "Terminal progress command [" + this.PROGRESS_NAME + "] is already running.");
+                return;
+            }
+
+            LxTerminalProgressInt progressToUse = null;
+            boolean joinWasInterrupted = false;
+
+            try {
+                ProcessingResult<LxTerminalProgressInt> progressStartResult;
+                if (this.STEP_BASED)
+                    progressStartResult = PROGRESS_CONTROLLER.startStepProgress(this.PROGRESS_NAME, this.TOTAL_STEPS);
+                else
+                    progressStartResult = PROGRESS_CONTROLLER.startProgress(this.PROGRESS_NAME);
+
+                if (!progressStartResult.getSuccess() || progressStartResult.getData() == null) {
+                    ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to start terminal progress.");
+                    return;
+                }
+
+                progressToUse = progressStartResult.getData();
+                this.progress = progressToUse;
+
+                if (this.interruptionRequested)
+                    progressToUse.markInterrupted();
+
+                final LxTerminalProgressInt taskProgress = progressToUse;
+                final LxTerminalProgressTaskInt taskToExecute = this.TASK;
+                Runnable taskRunnable = new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            ProcessingResult<Boolean> taskResult = taskToExecute.processing(taskProgress);
+                            if (taskResult == null || !taskResult.getSuccess())
+                                taskFailed = true;
+                        }
+                        catch (Throwable t) {
+                            // an abrupt worker termination, including Errors, must never
+                            // be mistaken for a successful task completion
+                            taskFailed = true;
+                            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal progress task [" + PROGRESS_NAME + "].", t);
+                        }
+                    }
+                };
+
+                Thread worker = new Thread(taskRunnable);
+                worker.setName("terminal-progress-task-" + normalizeThreadName(this.PROGRESS_NAME));
+                this.taskThread = worker;
+
+                try {
+                    worker.start();
+
+                    if (this.interruptionRequested)
+                        worker.interrupt();
+
+                    while (true) {
+                        try {
+                            worker.join();
+                            break;
+                        }
+                        catch (InterruptedException e) {
+                            joinWasInterrupted = true;
+                            this.interruptionRequested = true;
+                            progressToUse.markInterrupted();
+                            worker.interrupt();
+                        }
+                    }
+                }
+                catch (Exception e) {
+                    this.taskFailed = true;
+                    ProcessingResult.error(LogStatus.EXCEPTION, "Exception while waiting for terminal progress task [" + this.PROGRESS_NAME + "].", e);
+                }
+            }
+            catch (Exception e) {
+                this.taskFailed = true;
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal progress command adapter.", e);
+            }
+            finally {
+                // finalization is guaranteed even when the worker or the join path fails
+                // abruptly; interruption always dominates failure and completion
+                if (progressToUse != null) {
+                    TerminalProgressState latestState = null;
+                    try {
+                        latestState = progressToUse.fetchState();
+                    }
+                    catch (Exception e) {
+                        ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching terminal progress state [" + this.PROGRESS_NAME + "].", e);
+                    }
+
+                    boolean finalizeAsInterrupted = this.interruptionRequested || joinWasInterrupted || (latestState != null && latestState.getInterrupted());
+                    finalizeProgress(progressToUse, finalizeAsInterrupted, this.taskFailed);
+                }
+
+                // per-run state is reset so the same adapter can run repeated commands,
+                // while a concurrent overlapping execution is still rejected above
+                this.interruptionRequested = false;
+                this.taskFailed = false;
+                this.progress = null;
+                this.taskThread = null;
+                this.processingStarted = false;
+            }
+
+            if (joinWasInterrupted)
+                Thread.currentThread().interrupt();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal progress command adapter.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> interrupt() {
+        try {
+            this.interruptionRequested = true;
+
+            LxTerminalProgressInt progressSnapshot = this.progress;
+            Thread taskThreadSnapshot = this.taskThread;
+
+            if (progressSnapshot != null)
+                progressSnapshot.markInterrupted();
+
+            if (taskThreadSnapshot != null)
+                taskThreadSnapshot.interrupt();
+
+            return ProcessingResult.success(LogStatus.INFO, "Interruption was requested for terminal progress command [" + this.PROGRESS_NAME + "].", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while interrupting terminal progress command.", e);
+        }
+    }
+
+    // TOOLS
+    private static boolean containsUnsafeControlCharacters(
+        String text
+    ) {
+        if (text == null)
+            return false;
+
+        for (int i = 0; i < text.length(); i++) {
+            char currentChar = text.charAt(i);
+            if (currentChar < 32 || currentChar == 127)
+                return true;
+        }
+
+        return false;
+    }
+
+    private boolean finalizeProgress(
+        LxTerminalProgressInt progressToFinalize,
+        boolean finalizeAsInterrupted,
+        boolean finalizeAsFailed
+    ) {
+        try {
+            if (progressToFinalize == null)
+                return false;
+
+            if (finalizeAsInterrupted)
+                progressToFinalize.completeInterrupted();
+            else if (finalizeAsFailed)
+                progressToFinalize.completeFailed();
+            else
+                progressToFinalize.complete();
+
+            TerminalProgressState finalState = progressToFinalize.fetchState();
+            return finalState != null && finalState.isFinal();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing terminal progress command [" + this.PROGRESS_NAME + "].", e);
+            return false;
+        }
+    }
+
+    private String normalizeThreadName(
+        String commandName
+    ) {
+        if (commandName == null)
+            return "unknown";
+
+        String normalized = commandName.trim().replaceAll("[^a-zA-Z0-9._-]", "-");
+        if (normalized.isEmpty())
+            return "unknown";
+
+        return normalized;
+    }
+}

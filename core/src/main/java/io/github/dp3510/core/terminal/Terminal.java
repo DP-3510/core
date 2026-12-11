@@ -65,6 +65,12 @@ public class Terminal {
     public boolean fetchTerminalEnabled() { return this.terminalEnabled; }
     public LxCommandControllerInt fetchCommandController() { return this.COMMAND_CONTROLLER; }
 
+    void setConsoleController(
+        ConsoleController consoleController
+    ) {
+        this.consoleController = consoleController;
+    }
+
     // VALIDATORS
     private boolean validateInputArgs(
         String commandName

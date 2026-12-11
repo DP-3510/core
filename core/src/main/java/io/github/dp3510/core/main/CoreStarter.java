@@ -56,57 +56,89 @@ public class CoreStarter {
         Environment environment
     ) {
         Environment currentEnvironment = environment == null ? this.environment : environment;
+        CoreBootstrapProgressController bootstrapProgressController = null;
 
         try {
+            ModuleManager.initTerminalProgressController();
+            bootstrapProgressController = new CoreBootstrapProgressController();
+            bootstrapProgressController.start();
+
             ModuleManager.setEnvironment(currentEnvironment);
+            bootstrapProgressController.advance();
 
             ModuleBuilderController moduleBuilderController = new ModuleBuilderController();
 
             ProcessingResult<Boolean> basicConfigurationsResult = moduleBuilderController.buildBasicConfigModules(currentEnvironment);
+            bootstrapProgressController.advance();
+
             ProcessingResult<Boolean> basicToolsResult = moduleBuilderController.buildBasicToolsWithResult();
+            bootstrapProgressController.advance();
 
             if (!basicConfigurationsResult.getSuccess() || !basicToolsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building basic modules.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building basic modules. Core startup was stopped.");
             }
 
             FileLoggingController fileLoggingController = new FileLoggingController(ModuleManager.getFileLoggingConfigurations());
             ProcessingResult<Boolean> fileLoggingStartResult = fileLoggingController.startWithResult();
             if (!fileLoggingStartResult.getSuccess()) {
+                bootstrapProgressController.advance();
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while starting file logging.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while starting file logging. Core startup was stopped.");
             }
             ModuleManager.setFileLoggingController(fileLoggingController);
+            bootstrapProgressController.advance();
 
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.BASIC_STARTED, "Core basic bootstrap completed.");
 
             ProcessingResult.success(LogStatus.MESSAGE, "<=== L0 CORE STARTED ===>");
+            bootstrapProgressController.advance();
 
-            if (!ModuleManager.getMainConfigurations().CORE_AUTO_START)
+            boolean coreAutoStart = ModuleManager.getMainConfigurations().CORE_AUTO_START;
+            bootstrapProgressController.advance();
+
+            if (!coreAutoStart) {
+                bootstrapProgressController.skipFullBootstrapUnits();
+                bootstrapProgressController.completeNormally();
                 return ProcessingResult.success(LogStatus.MESSAGE, "Core basic bootstrap completed. Full bootstrap is disabled.", true);
+            }
 
             ProcessingResult<Boolean> additionalConfigurationsResult = moduleBuilderController.buildAdditionalConfigModules(currentEnvironment);
+            bootstrapProgressController.advance();
+
             if (!additionalConfigurationsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building additional configuration modules.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building additional configuration modules. Core startup was stopped.");
             }
 
             DataLoadController dataLoadController = new DataLoadController(currentEnvironment);
             ProcessingResult<Boolean> envSecretsResult = dataLoadController.loadEnvSecretsWithResult();
+            bootstrapProgressController.advance();
+
             if (!envSecretsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while loading environment secrets.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while loading environment secrets. Core startup was stopped.");
             }
 
             ProcessingResult<Boolean> defaultHttpClientResult = moduleBuilderController.buildDefaultHttpClient();
+            bootstrapProgressController.advance();
+
             if (!defaultHttpClientResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building DEFAULT_HTTP_CLIENT.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building DEFAULT_HTTP_CLIENT. Core startup was stopped.");
             }
 
             ProcessingResult<Boolean> trustEveryOneHttpClientResult = moduleBuilderController.buildTrustEveryOneHttpClient();
+            bootstrapProgressController.advance();
+
             if (!trustEveryOneHttpClientResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building TRUST_EVERY_ONE_HTTP_CLIENT.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building TRUST_EVERY_ONE_HTTP_CLIENT. Core startup was stopped.");
             }
 
@@ -128,23 +160,34 @@ public class CoreStarter {
             }
 
             ProcessingResult<Boolean> remoteSecretsResult = dataLoadController.loadRemoteSecretsWithResult();
+            bootstrapProgressController.advance();
+
             if (!remoteSecretsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while loading remote secrets.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while loading remote secrets. Core startup was stopped.");
             }
 
             ProcessingResult<Boolean> httpClientsResult = moduleBuilderController.buildHttpClientsWithResult();
+            bootstrapProgressController.advance();
+
             if (!httpClientsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building configured HTTP clients.");
+                bootstrapProgressController.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building configured HTTP clients. Core startup was stopped.");
             }
 
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.STARTED, "Core bootstrap completed successfully.");
+            bootstrapProgressController.completeNormally();
             ProcessingResult.success(LogStatus.MESSAGE, "<=== L0 CORE LAYER LOGS ENDS HERE ===>");
             return ProcessingResult.success(LogStatus.MESSAGE, "Core bootstrap completed successfully.", true);
         }
         catch (Exception e) {
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Exception while starting core.");
+
+            if (bootstrapProgressController != null)
+                bootstrapProgressController.completeFailed();
+
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting core.", e);
         }
     }
