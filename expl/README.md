@@ -1,0 +1,318 @@
+# EXPL operator guide
+
+This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`.
+Core is a Java 21 library JAR, not a standalone application server. The examples show how a consuming
+application or upper framework layer can configure, integrate, deploy, and smoke-test that library. They are
+not service definitions and they are not a second production implementation.
+
+Use this README as the operator index for the directory. It explains every example artifact, the safe way to
+copy it, and the artifact categories that deliberately do not exist for core. This README itself is only a
+guide: do not copy it as an environment file, Maven file, Java source file, Vault payload, or deployment
+configuration.
+
+## Safety and secret hygiene
+
+1. Every committed example value is a placeholder, reserved example name, or safe documented default. No real
+   secret is intentionally stored in this directory.
+2. Never commit real Vault tokens, keystore passwords, truststore passwords, private keys, certificates
+   containing private material, operator hosts, operator-local paths, or operator-created `.env`/`*.env`
+   files.
+3. Copy an `*.env.example` file before editing it. Edit only the operator-created copy. The copy is local
+   deployment configuration and must remain outside publication content.
+4. Core does not automatically load `.env` files. A consuming application, test, process manager, container
+   runtime, or deployment template must provide the values as process environment variables or inject them
+   through `io.github.dp3510.core.tools.Environment`.
+5. `vault.example.invalid` is a reserved example host, not a real Vault server. `REPLACE_ME` and angle-bracket
+   values are placeholders, not usable credentials or paths.
+6. The trust-all HTTP client is insecure and opt-in only. Prefer a correct truststore or a protected secret
+   deployment mechanism; do not use the trust-all fallback in production.
+7. The current artifact is a development snapshot. Until an approved release exists, build and install it
+   locally instead of assuming that Maven Central can resolve it.
+
+## Artifact categories intentionally not present
+
+Core is a library, so several service-owned artifact categories are not relevant and are deliberately absent:
+
+- **Remote-config example:** not relevant. Core has no remote-config fetch or ownership contract; upper
+  layers own such documents when they exist. No fake remote-config JSON is provided.
+- **Remote-report example:** not relevant. `CoreRuntimeStatus` can be embedded by an upper layer, but core
+  does not define or publish a remote service-report schema. No fake remote-report JSON is provided.
+- **Databases and collections:** not relevant. Core does not access MongoDB or another database and does not
+  define collections or repository documents.
+- **infra-plane access policy:** not relevant. Core does not call infra-plane and requires no infra-plane
+  token permission. Downstream integration expectations are documented separately in
+  [downstream/integration-expectations.md](downstream/integration-expectations.md).
+
+Do not invent service artifacts for those categories when using these examples.
+
+## Canonical layout
+
+```text
+expl/
+├── README.md
+├── consumer-maven/
+│   ├── pom.xml
+│   ├── src/main/java/consumer_example/Main.java
+│   └── src/test/java/consumer_example/CoreBootstrapConsumerTest.java
+├── docker/
+│   └── java-21-template-expectations.md
+├── downstream/
+│   ├── integration-expectations.md
+│   ├── maven-dependency.example.xml
+│   └── spring-import.example.java
+├── environment/
+│   ├── basic-bootstrap.env.example
+│   ├── file-logging.env.example
+│   ├── plain-http.env.example
+│   └── vault-mtls.env.example
+└── vault/
+    ├── network-secret.example.json
+    └── vault-expectations.md
+```
+
+`expl/consumer-maven` is the only canonical compilable consumer location. The older
+`examples/basic-consumer` location is superseded and must not be created.
+
+## Environment examples
+
+The four files in [environment/](environment/) are alternative starting points, not files that core reads by
+itself. Choose one scenario, or merge several intentionally after checking every variable in the
+[arguments reference](../docs/1.5.0/arguments/README.md). The generic copy shape is:
+
+```bash
+cp expl/environment/basic-bootstrap.env.example <deployment-dir>/basic-bootstrap.env
+```
+
+Replace `<deployment-dir>` with the consuming application's private deployment directory, replace the example
+filename with the selected template, edit only the copy, and then supply those variables through the selected
+runtime mechanism. When Docker Compose is used, prefer the copy workflow documented in
+[docker/java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
+[Docker guide](../docs/1.5.0/integration/docker-java-21.md).
+
+### `environment/basic-bootstrap.env.example`
+
+[This file](environment/basic-bootstrap.env.example) is the minimal zero/low-configuration bootstrap example.
+It keeps `CORE_AUTO_START=false`, names the application `example-application`, keeps the application activity
+flag off, uses safe console-output defaults, and disables file logging. Because full auto-start is disabled,
+Vault, network, and HTTP-client modules are not part of this scenario.
+
+Copy/adapt it when smoke-testing basic bootstrap behavior or embedding core without network features. Adapt
+at least `APP_NAME` and the output toggles for the consuming application. Keep `CORE_AUTO_START=false` unless
+the application intentionally needs the full bootstrap phase.
+
+### `environment/plain-http.env.example`
+
+[This file](environment/plain-http.env.example) is the plain-HTTP full-bootstrap example. It enables
+`CORE_AUTO_START=true`, uses `APP_PORT=8080`, disables SSL, mTLS, and Vault, enables the secure default JDK
+HTTP client, and keeps the custom TLS and trust-all clients disabled.
+
+Copy/adapt it for a compatible application intentionally using plain HTTP inside a controlled network. Adapt
+`APP_NAME`, `APP_PORT`, timeouts, and output toggles. Do not treat plain HTTP as a public-facing production
+security posture. If TLS is needed, start from the Vault/mTLS example or follow the network and client
+variable documentation instead of editing this file blindly.
+
+### `environment/file-logging.env.example`
+
+[This file](environment/file-logging.env.example) is the focused file-logging example. It keeps
+`CORE_AUTO_START=false`, enables file logging below neutral relative `./logs`, selects `ALL_IN_ONE`, keeps
+`core.log` as the combined file name, and documents the `ALL_IN_ONE`, `PER_TYPE`, and `MIXED` alternatives in
+comments.
+
+Copy/adapt it only after choosing a writable base directory owned by one application instance. Adapt
+`FILE_LOGGING_BASE_DIRECTORY`, `FILE_LOGGING_MODE`, the combined filename, and per-status output toggles. Read
+the [platform-support guide](../docs/1.5.0/platform-support.md) before relying on the literal `<run>` folder,
+date-index archive names, Windows limitations, container volume permissions, or multi-instance behavior.
+
+### `environment/vault-mtls.env.example`
+
+[This file](environment/vault-mtls.env.example) is the Vault plus mTLS full-bootstrap example. It enables
+`CORE_AUTO_START=true`, SSL, mTLS, and Vault; uses the reserved host `vault.example.invalid`; uses placeholder
+keystore/truststore paths, types, and alias; and uses the placeholder KV-v2 path
+`secret/data/example-application/network`. `NTW_VAULT_SECRET_TOKEN=REPLACE_ME` is a placeholder only.
+
+Copy/adapt it for a deployment that intentionally loads network secrets from Vault. In the private copy,
+replace the Vault host, port, KV-v2 path, token placeholder, certificate-store paths, store types, alias, and
+timeouts with operator-managed values. Do not put `KEY_STORE_PWD` or `TRUST_STORE_PWD` in that copy when they
+are meant to come from Vault, and never commit the resulting private file. Keep the trust-all client disabled
+unless a controlled development case explicitly requires the insecure fallback.
+
+## Vault artifacts
+
+### `vault/network-secret.example.json`
+
+[This file](vault/network-secret.example.json) shows the exact Vault KV-v2 response shape consumed at
+`/data/data`: the nested data object must contain string values for `KEY_STORE_PWD` and `TRUST_STORE_PWD`.
+It models a Vault response; it is not itself a `vault kv put` write payload.
+
+Copy/adapt it only as a shape reference for a private Vault fixture, test double, or operator runbook. Keep
+the two key names unchanged, replace placeholder passwords only in private systems, and never commit the real
+secret-bearing JSON. For real Vault use, write the secret material directly into Vault through the operator's
+approved secret-management process.
+
+### `vault/vault-expectations.md`
+
+[This file](vault/vault-expectations.md) explains when Vault is used, the explicit host requirement,
+protocol/port expectations, the `X-Vault-Token` header, the `/data/data` extraction contract, secure-client
+ordering, the insecure trust-all fallback warning, and removal of Vault coordinate secrets after successful
+remote loading.
+
+Read it before adapting `environment/vault-mtls.env.example`. It does not need to be copied into an
+application. If an operator runbook needs a local copy, copy it as documentation only and keep real Vault
+connection values in the protected deployment system rather than in the copied note.
+
+## Docker artifact
+
+### `docker/java-21-template-expectations.md`
+
+[This file](docker/java-21-template-expectations.md) explains the repository's Java 21 Docker Compose
+template. Core has no standalone executable image; the template is for a consuming application JAR that uses
+core as a library.
+
+Use it together with the real template under `docker/java-21/` and the detailed
+[Docker guide](../docs/1.5.0/integration/docker-java-21.md). The concrete adaptation workflow is: copy the
+template into the consuming application's deployment workspace, copy `.env.example` to `.env`, copy
+`add-env/add.env.example` to `add-env/add.env`, copy `add-env/infr.env.example` to `add-env/infr.env`, copy
+each `core-env/*.env.example` to the matching `core-env/*.env`, edit only those copies, and then run Docker
+Compose with the operator-created `.env`. Adapt the application JAR name, host/container paths, external
+network, ports, JVM options, TLS mounts, and application-specific env files. Never commit the real runtime
+files or secret values.
+
+## Downstream integration artifacts
+
+### `downstream/integration-expectations.md`
+
+[This file](downstream/integration-expectations.md) is the integration contract for applications and upper
+framework layers. It covers local snapshot installation, the current Maven coordinate, Java package imports,
+bootstrap ownership, Spring `@Import(SslSetter.class)`, the exact component-scan alternative, Jackson 3
+alignment, mixed old/new artifact risk, terminal ownership, lifecycle state, and the boundary of downstream
+migration initiatives.
+
+Use it as a checklist when migrating or creating a consumer. It is documentation, not a runtime file. Adapt
+the application-specific choices it describes — bootstrap owner, terminal decision, Spring usage, dependency
+alignment, and verification order — inside the consuming application.
+
+### `downstream/maven-dependency.example.xml`
+
+[This file](downstream/maven-dependency.example.xml) is the copyable Maven dependency fragment for
+`io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`.
+
+Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses the same core
+snapshot. Do not wrap it in a second `<dependencies>` element if the target POM already has one. Change the
+version only when the maintainer intentionally publishes or installs a different approved core version.
+
+### `downstream/spring-import.example.java`
+
+[This file](downstream/spring-import.example.java) is a minimal Spring integration shape showing preferred
+compile-time-safe `@Import(SslSetter.class)` with the current core package. Its comments also record the exact
+component-scan alternative `{"your.app", "io.github.dp3510.core"}`.
+
+Copy/adapt the shape into a Spring Boot application only when that application uses core's optional Spring SSL
+integration. Replace `your.app` and `Application` with the application's package and entry-point class, provide
+the compatible Spring Boot dependency generation in that application, and prefer `@Import` over scan-string
+coupling. Applications without core Spring integration do not need this file.
+
+## Canonical consumer Maven example
+
+The [consumer-maven/](consumer-maven/) project is a minimal binary-consumption proof. It is deliberately small
+example code rather than a production service template. It has no Vault, MongoDB, Spring dependency, terminal
+startup, real secret, or host-specific path.
+
+The verification order from the core repository root is:
+
+```bash
+mvn -B -ntp -f core/pom.xml clean install
+mvn -B -ntp -f expl/consumer-maven/pom.xml clean verify
+```
+
+The first command installs the current snapshot locally. The second command compiles the consumer against the
+binary artifact and runs its smoke test. These commands do not publish anything.
+
+### `consumer-maven/pom.xml`
+
+[This file](consumer-maven/pom.xml) is the complete Maven project file for the canonical consumer. It uses
+Java 21, depends on `io.github.dp-3510:core:1.5.0-beta-01-SNAPSHOT`, uses JUnit `6.1.3` for the smoke test,
+and configures Surefire `3.6.1` so `clean verify` executes the test.
+
+Copy the whole `consumer-maven/` directory when creating a temporary smoke-test consumer, or adapt this POM
+when creating a real application POM. Replace the example consumer group/artifact/version and application
+metadata for a real project. Keep the core coordinate aligned with the locally installed or approved released
+artifact; do not reintroduce the historical `DP-3510-frameworks` coordinate.
+
+### `consumer-maven/src/main/java/consumer_example/Main.java`
+
+[This file](consumer-maven/src/main/java/consumer_example/Main.java) is the minimal executable example. It
+injects an empty in-memory environment, starts core through `CoreBootstrap`, disables terminal startup, checks
+the returned `ProcessingResult`, and exits nonzero when bootstrap fails.
+
+Copy/adapt it as a smoke-test entry point only. In a real application, replace the application version,
+provide intentional configuration, decide explicitly whether the process owns the interactive terminal, keep
+one clear bootstrap owner, and continue to application startup only after inspecting the result. Do not treat
+this zero-environment example as a complete production configuration.
+
+### `consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java`
+
+[This file](consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java) is the consumer
+smoke test. It performs a zero-environment bootstrap through `Environment.of(Collections.emptyMap())`, keeps
+the terminal disabled, and asserts `ProcessingResult.getSuccess()`.
+
+Copy/adapt it as the first binary-compatibility smoke test in a consumer test suite. Keep the injected
+in-memory environment and disabled terminal so the test remains independent of the operator machine. Add
+separate tests for application-specific configuration instead of widening this minimal contract test into a
+service test.
+
+### Generated `consumer-maven/target` files
+
+Maven verification may create generated output below `consumer-maven/target/`. The currently generated files
+are:
+
+```text
+consumer-maven/target/classes/consumer_example/Main.class
+consumer-maven/target/consumer-maven-example-1.0.0-SNAPSHOT.jar
+consumer-maven/target/maven-archiver/pom.properties
+consumer-maven/target/maven-status/maven-compiler-plugin/compile/default-compile/createdFiles.lst
+consumer-maven/target/maven-status/maven-compiler-plugin/compile/default-compile/dependencies.lst
+consumer-maven/target/maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst
+consumer-maven/target/maven-status/maven-compiler-plugin/testCompile/default-testCompile/createdFiles.lst
+consumer-maven/target/maven-status/maven-compiler-plugin/testCompile/default-testCompile/dependencies.lst
+consumer-maven/target/maven-status/maven-compiler-plugin/testCompile/default-testCompile/inputFiles.lst
+consumer-maven/target/surefire-reports/TEST-consumer_example.CoreBootstrapConsumerTest.xml
+consumer-maven/target/surefire-reports/consumer_example.CoreBootstrapConsumerTest.txt
+consumer-maven/target/test-classes/consumer_example/CoreBootstrapConsumerTest.class
+```
+
+Maven or Surefire updates may add or rename generated files in the future. Every file below
+`consumer-maven/target/` has the same disposable-output treatment regardless of its exact name.
+
+Those generated files are disposable build output, not source examples. Do not copy, adapt, publish, or commit
+them. Rebuild them with the consumer verification command or remove them with Maven's clean lifecycle.
+
+## Suggested operator workflow
+
+1. Read the [integration guide](../docs/1.5.0/integration/README.md) and
+   [migration guide](../docs/1.5.0/migration.md) before choosing coordinates, imports, Spring integration, or
+   dependency versions.
+2. Choose one environment scenario from `expl/environment/` and copy it into private deployment configuration.
+3. Validate every variable against the [arguments reference](../docs/1.5.0/arguments/README.md). Supply real
+   secrets only through the approved protected mechanism.
+4. If Vault is used, compare the private Vault deployment with
+   [vault-expectations.md](vault/vault-expectations.md) and the KV-v2 shape in
+   [network-secret.example.json](vault/network-secret.example.json).
+5. If Docker is used, adapt the consuming-application template according to
+   [java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
+   [Docker guide](../docs/1.5.0/integration/docker-java-21.md).
+6. Create or migrate the consumer using the downstream artifacts, then install core locally and run the
+   canonical consumer verification commands above.
+7. Check platform constraints in the [platform-support guide](../docs/1.5.0/platform-support.md), especially
+   terminal raw mode, file-logging filenames, filesystem permissions, and container TTY behavior.
+8. Before any release decision, read [RELEASING.md](../RELEASING.md). The examples do not authorize or perform
+   publication.
+
+## Related documentation
+
+- [Core documentation index](../docs/1.5.0/README.md)
+- [Environment arguments reference](../docs/1.5.0/arguments/README.md)
+- [Integration guide](../docs/1.5.0/integration/README.md)
+- [Migration guide](../docs/1.5.0/migration.md)
+- [Platform-support guide](../docs/1.5.0/platform-support.md)
+- [Docker Java 21 guide](../docs/1.5.0/integration/docker-java-21.md)
+- [Release runbook](../RELEASING.md)

@@ -1,0 +1,75 @@
+# Java 21 Docker template expectations
+
+Core has no standalone executable image and no core-owned server container. The files under
+`docker/java-21/` are a reusable template for a consuming application that builds an executable Java 21
+JAR using core as a library.
+
+## Template shape
+
+The repository tracks `.example` environment templates only:
+
+```text
+docker/java-21/
+├── .env.example
+├── docker-compose.yml
+├── add-env/
+│   ├── add.env.example
+│   └── infr.env.example
+└── core-env/
+    ├── clients.env.example
+    ├── debugging.env.example
+    ├── main.env.example
+    ├── network.env.example
+    ├── secrets.env.example
+    └── vault.env.example
+```
+
+Docker Compose intentionally references operator-created real runtime filenames, not the `.example`
+files. Those real files are local deployment configuration and must not be committed.
+
+## Copy before editing
+
+From the copied `docker/java-21/` directory in the consuming application's deployment workspace, create
+real local files with:
+
+```bash
+cp .env.example .env
+cp add-env/add.env.example add-env/add.env
+cp add-env/infr.env.example add-env/infr.env
+for file in core-env/*.env.example; do
+    cp "$file" "${file%.example}"
+done
+```
+
+This creates `.env`, `add-env/add.env`, `add-env/infr.env`, and the real `core-env/*.env` files used by
+the compose template. Edit the copies, not the tracked `.example` templates. If the optional commented
+shared env-file entry is enabled, create that local file deliberately as well.
+
+Never commit operator-created `.env` or `*.env` files, real passwords, Vault tokens, private keys,
+keystores, truststores, or host-specific deployment paths. Placeholders such as `true / false`,
+`5000x`, `name-version-SNAPSHOT.jar`, and `RAM_Q` must be replaced with concrete operator values before
+use.
+
+## Runtime expectations
+
+1. The container image is `eclipse-temurin:21-jdk`; the consuming application itself must be built for
+   Java 21 or newer-compatible runtime expectations.
+2. `JAR_NAME` names the executable application JAR copied into the application data directory. It is
+   not a core JAR server, because core is only a library dependency.
+3. `APP_ROOT_PATH` is operator-controlled host storage, while `APP_DATA_PATH` and `APP_TLS_PATH` are
+   container paths. Keep them environment-driven; do not hardcode private host paths into the template.
+4. The compose template expects an external Docker network named `docker_subnet` unless the operator
+   changes the network configuration. Create that network intentionally or adapt the template to standard
+   Docker networking.
+5. `tty: true` and `stdin_open: true` support core's interactive terminal in an attached Linux
+   container. Detached operation does not provide the same interactive operator workflow.
+6. TLS material mounted into the container should be protected and read-only where possible. Prefer
+   Vault or protected deployment secrets for real secret values.
+7. The application start command is shaped as:
+
+   ```bash
+   java ${JAVA_OPTS} -jar ${APP_DATA_PATH}/${JAR_NAME}
+   ```
+
+The detailed public Docker usage documentation is in
+[../../docs/1.5.0/integration/docker-java-21.md](../../docs/1.5.0/integration/docker-java-21.md).
