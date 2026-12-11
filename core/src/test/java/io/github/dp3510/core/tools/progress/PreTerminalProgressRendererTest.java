@@ -1,0 +1,182 @@
+package io.github.dp3510.core.tools.progress;
+// java
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+// mvn
+import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+// own
+import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+
+public class PreTerminalProgressRendererTest {
+
+    // SUPPORT
+    private TerminalFooterLine buildPercentLine(
+        int percent,
+        TerminalProgressStatus status,
+        boolean interrupted,
+        int terminalWidth
+    ) {
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1);
+
+        ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, terminalWidth);
+        assertTrue(lineResult.getSuccess());
+        return lineResult.getData();
+    }
+
+    // TESTS
+    @Test
+    public void testDetachedConsoleWritesNothing() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, false, 80);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+
+        ProcessingResult<Boolean> renderResult = renderer.render(footerLine);
+        assertTrue(renderResult.getSuccess());
+        assertFalse(renderResult.getData());
+
+        ProcessingResult<Boolean> commitResult = renderer.commitFinal(footerLine);
+        assertTrue(commitResult.getSuccess());
+        assertFalse(commitResult.getData());
+
+        assertEquals(0, capturedBytes.toByteArray().length);
+        assertFalse(renderer.isLive());
+    }
+
+    @Test
+    public void testLiveRenderWritesCarriageReturnFrameWithoutNewline() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+
+        ProcessingResult<Boolean> renderResult = renderer.render(footerLine);
+        assertTrue(renderResult.getSuccess());
+        assertTrue(renderResult.getData());
+
+        String frame = new String(capturedBytes.toByteArray());
+        assertTrue(frame.startsWith("\r"));
+        assertTrue(frame.endsWith("\r"));
+        assertFalse(frame.contains("\n"));
+        assertTrue(frame.contains(footerLine.getColoredText()));
+    }
+
+    @Test
+    public void testLiveRenderPadsToAllocatedWidth() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+        renderer.render(footerLine);
+
+        String frame = new String(capturedBytes.toByteArray());
+
+        int expectedPadding = footerLine.getAllocatedVisibleWidth() - footerLine.getVisibleWidth();
+        String expectedFrame = "\r" + footerLine.getColoredText() + io.github.dp3510.core.TestSupport.repeatChars(' ', expectedPadding) + "\r";
+
+        assertEquals(expectedFrame, frame);
+    }
+
+    @Test
+    public void testLiveFramesContainNoCursorOrEraseSequences() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+        renderer.render(footerLine);
+
+        String frame = new String(capturedBytes.toByteArray());
+        assertFalse(frame.matches("(?s).*\u001B\\[[0-9;]*[A-Z].*"), "pre-terminal frame must not contain cursor or erase sequences: " + frame);
+    }
+
+    @Test
+    public void testCommitClearsTransientLineWithoutDuplicateFinalBar() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
+
+        TerminalFooterLine runningLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+        renderer.render(runningLine);
+
+        int bytesBeforeCommit = capturedBytes.toByteArray().length;
+
+        TerminalFooterLine finalLine = buildPercentLine(100, TerminalProgressStatus.COMPLETED, false, 80);
+        ProcessingResult<Boolean> commitResult = renderer.commitFinal(finalLine);
+
+        assertTrue(commitResult.getSuccess());
+
+        String commitOutput = new String(capturedBytes.toByteArray(), bytesBeforeCommit, capturedBytes.toByteArray().length - bytesBeforeCommit);
+        assertEquals("\r" + io.github.dp3510.core.TestSupport.repeatChars(' ', finalLine.getAllocatedVisibleWidth()) + "\r", commitOutput);
+
+        assertFalse(commitOutput.contains("#"));
+        assertFalse(commitOutput.contains("%"));
+        assertFalse(commitOutput.contains("\n"));
+        assertFalse(commitOutput.contains(finalLine.getColoredText()));
+    }
+
+    @Test
+    public void testRendererIsClosedAfterCommit() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+        renderer.render(footerLine);
+        renderer.commitFinal(footerLine);
+
+        int bytesAfterCommit = capturedBytes.toByteArray().length;
+
+        ProcessingResult<Boolean> renderAfterCommitResult = renderer.render(footerLine);
+        assertTrue(renderAfterCommitResult.getSuccess());
+        assertFalse(renderAfterCommitResult.getData());
+
+        assertEquals(bytesAfterCommit, capturedBytes.toByteArray().length);
+    }
+
+    @Test
+    public void testOversizedFooterLineIsRejectedWithoutWriting() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 40);
+
+        TerminalFooterLine oversizedLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+
+        ProcessingResult<Boolean> renderResult = renderer.render(oversizedLine);
+        assertFalse(renderResult.getSuccess());
+        assertEquals(0, capturedBytes.toByteArray().length);
+    }
+
+    @Test
+    public void testInvalidFooterLineIsRejected() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
+
+        assertFalse(renderer.render(null).getSuccess());
+        assertFalse(renderer.commitFinal(null).getSuccess());
+        assertEquals(0, capturedBytes.toByteArray().length);
+    }
+
+    @Test
+    public void testWidthAndNameAccessors() {
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(new PrintStream(new ByteArrayOutputStream()), true, 96);
+
+        assertEquals(96, renderer.fetchTerminalWidth());
+        assertEquals("pre-terminal-transient", renderer.fetchRendererName());
+        assertTrue(renderer.isLive());
+    }
+}
