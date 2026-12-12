@@ -152,7 +152,7 @@ public class PreTerminalProgressRendererTest {
 
         PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 40);
 
-        TerminalFooterLine oversizedLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+        TerminalFooterLine oversizedLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 200);
 
         ProcessingResult<Boolean> renderResult = renderer.render(oversizedLine);
         assertFalse(renderResult.getSuccess());

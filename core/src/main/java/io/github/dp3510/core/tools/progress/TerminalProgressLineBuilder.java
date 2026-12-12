@@ -163,7 +163,7 @@ public class TerminalProgressLineBuilder {
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
             int effectiveWidth = Math.max(MIN_TERMINAL_WIDTH, terminalWidth);
-            int barWidth = Math.max(MIN_BAR_WIDTH, effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN);
+            int barWidth = Math.max(MIN_BAR_WIDTH, (effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN) / 4);
             int filledCells = (int) (((long) state.getPercent() * (long) barWidth) / 100L);
             int emptyCells = barWidth - filledCells;
             int allocatedVisibleWidth = FIXED_VISIBLE_OVERHEAD + barWidth;
