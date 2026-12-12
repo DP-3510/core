@@ -283,7 +283,7 @@ public class CoreStarterProgressTest {
         // the conflicting session was never adopted by bootstrap: no core-bootstrap final emission exists
         String capturedOutput = TestSupport.fetchCapturedText(captured);
         assertEquals(0, TestSupport.countOccurrences(capturedOutput, "Core bootstrap progress completed."));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "core-bootstrap] completed:"));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "core-bootstrap] completed."));
 
         assertTrue(blockingStartResult.getData().complete().getSuccess());
     }

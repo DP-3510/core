@@ -83,9 +83,9 @@ public class TerminalProgressCommandAdapterTest {
         assertEquals(100, finalState.getPercent());
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-normal] completed:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-normal] interrupted:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-normal] failed:"));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-normal] completed."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-normal] interrupted."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-normal] failed."));
 
         assertEquals(1, resolver.fetchTotalCommitInvocationCount());
     }
@@ -115,9 +115,9 @@ public class TerminalProgressCommandAdapterTest {
         assertEquals(TerminalProgressStatus.FAILED, progressCapture[0].fetchState().getStatus());
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-failure] failed:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-failure] interrupted:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-failure] completed:"));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-failure] failed."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-failure] interrupted."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-failure] completed."));
     }
 
     @Test
@@ -161,9 +161,9 @@ public class TerminalProgressCommandAdapterTest {
         assertTrue(finalState.getInterrupted());
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-interrupt] interrupted:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-interrupt] completed:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-interrupt] failed:"));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-interrupt] interrupted."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-interrupt] completed."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-interrupt] failed."));
 
         assertEquals(1, resolver.fetchTotalCommitInvocationCount());
     }
@@ -242,8 +242,8 @@ public class TerminalProgressCommandAdapterTest {
         assertEquals(TerminalProgressStatus.INTERRUPTED, progressCapture[0].fetchState().getStatus());
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-race] interrupted:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-race] completed:"));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-race] interrupted."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-race] completed."));
     }
 
     @Test
@@ -288,8 +288,8 @@ public class TerminalProgressCommandAdapterTest {
         assertEquals(TerminalProgressStatus.INTERRUPTED, progressCapture[0].fetchState().getStatus());
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-clearing] interrupted:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-clearing] completed:"));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-clearing] interrupted."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-clearing] completed."));
     }
 
     @Test
@@ -394,7 +394,7 @@ public class TerminalProgressCommandAdapterTest {
         adapter.processing();
 
         assertEquals(2, runCount.get());
-        assertEquals(2, TestSupport.countOccurrences(TestSupport.fetchCapturedText(captured), "test-repeat] completed:"));
+        assertEquals(2, TestSupport.countOccurrences(TestSupport.fetchCapturedText(captured), "test-repeat] completed."));
         assertFalse(progressController.hasActiveProgress());
     }
 
@@ -444,7 +444,7 @@ public class TerminalProgressCommandAdapterTest {
 
         assertFalse(runnerThread.isAlive());
         assertEquals(1, runCount.get());
-        assertEquals(1, TestSupport.countOccurrences(TestSupport.fetchCapturedText(captured), "test-overlap] completed:"));
+        assertEquals(1, TestSupport.countOccurrences(TestSupport.fetchCapturedText(captured), "test-overlap] completed."));
     }
 
     @Test
@@ -470,9 +470,9 @@ public class TerminalProgressCommandAdapterTest {
         assertEquals(TerminalProgressStatus.FAILED, progressCapture[0].fetchState().getStatus());
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-error] failed:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-error] completed:"));
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-error] interrupted:"));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-error] failed."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-error] completed."));
+        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-error] interrupted."));
     }
 
     @Test

@@ -465,13 +465,24 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             TerminalFooterLine finalMessageLine = fetchFinalMessageLine(finalState, footerLineResult);
             String finalColoredLine = finalMessageLine == null ? buildEmergencyFinalLine(finalState) : finalMessageLine.getColoredText();
 
-            if (finalState.getStatus() == TerminalProgressStatus.COMPLETED)
-                return ProcessingResult.success(LogStatus.MESSAGE, buildFinalMessage(finalState, finalColoredLine, finalMessageContext), finalState);
+            String finalComment = buildFinalComment(finalState, finalMessageContext);
+            String finalBarMessage = buildFinalBarMessage(finalState, finalColoredLine);
 
-            if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED)
-                return ProcessingResult.error(LogStatus.WARNING, buildFinalMessage(finalState, finalColoredLine, finalMessageContext), finalState);
+            if (finalState.getStatus() == TerminalProgressStatus.COMPLETED) {
+                ProcessingResult.success(LogStatus.MESSAGE, finalComment, finalState);
 
-            return ProcessingResult.error(LogStatus.ERROR, buildFinalMessage(finalState, finalColoredLine, finalMessageContext), finalState);
+                return ProcessingResult.success(LogStatus.MESSAGE, finalBarMessage, finalState);
+            }
+
+            if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED) {
+                ProcessingResult.error(LogStatus.WARNING, finalComment, finalState);
+
+                return ProcessingResult.error(LogStatus.WARNING, finalBarMessage, finalState);
+            }
+
+            ProcessingResult.error(LogStatus.ERROR, finalComment, finalState);
+
+            return ProcessingResult.error(LogStatus.ERROR, finalBarMessage, finalState);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing terminal progress.", e);
@@ -502,9 +513,8 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     }
 
 
-    private String buildFinalMessage(
+    private String buildFinalComment(
         TerminalProgressState finalState,
-        String finalColoredLine,
         TerminalProgressFinalMessageContext finalMessageContext
     ) {
         String messagePrefix = null;
@@ -522,7 +532,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
 
         if (messagePrefix != null && !messagePrefix.trim().isEmpty()) {
             if (!containsUnsafeControlCharacters(messagePrefix))
-                return messagePrefix + " Final state: " + finalColoredLine + "; completed [" + finalState.getCompletedSteps() + "], skipped [" + finalState.getSkippedSteps() + "], total [" + finalState.getTotalSteps() + "].";
+                return messagePrefix;
 
             ProcessingResult.error(LogStatus.WARNING, "Terminal progress [" + this.PROGRESS_NAME + "] final message prefix was rejected because it contains control characters.");
         }
@@ -535,12 +545,19 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             safeProgressName = "progress";
 
         if (finalState.getStatus() == TerminalProgressStatus.COMPLETED)
-            return "Terminal progress [" + safeProgressName + "] completed: " + finalColoredLine + ".";
+            return "Terminal progress [" + safeProgressName + "] completed.";
 
         if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED)
-            return "Terminal progress [" + safeProgressName + "] interrupted: " + finalColoredLine + ".";
+            return "Terminal progress [" + safeProgressName + "] interrupted.";
 
-        return "Terminal progress [" + safeProgressName + "] failed: " + finalColoredLine + ".";
+        return "Terminal progress [" + safeProgressName + "] failed.";
+    }
+
+    private String buildFinalBarMessage(
+        TerminalProgressState finalState,
+        String finalColoredLine
+    ) {
+        return "Final state: " + finalColoredLine + "; completed [" + finalState.getCompletedSteps() + "], skipped [" + finalState.getSkippedSteps() + "], total [" + finalState.getTotalSteps() + "].";
     }
 
     private TerminalFooterLine fetchFinalMessageLine(
