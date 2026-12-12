@@ -442,7 +442,7 @@ public class ModuleManager {
         }
 
         public static Terminal getTerminal() { 
-            ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was retrieved.");
+            ProcessingResult.success(LogStatus.INFO, "The TERMINAL module was retrieved.");
             return TERMINAL;
         }
 
