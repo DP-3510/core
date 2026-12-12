@@ -10,9 +10,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // owns the single bottom-row footer slot of a live pre-terminal progress session;
-// it wraps the console output stream so application writes erase the footer row
+// it wraps the console output streams so application writes erase the footer row
 // before printing and redraw the footer after every newline-terminated write,
-// while progress frames bypass the wrapper and write to the saved original stream
+// while progress frames bypass the wrappers and write to the saved original streams
 public class TransientProgressFooterController {
 
     // VARIABLES
@@ -24,7 +24,9 @@ public class TransientProgressFooterController {
     private final PrintStream ORIGINAL_STREAM;
     private final Object WRITE_LOCK;
 
+    private PrintStream originalErrStream;
     private PrintStream wrappedStream;
+    private PrintStream wrappedErrStream;
     private volatile boolean wrapperInstalled;
     private volatile boolean sessionCommitted;
 
@@ -36,10 +38,19 @@ public class TransientProgressFooterController {
     public TransientProgressFooterController(
         PrintStream originalStream
     ) {
+        this(originalStream, null);
+    }
+
+    public TransientProgressFooterController(
+        PrintStream originalStream,
+        PrintStream originalErrStream
+    ) {
         this.ORIGINAL_STREAM = originalStream;
+        this.originalErrStream = originalErrStream;
         this.WRITE_LOCK = new Object();
 
         this.wrappedStream = null;
+        this.wrappedErrStream = null;
         this.wrapperInstalled = false;
         this.sessionCommitted = false;
 
@@ -51,9 +62,17 @@ public class TransientProgressFooterController {
     // GETTERS
     public PrintStream fetchRawStream() { return this.ORIGINAL_STREAM; }
 
+    public PrintStream fetchRawErrStream() { return this.originalErrStream; }
+
     public PrintStream fetchWrappedStream() {
         synchronized (WRITE_LOCK) {
             return this.wrappedStream;
+        }
+    }
+
+    public PrintStream fetchWrappedErrStream() {
+        synchronized (WRITE_LOCK) {
+            return this.wrappedErrStream;
         }
     }
 
@@ -117,14 +136,14 @@ public class TransientProgressFooterController {
                     // the footer must own a dedicated bottom row, so a frame is
                     // never drawn in the middle of an application output line
                     if (!this.cursorAtLineStart) {
-                        writeRaw("\n");
+                        writeRaw(this.ORIGINAL_STREAM, "\n");
                         this.cursorAtLineStart = true;
                     }
 
                     int paddingWidth = Math.max(0, footerLine.getAllocatedVisibleWidth() - footerLine.getVisibleWidth());
                     String footerBody = footerLine.getColoredText() + repeatChars(' ', paddingWidth);
 
-                    writeRaw("\r" + footerBody + "\r");
+                    writeRaw(this.ORIGINAL_STREAM, "\r" + footerBody + "\r");
 
                     this.footerBody = footerBody;
                     this.footerVisible = true;
@@ -160,7 +179,7 @@ public class TransientProgressFooterController {
             synchronized (WRITE_LOCK) {
                 try {
                     if (this.footerVisible) {
-                        writeRaw(FOOTER_ERASE_SEQUENCE);
+                        writeRaw(this.ORIGINAL_STREAM, FOOTER_ERASE_SEQUENCE);
                         this.footerVisible = false;
                         this.cursorAtLineStart = true;
                         footerWasDeactivated = true;
@@ -169,7 +188,7 @@ public class TransientProgressFooterController {
                     // a partial application line is terminated so the final
                     // progress emission always starts on a fresh line
                     if (!this.cursorAtLineStart) {
-                        writeRaw("\n");
+                        writeRaw(this.ORIGINAL_STREAM, "\n");
                         this.cursorAtLineStart = true;
                     }
 
@@ -181,7 +200,7 @@ public class TransientProgressFooterController {
                 }
             }
 
-            restoreInstalledStream();
+            restoreInstalledStreams();
 
             if (caughtException != null)
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing transient progress footer.", caughtException);
@@ -202,7 +221,16 @@ public class TransientProgressFooterController {
             if (this.ORIGINAL_STREAM == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot install transient progress footer because variable [originalStream] is null.");
 
-            boolean installsSystemOut = this.ORIGINAL_STREAM == System.out;
+            if (this.originalErrStream == null)
+                this.originalErrStream = System.err;
+
+            // the console streams share one physical terminal cursor, so both
+            // System.out and System.err are wrapped for the session lifetime;
+            // error-level log lines must pass through the same footer protocol.
+            // global streams are only replaced when the session owns the real
+            // console output stream; injected streams stay local to the session
+            boolean wrapsConsoleOut = this.ORIGINAL_STREAM == System.out;
+            boolean wrapsConsoleErr = this.originalErrStream == System.err;
 
             // the footer owner is process-wide: while one session holds the console
             // output wrapper, no second footer controller may install at all
@@ -210,10 +238,15 @@ public class TransientProgressFooterController {
                 if (INSTALLED_WRAPPER != null)
                     return ProcessingResult.error(LogStatus.ERROR, "Cannot install transient progress footer because the console output stream is already wrapped by another footer session.");
 
-                this.wrappedStream = new PrintStream(new FooterAwareOutputStream(), true);
+                this.wrappedStream = new PrintStream(new FooterAwareOutputStream(this.ORIGINAL_STREAM), true);
+                this.wrappedErrStream = new PrintStream(new FooterAwareOutputStream(this.originalErrStream), true);
 
-                if (installsSystemOut) {
+                if (wrapsConsoleOut) {
                     System.setOut(this.wrappedStream);
+
+                    if (wrapsConsoleErr)
+                        System.setErr(this.wrappedErrStream);
+
                     INSTALLED_WRAPPER = this.wrappedStream;
                 }
             }
@@ -228,27 +261,32 @@ public class TransientProgressFooterController {
         }
     }
 
-    private void restoreInstalledStream() {
+    private void restoreInstalledStreams() {
         try {
             synchronized (INSTALL_LOCK) {
                 if (INSTALLED_WRAPPER == this.wrappedStream)
                     INSTALLED_WRAPPER = null;
             }
 
-            // the original stream is restored before the console controller installs
-            // its own wrapper, so System.out is never wrapped twice
+            // the original streams are restored before the console controller installs
+            // its own wrappers, so System.out and System.err are never wrapped twice
             if (this.wrappedStream != null && System.out == this.wrappedStream)
                 System.setOut(this.ORIGINAL_STREAM);
 
+            if (this.wrappedErrStream != null && System.err == this.wrappedErrStream)
+                System.setErr(this.originalErrStream);
+
             this.ORIGINAL_STREAM.flush();
+            this.originalErrStream.flush();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while restoring the original console output stream.", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while restoring the original console output streams.", e);
         }
     }
 
     // IMPL INTERNAL APP-WRITE PROTOCOL
     void writeAppChunk(
+        PrintStream targetStream,
         byte[] outputBytes,
         int offset,
         int length
@@ -257,26 +295,26 @@ public class TransientProgressFooterController {
 
         synchronized (WRITE_LOCK) {
             try {
-                if (length < 1 || outputBytes == null)
+                if (length < 1 || outputBytes == null || targetStream == null)
                     return;
 
                 if (!this.wrapperInstalled || this.sessionCommitted) {
-                    writeRawBytes(outputBytes, offset, length);
+                    writeRawBytes(targetStream, outputBytes, offset, length);
                     updateCursorAtLineStart(outputBytes, offset, length);
                     return;
                 }
 
                 if (this.footerVisible) {
-                    writeRaw(FOOTER_ERASE_SEQUENCE);
+                    writeRaw(targetStream, FOOTER_ERASE_SEQUENCE);
                     this.footerVisible = false;
                 }
 
-                writeRawBytes(outputBytes, offset, length);
+                writeRawBytes(targetStream, outputBytes, offset, length);
                 updateCursorAtLineStart(outputBytes, offset, length);
 
                 boolean endsWithNewLine = outputBytes[offset + length - 1] == '\n';
                 if (endsWithNewLine && this.footerBody != null)
-                    redrawFooterUnderLock();
+                    redrawFooterUnderLock(targetStream);
             }
             catch (Exception e) {
                 caughtException = e;
@@ -287,9 +325,12 @@ public class TransientProgressFooterController {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing application output into transient progress footer stream.", caughtException);
     }
 
-    void flushAppStream() {
+    void flushAppStream(
+        PrintStream targetStream
+    ) {
         try {
-            this.ORIGINAL_STREAM.flush();
+            if (targetStream != null)
+                targetStream.flush();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while flushing transient progress footer stream.", e);
@@ -297,12 +338,14 @@ public class TransientProgressFooterController {
     }
 
     // TOOLS
-    private void redrawFooterUnderLock() {
+    private void redrawFooterUnderLock(
+        PrintStream targetStream
+    ) {
         // called only under WRITE_LOCK after an application write reached a line start
         if (!this.cursorAtLineStart || this.footerBody == null)
             return;
 
-        writeRaw("\r" + this.footerBody + "\r");
+        writeRaw(targetStream, "\r" + this.footerBody + "\r");
         this.footerVisible = true;
         this.cursorAtLineStart = true;
     }
@@ -320,23 +363,25 @@ public class TransientProgressFooterController {
     }
 
     private void writeRaw(
+        PrintStream targetStream,
         String rawString
     ) {
         // writes directly into the original console stream, bypassing the wrapper;
         // must be called only under WRITE_LOCK
-        this.ORIGINAL_STREAM.print(rawString);
-        this.ORIGINAL_STREAM.flush();
+        targetStream.print(rawString);
+        targetStream.flush();
     }
 
     private void writeRawBytes(
+        PrintStream targetStream,
         byte[] outputBytes,
         int offset,
         int length
     ) throws IOException {
         // writes application bytes into the original console stream, bypassing the
         // wrapper; must be called only under WRITE_LOCK
-        this.ORIGINAL_STREAM.write(outputBytes, offset, length);
-        this.ORIGINAL_STREAM.flush();
+        targetStream.write(outputBytes, offset, length);
+        targetStream.flush();
     }
 
     private String repeatChars(
@@ -352,12 +397,22 @@ public class TransientProgressFooterController {
 
     private class FooterAwareOutputStream extends OutputStream {
 
+        // VARIABLES
+        private final PrintStream TARGET_STREAM;
+
+        // CONSTRUCTORS
+        public FooterAwareOutputStream(
+            PrintStream targetStream
+        ) {
+            this.TARGET_STREAM = targetStream;
+        }
+
         // IMPL
         @Override
         public void write(
             int outputByte
         ) {
-            writeAppChunk(new byte[] { (byte) outputByte }, 0, 1);
+            writeAppChunk(this.TARGET_STREAM, new byte[] { (byte) outputByte }, 0, 1);
         }
 
         @Override
@@ -366,12 +421,12 @@ public class TransientProgressFooterController {
             int offset,
             int length
         ) {
-            writeAppChunk(outputBytes, offset, length);
+            writeAppChunk(this.TARGET_STREAM, outputBytes, offset, length);
         }
 
         @Override
         public void flush() {
-            flushAppStream();
+            flushAppStream(this.TARGET_STREAM);
         }
     }
 }

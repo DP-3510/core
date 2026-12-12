@@ -94,7 +94,7 @@ The resolver picks one renderer per session:
 | Renderer | Selected when | Live behavior |
 |----------|---------------|---------------|
 | `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress row composed into the recomposed console footer **above** the editable input row |
-| `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | transient single line glued to the bottom terminal row through `TransientProgressFooterController`, which wraps `System.out` for the session: app writes erase the footer row first and newline-terminated writes redraw it, so bootstrap logs never corrupt the bar and the bar never corrupts logs |
+| `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | transient single line glued to the bottom terminal row through `TransientProgressFooterController`, which wraps `System.out` and `System.err` for the session: app writes erase the footer row first and newline-terminated writes redraw it, so bootstrap logs never corrupt the bar and the bar never corrupts logs |
 | `SimpleTerminalProgressRenderer` | no TTY, narrow terminal, detached/CI output, or simple terminal mode | no live frames at all; state is tracked silently |
 
 Important behavior details:
@@ -102,11 +102,12 @@ Important behavior details:
 - In enhanced terminal mode the "bottom" position is a **continuously recomposed footer block** —
   progress row plus input row erased and redrawn atomically through `ConsoleController`. It is not a
   permanently fixed scroll-region row.
-- Pre-terminal bootstrap frames are coordinated through the `System.out` footer wrapper: every
-  application write erases the footer row before writing and redraws it after a newline, so frames
-  stay on the bottom row without interleaving into log text. `System.err` is not wrapped — error
-  lines can transiently overlap the footer row and self-heal on the next frame. Frames bypass file
-  logging, and `commit()` restores the original `System.out` before the enhanced console installs.
+- Pre-terminal bootstrap frames are coordinated through the `System.out`/`System.err`
+  footer wrapper: every application write on either stream erases the footer row before
+  writing and redraws it after a newline, so frames stay on the bottom row without
+  interleaving into log text — including `ERROR`/`EXCEPTION`/`SECURITY` lines, which
+  `ProcessingResult` routes to `System.err`. Frames bypass file logging, and `commit()`
+  restores the original `System.out` and `System.err` before the enhanced console installs.
 - Simple/non-interactive mode has **final output only** — no live frames.
 - Terminal width is read once at session creation; terminal resize during a session is unsupported.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
@@ -185,7 +186,8 @@ never fails bootstrap, and `$ interrupt` cannot target it because the terminal s
 
 - One active live progress session per progress controller; concurrent live starts are rejected.
 - Enhanced-mode positioning is a recomposed footer adjacent to input, not a fixed scroll-region row.
-- Pre-terminal frames are best-effort transient and may interleave with bootstrap logs.
+- Pre-terminal frames are best-effort transient; writes that bypass `System.out`/`System.err`
+  entirely (for example direct file-descriptor output) are not coordinated with the footer.
 - Simple/non-interactive mode emits no live frames; only the final `ProcessingResult` line is visible.
 - Terminal width is sampled once; resize during a session is unsupported.
 - Live frames bypass file logging by design; only the final colored line reaches normal log/file

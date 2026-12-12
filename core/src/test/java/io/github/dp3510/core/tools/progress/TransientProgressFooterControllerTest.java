@@ -144,8 +144,63 @@ public class TransientProgressFooterControllerTest {
     }
 
     @Test
+    public void testErrStreamWriteErasesFooterAndRedrawsLikeOutWrite() {
+        ByteArrayOutputStream outCapture = new ByteArrayOutputStream();
+        ByteArrayOutputStream errCapture = new ByteArrayOutputStream();
+        PrintStream consoleOut = new PrintStream(outCapture);
+        PrintStream consoleErr = new PrintStream(errCapture);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleOut, consoleErr);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false);
+        assertTrue(controller.render(footerLine).getSuccess());
+
+        PrintStream errStream = controller.fetchWrappedErrStream();
+        assertNotNull(errStream);
+        errStream.println("error line");
+
+        String expectedFrame = buildExpectedFrame(footerLine);
+
+        // the err write went through the same footer protocol on its own stream
+        assertEquals(FOOTER_ERASE_SEQUENCE + "error line\n" + expectedFrame, new String(errCapture.toByteArray(), StandardCharsets.UTF_8));
+        // the out stream only holds the original frame
+        assertEquals(expectedFrame, new String(outCapture.toByteArray(), StandardCharsets.UTF_8));
+        assertTrue(controller.fetchFooterVisible());
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testOutAndErrStreamsShareOneCursorState() {
+        ByteArrayOutputStream outCapture = new ByteArrayOutputStream();
+        ByteArrayOutputStream errCapture = new ByteArrayOutputStream();
+        PrintStream consoleOut = new PrintStream(outCapture);
+        PrintStream consoleErr = new PrintStream(errCapture);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleOut, consoleErr);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false);
+        controller.render(footerLine);
+
+        // a partial out write hides the footer; the err write continues the same
+        // physical line and its newline redraws the footer for both streams
+        controller.fetchWrappedStream().print("partial");
+        controller.fetchWrappedErrStream().println("done");
+
+        String expectedFrame = buildExpectedFrame(footerLine);
+
+        assertEquals(expectedFrame + FOOTER_ERASE_SEQUENCE + "partial", new String(outCapture.toByteArray(), StandardCharsets.UTF_8));
+        assertEquals("done\n" + expectedFrame, new String(errCapture.toByteArray(), StandardCharsets.UTF_8));
+        assertTrue(controller.fetchFooterVisible());
+        assertTrue(controller.fetchCursorAtLineStart());
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
     public void testCommitErasesFooterAndRestoresSystemOut() {
         PrintStream previousOut = System.out;
+        PrintStream previousErr = System.err;
         ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
         PrintStream consoleStream = new PrintStream(capturedBytes);
         StringBuilder logCapture = new StringBuilder();
@@ -171,16 +226,19 @@ public class TransientProgressFooterControllerTest {
             TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false);
             assertTrue(controller.render(footerLine).getSuccess());
 
-            // the console output stream is wrapped for the session lifetime
+            // the console output streams are wrapped for the session lifetime
             assertNotSame(consoleStream, System.out);
+            assertNotSame(previousErr, System.err);
 
             System.out.println("app log");
+            System.err.println("app error");
 
             ProcessingResult<Boolean> commitResult = controller.commit();
             assertTrue(commitResult.getSuccess());
 
-            // the original stream is restored so the console controller never wraps a wrapper
+            // the original streams are restored so the console controller never wraps a wrapper
             assertSame(consoleStream, System.out);
+            assertSame(previousErr, System.err);
             assertTrue(controller.fetchSessionCommitted());
             assertFalse(controller.fetchFooterVisible());
 
@@ -194,6 +252,7 @@ public class TransientProgressFooterControllerTest {
         finally {
             controller.commit();
             System.setOut(previousOut);
+            System.setErr(previousErr);
             LogOutput.resetSink();
         }
     }
@@ -201,6 +260,7 @@ public class TransientProgressFooterControllerTest {
     @Test
     public void testCommitTerminatesPartialAppLineBeforeRestoring() {
         PrintStream previousOut = System.out;
+        PrintStream previousErr = System.err;
         ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
         PrintStream consoleStream = new PrintStream(capturedBytes);
         StringBuilder logCapture = new StringBuilder();
@@ -240,6 +300,7 @@ public class TransientProgressFooterControllerTest {
         finally {
             controller.commit();
             System.setOut(previousOut);
+            System.setErr(previousErr);
             LogOutput.resetSink();
         }
     }
@@ -247,6 +308,7 @@ public class TransientProgressFooterControllerTest {
     @Test
     public void testSecondSystemOutInstallIsRejectedWhileSessionIsActive() {
         PrintStream previousOut = System.out;
+        PrintStream previousErr = System.err;
         ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
         PrintStream consoleStream = new PrintStream(capturedBytes);
         StringBuilder logCapture = new StringBuilder();
@@ -286,6 +348,7 @@ public class TransientProgressFooterControllerTest {
             firstController.commit();
             secondController.commit();
             System.setOut(previousOut);
+            System.setErr(previousErr);
             LogOutput.resetSink();
         }
     }
