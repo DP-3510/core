@@ -39,7 +39,7 @@ export mTLS_ENABLED=true
 | `NetworkConfigurationsBuilder` | `tryToBuild()` — through `Environment.parseBoolean()` |
 | `CustomHttpClientBuilder` | `tryToBuild()` — installs client-certificate key managers |
 | `SslSetter` | `customize()` — sets Tomcat client authentication to `NEED` |
-| `NetworkStatusCommand` | displays in `$ network-stats` / `$ ntw-stats` |
+| `NetworkStatusCommand` | displays in `$ network-stats` |
 
 ## Stored in
 

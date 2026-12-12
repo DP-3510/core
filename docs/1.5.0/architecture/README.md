@@ -127,7 +127,7 @@ than mutating their final fields. Builders parse values through `Parse` and read
 
 - `Environment.system()` reads process environment variables.
 - `ModuleManager.getEnvironment()` exposes the runtime source selected during bootstrap and editable
-  through `$ edit-env` since 1.5.0.
+  through `$ edit-env-var` since 1.5.0.
 - `Environment.of(map)` creates isolated test/application configuration.
 - `environment.with(key, value)` and `withAll(map)` create overlaid immutable copies.
 - `environment.parseBoolean/parseInt/parsePort/parseLong/parseString/parseCharArray` parse typed values

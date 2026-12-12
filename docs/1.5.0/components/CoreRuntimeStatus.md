@@ -30,7 +30,6 @@ The same runtime view is available through:
 
 ```text
 $ runtime-stats
-$ run-stats
 ```
 
 Since 1.5.0 the terminal view begins with a colored `[MODULE] => [STATUS]` integration summary for

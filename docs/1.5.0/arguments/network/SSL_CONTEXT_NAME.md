@@ -38,7 +38,7 @@ export SSL_CONTEXT_NAME=TLS
 |-------|--------|
 | `NetworkConfigurationsBuilder` | `tryToBuild()` — through `Environment.parseString()` with default `TLS` |
 | `CustomHttpClientBuilder` | `tryToBuild()` — `SSLContext.getInstance(...)` |
-| `NetworkStatusCommand` | displays in `$ network-stats` / `$ ntw-stats` |
+| `NetworkStatusCommand` | displays in `$ network-stats` |
 
 ## Stored in
 

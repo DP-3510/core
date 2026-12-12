@@ -88,23 +88,23 @@ Commands are matched case-insensitively. Registered by `CommandSetter` in three 
 | Command | Description |
 |---------|-------------|
 | `$ all-stats` | outputs all configurations |
-| `$ main-stats`, `$ stats` | outputs main configurations |
-| `$ runtime-stats`, `$ run-stats` | outputs live core runtime status, modules, clients, tools, and secret metadata |
-| `$ debugging-stats`, `$ dbg-stats` | outputs debugging configurations |
-| `$ network-stats`, `$ ntw-stats` | outputs network configurations |
-| `$ vault-stats`, `$ vlt-stats` | outputs vault configurations |
-| `$ clients-stats`, `$ clnts-stats`, `$ clnt-stats` | outputs clients configurations |
-| `$ all-secrets-stats`, `$ secrets-stats`, `$ src-stats` | outputs secrets status |
+| `$ main-stats` | outputs main configurations |
+| `$ runtime-stats` | outputs live core runtime status, modules, clients, tools, and secret metadata |
+| `$ debugging-stats` | outputs debugging configurations |
+| `$ network-stats` | outputs network configurations |
+| `$ vault-stats` | outputs vault configurations |
+| `$ clients-stats` | outputs clients configurations |
+| `$ secrets-stats` | outputs secrets status |
 
 **Configurations & secrets management**
 
 | Command | Description |
 |---------|-------------|
-| `$ edit-env`, `$ edit-env-var` | edits an existing runtime environment variable value |
+| `$ edit-env-var` | edits an existing runtime environment variable value |
 | `$ rebuild-tools` | rebuilds tools used by core and the application |
-| `$ rebuild-conf` | rebuilds core configuration modules from the runtime environment |
-| `$ add-modules-stats` | shows all keys in the additional modules map |
-| `$ load-ntw-secrets` | loads network secrets from environment or Vault, depending on configurations |
+| `$ rebuild-config` | rebuilds core configuration modules from the runtime environment |
+| `$ modules-stats` | shows all keys in the additional modules map |
+| `$ load-network-secrets` | loads network secrets from environment or Vault, depending on configurations |
 | `$ remove-secrets` | removes secrets from the secret manager in the module manager |
 
 Terminal input routing is exact:

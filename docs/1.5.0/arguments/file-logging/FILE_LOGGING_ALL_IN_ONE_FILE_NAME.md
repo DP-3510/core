@@ -33,7 +33,7 @@ Per-type file names are fixed (`info.log`, `message.log`, `security.log`, `warni
 file name happens to equal this value; choosing a name outside the fixed per-type set keeps the
 combined file separate from every per-type file.
 
-Changing this variable through `$ rebuild-conf` is a lifecycle change. When file logging is
+Changing this variable through `$ rebuild-config` is a lifecycle change. When file logging is
 enabled and the replacement controller starts successfully, file logging restarts in a new run
 folder; when file logging is disabled or the replacement startup fails, no new usable run folder
 results. See [../../components/FileLogging.md](../../components/FileLogging.md) for the exact

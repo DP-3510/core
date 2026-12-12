@@ -120,7 +120,7 @@ CoreBootstrap.builder()
     .start();
 ```
 
-At runtime, an existing variable can be edited through `$ edit-env`, after which `$ rebuild-conf` rebuilds configuration modules that depend on it.
+At runtime, an existing variable can be edited through `$ edit-env-var`, after which `$ rebuild-config` rebuilds configuration modules that depend on it.
 
 ## 6. Add application modules correctly
 
@@ -245,7 +245,7 @@ $ debugging-stats     console and file-output configuration
 $ network-stats       TLS/network configuration
 $ clients-stats       HTTP-client configuration and module state
 $ vault-stats         Vault configuration
-$ add-modules-stats   registered additional and typed modules
+$ modules-stats   registered additional and typed modules
 $ all-stats           all status sections
 $ help                registered core commands
 ```

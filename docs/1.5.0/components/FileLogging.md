@@ -177,12 +177,12 @@ differ from it, because the session writer and the mode-file writer are independ
 
 Capture is best-effort: a write failure is reported once on standard error and capture stops, but
 console output and file logging proper are unaffected. Both capture variables are lifecycle
-settings: changing either through `$ rebuild-conf` stops and restarts file logging with a fresh run
+settings: changing either through `$ rebuild-config` stops and restarts file logging with a fresh run
 folder, exactly like the other lifecycle fields described below.
 
-## Rebuild behavior (`$ rebuild-conf`)
+## Rebuild behavior (`$ rebuild-config`)
 
-The `$ rebuild-conf` terminal command (`BuildConfigurationsModulesCommand`) rebuilds all
+The `$ rebuild-config` terminal command (`BuildConfigurationsModulesCommand`) rebuilds all
 configuration modules from the runtime environment. The exact ordering is:
 
 1. The command snapshots the previous file-logging configuration module.
@@ -233,7 +233,7 @@ does the command choose among the remaining branches:
   base directory is not writable), the command logs `Cannot restart file logging after configuration
   rebuild.` and does not install the replacement. `ModuleManager` keeps its previous reference —
   the stopped controller when one was active, or no controller at all — so file logging remains
-  inactive. Because identical settings are always a no-op, re-running `$ rebuild-conf` with
+  inactive. Because identical settings are always a no-op, re-running `$ rebuild-config` with
   unchanged variables does not retry the start; reactivation requires a settings change or an
   application restart. The restart failure is reported through that error log entry only: the
   aggregate rebuild report is governed exclusively by the two configuration builders, so a failed

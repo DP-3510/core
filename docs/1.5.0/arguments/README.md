@@ -24,16 +24,16 @@ not the operating-system environment of the process.
 Interactive command:
 
 ```text
-$ edit-env
+$ edit-env-var
 ```
 
-Alias: `$ edit-env-var`. The command asks for an existing variable name, prints the current value, and
+The command asks for an existing variable name, prints the current value, and
 then asks for the new value. Secret-like names such as passwords, tokens, keys, and credentials are
 redacted in the current-value output. Missing variables are not created by the command; it reports that
 the variable does not exist.
 
 Core configuration builders and secret loaders consume the runtime environment by default. Use
-`$ rebuild-conf` to rebuild L0 core configuration modules after an edit. Upper layers can consume the
+`$ rebuild-config` to rebuild L0 core configuration modules after an edit. Upper layers can consume the
 same source through `ModuleManager.getEnvironment()` when they reload their own modules or secrets.
 
 ---
@@ -92,7 +92,7 @@ Controls optional persistent file logging. File logging is disabled by default. 
 | `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | `terminal-session.log` | [file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md](file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
 
 See [../components/FileLogging.md](../components/FileLogging.md) for the run-folder lifecycle,
-crash-recovery format, and exact `$ rebuild-conf` restart behavior.
+crash-recovery format, and exact `$ rebuild-config` restart behavior.
 
 **Loaded in:** Phase 1 (always)
 

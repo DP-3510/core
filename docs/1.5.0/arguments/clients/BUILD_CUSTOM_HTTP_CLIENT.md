@@ -44,7 +44,7 @@ export BUILD_CUSTOM_HTTP_CLIENT=true
 |-------|--------|
 | `ClientsConfigurationsBuilder` | `processing()` — via `Environment.parseBoolean()` |
 | `CustomHttpClientBuilder` | `tryToBuild()` — gates the custom client build |
-| `ClientsStatusCommand` | displays in `$ clients-stats` / `$ clnt-stats` |
+| `ClientsStatusCommand` | displays in `$ clients-stats` |
 
 ## Stored in
 

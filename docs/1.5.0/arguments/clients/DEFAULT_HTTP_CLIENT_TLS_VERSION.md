@@ -37,7 +37,7 @@ export DEFAULT_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 | Class | Method |
 |-------|--------|
 | `ClientsConfigurationsBuilder` | `processing()` — through `Environment.parseString()` |
-| `ClientsStatusCommand` | displays in `$ clients-stats` / `$ clnt-stats` |
+| `ClientsStatusCommand` | displays in `$ clients-stats` |
 
 ## Stored in
 

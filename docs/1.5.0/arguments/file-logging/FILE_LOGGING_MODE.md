@@ -36,7 +36,7 @@ Selects how status-carrying entries are distributed across log files:
 
 Any other non-empty value fails the file-logging configuration build, even when file logging is
 disabled; a missing or empty value falls back to the default `ALL_IN_ONE`. Changing this variable
-through `$ rebuild-conf` is a lifecycle change. When file logging is enabled and the replacement
+through `$ rebuild-config` is a lifecycle change. When file logging is enabled and the replacement
 controller starts successfully, file logging restarts in a new run folder; when file logging is
 disabled or the replacement startup fails, no new usable run folder results. See
 [../../components/FileLogging.md](../../components/FileLogging.md) for the exact branch behavior.

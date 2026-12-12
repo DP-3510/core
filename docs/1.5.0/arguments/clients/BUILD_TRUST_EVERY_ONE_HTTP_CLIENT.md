@@ -35,7 +35,7 @@ export BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=false
 | Class | Method |
 |-------|--------|
 | `ClientsConfigurationsBuilder` | `processing()` — via `Parse` |
-| `ClientsStatusCommand` | displays in `$ clients-stats` / `$ clnt-stats` |
+| `ClientsStatusCommand` | displays in `$ clients-stats` |
 
 ## Stored in
 

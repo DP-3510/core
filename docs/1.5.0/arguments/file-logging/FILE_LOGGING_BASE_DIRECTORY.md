@@ -32,7 +32,7 @@ One base directory must belong to exactly one application instance. Otherwise on
 interpret another instance's active `<run>` folder as an interrupted run and rename it during
 startup recovery.
 
-Changing this variable through `$ rebuild-conf` is a lifecycle change. When file logging is
+Changing this variable through `$ rebuild-config` is a lifecycle change. When file logging is
 enabled and the replacement controller starts successfully, file logging restarts in the new
 location; when file logging is disabled or the replacement startup fails, no new usable run folder
 results. See [../../components/FileLogging.md](../../components/FileLogging.md) for the exact

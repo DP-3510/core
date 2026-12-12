@@ -37,7 +37,7 @@ export TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 |-------|--------|
 | `ClientsConfigurationsBuilder` | `processing()` — through `Environment.parseString()` |
 | `TrustEveryOneHttpClientBuilder` | `tryToBuild()` — `SSLContext.getInstance(...)`, `sslParameters.setProtocols(...)` |
-| `ClientsStatusCommand` | displays in `$ clients-stats` / `$ clnt-stats` |
+| `ClientsStatusCommand` | displays in `$ clients-stats` |
 
 ## Stored in
 

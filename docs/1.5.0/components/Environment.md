@@ -27,7 +27,7 @@ During bootstrap the selected `Environment` is also passed through `DataLoadCont
 `NetworkSecretsEnvLoader` and `VaultSecretsEnvLoader`, so `KEY_STORE_PWD`, `TRUST_STORE_PWD`,
 `NTW_VAULT_SECRET_PATH`, and `NTW_VAULT_SECRET_TOKEN` can be supplied programmatically without
 process environment variables. No-argument runtime entry points read the runtime environment stored in
-`ModuleManager`; since 1.5.0 `$ edit-env` can update existing values in that module.
+`ModuleManager`; since 1.5.0 `$ edit-env-var` can update existing values in that module.
 
 ## Runtime environment module
 
@@ -35,7 +35,7 @@ Since 1.5.0, bootstrap stores the selected `Environment` in `ModuleManager`. The
 itself cannot be changed inside a running JVM, so terminal edits update this runtime module instead.
 `ModuleManager.setEnvironmentVariable(name, value)` overlays one value immutably, and
 `ModuleManager.getEnvironment()` exposes the current immutable runtime source. Core builders and
-loaders use this source by default so `$ rebuild-conf` and secret reload operations observe edits.
+loaders use this source by default so `$ rebuild-config` and secret reload operations observe edits.
 Upper layers should do the same when they rebuild or reload their own environment-driven modules.
 
 ## Typed parsing API

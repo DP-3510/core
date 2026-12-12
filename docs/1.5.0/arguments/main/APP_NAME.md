@@ -39,7 +39,7 @@ export APP_NAME=example-application
 | Class | Method |
 |-------|--------|
 | `MainConfigurationsBuilder` | `tryToBuild()` — reads through `Environment.parseString()` |
-| `MainStatusCommand` | displays in `$ main-stats` / `$ stats` |
+| `MainStatusCommand` | displays in `$ main-stats` |
 
 ## Stored in
 

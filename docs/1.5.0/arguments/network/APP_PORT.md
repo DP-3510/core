@@ -38,7 +38,7 @@ export APP_PORT=8443
 |-------|--------|
 | `NetworkConfigurationsBuilder` | `tryToBuild()` — through `Environment.parsePort()` |
 | `SslSetter` | `customize()` — `factory.setPort()` |
-| `NetworkStatusCommand` | displays in `$ network-stats` / `$ ntw-stats` |
+| `NetworkStatusCommand` | displays in `$ network-stats` |
 
 ## Stored in
 

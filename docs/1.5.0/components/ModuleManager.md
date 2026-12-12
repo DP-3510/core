@@ -29,7 +29,7 @@ noisy when info output is enabled.
 Since 1.5.0 the registry owns the runtime `Environment` selected during bootstrap. It starts from the
 process environment unless an isolated environment is injected. `setEnvironmentVariable(name, value)`
 replaces the immutable environment with an overlaid copy, so readers always see a consistent snapshot.
-`$ edit-env` uses this API. Core builders and secret loaders consume `getEnvironment()` by default;
+`$ edit-env-var` uses this API. Core builders and secret loaders consume `getEnvironment()` by default;
 upper layers should use the same source when they reload environment-driven modules.
 
 ## String-keyed additional modules

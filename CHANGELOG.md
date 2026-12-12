@@ -22,6 +22,15 @@ and the project uses semantic versioning once published.
 
 ### Changed
 
+- Terminal command names were normalized to the canonical `<verb>-<noun>` surface. New canonical
+  names: `$ rebuild-config` (replacing `$ rebuild-conf`), `$ modules-stats` (replacing
+  `$ add-modules-stats`), and `$ load-network-secrets` (replacing `$ load-ntw-secrets`).
+  `$ secrets-stats` and `$ edit-env-var` are now the canonical spellings where `$ all-secrets-stats`
+  and `$ edit-env` were previously shown. The replaced spellings remain registered as hidden
+  aliases for compatibility, and the ambiguous `$ stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`,
+  `$ clnts-stats`, and `$ clnt-stats` abbreviations also remain as hidden aliases; `$ help` and the
+  documentation list canonical names only. The misleading `$ run-stats` and `$ src-stats` names were
+  removed without aliases.
 - The coordinated development artifact advanced from `1.5.0-beta-01-SNAPSHOT` to
   `1.5.1-beta-01-SNAPSHOT` on the same unreleased 1.5.x line. The `docs/1.5.0` documentation tree
   continues to document the line, including the progress API.

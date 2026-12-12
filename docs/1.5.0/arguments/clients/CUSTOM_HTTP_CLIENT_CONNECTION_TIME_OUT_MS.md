@@ -35,7 +35,7 @@ export CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS=5000
 | Class | Method |
 |-------|--------|
 | `ClientsConfigurationsBuilder` | `processing()` — via `Parse` |
-| `ClientsStatusCommand` | displays in `$ clients-stats` / `$ clnt-stats` |
+| `ClientsStatusCommand` | displays in `$ clients-stats` |
 
 ## Stored in
 
