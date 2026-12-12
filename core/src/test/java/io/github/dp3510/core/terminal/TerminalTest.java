@@ -41,13 +41,53 @@ public class TerminalTest {
     public void testBuiltInCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
+        // main
         assertNotNull(terminal.fetchCommand("$ help"));
-        assertNotNull(terminal.fetchCommand("$ all-stats"));
-        assertNotNull(terminal.fetchCommand("$ runtime-stats"));
-        assertNotNull(terminal.fetchCommand("$ run-stats"));
-        assertNotNull(terminal.fetchCommand("$ edit-env"));
-        assertNotNull(terminal.fetchCommand("$ edit-env-var"));
+        assertNotNull(terminal.fetchCommand("$ clear"));
+        assertNotNull(terminal.fetchCommand("$ start"));
+        assertNotNull(terminal.fetchCommand("$ stop"));
         assertNotNull(terminal.fetchCommand("$ interrupt"));
+        assertNotNull(terminal.fetchCommand("$ terminate"));
+
+        // status
+        assertNotNull(terminal.fetchCommand("$ all-stats"));
+        assertNotNull(terminal.fetchCommand("$ main-stats"));
+        assertNotNull(terminal.fetchCommand("$ runtime-stats"));
+        assertNotNull(terminal.fetchCommand("$ debugging-stats"));
+        assertNotNull(terminal.fetchCommand("$ network-stats"));
+        assertNotNull(terminal.fetchCommand("$ vault-stats"));
+        assertNotNull(terminal.fetchCommand("$ clients-stats"));
+        assertNotNull(terminal.fetchCommand("$ secrets-stats"));
+
+        // configurations & secrets management
+        assertNotNull(terminal.fetchCommand("$ edit-env-var"));
+        assertNotNull(terminal.fetchCommand("$ rebuild-tools"));
+        assertNotNull(terminal.fetchCommand("$ rebuild-config"));
+        assertNotNull(terminal.fetchCommand("$ modules-stats"));
+        assertNotNull(terminal.fetchCommand("$ load-network-secrets"));
+        assertNotNull(terminal.fetchCommand("$ remove-secrets"));
+    }
+
+    @Test
+    public void testHiddenAliasesResolveAndRemovedNamesDoNot() {
+        Terminal terminal = new Terminal();
+
+        // hidden aliases kept for backward compatibility
+        assertNotNull(terminal.fetchCommand("$ stats"));
+        assertNotNull(terminal.fetchCommand("$ dbg-stats"));
+        assertNotNull(terminal.fetchCommand("$ ntw-stats"));
+        assertNotNull(terminal.fetchCommand("$ vlt-stats"));
+        assertNotNull(terminal.fetchCommand("$ clnts-stats"));
+        assertNotNull(terminal.fetchCommand("$ clnt-stats"));
+        assertNotNull(terminal.fetchCommand("$ all-secrets-stats"));
+        assertNotNull(terminal.fetchCommand("$ edit-env"));
+        assertNotNull(terminal.fetchCommand("$ rebuild-conf"));
+        assertNotNull(terminal.fetchCommand("$ add-modules-stats"));
+        assertNotNull(terminal.fetchCommand("$ load-ntw-secrets"));
+
+        // removed names must not resolve
+        assertNull(terminal.fetchCommand("$ run-stats"));
+        assertNull(terminal.fetchCommand("$ src-stats"));
     }
 
     @Test

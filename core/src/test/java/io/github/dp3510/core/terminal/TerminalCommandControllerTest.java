@@ -167,7 +167,7 @@ public class TerminalCommandControllerTest {
 
         TerminalCommandController controller = new TerminalCommandController(true);
 
-        assertTrue(controller.startCommand("$ edit-env", new EditEnvironmentVariableCommand()).getSuccess());
+        assertTrue(controller.startCommand("$ edit-env-var", new EditEnvironmentVariableCommand()).getSuccess());
         assertTrue(controller.writeCommandInput("TEST_EDIT_ENV").getSuccess());
         assertTrue(controller.writeCommandInput("new-value").getSuccess());
         assertTrue(controller.waitForActiveCommand(2000));
