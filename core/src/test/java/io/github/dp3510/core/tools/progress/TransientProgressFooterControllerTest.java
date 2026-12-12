@@ -94,7 +94,7 @@ public class TransientProgressFooterControllerTest {
     }
 
     @Test
-    public void testFrameRenderAfterPartialAppLineStartsOnFreshRow() {
+    public void testFrameRenderDuringPartialAppLineIsSkippedWithoutBytes() {
         ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
         PrintStream consoleStream = new PrintStream(capturedBytes);
 
@@ -107,14 +107,28 @@ public class TransientProgressFooterControllerTest {
         appStream.print("partial");
 
         TerminalFooterLine secondLine = buildPercentLine(76, TerminalProgressStatus.RUNNING, false);
-        assertTrue(controller.render(secondLine).getSuccess());
+        ProcessingResult<Boolean> renderResult = controller.render(secondLine);
+
+        // the frame is skipped: no newline and no frame are injected mid-line
+        assertTrue(renderResult.getSuccess());
+        assertFalse(renderResult.getData());
+        assertFalse(controller.fetchFooterVisible());
+        assertFalse(controller.fetchCursorAtLineStart());
 
         String firstFrame = buildExpectedFrame(firstLine);
-        String secondFrame = buildExpectedFrame(secondLine);
-        String expectedOutput = firstFrame + FOOTER_ERASE_SEQUENCE + "partial" + "\n" + secondFrame;
+        assertEquals(firstFrame + FOOTER_ERASE_SEQUENCE + "partial", fetchOutput(capturedBytes));
 
-        assertEquals(expectedOutput, fetchOutput(capturedBytes));
+        // the app write newline repaints the last footer body
+        appStream.print("rest\n");
+
+        assertEquals(firstFrame + FOOTER_ERASE_SEQUENCE + "partial" + "rest\n" + firstFrame, fetchOutput(capturedBytes));
         assertTrue(controller.fetchFooterVisible());
+        assertTrue(controller.fetchCursorAtLineStart());
+
+        // a render at line start draws the new frame normally
+        assertTrue(controller.render(secondLine).getSuccess());
+        assertTrue(controller.fetchFooterVisible());
+        assertEquals(firstFrame + FOOTER_ERASE_SEQUENCE + "partial" + "rest\n" + firstFrame + buildExpectedFrame(secondLine), fetchOutput(capturedBytes));
 
         assertTrue(controller.commit().getSuccess());
     }

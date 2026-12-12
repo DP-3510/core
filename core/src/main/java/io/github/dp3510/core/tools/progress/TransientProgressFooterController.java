@@ -133,12 +133,14 @@ public class TransientProgressFooterController {
                     if (this.sessionCommitted)
                         return ProcessingResult.success(LogStatus.INFO, "Transient progress footer session is already committed.", false);
 
-                    // the footer must own a dedicated bottom row, so a frame is
-                    // never drawn in the middle of an application output line
-                    if (!this.cursorAtLineStart) {
-                        writeRaw(this.ORIGINAL_STREAM, "\n");
-                        this.cursorAtLineStart = true;
-                    }
+                    // a frame is never drawn in the middle of an application
+                    // output line: an injected newline plus frame would strand
+                    // the partial line and land the frame in the scrollback.
+                    // the frame is skipped instead, the last footer body is
+                    // kept intact and is repainted by the application newline
+                    // write that completes the line
+                    if (!this.cursorAtLineStart)
+                        return ProcessingResult.success(LogStatus.INFO, "Transient progress footer frame was skipped because application output is mid-line.", false);
 
                     int paddingWidth = Math.max(0, footerLine.getAllocatedVisibleWidth() - footerLine.getVisibleWidth());
                     String footerBody = footerLine.getColoredText() + repeatChars(' ', paddingWidth);
