@@ -813,7 +813,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH - TerminalProgressLineBuilder.FIXED_VISIBLE_OVERHEAD - TerminalProgressLineBuilder.WRAP_SAFETY_MARGIN
         );
 
-        return "<[" + repeatChars('.', emergencyBarWidth) + "] " + finalState.getPercent() + "%>";
+        return "[" + repeatChars('.', emergencyBarWidth) + "] " + finalState.getPercent() + "%";
     }
 
     private String repeatChars(

@@ -70,6 +70,15 @@ public final class TestSupport {
         return repeatBuilder.toString();
     }
 
+    public static String stripAnsiSequences(
+        String text
+    ) {
+        if (text == null)
+            return null;
+
+        return text.replaceAll("\u001B\\[[0-9;]*[A-Za-z]", "");
+    }
+
     public static String fetchCapturedText(
         StringBuilder captured
     ) {

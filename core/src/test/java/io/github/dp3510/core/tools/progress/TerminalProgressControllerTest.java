@@ -61,7 +61,7 @@ public class TerminalProgressControllerTest {
 
         RecordingTerminalProgressRenderer renderer = resolver.fetchCreatedRenderers().get(0);
         assertEquals(1, renderer.fetchRenderInvocationCount());
-        assertTrue(renderer.fetchRenderedLines().get(0).getPlainText().endsWith("] 0%>"));
+        assertTrue(renderer.fetchRenderedLines().get(0).getPlainText().endsWith("] 0%"));
     }
 
     @Test

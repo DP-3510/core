@@ -135,19 +135,19 @@ public class CoreStarterProgressTest {
 
         ArrayList<String> percentSequence = fetchRenderedPercentSequence();
         ArrayList<String> expectedSequence = new ArrayList<>();
-        expectedSequence.add("0%>");
-        expectedSequence.add("7%>");
-        expectedSequence.add("15%>");
-        expectedSequence.add("23%>");
-        expectedSequence.add("30%>");
-        expectedSequence.add("38%>");
-        expectedSequence.add("46%>");
-        expectedSequence.add("92%>");
+        expectedSequence.add("0%");
+        expectedSequence.add("7%");
+        expectedSequence.add("15%");
+        expectedSequence.add("23%");
+        expectedSequence.add("30%");
+        expectedSequence.add("38%");
+        expectedSequence.add("46%");
+        expectedSequence.add("92%");
 
         assertEquals(expectedSequence, percentSequence);
 
         assertEquals(1, this.resolver.fetchTotalCommitInvocationCount());
-        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 100%>"));
+        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 100%"));
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
         assertTrue(capturedOutput.contains("Core bootstrap progress completed."));
@@ -188,24 +188,24 @@ public class CoreStarterProgressTest {
 
         ArrayList<String> percentSequence = fetchRenderedPercentSequence();
         ArrayList<String> expectedSequence = new ArrayList<>();
-        expectedSequence.add("0%>");
-        expectedSequence.add("7%>");
-        expectedSequence.add("15%>");
-        expectedSequence.add("23%>");
-        expectedSequence.add("30%>");
-        expectedSequence.add("38%>");
-        expectedSequence.add("46%>");
-        expectedSequence.add("53%>");
-        expectedSequence.add("61%>");
-        expectedSequence.add("69%>");
-        expectedSequence.add("76%>");
-        expectedSequence.add("84%>");
-        expectedSequence.add("92%>");
+        expectedSequence.add("0%");
+        expectedSequence.add("7%");
+        expectedSequence.add("15%");
+        expectedSequence.add("23%");
+        expectedSequence.add("30%");
+        expectedSequence.add("38%");
+        expectedSequence.add("46%");
+        expectedSequence.add("53%");
+        expectedSequence.add("61%");
+        expectedSequence.add("69%");
+        expectedSequence.add("76%");
+        expectedSequence.add("84%");
+        expectedSequence.add("92%");
 
         assertEquals(expectedSequence, percentSequence);
 
         assertEquals(1, this.resolver.fetchTotalCommitInvocationCount());
-        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 100%>"));
+        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 100%"));
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
         assertTrue(capturedOutput.contains("completed [13], skipped [0], total [13]"));
@@ -216,7 +216,7 @@ public class CoreStarterProgressTest {
         assertTrue(bootstrapCompletionPosition > progressCompletionPosition);
 
         // exactly one 100% progress line exists: the one embedded in the final emission
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "] 100%>"));
+        assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(capturedOutput), "] 100%"));
     }
 
     @Test
@@ -241,15 +241,15 @@ public class CoreStarterProgressTest {
 
         ArrayList<String> percentSequence = fetchRenderedPercentSequence();
         ArrayList<String> expectedSequence = new ArrayList<>();
-        expectedSequence.add("0%>");
-        expectedSequence.add("7%>");
-        expectedSequence.add("15%>");
-        expectedSequence.add("23%>");
+        expectedSequence.add("0%");
+        expectedSequence.add("7%");
+        expectedSequence.add("15%");
+        expectedSequence.add("23%");
 
         assertEquals(expectedSequence, percentSequence);
 
         assertEquals(1, this.resolver.fetchTotalCommitInvocationCount());
-        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 23%>"));
+        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 23%"));
 
         // failure visual uses red progress cells, never green completion
         String committedColoredText = this.resolver.fetchAllCommittedLines().get(0).getColoredText();

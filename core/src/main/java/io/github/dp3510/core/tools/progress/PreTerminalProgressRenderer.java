@@ -6,17 +6,16 @@ import java.io.PrintStream;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLineValidator;
-import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class PreTerminalProgressRenderer implements LxTerminalProgressRendererInt {
 
     // VARIABLES
-    private final Object WRITE_LOCK;
     private final PrintStream TARGET_STREAM;
     private final boolean consoleAttached;
     private final int terminalWidth;
+    private final TransientProgressFooterController FOOTER_CONTROLLER;
 
     private boolean liveOutputClosed;
 
@@ -26,11 +25,11 @@ public class PreTerminalProgressRenderer implements LxTerminalProgressRendererIn
         boolean consoleAttached,
         int terminalWidth
     ) {
-        this.WRITE_LOCK = new Object();
         this.TARGET_STREAM = targetStream;
         this.consoleAttached = consoleAttached;
         this.terminalWidth = terminalWidth;
 
+        this.FOOTER_CONTROLLER = consoleAttached && targetStream != null ? new TransientProgressFooterController(targetStream) : null;
         this.liveOutputClosed = false;
     }
 
@@ -78,22 +77,10 @@ public class PreTerminalProgressRenderer implements LxTerminalProgressRendererIn
             if (this.TARGET_STREAM == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot render pre-terminal progress because variable [targetStream] is null.");
 
-            Exception caughtException = null;
+            if (this.FOOTER_CONTROLLER == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot render pre-terminal progress because the transient progress footer controller is null.");
 
-            synchronized (WRITE_LOCK) {
-                try {
-                    String padding = repeatChars(' ', footerLine.getAllocatedVisibleWidth() - footerLine.getVisibleWidth());
-                    writeFrame("\r" + footerLine.getColoredText() + padding + "\r");
-                }
-                catch (Exception e) {
-                    caughtException = e;
-                }
-            }
-
-            if (caughtException != null)
-                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering pre-terminal progress.", caughtException);
-
-            return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress frame was rendered.", true);
+            return this.FOOTER_CONTROLLER.render(footerLine);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress rendering.", e);
@@ -105,8 +92,14 @@ public class PreTerminalProgressRenderer implements LxTerminalProgressRendererIn
         TerminalFooterLine footerLine
     ) {
         try {
-            if (!validateInputArgs(footerLine))
+            if (!validateInputArgs(footerLine)) {
+                // a final commit without a usable line must still deactivate the live
+                // footer and restore the original output stream
+                if (this.FOOTER_CONTROLLER != null)
+                    this.FOOTER_CONTROLLER.commit();
+
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+            }
 
             if (!this.consoleAttached || this.liveOutputClosed)
                 return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress live rendering is already inactive.", false);
@@ -114,50 +107,19 @@ public class PreTerminalProgressRenderer implements LxTerminalProgressRendererIn
             if (this.TARGET_STREAM == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot commit pre-terminal progress because variable [targetStream] is null.");
 
-            Exception caughtException = null;
+            if (this.FOOTER_CONTROLLER == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot commit pre-terminal progress because the transient progress footer controller is null.");
 
-            synchronized (WRITE_LOCK) {
-                try {
-                    writeFrame("\r" + repeatChars(' ', footerLine.getAllocatedVisibleWidth()) + "\r");
-                    this.liveOutputClosed = true;
-                }
-                catch (Exception e) {
-                    caughtException = e;
-                }
-            }
+            ProcessingResult<Boolean> commitResult = this.FOOTER_CONTROLLER.commit();
+            if (!commitResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot commit pre-terminal progress footer.");
 
-            if (caughtException != null)
-                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing pre-terminal progress.", caughtException);
+            this.liveOutputClosed = true;
 
-            return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress frame was deactivated.", true);
+            return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress footer was deactivated.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress commit.", e);
         }
-    }
-
-    // TOOLS
-    private void writeFrame(
-        String frame
-    ) {
-        if (this.TARGET_STREAM == System.out) {
-            LogOutput.printCommandOutput(frame);
-            this.TARGET_STREAM.flush();
-            return;
-        }
-
-        this.TARGET_STREAM.print(frame);
-        this.TARGET_STREAM.flush();
-    }
-
-    private String repeatChars(
-        char repeatChar,
-        int count
-    ) {
-        StringBuilder repeatBuilder = new StringBuilder();
-        for (int i = 0; i < count; i++)
-            repeatBuilder.append(repeatChar);
-
-        return repeatBuilder.toString();
     }
 }

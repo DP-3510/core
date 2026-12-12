@@ -471,4 +471,57 @@ public class ConsoleFooterCompositionTest {
         assertNull(consoleController.fetchFooterLineColoredText());
         this.scopedFooterOwner = null;
     }
+
+    @Test
+    public void testProgressFooterStaysOneRowAboveInputPrompt() throws Exception {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture, true, "UTF-8");
+
+        PipedInputStream pipedInput = new PipedInputStream();
+        PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
+
+        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
+
+        TerminalFooterLine footerLine = buildFooterLine(38);
+        consoleController.renderFooterLine(footerLine);
+
+        final TerminalInputStream terminalInputStream = consoleController.fetchTerminalInputStream();
+
+        Thread readerThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    terminalInputStream.read();
+                }
+                catch (Exception e) {
+
+                }
+            }
+        });
+
+        readerThread.start();
+
+        assertTrue(awaitOutput(outputCapture, footerLine.getColoredText() + "\n> ", 2000));
+
+        String output;
+        synchronized (outputCapture) {
+            output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+        }
+
+        // the progress footer is drawn on the row directly above the lowest "> " input row
+        int footerPosition = output.lastIndexOf(footerLine.getColoredText());
+        int promptPosition = output.indexOf("> ", footerPosition);
+        assertTrue(footerPosition >= 0);
+        assertTrue(promptPosition > footerPosition);
+        assertEquals(footerLine.getColoredText() + "\n> ", output.substring(footerPosition, promptPosition + 2));
+
+        pipedOutput.write("\n".getBytes(StandardCharsets.UTF_8));
+        pipedOutput.flush();
+
+        assertTrue(awaitOutput(outputCapture, "> \n", 2000));
+        readerThread.join(2000);
+
+        pipedOutput.close();
+        pipedInput.close();
+    }
 }

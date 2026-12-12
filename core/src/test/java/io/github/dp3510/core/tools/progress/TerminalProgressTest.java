@@ -186,7 +186,7 @@ public class TerminalProgressTest {
         assertTrue(finalState.isFinal());
 
         assertEquals(1, renderer.fetchCommitInvocationCount());
-        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().endsWith("] 100%>"));
+        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().endsWith("] 100%"));
     }
 
     @Test
@@ -625,8 +625,9 @@ public class TerminalProgressTest {
 
         String message = finalResult.getMessage();
         assertTrue(message.contains("completed:"));
-        assertFalse(message.contains("<[]>"));
-        assertTrue(message.matches("(?s).*<\\[\\.+\\] 100%>.*"), "emergency final line must be well formed: " + message);
+        assertFalse(message.contains("<"));
+        assertFalse(message.contains(">"));
+        assertTrue(message.matches("(?s).*\\[\\.+\\] 100%.*"), "emergency final line must be well formed: " + message);
 
         // the live frame was still deactivated through a commit without a usable line
         assertEquals(1, renderer.fetchCommitInvocationCount());

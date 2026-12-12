@@ -117,7 +117,7 @@ public class PreTerminalProgressRendererTest {
         assertTrue(commitResult.getSuccess());
 
         String commitOutput = new String(capturedBytes.toByteArray(), bytesBeforeCommit, capturedBytes.toByteArray().length - bytesBeforeCommit);
-        assertEquals("\r" + io.github.dp3510.core.TestSupport.repeatChars(' ', finalLine.getAllocatedVisibleWidth()) + "\r", commitOutput);
+        assertEquals("\r\u001B[K", commitOutput);
 
         assertFalse(commitOutput.contains("#"));
         assertFalse(commitOutput.contains("%"));

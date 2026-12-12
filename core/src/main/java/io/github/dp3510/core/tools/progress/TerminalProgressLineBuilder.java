@@ -12,7 +12,7 @@ public class TerminalProgressLineBuilder {
 
     // VARIABLES
     public static final int DEFAULT_TERMINAL_WIDTH = 80;
-    public static final int FIXED_VISIBLE_OVERHEAD = 9;
+    public static final int FIXED_VISIBLE_OVERHEAD = 7;
     public static final int WRAP_SAFETY_MARGIN = 1;
     public static final int MIN_BAR_WIDTH = 3;
     public static final int MIN_TERMINAL_WIDTH = 13;
@@ -171,8 +171,8 @@ public class TerminalProgressLineBuilder {
             String filledText = repeatChars('#', filledCells);
             String emptyText = repeatChars('.', emptyCells);
             String percentText = String.valueOf(state.getPercent());
-            String plainText = "<[" + filledText + emptyText + "] " + percentText + "%>";
-            String coloredText = buildColoredText(state, plainText, filledText, emptyText, percentText);
+            String plainText = "[" + filledText + emptyText + "] " + percentText + "%";
+            String coloredText = buildColoredText(state, filledText, emptyText, percentText);
 
             TerminalFooterLine footerLine = new TerminalFooterLine(coloredText, plainText, plainText.length(), allocatedVisibleWidth);
             return ProcessingResult.success(LogStatus.INFO, "Terminal progress line was built.", footerLine);
@@ -185,23 +185,19 @@ public class TerminalProgressLineBuilder {
     // TOOLS
     private String buildColoredText(
         TerminalProgressState state,
-        String plainText,
         String filledText,
         String emptyText,
         String percentText
     ) {
-        if (state.getStatus() == TerminalProgressStatus.COMPLETED)
-            return GREEN + plainText + RESET;
-
         boolean unsuccessfulColor = state.getInterrupted() ||
             state.getStatus() == TerminalProgressStatus.INTERRUPTED ||
             state.getStatus() == TerminalProgressStatus.FAILED;
 
         String cellColor = unsuccessfulColor ? RED : GREEN;
-        String percentColor = unsuccessfulColor ? RED : YELLOW;
+        String percentColor = unsuccessfulColor ? RED : (state.getStatus() == TerminalProgressStatus.COMPLETED ? GREEN : YELLOW);
 
         StringBuilder coloredTextBuilder = new StringBuilder();
-        coloredTextBuilder.append("<[");
+        coloredTextBuilder.append("[");
 
         if (!filledText.isEmpty())
             coloredTextBuilder.append(cellColor).append(filledText).append(RESET);
@@ -209,7 +205,7 @@ public class TerminalProgressLineBuilder {
         coloredTextBuilder.append(emptyText);
         coloredTextBuilder.append("] ");
         coloredTextBuilder.append(percentColor).append(percentText).append(RESET);
-        coloredTextBuilder.append("%>");
+        coloredTextBuilder.append("%");
 
         return coloredTextBuilder.toString();
     }
