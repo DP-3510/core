@@ -25,6 +25,15 @@ and the project uses semantic versioning once published.
 - The coordinated development artifact advanced from `1.5.0-beta-01-SNAPSHOT` to
   `1.5.1-beta-01-SNAPSHOT` on the same unreleased 1.5.x line. The `docs/1.5.0` documentation tree
   continues to document the line, including the progress API.
+- The progress line format changed from `<[bar] NN%>` to `[bar] NN%`; final lines color only the
+  filled cells and the percent number (green on success, red on failure/interruption).
+
+### Fixed
+
+- Pre-terminal progress frames no longer corrupt application logs: a
+  `TransientProgressFooterController` wraps `System.out` for the session, erases the bottom-row
+  footer before app writes and redraws it after newline-terminated writes, and restores the
+  original stream on commit before the enhanced console installs.
 
 ## [1.5.0] - Unreleased
 

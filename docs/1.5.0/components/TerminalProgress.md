@@ -14,16 +14,17 @@ compose the public contracts.
 A progress line looks like:
 
 ```text
-<[####........................................................] 38%>
+[####........................................................] 38%
 ```
 
 The bar width adapts to the detected terminal width and is clamped to safe minimums. Colors:
 
 - running `#` cells are **green** and the numeric percent is **yellow**;
-- a successful `COMPLETED` state renders the whole line green at 100%;
-- `INTERRUPTED` and `FAILED` states render `#` cells and the numeric percent **red** — failure and
-  interruption share the red visual treatment, while the immutable `TerminalProgressStatus` and the
-  final `ProcessingResult` message/log level distinguish them.
+- a successful `COMPLETED` final line renders the `#` cells and the numeric percent **green**;
+- `INTERRUPTED` and `FAILED` final lines render the `#` cells and the numeric percent **red** —
+  failure and interruption share the red visual treatment, while the immutable
+  `TerminalProgressStatus` and the final `ProcessingResult` message/log level distinguish them.
+  Empty `.` cells and the brackets stay uncolored on every state.
 
 ## State model
 
@@ -93,7 +94,7 @@ The resolver picks one renderer per session:
 | Renderer | Selected when | Live behavior |
 |----------|---------------|---------------|
 | `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress row composed into the recomposed console footer **above** the editable input row |
-| `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | best-effort transient single line on a real TTY; no cursor movement, erase sequences, or input ownership |
+| `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | transient single line glued to the bottom terminal row through `TransientProgressFooterController`, which wraps `System.out` for the session: app writes erase the footer row first and newline-terminated writes redraw it, so bootstrap logs never corrupt the bar and the bar never corrupts logs |
 | `SimpleTerminalProgressRenderer` | no TTY, narrow terminal, detached/CI output, or simple terminal mode | no live frames at all; state is tracked silently |
 
 Important behavior details:
@@ -101,8 +102,11 @@ Important behavior details:
 - In enhanced terminal mode the "bottom" position is a **continuously recomposed footer block** —
   progress row plus input row erased and redrawn atomically through `ConsoleController`. It is not a
   permanently fixed scroll-region row.
-- Pre-terminal bootstrap frames are **best-effort transient** output: they can interleave with
-  ordinary bootstrap logs because no console footer ownership exists yet. They bypass file logging.
+- Pre-terminal bootstrap frames are coordinated through the `System.out` footer wrapper: every
+  application write erases the footer row before writing and redraws it after a newline, so frames
+  stay on the bottom row without interleaving into log text. `System.err` is not wrapped — error
+  lines can transiently overlap the footer row and self-heal on the next frame. Frames bypass file
+  logging, and `commit()` restores the original `System.out` before the enhanced console installs.
 - Simple/non-interactive mode has **final output only** — no live frames.
 - Terminal width is read once at session creation; terminal resize during a session is unsupported.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
