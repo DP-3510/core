@@ -46,9 +46,9 @@ the compose template. Edit the copies, not the tracked `.example` templates. If 
 shared env-file entry is enabled, create that local file deliberately as well.
 
 Never commit operator-created `.env` or `*.env` files, real passwords, Vault tokens, private keys,
-keystores, truststores, or host-specific deployment paths. Placeholders such as `true / false`,
-`5000x`, `name-version-SNAPSHOT.jar`, and `RAM_Q` must be replaced with concrete operator values before
-use.
+keystores, truststores, or host-specific deployment paths. Placeholders such as `<boolean>`,
+`<application-name>`, and `<application-jar-name>` must be replaced with concrete operator values
+before use.
 
 ## Runtime expectations
 

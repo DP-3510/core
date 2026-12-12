@@ -203,16 +203,22 @@ bridge.
 Long-running commands and bootstrap steps can render a reusable progress line through the core progress
 module (`io.github.dp3510.core.tools.progress`, see
 [../components/TerminalProgress.md](../components/TerminalProgress.md)). The line looks like
-`<[####........................................................] 38%>`: running `#` cells are green and
-the numeric percent is yellow; a successful completion renders all green; interrupted and failed states
-render red.
+`[####........................................................] 38.46 %>` and fills the full detected
+terminal width: step-driven sessions display the percent with up to two decimals resolved from the step
+counters. While running the `#` cells and the numeric percent are yellow; a successful completion renders
+all green; interrupted and failed states render red.
 
 In enhanced terminal mode the live progress row is composed into the same synchronized footer block as
 the `> ` input row — it is erased and redrawn atomically above the input line, so progress never breaks
 typed input. It is a continuously recomposed footer adjacent to input, not a permanently fixed
 scroll-region row. Without an interactive TTY (simple mode, detached containers, CI) there are no live
-frames; only the single final colored `ProcessingResult` line is printed, and file logs always contain
-the plain-text version because ANSI color sequences are stripped on file output.
+frames; on completion the final bar is printed directly to standard output as a single colored line — the
+accompanying `ProcessingResult` message carries only the stats (`Final state: completed [x], skipped [y],
+total [z].`), not the bar. File logs always contain the plain-text version because ANSI color sequences
+are stripped on file output. When file logging is enabled the session mirror also records console output
+and submitted input; see [../components/FileLogging.md](../components/FileLogging.md) and
+[../components/TerminalProgress.md](../components/TerminalProgress.md) for the authoritative capture
+contract.
 
 For `$` commands, prefer `TerminalProgressCommandAdapter`
 (`io.github.dp3510.core.terminal.tools`): register the adapter as the command and it supplies correct

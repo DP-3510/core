@@ -58,9 +58,11 @@ of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
   through `addAdditionalModule`, `replaceAdditionalModule`, and `removeAdditionalModule`.
 - Live operational snapshots are available through `CoreRuntimeStatus` and the `$ runtime-stats`
   terminal command.
-- Reusable terminal progress output renders a colored `<[####....] 38%>`-style line for bootstrap and
-  long-running commands, composes with the interactive input footer, turns red on interruption or
-  failure, and is driven through `TerminalProgressRunner` or `TerminalProgressCommandAdapter`.
+- Reusable terminal progress output renders a colored `<[####....] 38.46 %>`-style line that fills the
+  detected terminal width for bootstrap and long-running commands, composes with the interactive input
+  footer, turns red on interruption or failure, prints the final bar directly to standard output with a
+  stats-only `ProcessingResult` message, and is driven through `TerminalProgressRunner` or
+  `TerminalProgressCommandAdapter`.
 - Terminal initialization is idempotent; command names are normalized and terminal threads can be
   daemonized.
 - Vault secret loading uses custom and default secure clients first; the trust-all client is only an

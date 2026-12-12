@@ -88,6 +88,8 @@ Controls optional persistent file logging. File logging is disabled by default. 
 | `FILE_LOGGING_WARNING_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_WARNING_OUT_PUT.md](file-logging/FILE_LOGGING_WARNING_OUT_PUT.md) |
 | `FILE_LOGGING_ERROR_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_ERROR_OUT_PUT.md](file-logging/FILE_LOGGING_ERROR_OUT_PUT.md) |
 | `FILE_LOGGING_EXCEPTION_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_EXCEPTION_OUT_PUT.md](file-logging/FILE_LOGGING_EXCEPTION_OUT_PUT.md) |
+| `FILE_LOGGING_TERMINAL_CAPTURE` | `true` | [file-logging/FILE_LOGGING_TERMINAL_CAPTURE.md](file-logging/FILE_LOGGING_TERMINAL_CAPTURE.md) |
+| `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | `terminal-session.log` | [file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md](file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
 
 See [../components/FileLogging.md](../components/FileLogging.md) for the run-folder lifecycle,
 crash-recovery format, and exact `$ rebuild-conf` restart behavior.

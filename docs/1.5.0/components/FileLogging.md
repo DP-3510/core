@@ -10,6 +10,8 @@ FILE_LOGGING_ENABLED=true
 FILE_LOGGING_BASE_DIRECTORY=./logs
 FILE_LOGGING_MODE=ALL_IN_ONE
 FILE_LOGGING_ALL_IN_ONE_FILE_NAME=core.log
+FILE_LOGGING_TERMINAL_CAPTURE=true
+FILE_LOGGING_TERMINAL_SESSION_FILE_NAME=terminal-session.log
 
 FILE_LOGGING_INFO_OUT_PUT=false
 FILE_LOGGING_MESSAGE_OUT_PUT=true
@@ -50,7 +52,9 @@ The file-output toggles are independent from the console `INFO_OUT_PUT`-style to
 alone never activates file output. Entries printed without a status — direct
 `LogOutput.print(output, errorStream)` calls — bypass the per-status toggles and follow the mode
 routing described above. Terminal command output produced through `Output` sections or `$`-command
-text (`printCommandOutput`) is console-only and never reaches log files.
+text (`printCommandOutput`) never reaches the `FileLogSink` status files; when terminal session
+capture is active its console bytes are still mirrored into `terminal-session.log` (see
+[Terminal session capture](#terminal-session-capture)).
 
 ## Run-folder lifecycle
 
@@ -143,6 +147,39 @@ messages required to discover that configuration can therefore appear only in th
 file logging is enabled and its startup fails — for example because the base directory cannot be
 created — core bootstrap stops with a failure instead of continuing without persistent logging.
 
+## Terminal session capture
+
+When file logging is enabled and `FILE_LOGGING_TERMINAL_CAPTURE=true` (the default), core installs
+capture wrappers on `System.out` and `System.err` for the lifetime of the run folder and mirrors
+the console session into `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` (default
+`terminal-session.log`) inside the `<run>` directory. The session file is written independently of
+the mode files and is closed before the run folder is renamed on shutdown or restart.
+
+Everything printed to standard output or standard error — `ProcessingResult` console output,
+application and command output such as `printCommandOutput`, interactive prompts, live progress
+frames, and the final progress bar — is appended to the session file after ANSI escape sequences
+and control characters are stripped. Carriage-return progress frames become their own lines, so
+transient frames appear as readable `[###...] NN %` lines.
+
+Every user-submitted input line is recorded once as `[user-input:<kind>] <line>`, where `<kind>` is
+`command` for a `$`-command line, `command-answer` for an interactive command answer, or `invalid`
+for input that matched no command. Per-keystroke editing is not mirrored; the submitted line is the
+recorded unit.
+
+**Security note:** submitted input is captured verbatim, including secrets typed into interactive
+commands such as secret loaders and environment-variable editors. The session file lives in the
+same `<run>` directory and trust domain as the other log files, but operators who must not persist
+terminal input should set `FILE_LOGGING_TERMINAL_CAPTURE=false`.
+
+`FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` follows the same file-name rules as
+`FILE_LOGGING_ALL_IN_ONE_FILE_NAME` (non-empty, no path separators, not `.` or `..`) and must
+differ from it, because the session writer and the mode-file writer are independent append streams.
+
+Capture is best-effort: a write failure is reported once on standard error and capture stops, but
+console output and file logging proper are unaffected. Both capture variables are lifecycle
+settings: changing either through `$ rebuild-conf` stops and restarts file logging with a fresh run
+folder, exactly like the other lifecycle fields described below.
+
 ## Rebuild behavior (`$ rebuild-conf`)
 
 The `$ rebuild-conf` terminal command (`BuildConfigurationsModulesCommand`) rebuilds all
@@ -177,7 +214,8 @@ does the command choose among the remaining branches:
   restarted by an unchanged rebuild, and an active run folder is kept. Rebuilds that only touch
   unrelated variables behave the same way, so file output continues uninterrupted.
 - **In-place update** — when file logging is active, lifecycle settings (`FILE_LOGGING_ENABLED`,
-  `FILE_LOGGING_BASE_DIRECTORY`, `FILE_LOGGING_MODE`, `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`) are
+  `FILE_LOGGING_BASE_DIRECTORY`, `FILE_LOGGING_MODE`, `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`,
+  `FILE_LOGGING_TERMINAL_CAPTURE`, `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME`) are
   unchanged, and file logging remains enabled, the new configuration is pushed into the live sink
   and the same run folder keeps serving output. Output-toggle-only changes therefore take effect
   immediately without a restart.
@@ -217,5 +255,7 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 - `FileLoggingConfigurationsBuilder` — environment parsing and validation;
 - `FileLoggingController` — run-folder creation, recovery, shutdown rename, and lifecycle;
 - `FileLogSink` — status filtering, lazy writers, all-in-one/per-type/mixed file selection;
+- `TerminalSessionCaptureController` — optional session mirror of console output and submitted
+  input into `terminal-session.log` (see [Terminal session capture](#terminal-session-capture));
 - `ConsoleLogSink` — existing console output as an explicit sink module;
 - `LogOutput` — synchronized fan-out boundary.

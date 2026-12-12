@@ -28,5 +28,8 @@ replaceable sink installed through `setSink(...)` is the console/primary sink. `
 installs and removes the file sink separately; see [File logging](FileLogging.md).
 
 `printCommandOutput(String)` is the shared console boundary for non-log terminal command blocks. It
-uses the same output lock but does not write the block to file logging, because command output is an
-interactive response rather than an operational `ProcessingResult` event.
+uses the same output lock but never reaches the `FileLogSink` status files, because command output is
+an interactive response rather than an operational `ProcessingResult` event. When terminal session
+capture is enabled (`FILE_LOGGING_TERMINAL_CAPTURE`, default `true`), the same bytes are still mirrored
+into the session log `terminal-session.log` inside the run directory, because the capture wrapper sits
+on `System.out`/`System.err` below this boundary; see [File logging](FileLogging.md).

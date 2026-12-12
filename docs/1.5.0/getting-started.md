@@ -79,9 +79,10 @@ ModuleManager.initTerminal();
 ModuleManager.getTerminal().start();
 ```
 
-Since `1.5.1-beta-01-SNAPSHOT` bootstrap shows a `core-bootstrap` progress bar while it runs: a transient
-single line on a real terminal before the terminal starts, and only the final colored `ProcessingResult`
-line in non-interactive output. See [components/TerminalProgress.md](components/TerminalProgress.md).
+Since `1.5.1-beta-01-SNAPSHOT` bootstrap shows a `core-bootstrap` progress bar while it runs: a full-width
+transient line on a real terminal before the terminal starts, and a single final colored bar printed
+directly to standard output in non-interactive output (the `ProcessingResult` message carries only the
+stats). See [components/TerminalProgress.md](components/TerminalProgress.md).
 
 ## 4. Start with zero environment configuration
 

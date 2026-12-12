@@ -14,12 +14,15 @@ compose the public contracts.
 A progress line looks like:
 
 ```text
-[####........................................................] 38%
+[####........................................................] 38.46 %
 ```
 
-The bar width adapts to the detected terminal width and is clamped to safe minimums. Colors:
+The whole line — brackets, `#`/`.` cells, padding, and the `NN.NN %` percent — is padded with
+spaces to occupy exactly the detected terminal width, clamped to safe minimums on narrow terminals.
+Step-driven sessions display the percent with up to two decimals resolved from the step counters
+(for example `38.46 %`); whole percentages keep their plain form. Colors:
 
-- running `#` cells are **green** and the numeric percent is **yellow**;
+- while running, `#` cells and the numeric percent are **yellow**;
 - a successful `COMPLETED` final line renders the `#` cells and the numeric percent **green**;
 - `INTERRUPTED` and `FAILED` final lines render the `#` cells and the numeric percent **red** —
   failure and interruption share the red visual treatment, while the immutable
@@ -45,7 +48,8 @@ The bar width adapts to the detected terminal width and is clamped to safe minim
   and resolves all step units without erasing the recorded skipped count.
 
 Every session update/finalization returns a muted `INFO` `ProcessingResult`; live visual frames
-themselves never go through `ProcessingResult` or file logging.
+themselves never go through `ProcessingResult`. When terminal session capture is enabled they are
+mirrored into the session log described in [File logging](FileLogging.md).
 
 ## Controller and module wiring
 
@@ -106,19 +110,24 @@ Important behavior details:
   footer wrapper: every application write on either stream erases the footer row before
   writing and redraws it after a newline, so frames stay on the bottom row without
   interleaving into log text — including `ERROR`/`EXCEPTION`/`SECURITY` lines, which
-  `ProcessingResult` routes to `System.err`. Frames bypass file logging, and `commit()`
-  restores the original `System.out` and `System.err` before the enhanced console installs.
+  `ProcessingResult` routes to `System.err`. Frames bypass the normal file log files; when
+  terminal session capture is enabled they are also mirrored into `terminal-session.log`
+  (see [File logging](FileLogging.md)). `commit()` restores the original `System.out` and
+  `System.err` before the enhanced console installs.
 - Simple/non-interactive mode has **final output only** — no live frames.
 - Terminal width is read once at session creation; terminal resize during a session is unsupported.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
 
 ## Final output
 
-Finalization removes the transient live frame first, then constructs the mandatory final
-`ProcessingResult<TerminalProgressState>` **exactly once**, outside all locks. Its message embeds the
-**colored** final bar line, so terminal output preserves the completion/interruption/failure colors.
-The message contains ANSI color sequences but never cursor-movement or erase sequences; file logging
-strips ANSI color attributes, so file output stays plain and safe.
+Finalization removes the transient live frame first, then prints the mandatory final bar line
+directly to standard output with `System.out.println` — a single full-width colored line
+(`[###...] NN.NN %` padded to the terminal width, completion/interruption/failure colors preserved).
+The same line is persisted to file output through `LogOutput.print`, which strips the color
+attributes, so file logs always contain the plain-text version even when terminal session capture
+is disabled. The final `ProcessingResult<TerminalProgressState>` is then constructed **exactly
+once**, outside all locks; its message is stats-only —
+`Final state: completed [x], skipped [y], total [z].` — and contains no ANSI sequences.
 
 ## Recommended usage patterns
 
@@ -190,7 +199,8 @@ never fails bootstrap, and `$ interrupt` cannot target it because the terminal s
   entirely (for example direct file-descriptor output) are not coordinated with the footer.
 - Simple/non-interactive mode emits no live frames; only the final `ProcessingResult` line is visible.
 - Terminal width is sampled once; resize during a session is unsupported.
-- Live frames bypass file logging by design; only the final colored line reaches normal log/file
-  output (file logs contain the plain-text version).
+- Live frames bypass the normal file log files by design; when terminal session capture is enabled
+  they are mirrored into `terminal-session.log` (see [File logging](FileLogging.md)). The final bar
+  line always reaches standard output directly and the normal file logs in plain-text form.
 - Direct session users must finalize exactly once and handle interruption cooperatively; only
   `TerminalProgressCommandAdapter` and `TerminalProgressRunner` encode that discipline for you.

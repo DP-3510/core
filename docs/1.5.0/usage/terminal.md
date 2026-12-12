@@ -40,7 +40,7 @@ terminal.interruptActiveCommand();
 ## Progress output
 
 Core provides a reusable terminal progress module (`io.github.dp3510.core.tools.progress`) that renders a
-colored `<[####....] 38%>`-style line for long-running work. Two ready-made compositions cover the common
+colored `<[####....] 38.46 %>`-style line for long-running work. Two ready-made compositions cover the common
 cases:
 
 - `TerminalProgressRunner` (`tools.progress`) for synchronous compositions: it starts a step-based session
@@ -52,10 +52,14 @@ cases:
   interruption mechanics.
 
 In enhanced terminal mode the live progress row is part of the recomposed console footer above the input
-row; pre-terminal bootstrap frames are best-effort transient output; simple/non-TTY mode shows only the
-final colored `ProcessingResult` line, and file logs always strip ANSI colors. Legacy commands gain no
-progress automatically — see [../components/TerminalProgress.md](../components/TerminalProgress.md) for
-the full contract, renderer selection, state model, and limitations.
+row; pre-terminal bootstrap frames are best-effort transient output; simple/non-TTY mode shows no live
+frames — on completion the final bar is printed directly to standard output as a single colored line
+while the `ProcessingResult` message carries only the stats. File logs always strip ANSI colors, and when
+file logging is enabled the session mirror records console output and submitted input — see
+[../components/FileLogging.md](../components/FileLogging.md) and
+[../components/TerminalProgress.md](../components/TerminalProgress.md) for the authoritative capture
+contract and the full progress contract, renderer selection, state model, and limitations. Legacy
+commands gain no progress automatically.
 
 ## Output isolation
 

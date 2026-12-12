@@ -71,10 +71,14 @@ constraints:
   row, not a permanently fixed scroll-region row;
 - pre-terminal bootstrap frames are best-effort transient output and can interleave with ordinary
   bootstrap logs because no console footer ownership exists before terminal startup;
-- simple/non-interactive mode has no live frames — only the single final colored `ProcessingResult`
-  line is emitted;
+- simple/non-interactive mode has no live frames — the final bar is printed directly to standard output
+  as a single colored line while the `ProcessingResult` message carries only the stats;
 - terminal width is read once when the session starts; resize during a session is unsupported;
-- live frames bypass file logging; the final line is file-logged in plain text after ANSI stripping;
+- the final line is file-logged in plain text after ANSI stripping; when file logging is enabled the
+  session mirror (`terminal-session.log`) records console output — including live footer frames — and
+  submitted user input, while the authoritative capture contract lives in
+  [components/FileLogging.md](components/FileLogging.md) and
+  [components/TerminalProgress.md](components/TerminalProgress.md);
 - legacy commands do not gain progress automatically — they must compose through
   `TerminalProgressCommandAdapter` or drive an `LxTerminalProgressInt` session with exactly-once
   finalization and cooperative interruption.

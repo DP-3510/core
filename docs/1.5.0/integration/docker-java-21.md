@@ -60,8 +60,9 @@ are intentionally not committed templates, and real values must never be committ
    documented in [arguments/](../arguments/).
 3. Edit the operator-created files in `add-env/` for application-specific and infrastructure
    integration values when those files are used.
-4. Replace template choices such as `true / false`, `5000x`, `name-version-SNAPSHOT.jar`, and
-   `RAM_Q` with one concrete value. The template is not meant to be used without editing.
+4. Replace template placeholders such as `<boolean>`, `<application-name>`, and
+   `<application-jar-name>` with one concrete value. The template is not meant to be used without
+   editing.
 5. Put real secrets only into a protected deployment environment. Never commit real passwords,
    Vault tokens, keystores, truststores, or operator-created `.env`/`*.env` files.
 6. Start the application with Docker Compose from the directory containing `docker-compose.yml`:
