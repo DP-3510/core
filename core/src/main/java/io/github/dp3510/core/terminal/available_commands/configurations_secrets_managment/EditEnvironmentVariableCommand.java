@@ -99,7 +99,7 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
             if (!environmentUpdateResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because environment variable [" + variableName + "] could not be updated.");
 
-            System.out.println("Environment variable [" + variableName + "] was updated. Use [$ rebuild-conf] to rebuild configuration modules.");
+            System.out.println("Environment variable [" + variableName + "] was updated. Use [$ rebuild-config] to rebuild configuration modules.");
 
             return ProcessingResult.success(LogStatus.INFO, "Environment variable [" + variableName + "] was updated.", true);
         }

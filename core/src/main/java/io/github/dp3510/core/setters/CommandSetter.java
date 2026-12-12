@@ -35,42 +35,43 @@ public class CommandSetter {
 
         // main
         terminal.placeCommand("$ main-stats", new MainStatusCommand());
-        terminal.placeCommand("$ stats", new MainStatusCommand());
+        terminal.placeCommand("$ stats", new MainStatusCommand()); // hidden alias
 
         // runtime
         terminal.placeCommand("$ runtime-stats", new RuntimeStatusCommand());
-        terminal.placeCommand("$ run-stats", new RuntimeStatusCommand());
 
         // debugging
         terminal.placeCommand("$ debugging-stats", new DebuggingStatusCommand());
-        terminal.placeCommand("$ dbg-stats", new DebuggingStatusCommand());
+        terminal.placeCommand("$ dbg-stats", new DebuggingStatusCommand()); // hidden alias
 
         // network
         terminal.placeCommand("$ network-stats", new NetworkStatusCommand());
-        terminal.placeCommand("$ ntw-stats", new NetworkStatusCommand());
+        terminal.placeCommand("$ ntw-stats", new NetworkStatusCommand()); // hidden alias
 
         // vault
         terminal.placeCommand("$ vault-stats", new VaultStatusCommand());
-        terminal.placeCommand("$ vlt-stats", new VaultStatusCommand());
+        terminal.placeCommand("$ vlt-stats", new VaultStatusCommand()); // hidden alias
 
         // clients
         terminal.placeCommand("$ clients-stats", new ClientsStatusCommand());
-        terminal.placeCommand("$ clnts-stats", new ClientsStatusCommand());
-        terminal.placeCommand("$ clnt-stats", new ClientsStatusCommand());
+        terminal.placeCommand("$ clnts-stats", new ClientsStatusCommand()); // hidden alias
+        terminal.placeCommand("$ clnt-stats", new ClientsStatusCommand()); // hidden alias
 
         // secrets
-        terminal.placeCommand("$ all-secrets-stats", new AllSecretsStatusCommand());
         terminal.placeCommand("$ secrets-stats", new AllSecretsStatusCommand());
-        terminal.placeCommand("$ src-stats", new AllSecretsStatusCommand());
+        terminal.placeCommand("$ all-secrets-stats", new AllSecretsStatusCommand()); // hidden alias
     }
 
     private void setConfigurationsAndSecretsManagmentCommands(Terminal terminal) {
-        terminal.placeCommand("$ edit-env", new EditEnvironmentVariableCommand());
         terminal.placeCommand("$ edit-env-var", new EditEnvironmentVariableCommand());
+        terminal.placeCommand("$ edit-env", new EditEnvironmentVariableCommand()); // hidden alias
         terminal.placeCommand("$ rebuild-tools", new RebuildToolsCommand());
-        terminal.placeCommand("$ rebuild-conf", new BuildConfigurationsModulesCommand());
-        terminal.placeCommand("$ add-modules-stats", new AdditionalModulesStatsCommand());
-        terminal.placeCommand("$ load-ntw-secrets", new LoadNetworkSecretsCommand());
+        terminal.placeCommand("$ rebuild-config", new BuildConfigurationsModulesCommand());
+        terminal.placeCommand("$ rebuild-conf", new BuildConfigurationsModulesCommand()); // hidden alias
+        terminal.placeCommand("$ modules-stats", new AdditionalModulesStatsCommand());
+        terminal.placeCommand("$ add-modules-stats", new AdditionalModulesStatsCommand()); // hidden alias
+        terminal.placeCommand("$ load-network-secrets", new LoadNetworkSecretsCommand());
+        terminal.placeCommand("$ load-ntw-secrets", new LoadNetworkSecretsCommand()); // hidden alias
         terminal.placeCommand("$ remove-secrets", new RemoveSecretsCommand());
     }
 }

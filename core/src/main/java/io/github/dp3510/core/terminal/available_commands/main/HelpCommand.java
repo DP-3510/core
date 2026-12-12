@@ -26,29 +26,19 @@ public class HelpCommand implements LxNonInteractiveCommandInt {
             LinkedHashMap<String, Object> statusCommands = new LinkedHashMap<>();
             statusCommands.put("[$ all-stats]", "outputs all configurations.");
             statusCommands.put("[$ main-stats]", "outputs main configurations.");
-            statusCommands.put("[$ stats]", "outputs main configurations.");
             statusCommands.put("[$ runtime-stats]", "outputs live core runtime status.");
-            statusCommands.put("[$ run-stats]", "outputs live core runtime status.");
             statusCommands.put("[$ debugging-stats]", "outputs debugging configurations.");
-            statusCommands.put("[$ dbg-stats]", "outputs debugging configurations.");
             statusCommands.put("[$ network-stats]", "outputs network configurations.");
-            statusCommands.put("[$ ntw-stats]", "outputs network configurations.");
             statusCommands.put("[$ vault-stats]", "outputs vault configurations.");
-            statusCommands.put("[$ vlt-stats]", "outputs vault configurations.");
             statusCommands.put("[$ clients-stats]", "outputs clients configurations.");
-            statusCommands.put("[$ clnts-stats]", "outputs clients configurations.");
-            statusCommands.put("[$ clnt-stats]", "outputs clients configurations.");
-            statusCommands.put("[$ all-secrets-stats]", "outputs secrets status.");
             statusCommands.put("[$ secrets-stats]", "outputs secrets status.");
-            statusCommands.put("[$ src-stats]", "outputs secrets status.");
 
             LinkedHashMap<String, Object> managementCommands = new LinkedHashMap<>();
-            managementCommands.put("[$ edit-env]", "edits a runtime environment variable value.");
             managementCommands.put("[$ edit-env-var]", "edits a runtime environment variable value.");
             managementCommands.put("[$ rebuild-tools]", "rebuilds tools used by core and the application.");
-            managementCommands.put("[$ rebuild-conf]", "rebuilds core configuration modules from the runtime environment.");
-            managementCommands.put("[$ add-modules-stats]", "shows all keys in the additional modules map.");
-            managementCommands.put("[$ load-ntw-secrets]", "loads network secrets from environment or Vault, depending on configurations.");
+            managementCommands.put("[$ rebuild-config]", "rebuilds core configuration modules from the runtime environment.");
+            managementCommands.put("[$ modules-stats]", "shows all keys in the additional modules map.");
+            managementCommands.put("[$ load-network-secrets]", "loads network secrets from environment or Vault, depending on configurations.");
             managementCommands.put("[$ remove-secrets]", "removes secrets from the secret manager in the module manager.");
 
             LinkedHashMap<String, Object> commandGroups = new LinkedHashMap<>();
