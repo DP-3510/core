@@ -2,24 +2,39 @@ package io.github.dp3510.core.terminal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.dp3510.core.configs.FileLoggingConfigurations;
 import io.github.dp3510.core.interfaces.LxCommandInt;
 import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.tools.debugging.FileLoggingController;
 import java.io.InputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Scanner;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 public class TerminalTest {
+
+    @TempDir
+    Path tempDir;
 
     @AfterEach
     public void resetRuntimeState() {
         ModuleManager.setScanner(new Scanner(System.in));
+
+        FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
+        if (fileLoggingController != null)
+            fileLoggingController.close();
+
+        ModuleManager.setFileLoggingController(null);
+        ModuleManager.setFileLoggingConfigurations(new FileLoggingConfigurations());
     }
 
     @Test
@@ -184,10 +199,127 @@ public class TerminalTest {
     }
 
     @Test
+    public void testSubmittedInputLinesAreRecordedIntoSessionCapture() throws Exception {
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+            true,
+            tempDir.toString(),
+            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log"
+        );
+
+        FileLoggingController fileLoggingController = new FileLoggingController(configurations);
+        assertTrue(fileLoggingController.startWithResult().getSuccess());
+        ModuleManager.setFileLoggingController(fileLoggingController);
+
+        Terminal terminal = new Terminal(true);
+        final CountDownLatch commandStarted = new CountDownLatch(1);
+        final CountDownLatch commandFinished = new CountDownLatch(1);
+
+        terminal.placeCommand("$ capture-input-test-command", new LxCommandInt() {
+            @Override
+            public void processing() {
+                commandStarted.countDown();
+                ModuleManager.getScanner().nextLine();
+                commandFinished.countDown();
+            }
+        });
+
+        try {
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // a $-command line is recorded with kind [command]
+            terminalOutput.write("$ capture-input-test-command\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+            assertTrue(commandStarted.await(3, TimeUnit.SECONDS));
+
+            // the interactive-command answer is recorded with kind [command-answer]
+            terminalOutput.write("command-answer-value\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+            assertTrue(commandFinished.await(3, TimeUnit.SECONDS));
+
+            // a line submitted while no command is active is recorded as [invalid]
+            terminalOutput.write("plain-junk-line\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            Path sessionFile = tempDir.resolve("<run>").resolve("terminal-session.log");
+            assertTrue(waitForSessionContent(sessionFile, "[user-input:invalid] plain-junk-line", 5000));
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            fileLoggingController.close();
+        }
+
+        Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        assertEquals(1, countOccurrences(content, "[user-input:command] $ capture-input-test-command"));
+        assertEquals(1, countOccurrences(content, "[user-input:command-answer] command-answer-value"));
+        assertEquals(1, countOccurrences(content, "[user-input:invalid] plain-junk-line"));
+    }
+
+    @Test
     public void testInvokeUnknownCommandFails() {
         Terminal terminal = new Terminal();
 
         assertFalse(terminal.invokeCommand("$ missing-test-command").getSuccess());
+    }
+
+    // TOOLS
+    private boolean waitForSessionContent(
+        Path sessionFile,
+        String expectedContent,
+        long timeoutMs
+    ) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (Files.exists(sessionFile)) {
+                String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+                if (content.contains(expectedContent))
+                    return true;
+            }
+
+            Thread.sleep(100);
+        }
+
+        return false;
+    }
+
+    private int countOccurrences(
+        String text,
+        String fragment
+    ) {
+        int count = 0;
+        int index = 0;
+
+        while (true) {
+            index = text.indexOf(fragment, index);
+            if (index < 0)
+                return count;
+
+            count++;
+            index += fragment.length();
+        }
     }
 
 }

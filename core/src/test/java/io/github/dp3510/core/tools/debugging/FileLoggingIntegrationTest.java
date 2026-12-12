@@ -2,8 +2,10 @@ package io.github.dp3510.core.tools.debugging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.dp3510.core.builders.env.configurations.FileLoggingConfigurationsBuilder;
 import io.github.dp3510.core.configs.FileLoggingConfigurations;
 import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -111,8 +114,11 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             true,
-            true
+            true,
+            true,
+            "terminal-session.log"
         );
+
         ModuleManager.setFileLoggingConfigurations(configurations);
 
         FileLoggingController controller = new FileLoggingController(configurations);
@@ -305,7 +311,9 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             true,
-            true
+            true,
+            true,
+            "terminal-session.log"
         );
         ModuleManager.setFileLoggingConfigurations(configurations);
 
@@ -320,6 +328,137 @@ public class FileLoggingIntegrationTest {
         String content = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
 
         assertTrue(content.contains("Info entry written only because file output is enabled."));
+    }
+
+    @Test
+    public void testTerminalSessionCaptureMirrorsConsoleAndInputIntoRunDirectory() throws Exception {
+        FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingConfigurations(configurations);
+
+        FileLoggingController controller = new FileLoggingController(configurations);
+        ProcessingResult<Boolean> startResult = controller.startWithResult();
+        ModuleManager.setFileLoggingController(controller);
+
+        try {
+            assertTrue(startResult.getSuccess());
+
+            System.out.println("session-mirror-console-marker");
+
+            ProcessingResult<Boolean> recordResult = controller.recordTerminalSessionInput("$ help", "command");
+            assertTrue(recordResult.getSuccess());
+            assertTrue(recordResult.getData());
+
+            assertTrue(controller.stopWithResult().getSuccess());
+        }
+        finally {
+            controller.close();
+        }
+
+        // the run directory was renamed on finish and the session file moved with
+        // it, which proves the capture writer was flushed and closed before the rename
+        Path sessionFile = controller.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        assertTrue(content.contains("session-mirror-console-marker"));
+        assertTrue(content.contains("[user-input:command] $ help"));
+        assertFalse(content.contains("\u001B["));
+    }
+
+    @Test
+    public void testTerminalSessionCaptureDisabledProducesNoSessionFile() throws Exception {
+        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+            true,
+            tempDir.toString(),
+            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            "terminal-session.log"
+        );
+        ModuleManager.setFileLoggingConfigurations(configurations);
+
+        FileLoggingController controller = new FileLoggingController(configurations);
+        controller.startWithResult();
+        ModuleManager.setFileLoggingController(controller);
+
+        try {
+            System.out.println("disabled-capture-console-marker");
+
+            ProcessingResult<Boolean> recordResult = controller.recordTerminalSessionInput("$ help", "command");
+            assertTrue(recordResult.getSuccess());
+            assertFalse(recordResult.getData());
+
+            assertTrue(controller.stopWithResult().getSuccess());
+        }
+        finally {
+            controller.close();
+        }
+
+        assertFalse(Files.exists(controller.getRunDirectory().resolve("terminal-session.log")));
+        assertTrue(Files.exists(controller.getRunDirectory().resolve("core.log")));
+    }
+
+    @Test
+    public void testTerminalSessionCaptureStartFailureDoesNotFailFileLogging() throws Exception {
+        // the session file name points into a directory that does not exist, so
+        // the capture writer cannot be created; file logging itself must continue
+        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+            true,
+            tempDir.toString(),
+            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "missing-dir/terminal-session.log"
+        );
+        ModuleManager.setFileLoggingConfigurations(configurations);
+
+        FileLoggingController controller = new FileLoggingController(configurations);
+        ProcessingResult<Boolean> startResult = controller.startWithResult();
+        ModuleManager.setFileLoggingController(controller);
+
+        try {
+            assertTrue(startResult.getSuccess());
+            assertTrue(controller.isRunning());
+
+            ProcessingResult.success(LogStatus.MESSAGE, "File logging survived capture failure.");
+
+            assertTrue(controller.stopWithResult().getSuccess());
+        }
+        finally {
+            controller.close();
+        }
+
+        Path logFile = controller.getRunDirectory().resolve("core.log");
+        assertTrue(Files.exists(logFile));
+
+        String content = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
+        assertTrue(content.contains("File logging survived capture failure."));
+        assertFalse(Files.exists(controller.getRunDirectory().resolve("missing-dir")));
+    }
+
+    @Test
+    public void testSessionFileNameEqualToAllInOneFileNameFailsValidation() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_ENABLED", "true");
+        values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
+        values.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "shared.log");
+        values.put("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "shared.log");
+
+        ProcessingResult<FileLoggingConfigurations> result = FileLoggingConfigurationsBuilder.processing(Environment.of(values));
+
+        assertFalse(result.getSuccess());
     }
 
     private String fetchFolderStartDate(
@@ -346,7 +485,9 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             true,
-            true
+            true,
+            true,
+            "terminal-session.log"
         );
     }
 }

@@ -8,6 +8,7 @@ import java.io.PrintStream;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureController;
 
 // owns the single bottom-row footer slot of a live pre-terminal progress session;
 // it wraps the console output streams so application writes erase the footer row
@@ -372,6 +373,8 @@ public class TransientProgressFooterController {
         // must be called only under WRITE_LOCK
         targetStream.print(rawString);
         targetStream.flush();
+
+        TerminalSessionCaptureController.captureDirectWrite(targetStream, rawString, false);
     }
 
     private void writeRawBytes(

@@ -12,6 +12,7 @@ import io.github.dp3510.core.interfaces.LxCommandInt;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.setters.CommandSetter;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
+import io.github.dp3510.core.tools.debugging.FileLoggingController;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -269,6 +270,20 @@ public class Terminal {
 
             String trimmedInput = input.trim();
             boolean activeInputCommand = COMMAND_CONTROLLER.hasActiveInputCommand();
+
+            // every submitted line is mirrored into the terminal session capture file:
+            // $-commands, interactive-command answers and invalid input are all user input
+            String inputKind = null;
+            if (trimmedInput.startsWith("$"))
+                inputKind = "command";
+            else if (activeInputCommand)
+                inputKind = "command-answer";
+            else
+                inputKind = "invalid";
+
+            FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
+            if (fileLoggingController != null)
+                fileLoggingController.recordTerminalSessionInput(input, inputKind);
 
             if (trimmedInput.startsWith("$")) {
                 invokeCommand(trimmedInput);

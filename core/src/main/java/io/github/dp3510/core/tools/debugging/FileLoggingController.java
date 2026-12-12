@@ -30,6 +30,7 @@ public class FileLoggingController implements AutoCloseable {
     private Path runDirectory;
     private String runStartDate;
     private FileLogSink fileLogSink;
+    private TerminalSessionCaptureController terminalSessionCaptureController;
     private boolean running;
 
     public FileLoggingController(
@@ -41,6 +42,21 @@ public class FileLoggingController implements AutoCloseable {
 
     public Path getRunDirectory() { return this.runDirectory; }
     public boolean isRunning() { return this.running; }
+
+    public ProcessingResult<Boolean> recordTerminalSessionInput(
+        String input,
+        String inputKind
+    ) {
+        try {
+            if (!this.running || this.terminalSessionCaptureController == null)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
+            return this.terminalSessionCaptureController.recordUserInput(input, inputKind);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording terminal session input.", e);
+        }
+    }
 
     public void updateConfigurations(
         FileLoggingConfigurations configurations
@@ -80,6 +96,16 @@ public class FileLoggingController implements AutoCloseable {
                 running = true;
                 ACTIVE_CONTROLLER = this;
                 ensureShutdownHook();
+
+                // terminal session capture is best-effort: a capture failure logs
+                // an error but must never fail file logging itself
+                if (configurations.FILE_LOGGING_TERMINAL_CAPTURE) {
+                    terminalSessionCaptureController = new TerminalSessionCaptureController();
+
+                    ProcessingResult<Boolean> captureStartResult = terminalSessionCaptureController.start(runDirectory, configurations.FILE_LOGGING_TERMINAL_SESSION_FILE_NAME);
+                    if (!captureStartResult.getSuccess())
+                        ProcessingResult.error(LogStatus.ERROR, "Cannot start terminal session capture, file logging continues without session capture.");
+                }
 
                 return ProcessingResult.success(LogStatus.MESSAGE, "File logging was started in directory [" + runDirectory.toString() + "].", true);
             }
@@ -339,6 +365,16 @@ public class FileLoggingController implements AutoCloseable {
         if (ACTIVE_CONTROLLER == this)
             ACTIVE_CONTROLLER = null;
 
+        // capture must stop BEFORE the sink close and the run directory rename:
+        // the session writer has to be flushed and closed while <run> still exists
+        if (terminalSessionCaptureController != null) {
+            ProcessingResult<Boolean> captureStopResult = terminalSessionCaptureController.stop();
+            if (!captureStopResult.getSuccess())
+                ProcessingResult.error(LogStatus.ERROR, "Cannot stop terminal session capture cleanly, continuing file logging shutdown.");
+
+            terminalSessionCaptureController = null;
+        }
+
         if (fileLogSink != null) {
             LogOutput.clearFileSink(fileLogSink);
             fileLogSink.close();
@@ -368,6 +404,16 @@ public class FileLoggingController implements AutoCloseable {
     }
 
     private void closePartiallyStartedResources() {
+        try {
+            if (terminalSessionCaptureController != null) {
+                terminalSessionCaptureController.stop();
+                terminalSessionCaptureController = null;
+            }
+        }
+        catch (Exception ignored) {
+
+        }
+
         try {
             if (fileLogSink != null) {
                 LogOutput.clearFileSink(fileLogSink);

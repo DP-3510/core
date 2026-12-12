@@ -8,6 +8,7 @@ import java.io.PrintStream;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureController;
 
 public class ConsoleController {
 
@@ -423,6 +424,8 @@ public class ConsoleController {
         // writes directly into original console, must be called only under console controller lock
         ORIGINAL_OUT.print(rawString);
         ORIGINAL_OUT.flush();
+
+        TerminalSessionCaptureController.captureDirectWrite(ORIGINAL_OUT, rawString, false);
     }
 
     // TOOLS

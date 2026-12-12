@@ -27,7 +27,8 @@ public class FileLoggingConfigurationsBuilder {
         boolean enabled,
         String baseDirectory,
         String mode,
-        String allInOneFileName
+        String allInOneFileName,
+        String sessionFileName
     ) {
         if (enabled && (baseDirectory == null || baseDirectory.isEmpty() || baseDirectory.equals("not-set"))) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_BASE_DIRECTORY] must be explicitly configured when file logging is enabled.");
@@ -42,16 +43,35 @@ public class FileLoggingConfigurationsBuilder {
             return false;
         }
 
-        if (allInOneFileName == null ||
-            allInOneFileName.isEmpty() ||
-            allInOneFileName.contains("/") ||
-            allInOneFileName.contains("\\") ||
-            allInOneFileName.equals(".") ||
-            allInOneFileName.equals("..")
-        ) {
+        if (!isValidFileName(allInOneFileName)) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_ALL_IN_ONE_FILE_NAME] is not a valid file name.");
             return false;
         }
+
+        if (!isValidFileName(sessionFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME] is not a valid file name.");
+            return false;
+        }
+
+        if (sessionFileName.equals(allInOneFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME] must differ from [FILE_LOGGING_ALL_IN_ONE_FILE_NAME].");
+            return false;
+        }
+
+        return true;
+    }
+
+    private boolean isValidFileName(
+        String fileName
+    ) {
+        if (fileName == null ||
+            fileName.isEmpty() ||
+            fileName.contains("/") ||
+            fileName.contains("\\") ||
+            fileName.equals(".") ||
+            fileName.equals("..")
+        )
+            return false;
 
         return true;
     }
@@ -61,6 +81,8 @@ public class FileLoggingConfigurationsBuilder {
         ProcessingResult<String> baseDirectoryResult = environment.parseString("FILE_LOGGING_BASE_DIRECTORY", "not-set");
         ProcessingResult<String> modeResult = environment.parseString("FILE_LOGGING_MODE", FileLoggingConfigurations.MODE_ALL_IN_ONE);
         ProcessingResult<String> allInOneFileNameResult = environment.parseString("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "core.log");
+        ProcessingResult<Boolean> terminalCaptureResult = environment.parseBoolean("FILE_LOGGING_TERMINAL_CAPTURE", true);
+        ProcessingResult<String> sessionFileNameResult = environment.parseString("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "terminal-session.log");
 
         ProcessingResult<Boolean> infoOutPutResult = environment.parseBoolean("FILE_LOGGING_INFO_OUT_PUT", false);
         ProcessingResult<Boolean> messageOutPutResult = environment.parseBoolean("FILE_LOGGING_MESSAGE_OUT_PUT", true);
@@ -73,6 +95,8 @@ public class FileLoggingConfigurationsBuilder {
             baseDirectoryResult.getSuccess() &&
             modeResult.getSuccess() &&
             allInOneFileNameResult.getSuccess() &&
+            terminalCaptureResult.getSuccess() &&
+            sessionFileNameResult.getSuccess() &&
             infoOutPutResult.getSuccess() &&
             messageOutPutResult.getSuccess() &&
             securityOutPutResult.getSuccess() &&
@@ -83,7 +107,8 @@ public class FileLoggingConfigurationsBuilder {
                 enabledResult.getData(),
                 baseDirectoryResult.getData(),
                 modeResult.getData().toUpperCase(Locale.ROOT),
-                allInOneFileNameResult.getData()
+                allInOneFileNameResult.getData(),
+                sessionFileNameResult.getData()
             )
         ) {
             return new FileLoggingConfigurations(
@@ -96,7 +121,9 @@ public class FileLoggingConfigurationsBuilder {
                 securityOutPutResult.getData(),
                 warningOutPutResult.getData(),
                 errorOutPutResult.getData(),
-                exceptionOutPutResult.getData()
+                exceptionOutPutResult.getData(),
+                terminalCaptureResult.getData(),
+                sessionFileNameResult.getData()
             );
         }
         return null;
