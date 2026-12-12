@@ -1,6 +1,9 @@
 package io.github.dp3510.core;
 // java
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -52,6 +55,9 @@ public class CoreStarterProgressTest {
 
     private final StringBuilder captured = new StringBuilder();
 
+    private PrintStream originalStdOut;
+    private final ByteArrayOutputStream capturedStdOutBytes = new ByteArrayOutputStream();
+
     private RecordingTerminalProgressRendererResolver resolver;
 
     @BeforeEach
@@ -59,12 +65,20 @@ public class CoreStarterProgressTest {
         ModuleManager.setDebuggingConfigurations(TestSupport.allOutputEnabledConfigurations());
         TestSupport.installCaptureSink(captured);
 
+        // the final progress bar is printed directly to System.out, so the
+        // console stream is captured alongside the log sink
+        this.originalStdOut = System.out;
+        System.setOut(new PrintStream(this.capturedStdOutBytes, true, StandardCharsets.UTF_8));
+
         this.resolver = new RecordingTerminalProgressRendererResolver(80);
         ModuleManager.setTerminalProgressController(new TerminalProgressController(this.resolver, new TerminalProgressLineBuilder()));
     }
 
     @AfterEach
     public void restoreRuntimeState() {
+        if (this.originalStdOut != null)
+            System.setOut(this.originalStdOut);
+
         LogOutput.resetSink();
 
         ModuleManager.setTerminalProgressController(originalProgressController);
@@ -93,7 +107,7 @@ public class CoreStarterProgressTest {
         for (int i = 0; i < renderedLines.size(); i++) {
             String plainText = renderedLines.get(i).getPlainText();
             int percentStart = plainText.lastIndexOf(']') + 2;
-            percentSequence.add(plainText.substring(percentStart));
+            percentSequence.add(plainText.substring(percentStart).trim());
         }
 
         return percentSequence;
@@ -111,6 +125,10 @@ public class CoreStarterProgressTest {
         }
 
         return null;
+    }
+
+    private String fetchCapturedStdOutText() {
+        return new String(this.capturedStdOutBytes.toByteArray(), StandardCharsets.UTF_8);
     }
 
     // TESTS
@@ -135,23 +153,28 @@ public class CoreStarterProgressTest {
 
         ArrayList<String> percentSequence = fetchRenderedPercentSequence();
         ArrayList<String> expectedSequence = new ArrayList<>();
-        expectedSequence.add("0%");
-        expectedSequence.add("7%");
-        expectedSequence.add("15%");
-        expectedSequence.add("23%");
-        expectedSequence.add("30%");
-        expectedSequence.add("38%");
-        expectedSequence.add("46%");
-        expectedSequence.add("92%");
+        expectedSequence.add("0 %");
+        expectedSequence.add("7.69 %");
+        expectedSequence.add("15.38 %");
+        expectedSequence.add("23.08 %");
+        expectedSequence.add("30.77 %");
+        expectedSequence.add("38.46 %");
+        expectedSequence.add("46.15 %");
+        expectedSequence.add("92.31 %");
 
         assertEquals(expectedSequence, percentSequence);
 
         assertEquals(1, this.resolver.fetchTotalCommitInvocationCount());
-        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 100%"));
+        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().contains("] 100 %"));
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
         assertTrue(capturedOutput.contains("Core bootstrap progress completed."));
         assertTrue(capturedOutput.contains("completed [7], skipped [6], total [13]"));
+
+        // the final bar is printed directly to stdout as one full-width colored line
+        String stdOutText = fetchCapturedStdOutText();
+        assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdOutText), "] 100 %"));
+        assertTrue(stdOutText.contains("\u001B[32m"));
 
         int progressCompletionPosition = capturedOutput.indexOf("Core bootstrap progress completed.");
         int bootstrapCompletionPosition = capturedOutput.indexOf("Core basic bootstrap completed. Full bootstrap is disabled.");
@@ -188,24 +211,24 @@ public class CoreStarterProgressTest {
 
         ArrayList<String> percentSequence = fetchRenderedPercentSequence();
         ArrayList<String> expectedSequence = new ArrayList<>();
-        expectedSequence.add("0%");
-        expectedSequence.add("7%");
-        expectedSequence.add("15%");
-        expectedSequence.add("23%");
-        expectedSequence.add("30%");
-        expectedSequence.add("38%");
-        expectedSequence.add("46%");
-        expectedSequence.add("53%");
-        expectedSequence.add("61%");
-        expectedSequence.add("69%");
-        expectedSequence.add("76%");
-        expectedSequence.add("84%");
-        expectedSequence.add("92%");
+        expectedSequence.add("0 %");
+        expectedSequence.add("7.69 %");
+        expectedSequence.add("15.38 %");
+        expectedSequence.add("23.08 %");
+        expectedSequence.add("30.77 %");
+        expectedSequence.add("38.46 %");
+        expectedSequence.add("46.15 %");
+        expectedSequence.add("53.85 %");
+        expectedSequence.add("61.54 %");
+        expectedSequence.add("69.23 %");
+        expectedSequence.add("76.92 %");
+        expectedSequence.add("84.62 %");
+        expectedSequence.add("92.31 %");
 
         assertEquals(expectedSequence, percentSequence);
 
         assertEquals(1, this.resolver.fetchTotalCommitInvocationCount());
-        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 100%"));
+        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().contains("] 100 %"));
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
         assertTrue(capturedOutput.contains("completed [13], skipped [0], total [13]"));
@@ -215,8 +238,11 @@ public class CoreStarterProgressTest {
         assertTrue(progressCompletionPosition >= 0);
         assertTrue(bootstrapCompletionPosition > progressCompletionPosition);
 
-        // exactly one 100% progress line exists: the one embedded in the final emission
-        assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(capturedOutput), "] 100%"));
+        // exactly one 100% progress line exists: the one printed directly to
+        // stdout at finalization (the final message itself is stats-only)
+        String stdOutText = fetchCapturedStdOutText();
+        assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdOutText), "] 100 %"));
+        assertEquals(1, TestSupport.countOccurrences(TestSupport.fetchCapturedText(captured), "Final state:"));
     }
 
     @Test
@@ -241,19 +267,25 @@ public class CoreStarterProgressTest {
 
         ArrayList<String> percentSequence = fetchRenderedPercentSequence();
         ArrayList<String> expectedSequence = new ArrayList<>();
-        expectedSequence.add("0%");
-        expectedSequence.add("7%");
-        expectedSequence.add("15%");
-        expectedSequence.add("23%");
+        expectedSequence.add("0 %");
+        expectedSequence.add("7.69 %");
+        expectedSequence.add("15.38 %");
+        expectedSequence.add("23.08 %");
 
         assertEquals(expectedSequence, percentSequence);
 
         assertEquals(1, this.resolver.fetchTotalCommitInvocationCount());
-        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().endsWith("] 23%"));
+        assertTrue(this.resolver.fetchAllCommittedLines().get(0).getPlainText().contains("] 23.08 %"));
 
         // failure visual uses red progress cells, never green completion
         String committedColoredText = this.resolver.fetchAllCommittedLines().get(0).getColoredText();
         assertTrue(committedColoredText.contains("\u001B[" + "31m"));
+
+        // the failed final bar is printed directly to stdout in red
+        String stdOutText = fetchCapturedStdOutText();
+        assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdOutText), "] 23.08 %"));
+        assertTrue(stdOutText.contains("\u001B[31m"));
+        assertFalse(stdOutText.contains("\u001B[32m"));
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
         assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Core bootstrap progress failed before completion."));

@@ -85,7 +85,7 @@ public final class TerminalFooterLineValidator {
                 return false;
             }
 
-            if (footerLine.getAllocatedVisibleWidth() >= terminalWidth) {
+            if (footerLine.getAllocatedVisibleWidth() > terminalWidth) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [footerLine allocated visible width] does not fit terminal width [" + terminalWidth + "].");
                 return false;
             }

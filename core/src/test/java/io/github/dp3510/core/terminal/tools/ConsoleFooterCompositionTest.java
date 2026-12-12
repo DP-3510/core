@@ -114,6 +114,28 @@ public class ConsoleFooterCompositionTest {
     }
 
     @Test
+    public void testExactFitFooterLineIsAcceptedAndDrawnFullWidth() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+
+        // the line is built for exactly the console width: allocated == terminal width
+        TerminalFooterLine footerLine = buildFooterLine(38);
+        assertEquals(80, footerLine.getAllocatedVisibleWidth());
+
+        ProcessingResult<Boolean> renderResult = consoleController.renderFooterLine(footerLine);
+
+        assertTrue(renderResult.getSuccess());
+        assertTrue(renderResult.getData());
+        assertTrue(consoleController.fetchFooterLineActive());
+
+        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+        assertEquals(footerLine.getColoredText(), output);
+        assertEquals(80, TestSupport.stripAnsiSequences(output).length());
+    }
+
+    @Test
     public void testNewlineOutputErasesFooterWritesLogAndRedrawsFooter() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);

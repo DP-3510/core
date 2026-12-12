@@ -1,5 +1,8 @@
 package io.github.dp3510.core.tools.progress;
 // java
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -208,7 +211,7 @@ public class TerminalProgressTest {
         assertTrue(finalState.isFinal());
 
         assertEquals(1, renderer.fetchCommitInvocationCount());
-        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().endsWith("] 100%"));
+        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().contains("] 100 %"));
     }
 
     @Test
@@ -341,19 +344,45 @@ public class TerminalProgressTest {
     }
 
     @Test
-    public void testFinalBarMessageContainsColoredBarWithoutCursorControl() {
+    public void testFinalBarIsPrintedToStdoutAndFinalMessageIsStatsOnly() {
+        PrintStream previousOut = System.out;
+        ByteArrayOutputStream stdoutCapture = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(stdoutCapture, true, StandardCharsets.UTF_8));
+
         RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
         TerminalProgress progress = buildPercentProgress(renderer);
 
-        ProcessingResult<TerminalProgressState> finalResult = progress.complete();
+        try {
+            ProcessingResult<TerminalProgressState> finalResult = progress.complete();
 
-        String message = finalResult.getMessage();
-        assertTrue(message.contains("Final state:"));
-        assertTrue(message.contains("completed [0], skipped [0], total [0]."));
-        assertTrue(message.contains("\u001B"));
-        assertFalse(message.contains("\r"));
-        assertFalse(message.contains("\n"));
-        assertFalse(message.matches("(?s).*\u001B\\[[0-9;]*[A-Z].*"), "final message must not contain cursor or erase sequences: " + message);
+            // the second ProcessingResult message carries stats only, no colored bar
+            String message = finalResult.getMessage();
+            assertEquals("Final state: completed [0], skipped [0], total [0].", message);
+            assertFalse(message.contains("\u001B"));
+            assertFalse(message.contains("\r"));
+            assertFalse(message.contains("\n"));
+            assertFalse(message.matches("(?s).*\u001B\\[[0-9;]*[A-Z].*"), "final message must not contain cursor or erase sequences: " + message);
+
+            // the colored bar line itself was printed directly to stdout
+            String stdoutText = new String(stdoutCapture.toByteArray(), StandardCharsets.UTF_8);
+            String[] stdoutLines = stdoutText.split("\n");
+
+            String barLine = null;
+            for (int i = 0; i < stdoutLines.length; i++) {
+                if (stdoutLines[i].contains("%"))
+                    barLine = stdoutLines[i];
+            }
+
+            assertNotNull(barLine, "stdout must contain the printed progress bar line");
+            assertTrue(barLine.contains(GREEN));
+            assertTrue(barLine.contains("100"));
+            assertFalse(barLine.contains("\r"));
+            assertEquals(80, TestSupport.stripAnsiSequences(barLine).length());
+            assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdoutText), "] 100 %"));
+        }
+        finally {
+            System.setOut(previousOut);
+        }
     }
 
     @Test
@@ -370,16 +399,30 @@ public class TerminalProgressTest {
     }
 
     @Test
-    public void testInterruptedFinalMessageContainsRedBar() {
+    public void testInterruptedFinalBarIsPrintedToStdoutInRed() {
+        PrintStream previousOut = System.out;
+        ByteArrayOutputStream stdoutCapture = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(stdoutCapture, true, StandardCharsets.UTF_8));
+
         RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
         TerminalProgress progress = buildPercentProgress(renderer);
 
-        assertTrue(progress.updatePercent(38).getSuccess());
+        try {
+            assertTrue(progress.updatePercent(38).getSuccess());
 
-        ProcessingResult<TerminalProgressState> finalResult = progress.completeInterrupted();
+            ProcessingResult<TerminalProgressState> finalResult = progress.completeInterrupted();
 
-        assertTrue(finalResult.getMessage().startsWith("Final state:"));
-        assertTrue(finalResult.getMessage().contains(RED));
+            // the final message stays stats-only; the red bar goes to stdout directly
+            assertTrue(finalResult.getMessage().startsWith("Final state:"));
+            assertFalse(finalResult.getMessage().contains(RED));
+
+            String stdoutText = new String(stdoutCapture.toByteArray(), StandardCharsets.UTF_8);
+            assertTrue(stdoutText.contains(RED));
+            assertTrue(TestSupport.stripAnsiSequences(stdoutText).contains("] 38 %"));
+        }
+        finally {
+            System.setOut(previousOut);
+        }
     }
 
     @Test
@@ -725,16 +768,32 @@ public class TerminalProgressTest {
 
         TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, failingLineBuilder);
 
-        ProcessingResult<TerminalProgressState> finalResult = progress.complete();
+        PrintStream previousOut = System.out;
+        ByteArrayOutputStream stdoutCapture = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(stdoutCapture, true, StandardCharsets.UTF_8));
+
+        ProcessingResult<TerminalProgressState> finalResult;
+
+        try {
+            finalResult = progress.complete();
+        }
+        finally {
+            System.setOut(previousOut);
+        }
 
         assertTrue(finalResult.getSuccess());
         assertEquals(TerminalProgressStatus.COMPLETED, finalResult.getData().getStatus());
 
+        // the final message is stats-only; the emergency bar line went to stdout directly
         String message = finalResult.getMessage();
-        assertTrue(message.startsWith("Final state:"));
+        assertEquals("Final state: completed [0], skipped [0], total [0].", message);
         assertFalse(message.contains("<"));
         assertFalse(message.contains(">"));
-        assertTrue(message.matches("(?s).*\\[\\.+\\] 100%.*"), "emergency final line must be well formed: " + message);
+
+        String stdoutText = new String(stdoutCapture.toByteArray(), StandardCharsets.UTF_8);
+        assertTrue(TestSupport.stripAnsiSequences(stdoutText).matches("(?s).*\\[\\.+\\] 100 %.*"), "emergency final line must be well formed: " + stdoutText);
+        assertFalse(stdoutText.contains("<"));
+        assertFalse(stdoutText.contains(">"));
 
         // the live frame was still deactivated through a commit without a usable line
         assertEquals(1, renderer.fetchCommitInvocationCount());

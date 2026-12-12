@@ -50,17 +50,18 @@ public class TerminalProgressLineBuilderTest {
     public void testWidthEightyZeroPercentHasExactShape() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(0, TerminalProgressStatus.RUNNING, false), 80);
 
-        String expectedPlain = "[" + repeatDots(18) + "] 0%";
+        String expectedPlain = padRightVisible("[" + repeatDots(69) + "] 0 %", 80);
         assertEquals(expectedPlain, footerLine.getPlainText());
         assertEquals(footerLine.getPlainText().length(), footerLine.getVisibleWidth());
-        assertEquals(25, footerLine.getAllocatedVisibleWidth());
+        assertEquals(80, footerLine.getVisibleWidth());
+        assertEquals(80, footerLine.getAllocatedVisibleWidth());
     }
 
     @Test
     public void testWidthEightyThirtyEightPercentHasExactCellCounts() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, false), 80);
 
-        String expectedPlain = "[" + repeatHashes(6) + repeatDots(12) + "] 38%";
+        String expectedPlain = padRightVisible("[" + repeatHashes(26) + repeatDots(43) + "] 38 %", 80);
         assertEquals(expectedPlain, footerLine.getPlainText());
     }
 
@@ -68,7 +69,7 @@ public class TerminalProgressLineBuilderTest {
     public void testWidthEightyHundredPercentHasExactCellCounts() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(100, TerminalProgressStatus.COMPLETED, false), 80);
 
-        String expectedPlain = "[" + repeatHashes(18) + "] 100%";
+        String expectedPlain = padRightVisible("[" + repeatHashes(69) + "] 100 %", 80);
         assertEquals(expectedPlain, footerLine.getPlainText());
     }
 
@@ -77,25 +78,25 @@ public class TerminalProgressLineBuilderTest {
         TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, false), 80);
 
         assertFalse(footerLine.getPlainText().contains("\u001B"));
-        assertTrue(footerLine.getPlainText().matches("\\[#*\\.*\\] \\d+%"));
+        assertTrue(footerLine.getPlainText().matches("\\[#*\\.*\\] \\d+(\\.\\d+)? % *"));
         assertFalse(footerLine.getPlainText().contains("<"));
         assertFalse(footerLine.getPlainText().contains(">"));
-        assertFalse(footerLine.getPlainText().endsWith(" "));
+        assertEquals(80, footerLine.getPlainText().length());
     }
 
     @Test
-    public void testRunningColorsWrapHashesGreenAndDigitsYellowOnly() {
+    public void testRunningColorsWrapHashesAndDigitsYellowOnly() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, false), 80);
 
-        String expectedColored = "[" + GREEN + repeatHashes(6) + RESET + repeatDots(12) + "] " + YELLOW + "38" + RESET + "%";
+        String expectedColored = padRightVisible("[" + YELLOW + repeatHashes(26) + RESET + repeatDots(43) + "] " + YELLOW + "38" + RESET + " %", 80);
         assertEquals(expectedColored, footerLine.getColoredText());
     }
 
     @Test
-    public void testRunningZeroPercentOmitsEmptyGreenSegment() {
+    public void testRunningZeroPercentOmitsEmptyFilledSegment() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(0, TerminalProgressStatus.RUNNING, false), 80);
 
-        String expectedColored = "[" + repeatDots(18) + "] " + YELLOW + "0" + RESET + "%";
+        String expectedColored = padRightVisible("[" + repeatDots(69) + "] " + YELLOW + "0" + RESET + " %", 80);
         assertEquals(expectedColored, footerLine.getColoredText());
         assertFalse(footerLine.getColoredText().contains(GREEN));
     }
@@ -104,7 +105,7 @@ public class TerminalProgressLineBuilderTest {
     public void testCompletedLineColorsFilledCellsAndPercentGreenOnly() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(100, TerminalProgressStatus.COMPLETED, false), 80);
 
-        String expectedColored = "[" + GREEN + repeatHashes(18) + RESET + "] " + GREEN + "100" + RESET + "%";
+        String expectedColored = padRightVisible("[" + GREEN + repeatHashes(69) + RESET + "] " + GREEN + "100" + RESET + " %", 80);
         assertEquals(expectedColored, footerLine.getColoredText());
         assertFalse(footerLine.getColoredText().contains(YELLOW));
         assertFalse(footerLine.getColoredText().contains(RED));
@@ -114,7 +115,7 @@ public class TerminalProgressLineBuilderTest {
     public void testStickyInterruptedRunningLineUsesRedCellsAndDigits() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, true), 80);
 
-        String expectedColored = "[" + RED + repeatHashes(6) + RESET + repeatDots(12) + "] " + RED + "38" + RESET + "%";
+        String expectedColored = padRightVisible("[" + RED + repeatHashes(26) + RESET + repeatDots(43) + "] " + RED + "38" + RESET + " %", 80);
         assertEquals(expectedColored, footerLine.getColoredText());
     }
 
@@ -122,7 +123,7 @@ public class TerminalProgressLineBuilderTest {
     public void testInterruptedFinalLineUsesRedCellsAndDigits() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.INTERRUPTED, true), 80);
 
-        assertTrue(footerLine.getColoredText().contains(RED + repeatHashes(6) + RESET));
+        assertTrue(footerLine.getColoredText().contains(RED + repeatHashes(26) + RESET));
         assertTrue(footerLine.getColoredText().contains(RED + "38" + RESET));
         assertFalse(footerLine.getColoredText().contains(GREEN));
         assertFalse(footerLine.getColoredText().contains(YELLOW));
@@ -132,7 +133,7 @@ public class TerminalProgressLineBuilderTest {
     public void testFailedFinalLineUsesRedCellsAndDigits() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.FAILED, false), 80);
 
-        String expectedColored = "[" + RED + repeatHashes(6) + RESET + repeatDots(12) + "] " + RED + "38" + RESET + "%";
+        String expectedColored = padRightVisible("[" + RED + repeatHashes(26) + RESET + repeatDots(43) + "] " + RED + "38" + RESET + " %", 80);
         assertEquals(expectedColored, footerLine.getColoredText());
     }
 
@@ -147,58 +148,77 @@ public class TerminalProgressLineBuilderTest {
     public void testWidthBelowMinimumIsNormalizedForFormatting() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(50, TerminalProgressStatus.RUNNING, false), 5);
 
-        String expectedPlain = "[" + repeatHashes(1) + repeatDots(2) + "] 50%";
+        String expectedPlain = "[" + repeatHashes(1) + repeatDots(2) + "] 50 %";
         assertEquals(expectedPlain, footerLine.getPlainText());
         assertEquals(10, footerLine.getAllocatedVisibleWidth());
+        assertFalse(TerminalFooterLineValidator.validateWidth(footerLine, 5));
     }
 
     @Test
     public void testExactMinimumWidthUsesMinimumBar() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(100, TerminalProgressStatus.COMPLETED, false), 13);
 
-        String expectedPlain = "[" + repeatHashes(3) + "] 100%";
+        String expectedPlain = padRightVisible("[" + repeatHashes(3) + "] 100 %", 13);
         assertEquals(expectedPlain, footerLine.getPlainText());
-        assertEquals(10, footerLine.getAllocatedVisibleWidth());
+        assertEquals(13, footerLine.getAllocatedVisibleWidth());
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 13));
     }
 
     @Test
     public void testWidthFourteenUsesMinimumBar() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(50, TerminalProgressStatus.RUNNING, false), 14);
 
-        String expectedPlain = "[" + repeatHashes(1) + repeatDots(2) + "] 50%";
+        String expectedPlain = padRightVisible("[" + repeatHashes(1) + repeatDots(2) + "] 50 %", 14);
         assertEquals(expectedPlain, footerLine.getPlainText());
-        assertEquals(10, footerLine.getAllocatedVisibleWidth());
+        assertEquals(14, footerLine.getAllocatedVisibleWidth());
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 14));
     }
 
     @Test
-    public void testBarWidthIsOneQuarterOfAvailableWidth() {
+    public void testLineIsPaddedToFullTerminalWidth() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(0, TerminalProgressStatus.RUNNING, false), 80);
 
-        int expectedBarWidth = (80 - TerminalProgressLineBuilder.FIXED_VISIBLE_OVERHEAD - TerminalProgressLineBuilder.WRAP_SAFETY_MARGIN) / 4;
-        assertEquals(18, expectedBarWidth);
-        assertEquals(TerminalProgressLineBuilder.FIXED_VISIBLE_OVERHEAD + expectedBarWidth, footerLine.getAllocatedVisibleWidth());
+        int expectedBarWidth = 80 - TerminalProgressLineBuilder.FIXED_VISIBLE_OVERHEAD - TerminalProgressLineBuilder.WRAP_SAFETY_MARGIN;
+        assertEquals(69, expectedBarWidth);
+        assertEquals(80, footerLine.getVisibleWidth());
+        assertEquals(80, footerLine.getAllocatedVisibleWidth());
+        assertEquals(footerLine.getPlainText().length(), footerLine.getVisibleWidth());
         assertTrue(footerLine.getPlainText().contains("[" + repeatDots(expectedBarWidth) + "]"));
+        assertEquals(80, io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()).length());
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 80));
     }
 
     @Test
-    public void testStepModeUsesFloorDerivedPercent() {
+    public void testColoredTextPaddingIsMeasuredByVisibleWidth() {
+        TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, false), 80);
+
+        // ANSI escape bytes must not count toward the padding: the visible
+        // (ANSI-stripped) colored text occupies exactly the allocated width
+        assertEquals(footerLine.getAllocatedVisibleWidth(), io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()).length());
+        assertEquals(footerLine.getPlainText(), io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()));
+        assertTrue(footerLine.getColoredText().endsWith("    "));
+    }
+
+    @Test
+    public void testStepModeDisplaysPrecisePercent() {
         TerminalFooterLine footerLine = buildLine(buildStepState(38, 5, 0, 13, TerminalProgressStatus.RUNNING, false), 80);
 
-        assertTrue(footerLine.getPlainText().endsWith("] 38%"));
+        assertTrue(footerLine.getPlainText().trim().endsWith("] 38.46 %"));
     }
 
     @Test
     public void testSkippedStepsCountTowardsPercent() {
         TerminalFooterLine footerLine = buildLine(buildStepState(53, 1, 6, 13, TerminalProgressStatus.RUNNING, false), 80);
 
-        assertTrue(footerLine.getPlainText().endsWith("] 53%"));
+        assertTrue(footerLine.getPlainText().trim().endsWith("] 53.85 %"));
     }
 
     @Test
     public void testCompletedStepModeRequiresFullCoverage() {
         TerminalFooterLine footerLine = buildLine(buildStepState(100, 7, 6, 13, TerminalProgressStatus.COMPLETED, false), 80);
 
-        assertTrue(footerLine.getPlainText().endsWith("] 100%"));
+        assertTrue(footerLine.getPlainText().trim().endsWith("] 100 %"));
     }
 
     @Test
@@ -253,6 +273,19 @@ public class TerminalProgressLineBuilderTest {
     }
 
     // TOOLS
+    private String padRightVisible(
+        String text,
+        int width
+    ) {
+        int visibleLength = io.github.dp3510.core.TestSupport.stripAnsiSequences(text).length();
+        int padding = width - visibleLength;
+
+        if (padding <= 0)
+            return text;
+
+        return text + io.github.dp3510.core.TestSupport.repeatChars(' ', padding);
+    }
+
     private String repeatHashes(
         int count
     ) {

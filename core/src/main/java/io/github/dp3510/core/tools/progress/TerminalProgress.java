@@ -8,6 +8,7 @@ import io.github.dp3510.core.interfaces.LxTerminalProgressContextualCompletionIn
 import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -465,8 +466,11 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             TerminalFooterLine finalMessageLine = fetchFinalMessageLine(finalState, footerLineResult);
             String finalColoredLine = finalMessageLine == null ? buildEmergencyFinalLine(finalState) : finalMessageLine.getColoredText();
 
+            System.out.println(finalColoredLine);
+            LogOutput.print(finalColoredLine, false, null, false);
+
             String finalComment = buildFinalComment(finalState, finalMessageContext);
-            String finalBarMessage = buildFinalBarMessage(finalState, finalColoredLine);
+            String finalBarMessage = buildFinalBarMessage(finalState);
 
             if (finalState.getStatus() == TerminalProgressStatus.COMPLETED) {
                 ProcessingResult.success(LogStatus.MESSAGE, finalComment, finalState);
@@ -554,10 +558,9 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     }
 
     private String buildFinalBarMessage(
-        TerminalProgressState finalState,
-        String finalColoredLine
+        TerminalProgressState finalState
     ) {
-        return "Final state: " + finalColoredLine + "; completed [" + finalState.getCompletedSteps() + "], skipped [" + finalState.getSkippedSteps() + "], total [" + finalState.getTotalSteps() + "].";
+        return "Final state: completed [" + finalState.getCompletedSteps() + "], skipped [" + finalState.getSkippedSteps() + "], total [" + finalState.getTotalSteps() + "].";
     }
 
     private TerminalFooterLine fetchFinalMessageLine(
@@ -830,7 +833,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH - TerminalProgressLineBuilder.FIXED_VISIBLE_OVERHEAD - TerminalProgressLineBuilder.WRAP_SAFETY_MARGIN
         );
 
-        return "[" + repeatChars('.', emergencyBarWidth) + "] " + finalState.getPercent() + "%";
+        return "[" + repeatChars('.', emergencyBarWidth) + "] " + TerminalProgressLineBuilder.formatPercentText(finalState) + " %";
     }
 
     private String repeatChars(
