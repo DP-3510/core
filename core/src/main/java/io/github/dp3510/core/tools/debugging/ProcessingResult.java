@@ -4,6 +4,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 // mvn
 // own
+import io.github.dp3510.core.configs.DebuggingConfigurations;
 import io.github.dp3510.core.configs.FileLoggingConfigurations;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.tools.Output;
@@ -186,22 +187,32 @@ public class ProcessingResult<T> {
     }
 
     private String logBuilder() {
-        String date = createdAt.minusHours(ModuleManager.getDebuggingConfigurations().TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
-        String time = createdAt.minusHours(ModuleManager.getDebuggingConfigurations().TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
+        DebuggingConfigurations debuggingConfigurations = fetchDebuggingConfigurations();
+        String date = createdAt.minusHours(debuggingConfigurations.TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
+        String time = createdAt.minusHours(debuggingConfigurations.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
 
         return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
     }
 
     private boolean isOutPutEnabled() {
+        DebuggingConfigurations debuggingConfigurations = fetchDebuggingConfigurations();
         switch (logStatus) {
-            case INFO:      return ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT;
-            case MESSAGE:   return ModuleManager.getDebuggingConfigurations().MESSAGE_OUT_PUT;
-            case SECURITY:  return ModuleManager.getDebuggingConfigurations().SECURITY_OUT_PUT;
-            case WARNING:   return ModuleManager.getDebuggingConfigurations().WARNING_OUT_PUT;
-            case ERROR:     return ModuleManager.getDebuggingConfigurations().ERROR_OUT_PUT;
-            case EXCEPTION: return ModuleManager.getDebuggingConfigurations().EXCEPTION_OUT_PUT;
+            case INFO:      return debuggingConfigurations.INFO_OUT_PUT;
+            case MESSAGE:   return debuggingConfigurations.MESSAGE_OUT_PUT;
+            case SECURITY:  return debuggingConfigurations.SECURITY_OUT_PUT;
+            case WARNING:   return debuggingConfigurations.WARNING_OUT_PUT;
+            case ERROR:     return debuggingConfigurations.ERROR_OUT_PUT;
+            case EXCEPTION: return debuggingConfigurations.EXCEPTION_OUT_PUT;
             default:        return false;
         }
+    }
+
+    private DebuggingConfigurations fetchDebuggingConfigurations() {
+        DebuggingConfigurations debuggingConfigurations = ModuleManager.getDebuggingConfigurations();
+        if (debuggingConfigurations == null)
+            return new DebuggingConfigurations();
+
+        return debuggingConfigurations;
     }
 
     private void tryOutPut() {
