@@ -17,7 +17,7 @@ public class TerminalFooterLineValidatorTest {
     private TerminalFooterLine buildProgressLine(
         int terminalWidth
     ) {
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime());
 
         ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, terminalWidth);
         assertTrue(lineResult.getSuccess());

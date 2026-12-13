@@ -89,7 +89,7 @@ public class CoreBootstrapProgressControllerTest {
 
         @Override
         public TerminalProgressState fetchState() {
-            return new TerminalProgressState("terminal-progress-1", "core-bootstrap", TerminalProgressMode.STEPS, 0, 0, 0, 13, TerminalProgressStatus.RUNNING, false, 0);
+            return new TerminalProgressState("terminal-progress-1", "core-bootstrap", TerminalProgressMode.STEPS, 0, 0, 0, 13, TerminalProgressStatus.RUNNING, false, 0, System.nanoTime());
         }
     }
 
