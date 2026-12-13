@@ -31,6 +31,7 @@ Class-by-class reference for core `1.5.1-beta-01-SNAPSHOT`.
 | [ConsoleController](ConsoleController.md) | `io.github.dp3510.core.terminal.tools` | Console stream gate (new in 1.3.0) |
 | [TerminalInputStream](TerminalInputStream.md) | `io.github.dp3510.core.terminal.tools` | Raw-mode line editor (new in 1.3.0) |
 | [Terminal progress](TerminalProgress.md) | `io.github.dp3510.core.tools.progress` | Reusable progress sessions, renderers, runner, and command adapter (since 1.5.1-beta) |
+| [Performance monitor](PerformanceMonitor.md) | `io.github.dp3510.core.tools.performance` | Live JVM metrics snapshot, footer line builder, and 1-second refresh monitor (since 1.5.1-beta) |
 | [Terminal](../terminal/) | `io.github.dp3510.core.terminal` | Interactive CLI, `TerminalCommandController`, and command input routing — documented separately |
 
 ## How they fit together

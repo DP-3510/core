@@ -51,8 +51,9 @@ cases:
   command and `$ interrupt` produces the correct red interrupted final state without changing the
   interruption mechanics.
 
-In enhanced terminal mode the live progress row is part of the recomposed console footer above the input
-row; pre-terminal bootstrap frames are best-effort transient output; simple/non-TTY mode shows no live
+In enhanced terminal mode the recomposed console footer holds the `> ` input row, the live progress
+row above it, and an optional performance metrics row above the progress row; pre-terminal bootstrap
+frames are best-effort transient output; simple/non-TTY mode shows no live
 frames — on completion the final bar is printed directly to standard output as a single colored line
 while the `ProcessingResult` message carries only the stats. File logs always strip ANSI colors, and when
 file logging is enabled the session mirror records console output and submitted input — see
@@ -60,6 +61,11 @@ file logging is enabled the session mirror records console output and submitted 
 [../components/TerminalProgress.md](../components/TerminalProgress.md) for the authoritative capture
 contract and the full progress contract, renderer selection, state model, and limitations. Legacy
 commands gain no progress automatically.
+
+The metrics row is toggled by `$ perf-stats` (hidden alias `$ prf-stats`): in enhanced mode the command
+starts or stops a `PerformanceMonitor` that refreshes the row once per second, and in simple/non-TTY
+mode it prints a one-shot `Output.printSection` performance snapshot instead — see
+[../components/PerformanceMonitor.md](../components/PerformanceMonitor.md).
 
 ## Output isolation
 

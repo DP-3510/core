@@ -95,6 +95,7 @@ Commands are matched case-insensitively. Registered by `CommandSetter` in three 
 | `$ vault-stats` | outputs vault configurations |
 | `$ clients-stats` | outputs clients configurations |
 | `$ secrets-stats` | outputs secrets status |
+| `$ perf-stats` | toggles the live performance metrics row |
 
 **Configurations & secrets management**
 
@@ -210,7 +211,10 @@ all green; interrupted and failed states render red.
 
 In enhanced terminal mode the live progress row is composed into the same synchronized footer block as
 the `> ` input row — it is erased and redrawn atomically above the input line, so progress never breaks
-typed input. It is a continuously recomposed footer adjacent to input, not a permanently fixed
+typed input. The same block can carry an optional performance metrics row above the progress row —
+`$ perf-stats` toggles it (see
+[../components/PerformanceMonitor.md](../components/PerformanceMonitor.md)). It is a continuously
+recomposed footer adjacent to input, not a permanently fixed
 scroll-region row. Without an interactive TTY (simple mode, detached containers, CI) there are no live
 frames; on completion the final bar is printed directly to standard output as a single colored line — the
 accompanying `ProcessingResult` message carries only the stats (`Final state: completed [x], skipped [y],

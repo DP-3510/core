@@ -246,8 +246,8 @@ CoreRuntimeStatus runtimeStatus = CoreRuntimeStatus.capture();
 HTTP clients, module registrations, and secret keys. It does not expose secret values and can be used by
 upper layers when building remote service reports.
 
-Terminal commands `$ runtime-stats`, `$ main-stats`, `$ network-stats`, `$ vault-stats`, and `$ clients-stats`
-print runtime state and configuration. `ProcessingResult` and `Output` provide structured operational
+Terminal commands `$ runtime-stats`, `$ main-stats`, `$ network-stats`, `$ vault-stats`,
+`$ clients-stats`, and `$ perf-stats` print runtime state and configuration. `ProcessingResult` and `Output` provide structured operational
 logging and readable variable output. Secret-like values are redacted by `Output` by default.
 
 ## 9. Shutdown integration

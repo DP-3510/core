@@ -97,15 +97,16 @@ The resolver picks one renderer per session:
 
 | Renderer | Selected when | Live behavior |
 |----------|---------------|---------------|
-| `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress row composed into the recomposed console footer **above** the editable input row |
+| `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress row composed into the recomposed console footer **above** the editable input row (and below the optional `$ perf-stats` metrics row — see [PerformanceMonitor](PerformanceMonitor.md)) |
 | `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | transient single line glued to the bottom terminal row through `TransientProgressFooterController`, which wraps `System.out` and `System.err` for the session: app writes erase the footer row first and newline-terminated writes redraw it, so bootstrap logs never corrupt the bar and the bar never corrupts logs |
 | `SimpleTerminalProgressRenderer` | no TTY, narrow terminal, detached/CI output, or simple terminal mode | no live frames at all; state is tracked silently |
 
 Important behavior details:
 
 - In enhanced terminal mode the "bottom" position is a **continuously recomposed footer block** —
-  progress row plus input row erased and redrawn atomically through `ConsoleController`. It is not a
-  permanently fixed scroll-region row.
+  progress row plus input row, with an optional performance metrics row (`$ perf-stats`, see
+  [PerformanceMonitor](PerformanceMonitor.md)) above the progress row, erased and redrawn atomically
+  through `ConsoleController`. It is not a permanently fixed scroll-region row.
 - Pre-terminal bootstrap frames are coordinated through the `System.out`/`System.err`
   footer wrapper: every application write on either stream erases the footer row before
   writing and redraws it after a newline, so frames stay on the bottom row without
@@ -194,7 +195,8 @@ never fails bootstrap, and `$ interrupt` cannot target it because the terminal s
 ## Limitations
 
 - One active live progress session per progress controller; concurrent live starts are rejected.
-- Enhanced-mode positioning is a recomposed footer adjacent to input, not a fixed scroll-region row.
+- Enhanced-mode positioning is a recomposed footer adjacent to input, not a fixed scroll-region row;
+  the block can additionally carry the optional `$ perf-stats` metrics row above the progress row.
 - Pre-terminal frames are best-effort transient; writes that bypass `System.out`/`System.err`
   entirely (for example direct file-descriptor output) are not coordinated with the footer.
 - Simple/non-interactive mode emits no live frames; only the final `ProcessingResult` line is visible.

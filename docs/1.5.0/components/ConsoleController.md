@@ -27,11 +27,14 @@ Every output chunk (a log line, command output) goes through `writeChunk(...)` u
 Output without a trailing newline is left as-is on screen; the next typed
 character first drops to a fresh line, so nothing is ever lost.
 
-Since `1.5.1-beta-01-SNAPSHOT` the gate also owns the interactive progress footer: when a
-`TerminalProgressController` session is active, the progress row and the `> ` input row are composed
-into one footer block that is erased and redrawn atomically with input, so progress never breaks typed
-input. The block is recomposed on every change — it is not a permanently fixed scroll-region row. See
-[TerminalProgress](TerminalProgress.md).
+Since `1.5.1-beta-01-SNAPSHOT` the gate also owns the interactive footer: up to two live rows — an
+optional performance metrics row and the progress row — are composed above the `> ` input row into one
+footer block that is erased and redrawn atomically with input, so neither row ever breaks typed input.
+The metrics row lives in its own slot (`metricsLineColoredText`/`metricsLineActive`) under an
+independent owner lease (`renderMetricsLine`/`commitMetricsLine`/`releaseMetricsLease`), so it can
+appear and disappear independently of a progress session — see
+[PerformanceMonitor](PerformanceMonitor.md). The block is recomposed on every change — it is not a
+permanently fixed scroll-region row. See [TerminalProgress](TerminalProgress.md).
 
 ## Other API
 

@@ -15,6 +15,7 @@ Core is the L0 runtime layer. It is a library, not an application server. It pro
 - compact root-cause exception diagnostics;
 - an interactive asynchronous terminal with replaceable command modules;
 - strict terminal output blocks and colored module-status summaries;
+- live JVM performance metrics rendered as a load-colored footer row, toggled by `$ perf-stats`;
 - shared module registration through `ModuleManager`;
 - lifecycle state through `CoreLifecycleStatus` and runtime snapshots through `CoreRuntimeStatus`.
 
@@ -245,6 +246,7 @@ $ debugging-stats     console and file-output configuration
 $ network-stats       TLS/network configuration
 $ clients-stats       HTTP-client configuration and module state
 $ vault-stats         Vault configuration
+$ perf-stats          toggles the live performance metrics row
 $ modules-stats   registered additional and typed modules
 $ all-stats           all status sections
 $ help                registered core commands

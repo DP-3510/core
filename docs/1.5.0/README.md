@@ -15,8 +15,10 @@ or upgrading it.
 
 This `docs/1.5.0` tree documents the whole unreleased 1.5.x line. The coordinated artifact advanced
 from `1.5.0-beta-01-SNAPSHOT` to `1.5.1-beta-01-SNAPSHOT` during the line (adding the reusable terminal
-progress API described in [components/TerminalProgress.md](components/TerminalProgress.md)); no separate
-`docs/1.5.1` tree exists yet.
+progress API described in [components/TerminalProgress.md](components/TerminalProgress.md) and the live
+performance metrics row described in
+[components/PerformanceMonitor.md](components/PerformanceMonitor.md)); no separate `docs/1.5.1` tree
+exists yet.
 
 ## What this library is
 
