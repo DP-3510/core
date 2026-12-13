@@ -185,8 +185,9 @@ keeps its existing mechanics; correct red interrupted progress for commands is s
 `TerminalProgressCommandAdapter`, while synchronous compositions use `TerminalProgressRunner`. See
 [../components/TerminalProgress.md](../components/TerminalProgress.md).
 
-Interactive input streams can block while waiting for console input. Hosts that need deterministic
-shutdown should either avoid the terminal or provide controlled input.
+`Terminal.stop()` closes the interruptible session input stream, so the blocked console read wakes
+and the terminal thread terminates deterministically; `stopAndWait(timeoutMs)` joins it within the
+timeout.
 
 ## Shutdown and lifecycle
 

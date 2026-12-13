@@ -34,7 +34,7 @@ command is active.
 The thread is non-daemon: the JVM stays alive while the terminal runs. Ways to stop:
 
 - `$ terminate` — delegates to `ShutdownController` (default `System.exit(0)`; embedded hosts can replace it);
-- `terminal.stop()` / `terminal.stopAndWait(timeoutMs)` — public API, requests shutdown; interactive input can remain blocked inside a console read;
+- `terminal.stop()` / `terminal.stopAndWait(timeoutMs)` — public API: `stop()` closes the session input stream (`terminal/tools/InterruptibleInputStream`, also the stream `TerminalInputStream` delegates to), which wakes the blocked read so the loop exits, then interrupts the thread; `stopAndWait(timeoutMs)` additionally joins the `terminal-thread` within the timeout;
 - closing the input stream (piped input) — the loop logs an error and stops cleanly.
 
 ---
@@ -78,6 +78,7 @@ Commands are matched case-insensitively. Registered by `CommandSetter` in three 
 |---------|-------------|
 | `$ help` | outputs all available commands |
 | `$ clear` | clears terminal |
+| `$ gc` | invokes the garbage collector and reports freed heap |
 | `$ start` | sets business activity of application to true |
 | `$ stop` | sets business activity of application to false |
 | `$ interrupt` | interrupts active terminal command processing |
@@ -204,7 +205,7 @@ bridge.
 Long-running commands and bootstrap steps can render a reusable progress line through the core progress
 module (`io.github.dp3510.core.tools.progress`, see
 [../components/TerminalProgress.md](../components/TerminalProgress.md)). The line looks like
-`[####........................................................] 38.46 %>` and fills the full detected
+`[####........................................................] 38.46 %` capped at one third of the detected
 terminal width: step-driven sessions display the percent with up to two decimals resolved from the step
 counters. While running the `#` cells and the numeric percent are yellow; a successful completion renders
 all green; interrupted and failed states render red.

@@ -40,7 +40,7 @@ terminal.interruptActiveCommand();
 ## Progress output
 
 Core provides a reusable terminal progress module (`io.github.dp3510.core.tools.progress`) that renders a
-colored `<[####....] 38.46 %>`-style line for long-running work. Two ready-made compositions cover the common
+colored `[####....] 38.46 %`-style line capped at one third of the terminal width for long-running work. Two ready-made compositions cover the common
 cases:
 
 - `TerminalProgressRunner` (`tools.progress`) for synchronous compositions: it starts a step-based session

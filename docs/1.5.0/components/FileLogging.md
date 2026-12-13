@@ -135,7 +135,11 @@ implementation is not claimed to work on Windows. See [platform support](../plat
 
 - Files are created lazily when the first enabled entry of the corresponding type is written, and
   entries are appended in UTF-8.
-- Writers flush after every entry so crash investigation keeps as much evidence as possible.
+- Writers flush after every 10 written entries instead of after every entry; `ERROR`, `EXCEPTION`,
+  and `SECURITY` entries always flush immediately so crash investigation keeps the important
+  evidence.
+- In `MIXED` mode each target file is written independently, so a write failure in one file does
+  not lose the entry in the remaining files.
 - Console color control sequences are removed from file entries.
 - File output uses the same synchronized `LogOutput` boundary as console output, so entries are not
   interleaved inside one write operation.

@@ -33,12 +33,17 @@ footer block that is erased and redrawn atomically with input, so neither row ev
 The metrics row lives in its own slot (`metricsLineColoredText`/`metricsLineActive`) under an
 independent owner lease (`renderMetricsLine`/`commitMetricsLine`/`releaseMetricsLease`), so it can
 appear and disappear independently of a progress session — see
-[PerformanceMonitor](PerformanceMonitor.md). The block is recomposed on every change — it is not a
-permanently fixed scroll-region row. See [TerminalProgress](TerminalProgress.md).
+[PerformanceMonitor](PerformanceMonitor.md). Both leases liveness-check their recorded owner through
+the `interfaces/LxTerminalLeaseOwnerInt` contract (`isLeaseOwnerAlive()`): a provably dead owner has
+its stale lease reclaimed automatically with a `WARNING`, so a dead renderer or monitor can never
+wedge the footer. The block is recomposed on every change and each repaint — erase, footer rows,
+and cursor restore — is emitted as one batched write; it is not a permanently fixed scroll-region
+row. See [TerminalProgress](TerminalProgress.md).
 
 ## Other API
 
 - `setWaitingForCommand(boolean)` — prompt visibility, toggled by the `Terminal` loop;
-- `restoreConsole()` — manual restore (also used by the shutdown hook);
+- `restoreConsole()` — manual restore (also used by the shutdown hook); a manual restore removes the
+  hook first, so it cannot restore the console a second time at JVM exit;
 - `writeRawString(String)` — direct write used by the input editor (internal, lock-held);
 - `fetchTerminalInputStream()`, `fetchInputPrompt()`, `fetchTerminalWidth()`.

@@ -33,9 +33,11 @@ and the project uses semantic versioning once published.
   (hidden alias `$ prf-stats`), prints a one-shot `Output.printSection` summary in
   non-interactive mode, and is included in `$ all-stats` and `$ help`.
 - Periodic file-log persistence of the live performance stats line: while the monitor is
-  active, `PerformanceMonitor` writes the trimmed plain-text metrics line through
-  `LogOutput` to the file sink only — never to the console — once on activation and then
-  at most every `PERF_STATS_LOG_INTERVAL_MS` milliseconds. The new
+  active, `PerformanceMonitor` emits the trimmed plain-text metrics line once on activation
+  and then at most every `PERF_STATS_LOG_INTERVAL_MS` milliseconds. Entries are emitted as
+  `LogStatus.INFO` through `ProcessingResult`, so they carry the standard timestamped log
+  prefix, reach the file only when `FILE_LOGGING_ENABLED` plus `FILE_LOGGING_INFO_OUT_PUT`
+  are enabled, and also reach the console when `INFO_OUT_PUT` is enabled. The new
   `PerformanceConfigurations` module is built from `PERF_STATS_LOG_ENABLED` (default
   `true`) and `PERF_STATS_LOG_INTERVAL_MS` (default `60000`, must be greater than `0` when
   enabled) by `PerformanceConfigurationsBuilder`, held as the typed `ModuleManager` module
@@ -43,9 +45,32 @@ and the project uses semantic versioning once published.
   is absent. Entries are emitted as `LogStatus.INFO` file lines, so they follow file
   logging being enabled and the `FILE_LOGGING_INFO_OUT_PUT` toggle like any other `INFO`
   file entry.
+- `$ gc` terminal command (hidden alias `$ gc-collect`): invokes `System.gc()`, waits briefly
+  for the collection to settle, and reports the before/after heap usage, the freed heap, and the
+  cumulative garbage-collection counters as an `Output.printSection("Garbage collection", ...)`
+  block followed by a `MESSAGE` summary. It implements `LxNonInteractiveCommandInt`, so it stays
+  available while an interactive command is active.
 
 ### Changed
 
+- Performance stats file entries are emitted through `ProcessingResult.success(LogStatus.INFO, ...)`
+  instead of a raw `LogOutput.print(...)`, so each persisted metrics line carries the standard
+  `[yyyy-MM-dd] [HH:mm:ss.SSS] [INFO]` log prefix and follows the same toggles as any other `INFO`
+  entry: console output under `INFO_OUT_PUT`, file output under `FILE_LOGGING_INFO_OUT_PUT`.
+- `FileLogSink` batches writer flushes: file writers flush after every `FLUSH_EVERY_LINES` (10)
+  written entries instead of after every entry, while `ERROR`, `EXCEPTION`, and `SECURITY` entries
+  still flush immediately. In `MIXED` mode each target file is written under its own try/catch, so a
+  failing file no longer loses the entry in the remaining files, and the ANSI-stripping pattern is
+  compiled once instead of per entry.
+- Console footer repaints are emitted as one batched write — cursor-up erase, footer rows, and the
+  cursor restore reach the console in a single print+flush — instead of several writes per repaint.
+  `TerminalSessionCaptureController.captureDirectWrite(...)` returns early while capture is
+  inactive, and a manual `ConsoleController.restoreConsole()` now unregisters its JVM restore
+  shutdown hook so the hook cannot restore the console a second time at process exit.
+- The three `ModuleBuilderController` HTTP-client build methods were collapsed into one
+  parameterized `buildHttpClient(HttpClientKind)` path, and the duplicated ANSI helpers (colors,
+  padding, visible length, repeated characters) across the progress and performance line builders
+  moved into the shared `terminal/tools/AnsiText` utility.
 - Terminal command names were normalized to the canonical `<verb>-<noun>` surface. New canonical
   names: `$ rebuild-config` (replacing `$ rebuild-conf`), `$ modules-stats` (replacing
   `$ add-modules-stats`), and `$ load-network-secrets` (replacing `$ load-ntw-secrets`).
@@ -67,6 +92,21 @@ and the project uses semantic versioning once published.
   `TransientProgressFooterController` wraps `System.out` for the session, erases the bottom-row
   footer before app writes and redraws it after newline-terminated writes, and restores the
   original stream on commit before the enhanced console installs.
+- `Terminal.stop()` now genuinely unblocks the terminal read loop: the scanner source is
+  interruptible — plain input streams are wrapped into `terminal/tools/InterruptibleInputStream`
+  and `TerminalInputStream` internally delegates to one — so `close()` wakes the blocked read, the
+  loop exits, and `stop()`/`stopAndWait(...)` terminate the `terminal-thread` deterministically
+  instead of leaving it parked inside a console read.
+- Footer and metrics owner leases are liveness-checked through the new
+  `interfaces/LxTerminalLeaseOwnerInt` contract (`isLeaseOwnerAlive()`): a recorded owner that is
+  provably dead has its stale lease reclaimed automatically with a `WARNING`, so a dead progress
+  renderer or performance monitor can no longer wedge the console footer.
+- `ShutdownController.shutdown(...)` stops an active `PerformanceMonitor` before finishing file
+  logging and invoking the shutdown handler, so the 1-second refresh daemon no longer lingers
+  during process shutdown.
+- `HttpRequestSender` no longer dereferences a null request: the `request` null check runs before
+  `request.uri()` is read, and the one-argument timeout overload returns an error result when the
+  `CLIENTS_CONFIGURATIONS` module is absent instead of throwing a `NullPointerException`.
 
 ## [1.5.0] - Unreleased
 

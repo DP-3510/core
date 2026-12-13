@@ -27,3 +27,10 @@ one line per call, typed-ahead input queues up.
 
 `Scanner(System.in)` is replaced only when the console controller installs; otherwise the
 original scanner stays.
+
+## Stop support
+
+The raw source is wrapped in `InterruptibleInputStream`, which polls `available()` under a lock
+instead of blocking forever. `close()` ends only the reading session — the shared console input
+stays open — wakes the pending `read()` so it returns `-1`, and `reopen()` re-arms the stream for
+the next terminal start. This is what lets `Terminal.stop()` end the read loop deterministically.

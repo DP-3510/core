@@ -55,7 +55,8 @@ While active, a daemon `ScheduledExecutorService` (thread `perf-monitor-refresh`
 every `PerformanceMonitor.REFRESH_INTERVAL_MS` (1000 ms): capture a snapshot -> build the
 line -> `renderMetricsLine` on the console controller. Each tick re-checks
 `fetchConsoleStreamsInstalled()` and self-stops — releasing the lease — when the console
-streams are uninstalled or rendering fails.
+streams are uninstalled or rendering fails. An active monitor is also stopped by
+`ShutdownController.shutdown(...)` before file logging finishes and the shutdown handler runs.
 
 ## Periodic file-log stats
 
@@ -67,10 +68,12 @@ Each successful tick also offers the freshly built metrics line to
   monitor stays active;
 - the emitted text is the trimmed plain (uncolored) footer line, so the file entry needs
   no extra ANSI stripping;
-- the write goes through `LogOutput.print(text, false, LogStatus.INFO, false)` —
-  `consoleOutput=false`, so the entry reaches the file sink only and never adds console
-  output. With file logging disabled the write is a no-op, and as an `INFO` file entry it
-  follows the `FILE_LOGGING_INFO_OUT_PUT` toggle like any other `INFO` line.
+- the entry is emitted as a normal `ProcessingResult` line —
+  `ProcessingResult.success(LogStatus.INFO, statsFileLine, true)` — so the file record carries the
+  standard `[yyyy-MM-dd] [HH:mm:ss.SSS] [INFO]` log prefix like every other log entry. The entry
+  follows the standard `INFO` toggles: console output under `INFO_OUT_PUT`, and file output under
+  file logging being enabled plus `FILE_LOGGING_INFO_OUT_PUT`; with both disabled the write is a
+  no-op.
 
 The cadence comes from `PerformanceConfigurations` — built from the environment by
 `PerformanceConfigurationsBuilder`, held as the typed `ModuleManager` module

@@ -13,7 +13,8 @@ ProcessingResult<HttpResponse<String>> result = sender.trySend(request, handler,
 
 ## Behaviour
 
-- The one-arg-timeout overload uses `ModuleManager.getClientsConfigurations().HTTP_REQUESTS_TIME_OUT_MS`.
+- The one-arg-timeout overload uses `ModuleManager.getClientsConfigurations().HTTP_REQUESTS_TIME_OUT_MS`
+  and returns an error result when the `CLIENTS_CONFIGURATIONS` module is absent.
 - The request timeout covers response headers; a future timeout covers headers **and** stream
   body buffering (`HttpResponseBodyReader` reads the stream under the same budget).
 - Stream bodies are buffered into a replayable `BufferedHttpResponse` before the result is
@@ -24,4 +25,4 @@ ProcessingResult<HttpResponse<String>> result = sender.trySend(request, handler,
 - Zero or negative retry counts are rejected during validation.
 
 Input validation failures (null client / request, zero attempts, timeout <= 0) return
-`"Cannot processing, validations are not passed."` without touching the network.
+`"Cannot proceed because validations did not pass."` without touching the network.

@@ -58,8 +58,8 @@ of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
   through `addAdditionalModule`, `replaceAdditionalModule`, and `removeAdditionalModule`.
 - Live operational snapshots are available through `CoreRuntimeStatus` and the `$ runtime-stats`
   terminal command.
-- Reusable terminal progress output renders a colored `<[####....] 38.46 %>`-style line that fills the
-  detected terminal width for bootstrap and long-running commands, composes with the interactive input
+- Reusable terminal progress output renders a colored `[####....] 38.46 %`-style line capped
+  at one third of the detected terminal width for bootstrap and long-running commands, composes with the interactive input
   footer, turns red on interruption or failure, prints the final bar directly to standard output with a
   stats-only `ProcessingResult` message, and is driven through `TerminalProgressRunner` or
   `TerminalProgressCommandAdapter`.
@@ -108,14 +108,14 @@ development line.
   protected from concurrent logs; `TerminalInputStream` provides editable input with cursor
   movement and command history; commands run asynchronously through `TerminalCommandController`
   while the `> ` prompt stays responsive. `CommandSetter` registers built-ins in three groups —
-  main (`$ help`, `$ clear`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`), status
+  main (`$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`), status
   (`$ all-stats`, `$ main-stats`, `$ runtime-stats`, `$ debugging-stats`, `$ network-stats`,
   `$ vault-stats`, `$ clients-stats`, `$ secrets-stats`, `$ perf-stats`), and management
   (`$ edit-env-var`, `$ rebuild-tools`, `$ rebuild-config`, `$ modules-stats`,
   `$ load-network-secrets`, `$ remove-secrets`) — under canonical names plus hidden short aliases.
   `$ interrupt` requests cooperative interruption of the active command thread.
 - **Progress output** — the `tools/progress` module renders reusable step or percent sessions as a
-  full-width `<[####....] 38.46 %>`-style line through interactive, pre-terminal, and simple
+  `[####....] 38.46 %`-style line capped at one third of the terminal width through interactive, pre-terminal, and simple
   renderers. In enhanced mode the row is composed into the footer above the input row, interrupted
   and failed states render red, and `TerminalProgressRunner` plus `TerminalProgressCommandAdapter`
   encode the synchronous and `$`-command compositions with exactly-once finalization.
@@ -124,8 +124,9 @@ development line.
   `PerformanceMonitor` refreshes a load-colored metrics row once per second, composed above the
   progress row in the same footer block. `$ perf-stats` toggles the row in interactive mode and
   prints a one-shot performance section in simple mode. While the monitor is active, the plain-text
-  stats line is also persisted to the file log at an env-configurable interval
-  (`PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS`, default 60 s) without console output.
+  stats line is also persisted to the file log as a timestamped `INFO` entry at an env-configurable
+  interval (`PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS`, default 60 s), following the
+  standard `INFO` output toggles.
 - **Operational output** — `ProcessingResult`/`LogStatus` is the status-and-logging contract,
   `ExceptionDiagnostics` produces compact root-cause reports, and `Output.printSection` /
   `formatSection` renders aligned grouped sections. All output is routed through the synchronized,
