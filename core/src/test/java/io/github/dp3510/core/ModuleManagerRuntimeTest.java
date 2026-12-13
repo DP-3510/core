@@ -2,8 +2,10 @@ package io.github.dp3510.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.dp3510.core.configs.MainConfigurations;
 import io.github.dp3510.core.main.CoreRuntimeStatus;
 import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.secrets.SecretManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +75,27 @@ public class ModuleManagerRuntimeTest {
     }
 
     @Test
+    public void testSharedModuleRegistryBacksTypedAccessors() {
+        SecretManager defaultSecretManager = ModuleManager.getSecretManager();
+        assertNotNull(defaultSecretManager);
+
+        try {
+            SecretManager replacement = new SecretManager();
+            assertTrue(ModuleManager.replaceModule(SecretManager.class, replacement));
+            assertSame(replacement, ModuleManager.getSecretManager());
+
+            assertTrue(ModuleManager.removeModule(SecretManager.class));
+            assertNull(ModuleManager.getSecretManager());
+        }
+        finally {
+            ModuleManager.removeModule(SecretManager.class);
+            ModuleManager.addModule(SecretManager.class, defaultSecretManager);
+        }
+
+        assertSame(defaultSecretManager, ModuleManager.getSecretManager());
+    }
+
+    @Test
     public void testCoreRuntimeStatusCapturesModuleState() {
         TestTypedModule module = new TestTypedModule();
         ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY);
@@ -89,6 +112,34 @@ public class ModuleManagerRuntimeTest {
         assertTrue(status.TYPED_MODULE_COUNT >= 1);
         assertNotNull(status.CORE_STATE);
         assertNotNull(status.CREATED_AT);
+    }
+
+    @Test
+    public void testCoreRuntimeStatusReportsRemovedSeededModule() {
+        MainConfigurations defaultMainConfigurations = ModuleManager.getMainConfigurations();
+        assertNotNull(defaultMainConfigurations);
+
+        try {
+            assertTrue(ModuleManager.removeModule(MainConfigurations.class));
+            assertNull(ModuleManager.getMainConfigurations());
+
+            CoreRuntimeStatus status = CoreRuntimeStatus.capture();
+
+            assertFalse(status.MAIN_CONFIGURATIONS_AVAILABLE);
+            assertEquals("not-set", status.CORE_VERSION);
+            assertEquals("not-set", status.APP_NAME);
+            assertFalse(status.CORE_AUTO_START);
+            assertFalse(status.IS_APP_ACTIVE);
+            assertTrue(status.SECRET_MANAGER_AVAILABLE);
+        }
+        finally {
+            ModuleManager.removeModule(MainConfigurations.class);
+            ModuleManager.addModule(MainConfigurations.class, defaultMainConfigurations);
+        }
+
+        CoreRuntimeStatus restoredStatus = CoreRuntimeStatus.capture();
+        assertTrue(restoredStatus.MAIN_CONFIGURATIONS_AVAILABLE);
+        assertEquals(defaultMainConfigurations.CORE_VERSION, restoredStatus.CORE_VERSION);
     }
 
     @Test
