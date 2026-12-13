@@ -121,15 +121,17 @@ Important behavior details:
   (see [File logging](FileLogging.md)). `commit()` restores the original `System.out` and
   `System.err` before the enhanced console installs.
 - Simple/non-interactive mode has **final output only** — no live frames.
-- While a session runs, an optional description is rendered as a plain-text prefix before the bar
-  (`loading market data [###...] 38.46 %`). The prefix appears only while `RUNNING` and only when the
-  bar still fits at the minimum width; it is dropped silently on narrow terminals. A blank
-  description renders no prefix.
-- While a session runs, the line may carry an ETA suffix ` · ~4m 30s left` computed from elapsed time
-  and the current percent (velocity-based linear estimate). The suffix is shown only while `RUNNING`
-  and not interrupted, only at percent `>= 2` and `< 100`, only when at least one second of work is
-  estimated to remain, and only when the line still fits — it is dropped first on narrow terminals.
-  Durations render as `Ns`, `Nm Ns`, or `Nh Nm`/`Nh`. Final lines never carry the suffix.
+- While a session runs, an optional description renders as a persistent caption row on its own
+  footer line directly above the bar — the bar itself never contains the description and always
+  keeps its full width. The caption is emitted once per session, truncated to the terminal width,
+  and cleared on every final path. A blank description renders no caption.
+- While a session runs, the line may carry an ETA suffix ` · ~4m 30s left` computed from the
+  velocity between the last two progress samples, combined with the since-start average — the
+  larger of the two estimates wins, so the ETA never underestimates the long-run pace. The suffix
+  is shown only while `RUNNING` and not interrupted, only at percent `> 0` and `< 100`, only when
+  at least one second of work is estimated to remain, and only when the line still fits — it is
+  dropped first on narrow terminals. Durations render as `Ns`, `Nm Ns`, or `Nh Nm`/`Nh`. Final
+  lines never carry the suffix.
 - Terminal width is read once at session creation; terminal resize during a session is unsupported.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
 

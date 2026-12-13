@@ -18,12 +18,17 @@ and the project uses semantic versioning once published.
 - Terminal progress sessions gained an optional description and richer live/final output:
   `startProgress(name, description)` and `startStepProgress(name, totalSteps, description)`
   overloads on `LxTerminalProgressControllerInt` (the original signatures delegate with `null`,
-  so existing callers are unaffected), the description renders as a plain-text prefix on the
-  live bar when it fits and appears in the start and final log messages, a velocity-based ETA
-  suffix ` · ~4m 30s left` is appended while running (hidden below 2%, at 100%, on final or
-  interrupted states, when under a second remains, or when the line does not fit), and final
-  messages now report the elapsed duration (`completed in ...`, `interrupted after ...`,
-  `failed after ...`).
+  so existing callers are unaffected), the description renders as a persistent caption row on
+  its own footer line directly above the bar (the bar keeps its full width and never contains
+  the description) and appears in the start and final log messages, an ETA suffix
+  ` · ~4m 30s left` is appended while running — computed from the velocity between the last two
+  progress samples combined with the since-start average, taking the larger estimate so the ETA
+  never underestimates the long-run pace (hidden at 0% or 100%, on final or interrupted states,
+  when under a second remains, or when the line does not fit) — and final messages now report
+  the elapsed duration (`completed in ...`, `interrupted after ...`, `failed after ...`).
+  `TerminalProgressRunner.processing(name, steps, description, task)` gained a matching
+  description overload, and `LxTerminalProgressRendererInt` gained `renderCaption`/`clearCaption`
+  for the caption row.
 - `CoreStarter` bootstrap progress through `CoreBootstrapProgressController`: a 13-unit
   `core-bootstrap` step-mode session with aggregate skipped-step accounting when
   `CORE_AUTO_START=false`, finalized exactly once without changing bootstrap results or terminal
