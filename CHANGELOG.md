@@ -19,6 +19,19 @@ and the project uses semantic versioning once published.
   `core-bootstrap` step-mode session with aggregate skipped-step accounting when
   `CORE_AUTO_START=false`, finalized exactly once without changing bootstrap results or terminal
   startup order.
+- Live btop-style performance metrics in the terminal footer through the new
+  `io.github.dp3510.core.tools.performance` package: `PerformanceMetrics` captures an
+  immutable `java.lang.management` MXBean snapshot (heap, non-heap, garbage collection,
+  threads, uptime, process and system CPU, and load), `PerformanceLineBuilder` renders it
+  as a width-aware `TerminalFooterLine` whose segments are load-colored green, yellow, or
+  red at `<0.50`, `0.50-0.80`, and `>=0.80` utilization ratios, and `PerformanceMonitor`
+  refreshes the row on a 1-second daemon that self-stops when the console streams
+  uninstall. `ConsoleController` gained an independent metrics-line slot with its own
+  owner lease, composed above the existing progress row and the editable input row; the
+  monitor is exposed through `interfaces/LxPerformanceMonitorInt` and the typed
+  `ModuleManager` module `PERFORMANCE_MONITOR`. `$ perf-stats` toggles the live row
+  (hidden alias `$ prf-stats`), prints a one-shot `Output.printSection` summary in
+  non-interactive mode, and is included in `$ all-stats` and `$ help`.
 
 ### Changed
 
