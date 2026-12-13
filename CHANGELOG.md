@@ -21,7 +21,7 @@ and the project uses semantic versioning once published.
   so existing callers are unaffected), the description renders as a persistent caption row on
   its own footer line directly above the bar (the bar keeps its full width and never contains
   the description) and appears in the start and final log messages, an ETA suffix
-  ` · ~4m 30s left` is appended while running — computed from the velocity between the last two
+  ` · ~00:04:30 left` is appended while running in strict fixed-width `HH:MM:SS` form — computed from the velocity between the last two
   progress samples combined with the since-start average, taking the larger estimate so the ETA
   never underestimates the long-run pace (hidden at 0% or 100%, on final or interrupted states,
   when under a second remains, or when the line does not fit) — and final messages now report

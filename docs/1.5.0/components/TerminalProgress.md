@@ -125,13 +125,13 @@ Important behavior details:
   footer line directly above the bar — the bar itself never contains the description and always
   keeps its full width. The caption is emitted once per session, truncated to the terminal width,
   and cleared on every final path. A blank description renders no caption.
-- While a session runs, the line may carry an ETA suffix ` · ~4m 30s left` computed from the
+- While a session runs, the line may carry an ETA suffix ` · ~00:04:30 left` computed from the
   velocity between the last two progress samples, combined with the since-start average — the
   larger of the two estimates wins, so the ETA never underestimates the long-run pace. The suffix
   is shown only while `RUNNING` and not interrupted, only at percent `> 0` and `< 100`, only when
-  at least one second of work is estimated to remain, and only when the line still fits — it is
-  dropped first on narrow terminals. Durations render as `Ns`, `Nm Ns`, or `Nh Nm`/`Nh`. Final
-  lines never carry the suffix.
+  at least one second of work is estimated to remain, and only when the whole line still fits the
+  terminal width — the suffix never shrinks the bar. Durations always render in strict `HH:MM:SS`
+  form. Final lines never carry the suffix.
 - Terminal width is read once at session creation; terminal resize during a session is unsupported.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
 

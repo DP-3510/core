@@ -205,13 +205,15 @@ bridge.
 Long-running commands and bootstrap steps can render a reusable progress line through the core progress
 module (`io.github.dp3510.core.tools.progress`, see
 [../components/TerminalProgress.md](../components/TerminalProgress.md)). The line looks like
-`[####........................................................] 38.46 %` capped at one third of the detected
-terminal width: step-driven sessions display the percent with up to two decimals resolved from the step
-counters. While running the `#` cells and the numeric percent are yellow; a successful completion renders
-all green; interrupted and failed states render red. While running, an optional session description
-can prefix the bar and a velocity-based ETA suffix (` · ~4m 30s left`) can follow the percent; both
-are hidden when they do not fit or are not applicable. Final messages report the outcome with the
-elapsed duration (`completed in 8m 12s`, `interrupted after ...`, `failed after ...`).
+`[####........................................................] 38.46 %` with the bar capped at one
+third of the detected terminal width: step-driven sessions display the percent with up to two
+decimals resolved from the step counters. While running the `#` cells and the numeric percent are
+yellow; a successful completion renders all green; interrupted and failed states render red. While
+running, an optional session description renders as a caption row above the bar and a conservative
+ETA suffix (` · ~00:04:30 left`, strict `HH:MM:SS` fixed width) can follow the percent — the suffix
+never shrinks the bar and is shown only when the whole line still fits the terminal width; both are
+hidden when they do not fit or are not applicable. Final messages report the outcome with the
+elapsed duration (`completed in 00:08:12`, `interrupted after ...`, `failed after ...`).
 
 In enhanced terminal mode the live progress row is composed into the same synchronized footer block as
 the `> ` input row — it is erased and redrawn atomically above the input line, so progress never breaks
