@@ -1,0 +1,138 @@
+package io.github.dp3510.core.terminal.available_commands.configurations_secrets_managment;
+// java
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Scanner;
+// mvn
+import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+// core
+// sdk
+// own
+import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.tools.Environment;
+
+public class EditEnvironmentVariableCommandTest {
+
+    private static final String TEST_VARIABLE_NAME = "TEST_EDIT_ENV_VAR";
+    private static final String TEST_VARIABLE_VALUE = "test-edit-env-value";
+
+    private final Environment originalEnvironment = ModuleManager.getEnvironment();
+    private final Scanner originalScanner = ModuleManager.getScanner();
+
+    @AfterEach
+    public void restoreRuntimeState() {
+        ModuleManager.setEnvironment(this.originalEnvironment);
+        ModuleManager.setScanner(this.originalScanner);
+    }
+
+    // SUPPORT
+    private String runWithCapturedOutput(
+        Runnable commandRun
+    ) {
+        PrintStream realOut = System.out;
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+
+        try {
+            System.setOut(new PrintStream(outputCapture));
+            commandRun.run();
+        }
+        finally {
+            System.setOut(realOut);
+        }
+
+        return outputCapture.toString(StandardCharsets.UTF_8);
+    }
+
+    private void installScannerInput(
+        String input
+    ) {
+        ModuleManager.setScanner(new Scanner(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8))));
+    }
+
+    private void installTestEnvironment() {
+        Map<String, String> environmentValues = new HashMap<>();
+        environmentValues.put(TEST_VARIABLE_NAME, TEST_VARIABLE_VALUE);
+        ModuleManager.setEnvironment(Environment.of(environmentValues));
+    }
+
+    // TESTS
+    @Test
+    public void testEditEnvCommandsAreRegistered() {
+        Terminal terminal = new Terminal();
+
+        assertTrue(terminal.fetchCommand("$ edit-env-var") instanceof EditEnvironmentVariableCommand);
+        assertTrue(terminal.fetchCommand("$ edit-env") instanceof EditEnvironmentVariableCommand);
+    }
+
+    @Test
+    public void testProcessingTerminatesOnQuitInput() {
+        installScannerInput("quit\n");
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new EditEnvironmentVariableCommand().processing();
+            }
+        });
+
+        assertTrue(output.contains("Environment variable editor"));
+        assertTrue(output.contains("Enter the environment variable name:"));
+        assertTrue(output.contains("Terminated."));
+    }
+
+    @Test
+    public void testProcessingReportsMissingEnvironmentVariable() {
+        installTestEnvironment();
+        installScannerInput("NO_SUCH_ENV_VARIABLE_XYZ\n");
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new EditEnvironmentVariableCommand().processing();
+            }
+        });
+
+        assertTrue(output.contains("Environment variable [NO_SUCH_ENV_VARIABLE_XYZ] does not exist."));
+    }
+
+    @Test
+    public void testProcessingUpdatesEnvironmentVariable() {
+        installTestEnvironment();
+        installScannerInput(TEST_VARIABLE_NAME + "\nupdated-test-value\n");
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new EditEnvironmentVariableCommand().processing();
+            }
+        });
+
+        assertTrue(output.contains("Current value:"));
+        assertTrue(output.contains(TEST_VARIABLE_VALUE));
+        assertTrue(output.contains("Environment variable [" + TEST_VARIABLE_NAME + "] was updated."));
+        assertEquals("updated-test-value", ModuleManager.getEnvironment().get(TEST_VARIABLE_NAME));
+    }
+
+    @Test
+    public void testProcessingHandlesMissingScanner() {
+        ModuleManager.setScanner(null);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new EditEnvironmentVariableCommand().processing();
+            }
+        });
+
+        // the command prints its intro and aborts through the error result
+        // instead of throwing or hanging
+        assertTrue(output.contains("Environment variable editor"));
+    }
+}
