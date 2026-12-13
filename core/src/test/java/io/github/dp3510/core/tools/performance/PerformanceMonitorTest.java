@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.TestSupport;
 // sdk
 // own
+import io.github.dp3510.core.configs.FileLoggingConfigurations;
 import io.github.dp3510.core.configs.PerformanceConfigurations;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.main.ModuleManager;
@@ -25,6 +26,7 @@ public class PerformanceMonitorTest {
 
     private final Terminal originalTerminal = ModuleManager.fetchTerminal();
     private final PerformanceConfigurations originalPerformanceConfigurations = ModuleManager.getPerformanceConfigurations();
+    private final FileLoggingConfigurations originalFileLoggingConfigurations = ModuleManager.getFileLoggingConfigurations();
 
     private PerformanceMonitor startedMonitor;
     private LogOutput.Sink installedFileSink;
@@ -46,6 +48,7 @@ public class PerformanceMonitorTest {
 
         ModuleManager.setTerminal(this.originalTerminal);
         ModuleManager.setPerformanceConfigurations(this.originalPerformanceConfigurations);
+        ModuleManager.setFileLoggingConfigurations(this.originalFileLoggingConfigurations);
     }
 
     // SUPPORT
@@ -146,6 +149,25 @@ public class PerformanceMonitorTest {
         PerformanceMonitor monitor = new PerformanceMonitor();
         this.startedMonitor = monitor;
         return monitor;
+    }
+
+    // the stats entry is emitted as a ProcessingResult INFO line, which reaches
+    // the file sink only when the file logging INFO route is enabled
+    private void enableInfoFileLoggingOutput() {
+        ModuleManager.setFileLoggingConfigurations(new FileLoggingConfigurations(
+            true,
+            "not-set",
+            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            "core.log",
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            "terminal-session.log"
+        ));
     }
 
     private StringBuilder installFileSinkCapture() {
@@ -310,6 +332,7 @@ public class PerformanceMonitorTest {
     @Test
     public void testMonitorWritesStatsFileEntryOnActivationWhenEnabled() throws Exception {
         ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(true, 60000));
+        enableInfoFileLoggingOutput();
 
         StringBuilder fileCapture = installFileSinkCapture();
 
@@ -318,19 +341,27 @@ public class PerformanceMonitorTest {
 
         assertTrue(monitor.processing().getSuccess());
 
-        // the first refresh tick writes a plain stats line into the file sink
+        // the first refresh tick writes a timestamped stats line into the file sink
         assertTrue(awaitCapturedText(fileCapture, "perf [cpu", 3000));
 
         String fileContent = TestSupport.fetchCapturedText(fileCapture);
-        int statsLineStart = fileContent.indexOf("perf [cpu");
-        int statsLineEnd = fileContent.indexOf('\n', statsLineStart);
+        int statsTokenIndex = fileContent.indexOf("perf [cpu");
+        int statsLineStart = fileContent.lastIndexOf('\n', statsTokenIndex) + 1;
+        int statsLineEnd = fileContent.indexOf('\n', statsTokenIndex);
         String statsLine = statsLineEnd < 0 ? fileContent.substring(statsLineStart) : fileContent.substring(statsLineStart, statsLineEnd);
-        assertFalse(statsLine.contains("\u001B["));
+
+        // the file entry carries the standard [date] [time] [INFO] log prefix
+        assertTrue(statsLine.matches("^\\[\\d{4}-\\d{2}-\\d{2}\\] \\[\\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\].*"));
+
+        // the perf payload tail itself stays free of ANSI escapes
+        String statsPayload = statsLine.substring(statsLine.indexOf("perf [cpu"));
+        assertFalse(statsPayload.contains("\u001B["));
     }
 
     @Test
     public void testMonitorSkipsStatsFileEntryWhenDisabled() throws Exception {
         ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(false, 50));
+        enableInfoFileLoggingOutput();
 
         StringBuilder fileCapture = installFileSinkCapture();
 
@@ -349,6 +380,7 @@ public class PerformanceMonitorTest {
     @Test
     public void testMonitorWritesStatsFileEntryOnlyOncePerInterval() throws Exception {
         ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(true, 60000));
+        enableInfoFileLoggingOutput();
 
         StringBuilder fileCapture = installFileSinkCapture();
 
@@ -367,6 +399,7 @@ public class PerformanceMonitorTest {
     @Test
     public void testMonitorKeepsTickingWhenFileSinkThrows() throws Exception {
         ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(true, 50));
+        enableInfoFileLoggingOutput();
 
         this.installedFileSink = new LogOutput.Sink() {
             @Override
