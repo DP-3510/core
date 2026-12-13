@@ -16,9 +16,12 @@ public class RecordingTerminalProgressRenderer implements LxTerminalProgressRend
 
     private final ArrayList<TerminalFooterLine> renderedLines;
     private final ArrayList<TerminalFooterLine> committedLines;
+    private final ArrayList<TerminalFooterLine> renderedCaptionLines;
 
     private int renderInvocationCount;
     private int commitInvocationCount;
+    private int renderCaptionInvocationCount;
+    private int clearCaptionInvocationCount;
     private boolean failOnRender;
     private boolean failOnCommit;
 
@@ -31,9 +34,12 @@ public class RecordingTerminalProgressRenderer implements LxTerminalProgressRend
 
         this.renderedLines = new ArrayList<>();
         this.committedLines = new ArrayList<>();
+        this.renderedCaptionLines = new ArrayList<>();
 
         this.renderInvocationCount = 0;
         this.commitInvocationCount = 0;
+        this.renderCaptionInvocationCount = 0;
+        this.clearCaptionInvocationCount = 0;
         this.failOnRender = false;
         this.failOnCommit = false;
     }
@@ -78,6 +84,24 @@ public class RecordingTerminalProgressRenderer implements LxTerminalProgressRend
                 return null;
 
             return this.renderedLines.get(this.renderedLines.size() - 1);
+        }
+    }
+
+    public int fetchRenderCaptionInvocationCount() {
+        synchronized (RECORD_LOCK) {
+            return this.renderCaptionInvocationCount;
+        }
+    }
+
+    public int fetchClearCaptionInvocationCount() {
+        synchronized (RECORD_LOCK) {
+            return this.clearCaptionInvocationCount;
+        }
+    }
+
+    public ArrayList<TerminalFooterLine> fetchRenderedCaptionLines() {
+        synchronized (RECORD_LOCK) {
+            return new ArrayList<>(this.renderedCaptionLines);
         }
     }
 
@@ -129,5 +153,26 @@ public class RecordingTerminalProgressRenderer implements LxTerminalProgressRend
         }
 
         return ProcessingResult.success(LogStatus.INFO, "Recording renderer captured a final commit.", true);
+    }
+
+    @Override
+    public ProcessingResult<Boolean> renderCaption(
+        TerminalFooterLine captionLine
+    ) {
+        synchronized (RECORD_LOCK) {
+            this.renderCaptionInvocationCount++;
+            this.renderedCaptionLines.add(captionLine);
+        }
+
+        return ProcessingResult.success(LogStatus.INFO, "Recording renderer captured a caption.", true);
+    }
+
+    @Override
+    public ProcessingResult<Boolean> clearCaption() {
+        synchronized (RECORD_LOCK) {
+            this.clearCaptionInvocationCount++;
+        }
+
+        return ProcessingResult.success(LogStatus.INFO, "Recording renderer cleared the caption.", true);
     }
 }

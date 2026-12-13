@@ -62,7 +62,10 @@ public class TerminalProgressControllerTest {
         assertTrue(startResult.getMessage().contains("loading"));
 
         RecordingTerminalProgressRenderer renderer = resolver.fetchCreatedRenderers().get(0);
-        assertTrue(renderer.fetchRenderedLines().get(0).getPlainText().startsWith("loading ["));
+        assertEquals(1, renderer.fetchRenderCaptionInvocationCount());
+        assertEquals(1, renderer.fetchRenderedCaptionLines().size());
+        assertEquals("loading", renderer.fetchRenderedCaptionLines().get(0).getPlainText());
+        assertFalse(renderer.fetchRenderedLines().get(0).getPlainText().contains("loading"));
     }
 
     @Test

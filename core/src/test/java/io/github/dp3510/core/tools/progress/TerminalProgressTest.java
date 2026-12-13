@@ -617,6 +617,18 @@ public class TerminalProgressTest {
             }
 
             @Override
+            public ProcessingResult<Boolean> renderCaption(
+                TerminalFooterLine captionLine
+            ) {
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking test renderer captured a caption.", true);
+            }
+
+            @Override
+            public ProcessingResult<Boolean> clearCaption() {
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking test renderer cleared the caption.", true);
+            }
+
+            @Override
             public boolean isLive() { return true; }
 
             @Override
@@ -684,6 +696,18 @@ public class TerminalProgressTest {
             }
 
             @Override
+            public ProcessingResult<Boolean> renderCaption(
+                TerminalFooterLine captionLine
+            ) {
+                return null;
+            }
+
+            @Override
+            public ProcessingResult<Boolean> clearCaption() {
+                return null;
+            }
+
+            @Override
             public boolean isLive() { return true; }
 
             @Override
@@ -720,6 +744,18 @@ public class TerminalProgressTest {
                 TerminalFooterLine footerLine
             ) {
                 throw new Error("Intentional renderer failure.");
+            }
+
+            @Override
+            public ProcessingResult<Boolean> renderCaption(
+                TerminalFooterLine captionLine
+            ) {
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Throwing test renderer captured a caption.", true);
+            }
+
+            @Override
+            public ProcessingResult<Boolean> clearCaption() {
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Throwing test renderer cleared the caption.", true);
             }
 
             @Override
@@ -856,6 +892,18 @@ public class TerminalProgressTest {
             }
 
             @Override
+            public ProcessingResult<Boolean> renderCaption(
+                TerminalFooterLine captionLine
+            ) {
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking commit test renderer captured a caption.", true);
+            }
+
+            @Override
+            public ProcessingResult<Boolean> clearCaption() {
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking commit test renderer cleared the caption.", true);
+            }
+
+            @Override
             public boolean isLive() { return true; }
 
             @Override
@@ -888,5 +936,82 @@ public class TerminalProgressTest {
         assertNotNull(finalResultCapture.get());
         assertTrue(finalResultCapture.get().getSuccess());
         assertEquals(TerminalProgressStatus.COMPLETED, finalResultCapture.get().getData().getStatus());
+    }
+
+    @Test
+    public void testDescriptionRendersCaptionRowOnceAndClearsItOnCompletion() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), "loading market data");
+
+        assertTrue(progress.updatePercent(38).getSuccess());
+        assertTrue(progress.updatePercent(76).getSuccess());
+
+        // the caption is rendered exactly once even across many bar frames
+        assertEquals(1, renderer.fetchRenderCaptionInvocationCount());
+        assertEquals(1, renderer.fetchRenderedCaptionLines().size());
+
+        TerminalFooterLine captionLine = renderer.fetchRenderedCaptionLines().get(0);
+        assertEquals("loading market data", captionLine.getPlainText());
+        assertEquals(captionLine.getPlainText(), captionLine.getColoredText());
+        assertEquals("loading market data".length(), captionLine.getVisibleWidth());
+        assertEquals(80, captionLine.getAllocatedVisibleWidth());
+
+        // the bar line never carries the description
+        for (int i = 0; i < renderer.fetchRenderedLines().size(); i++)
+            assertFalse(renderer.fetchRenderedLines().get(i).getPlainText().contains("loading market data"));
+
+        assertEquals(0, renderer.fetchClearCaptionInvocationCount());
+
+        assertTrue(progress.complete().getSuccess());
+
+        assertEquals(1, renderer.fetchClearCaptionInvocationCount());
+        assertEquals(1, renderer.fetchCommitInvocationCount());
+    }
+
+    @Test
+    public void testMissingDescriptionRendersNoCaptionButStillClearsOnFinal() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgress progress = buildPercentProgress(renderer);
+
+        assertTrue(progress.updatePercent(38).getSuccess());
+        assertTrue(progress.complete().getSuccess());
+
+        assertEquals(0, renderer.fetchRenderCaptionInvocationCount());
+        assertEquals(0, renderer.fetchRenderedCaptionLines().size());
+        // the caption clear is still invoked on the final path; the renderer
+        // treats it as a no-op when no caption was ever rendered
+        assertEquals(1, renderer.fetchClearCaptionInvocationCount());
+    }
+
+    @Test
+    public void testCaptionLineIsTruncatedToTerminalWidth() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(40);
+        String oversizedDescription = io.github.dp3510.core.TestSupport.repeatChars('d', 100);
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), oversizedDescription);
+
+        assertTrue(progress.updatePercent(38).getSuccess());
+
+        assertEquals(1, renderer.fetchRenderedCaptionLines().size());
+
+        TerminalFooterLine captionLine = renderer.fetchRenderedCaptionLines().get(0);
+        assertEquals(40, captionLine.getPlainText().length());
+        assertEquals(40, captionLine.getVisibleWidth());
+        assertEquals(40, captionLine.getAllocatedVisibleWidth());
+
+        assertTrue(progress.complete().getSuccess());
+    }
+
+    @Test
+    public void testDirectCompletionWithoutUpdatesNeverRendersCaption() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), "loading market data");
+
+        // a session that goes straight to final never shows the caption row
+        assertTrue(progress.complete().getSuccess());
+
+        assertEquals(0, renderer.fetchRenderCaptionInvocationCount());
+        assertEquals(0, renderer.fetchRenderedCaptionLines().size());
+        assertEquals(1, renderer.fetchClearCaptionInvocationCount());
+        assertEquals(1, renderer.fetchCommitInvocationCount());
     }
 }

@@ -15,6 +15,12 @@ public interface LxTerminalProgressRendererInt {
         TerminalFooterLine footerLine
     );
 
+    public ProcessingResult<Boolean> renderCaption(
+        TerminalFooterLine captionLine
+    );
+
+    public ProcessingResult<Boolean> clearCaption();
+
     public boolean isLive();
 
     public int fetchTerminalWidth();

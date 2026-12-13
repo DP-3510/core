@@ -192,6 +192,54 @@ public class PreTerminalProgressRendererTest {
     }
 
     @Test
+    public void testLiveCaptionIsEmittedAsPermanentScrollbackLine() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
+
+        String captionText = "loading market data";
+        TerminalFooterLine captionLine = new TerminalFooterLine(captionText, captionText, captionText.length(), 80);
+
+        ProcessingResult<Boolean> captionResult = renderer.renderCaption(captionLine);
+        assertTrue(captionResult.getSuccess());
+        assertTrue(captionResult.getData());
+
+        // the caption becomes a permanent scrollback line above the transient footer
+        String emitted = new String(capturedBytes.toByteArray());
+        assertEquals(captionText + "\n", emitted);
+
+        // the transient footer still renders below the caption
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
+        assertTrue(renderer.render(footerLine).getSuccess());
+
+        String frame = new String(capturedBytes.toByteArray());
+        assertTrue(frame.contains(captionText + "\n"));
+        assertTrue(frame.contains(footerLine.getColoredText()));
+
+        // the caption has no live row to clear
+        ProcessingResult<Boolean> clearResult = renderer.clearCaption();
+        assertTrue(clearResult.getSuccess());
+        assertFalse(clearResult.getData());
+    }
+
+    @Test
+    public void testDetachedConsoleCaptionWritesNothing() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(capturedBytes);
+
+        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, false, 80);
+
+        String captionText = "loading market data";
+        TerminalFooterLine captionLine = new TerminalFooterLine(captionText, captionText, captionText.length(), 80);
+
+        ProcessingResult<Boolean> captionResult = renderer.renderCaption(captionLine);
+        assertTrue(captionResult.getSuccess());
+        assertFalse(captionResult.getData());
+        assertEquals(0, capturedBytes.toByteArray().length);
+    }
+
+    @Test
     public void testWidthAndNameAccessors() {
         PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(new PrintStream(new ByteArrayOutputStream()), true, 96);
 

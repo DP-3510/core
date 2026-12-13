@@ -43,6 +43,10 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     private boolean finalRenderCommitted;
     private ProcessingResult<Boolean> finalRenderResult;
 
+    // the caption row is static for the whole session: it is rendered once
+    // before the first live frame and cleared on every final path
+    private boolean captionHandled;
+
     // CONSTRUCTORS
     TerminalProgress(
         String progressId,
@@ -75,6 +79,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         this.lastRenderedColoredText = null;
         this.finalRenderCommitted = false;
         this.finalRenderResult = null;
+        this.captionHandled = false;
     }
 
     // GETTERS
@@ -469,6 +474,10 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             else
                 deactivateLiveFrameSafely();
 
+            // every final path clears the caption row; renderers that already
+            // released it inside commitFinal treat the repeat release as a no-op
+            clearCaptionSafely();
+
             TerminalFooterLine finalMessageLine = fetchFinalMessageLine(finalState, footerLineResult);
             String finalColoredLine = finalMessageLine == null ? buildEmergencyFinalLine(finalState) : finalMessageLine.getColoredText();
 
@@ -825,8 +834,12 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             ProcessingResult<Boolean> renderResult;
             if (finalFrame)
                 renderResult = this.RENDERER.commitFinal(footerLine);
-            else
+            else {
+                // the caption row is rendered once, just before the first live
+                // frame; a caption failure never blocks the progress bar itself
+                renderCaptionOnce();
                 renderResult = this.RENDERER.render(footerLine);
+            }
 
             if (renderResult == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Terminal progress renderer returned no result.");
@@ -838,6 +851,91 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
                 Thread.currentThread().interrupt();
 
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing terminal progress frame.", t);
+        }
+    }
+
+    private ProcessingResult<Boolean> renderCaptionOnce() {
+        try {
+            TerminalFooterLine captionLineToRender = null;
+            boolean captionWasHandled = false;
+
+            synchronized (RENDER_LOCK) {
+                if (this.captionHandled)
+                    captionWasHandled = true;
+                else {
+                    // the flag is set before the renderer call so concurrent
+                    // frame drivers can never emit the caption twice
+                    this.captionHandled = true;
+                    captionLineToRender = buildCaptionLine();
+                }
+            }
+
+            if (captionWasHandled)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal progress caption was already handled.", false);
+
+            if (captionLineToRender == null)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal progress has no caption line.", false);
+
+            if (this.RENDERER == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot render terminal progress caption because the renderer is null.");
+
+            return this.RENDERER.renderCaption(captionLineToRender);
+        }
+        catch (Throwable t) {
+            if (t instanceof InterruptedException)
+                Thread.currentThread().interrupt();
+
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal progress caption.", t);
+        }
+    }
+
+    private TerminalFooterLine buildCaptionLine() {
+        try {
+            // the caption is only shown while the session is live; final frames
+            // never reach this builder because they skip the caption render path
+            if (this.PROGRESS_DESCRIPTION == null)
+                return null;
+
+            if (this.RENDERER == null)
+                return null;
+
+            int terminalWidth = this.RENDERER.fetchTerminalWidth();
+            if (terminalWidth < 1)
+                terminalWidth = TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH;
+
+            String captionText = this.PROGRESS_DESCRIPTION;
+
+            // the caption occupies a single terminal row: an overlong description
+            // is hard-truncated instead of wrapping into the progress bar row
+            if (captionText.length() > terminalWidth) {
+                captionText = captionText.substring(0, terminalWidth);
+
+                // never leave a dangling high surrogate at the truncation edge
+                if (captionText.length() > 0) {
+                    char lastCaptionChar = captionText.charAt(captionText.length() - 1);
+                    if (Character.isHighSurrogate(lastCaptionChar))
+                        captionText = captionText.substring(0, captionText.length() - 1);
+                }
+            }
+
+            if (captionText.isEmpty() || containsUnsafeControlCharacters(captionText))
+                return null;
+
+            return new TerminalFooterLine(captionText, captionText, captionText.length(), terminalWidth);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress caption line.", e);
+            return null;
+        }
+    }
+
+    private void clearCaptionSafely() {
+        try {
+            if (this.RENDERER != null)
+                this.RENDERER.clearCaption();
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing the terminal progress caption.", t);
         }
     }
 

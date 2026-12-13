@@ -329,15 +329,44 @@ public class TerminalProgressLineBuilderTest {
     }
 
     @Test
-    public void testRunningLinePrefersVelocityEtaOverSinceStartAverage() {
+    public void testRunningLineUsesLargerVelocityEtaOverSinceStartAverage() {
         long updatedAtNanos = System.nanoTime();
         long previousUpdateNanos = updatedAtNanos - 10000000000L;
-        long startedAtNanos = updatedAtNanos - 10000000000000L;
+        long startedAtNanos = updatedAtNanos - 15000000000L;
         TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 20, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, 10, previousUpdateNanos, updatedAtNanos);
 
         TerminalFooterLine footerLine = buildLine(state, 120);
 
         assertTrue(footerLine.getPlainText().contains(" · ~1m 20s left"));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
+    }
+
+    @Test
+    public void testRunningLineUsesSinceStartAverageWhenVelocityIsOptimistic() {
+        long updatedAtNanos = System.nanoTime();
+        long previousUpdateNanos = updatedAtNanos - 500000000L;
+        long startedAtNanos = updatedAtNanos - 600000000000L;
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, 49, previousUpdateNanos, updatedAtNanos);
+
+        TerminalFooterLine footerLine = buildLine(state, 120);
+
+        assertTrue(footerLine.getPlainText().contains(" · ~10m"));
+        assertFalse(footerLine.getPlainText().contains(" · ~25s"));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
+    }
+
+    @Test
+    public void testRunningLineShowsSameEtaWhenVelocityMatchesAverage() {
+        long updatedAtNanos = System.nanoTime();
+        long previousUpdateNanos = updatedAtNanos - 300000000000L;
+        long startedAtNanos = updatedAtNanos - 600000000000L;
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, 25, previousUpdateNanos, updatedAtNanos);
+
+        TerminalFooterLine footerLine = buildLine(state, 120);
+
+        assertTrue(footerLine.getPlainText().contains(" · ~10m"));
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
     }
@@ -391,18 +420,22 @@ public class TerminalProgressLineBuilderTest {
     }
 
     @Test
-    public void testRunningLineShowsDescriptionPrefix() {
+    public void testRunningLineOmitsDescriptionFromBarLine() {
         TerminalFooterLine footerLine = buildLine(buildPercentStateWithDescription(38, TerminalProgressStatus.RUNNING, false, "loading"), 80);
 
-        assertTrue(footerLine.getPlainText().startsWith("loading ["));
-        assertTrue(footerLine.getPlainText().contains("] 38 %"));
-        assertEquals(footerLine.getPlainText(), io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()));
+        // the description renders as its own caption row above the bar, so the
+        // bar line itself must be byte-identical to the no-description line
+        TerminalFooterLine referenceLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, false), 80);
+
+        assertFalse(footerLine.getPlainText().contains("loading"));
+        assertEquals(referenceLine.getPlainText(), footerLine.getPlainText());
+        assertEquals(referenceLine.getColoredText(), footerLine.getColoredText());
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 80));
     }
 
     @Test
-    public void testFinalLineHidesDescriptionPrefix() {
+    public void testFinalLineOmitsDescriptionFromBarLine() {
         TerminalFooterLine footerLine = buildLine(buildPercentStateWithDescription(100, TerminalProgressStatus.COMPLETED, false, "loading"), 80);
 
         assertFalse(footerLine.getPlainText().startsWith("loading"));
@@ -410,7 +443,7 @@ public class TerminalProgressLineBuilderTest {
     }
 
     @Test
-    public void testOversizedDescriptionIsOmittedFromLineButKeptInState() {
+    public void testDescriptionNeverAppearsInBarLineRegardlessOfSize() {
         String oversizedDescription = io.github.dp3510.core.TestSupport.repeatChars('d', 200);
         TerminalProgressState state = buildPercentStateWithDescription(38, TerminalProgressStatus.RUNNING, false, oversizedDescription);
 
@@ -422,15 +455,18 @@ public class TerminalProgressLineBuilderTest {
     }
 
     @Test
-    public void testDescriptionPrefixSharesWidthBudgetWithEtaSuffix() {
+    public void testBarWidthIsUnaffectedByDescriptionAndEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, "load", -1, 0, System.nanoTime());
+        TerminalProgressState stateWithDescription = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, "load", -1, 0, System.nanoTime());
+        TerminalProgressState stateWithoutDescription = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, -1, 0, System.nanoTime());
 
-        TerminalFooterLine footerLine = buildLine(state, 120);
+        TerminalFooterLine footerLine = buildLine(stateWithDescription, 120);
+        TerminalFooterLine referenceLine = buildLine(stateWithoutDescription, 120);
 
-        assertTrue(footerLine.getPlainText().startsWith("load ["));
+        assertFalse(footerLine.getPlainText().contains("load"));
         assertTrue(footerLine.getPlainText().contains(" · ~"));
         assertTrue(footerLine.getPlainText().contains(" left"));
+        assertEquals(referenceLine.getAllocatedVisibleWidth(), footerLine.getAllocatedVisibleWidth());
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
     }
