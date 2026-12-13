@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 // mvn
 // own
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -144,7 +145,7 @@ public class TransientProgressFooterController {
                         return ProcessingResult.success(LogStatus.INFO, "Transient progress footer frame was skipped because application output is mid-line.", false);
 
                     int paddingWidth = Math.max(0, footerLine.getAllocatedVisibleWidth() - footerLine.getVisibleWidth());
-                    String footerBody = footerLine.getColoredText() + repeatChars(' ', paddingWidth);
+                    String footerBody = footerLine.getColoredText() + AnsiText.repeatChars(' ', paddingWidth);
 
                     writeRaw(this.ORIGINAL_STREAM, "\r" + footerBody + "\r");
 
@@ -387,17 +388,6 @@ public class TransientProgressFooterController {
         // wrapper; must be called only under WRITE_LOCK
         targetStream.write(outputBytes, offset, length);
         targetStream.flush();
-    }
-
-    private String repeatChars(
-        char repeatChar,
-        int count
-    ) {
-        StringBuilder repeatBuilder = new StringBuilder();
-        for (int i = 0; i < count; i++)
-            repeatBuilder.append(repeatChar);
-
-        return repeatBuilder.toString();
     }
 
     private class FooterAwareOutputStream extends OutputStream {

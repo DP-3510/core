@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 // mvn
 // own
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -17,11 +18,6 @@ public class TerminalProgressLineBuilder {
     public static final int WRAP_SAFETY_MARGIN = 1;
     public static final int MIN_BAR_WIDTH = 3;
     public static final int MIN_TERMINAL_WIDTH = 13;
-
-    private static final String RESET = "\u001B[0m";
-    private static final String GREEN = "\u001B[32m";
-    private static final String YELLOW = "\u001B[33m";
-    private static final String RED = "\u001B[31m";
 
     // CONSTRUCTORS
     public TerminalProgressLineBuilder() {
@@ -170,15 +166,15 @@ public class TerminalProgressLineBuilder {
             int filledCells = percentValue.multiply(BigDecimal.valueOf(barWidth)).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue();
             int emptyCells = barWidth - filledCells;
 
-            String filledText = repeatChars('#', filledCells);
-            String emptyText = repeatChars('.', emptyCells);
+            String filledText = AnsiText.repeatChars('#', filledCells);
+            String emptyText = AnsiText.repeatChars('.', emptyCells);
             String percentText = formatPercentText(state);
             String plainText = "[" + filledText + emptyText + "] " + percentText + " %";
             String coloredText = buildColoredText(state, filledText, emptyText, percentText);
 
             int lineWidth = Math.max(plainText.length(), Math.min(effectiveWidth, terminalWidth));
-            plainText = padRight(plainText, lineWidth);
-            coloredText = padRight(coloredText, lineWidth);
+            plainText = AnsiText.padRight(plainText, lineWidth);
+            coloredText = AnsiText.padRight(coloredText, lineWidth);
 
             TerminalFooterLine footerLine = new TerminalFooterLine(coloredText, plainText, plainText.length(), lineWidth);
             return ProcessingResult.success(LogStatus.INFO, "Terminal progress line was built.", footerLine);
@@ -228,18 +224,18 @@ public class TerminalProgressLineBuilder {
             state.getStatus() == TerminalProgressStatus.INTERRUPTED ||
             state.getStatus() == TerminalProgressStatus.FAILED;
 
-        String lineColor = unsuccessfulColor ? RED :
-            (state.getStatus() == TerminalProgressStatus.COMPLETED ? GREEN : YELLOW);
+        String lineColor = unsuccessfulColor ? AnsiText.RED :
+            (state.getStatus() == TerminalProgressStatus.COMPLETED ? AnsiText.GREEN : AnsiText.YELLOW);
 
         StringBuilder coloredTextBuilder = new StringBuilder();
         coloredTextBuilder.append("[");
 
         if (!filledText.isEmpty())
-            coloredTextBuilder.append(lineColor).append(filledText).append(RESET);
+            coloredTextBuilder.append(lineColor).append(filledText).append(AnsiText.RESET);
 
         coloredTextBuilder.append(emptyText);
         coloredTextBuilder.append("] ");
-        coloredTextBuilder.append(lineColor).append(percentText).append(RESET);
+        coloredTextBuilder.append(lineColor).append(percentText).append(AnsiText.RESET);
         coloredTextBuilder.append(" %");
 
         return coloredTextBuilder.toString();
@@ -255,56 +251,4 @@ public class TerminalProgressLineBuilder {
         return percentValue.intValue();
     }
 
-    private String padRight(
-        String text,
-        int width
-    ) {
-        StringBuilder paddingBuilder = new StringBuilder(text);
-        int visibleLength = fetchVisibleLength(text);
-
-        while (visibleLength < width) {
-            paddingBuilder.append(' ');
-            visibleLength++;
-        }
-
-        return paddingBuilder.toString();
-    }
-
-    private int fetchVisibleLength(
-        String text
-    ) {
-        int visibleLength = 0;
-        boolean insideAnsiSequence = false;
-
-        for (int i = 0; i < text.length(); i++) {
-            char currentChar = text.charAt(i);
-
-            if (insideAnsiSequence) {
-                if (currentChar == 'm')
-                    insideAnsiSequence = false;
-
-                continue;
-            }
-
-            if (currentChar == 27) {
-                insideAnsiSequence = true;
-                continue;
-            }
-
-            visibleLength++;
-        }
-
-        return visibleLength;
-    }
-
-    private String repeatChars(
-        char repeatChar,
-        int count
-    ) {
-        StringBuilder repeatBuilder = new StringBuilder();
-        for (int i = 0; i < count; i++)
-            repeatBuilder.append(repeatChar);
-
-        return repeatBuilder.toString();
-    }
 }

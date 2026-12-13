@@ -7,6 +7,7 @@ import java.math.RoundingMode;
 import io.github.dp3510.core.interfaces.LxTerminalProgressContextualCompletionInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -833,18 +834,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH - TerminalProgressLineBuilder.FIXED_VISIBLE_OVERHEAD - TerminalProgressLineBuilder.WRAP_SAFETY_MARGIN
         );
 
-        return "[" + repeatChars('.', emergencyBarWidth) + "] " + TerminalProgressLineBuilder.formatPercentText(finalState) + " %";
-    }
-
-    private String repeatChars(
-        char repeatChar,
-        int count
-    ) {
-        StringBuilder repeatBuilder = new StringBuilder();
-        for (int i = 0; i < count; i++)
-            repeatBuilder.append(repeatChar);
-
-        return repeatBuilder.toString();
+        return "[" + AnsiText.repeatChars('.', emergencyBarWidth) + "] " + TerminalProgressLineBuilder.formatPercentText(finalState) + " %";
     }
 
     private static boolean containsUnsafeControlCharacters(

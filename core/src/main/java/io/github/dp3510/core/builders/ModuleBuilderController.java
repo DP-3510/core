@@ -159,81 +159,15 @@ public class ModuleBuilderController {
     }
 
     public ProcessingResult<Boolean> buildDefaultHttpClient() {
-        try {
-            ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
-
-            if (clientsConfigurations == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot build DEFAULT_HTTP_CLIENT because the CLIENTS_CONFIGURATIONS module is null.");
-
-            if (!clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT) {
-                ModuleManager.setDefaultHttpClient(null);
-                return ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT is not configured to be built.", true);
-            }
-
-            DefaultHttpClientBuilder defaultHttpClientBuilder = new DefaultHttpClientBuilder();
-            ProcessingResult<HttpClient> defaultHttpClientBuildResult = defaultHttpClientBuilder.tryToBuild();
-
-            if (!defaultHttpClientBuildResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Failed to build DEFAULT_HTTP_CLIENT.");
-
-            ModuleManager.setDefaultHttpClient(defaultHttpClientBuildResult.getData());
-            return ProcessingResult.success(LogStatus.INFO, "DEFAULT_HTTP_CLIENT was built successfully.", true);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building DEFAULT_HTTP_CLIENT.", e);
-        }
+        return buildHttpClient(HttpClientKind.DEFAULT);
     }
 
     public ProcessingResult<Boolean> buildCustomHttpClient() {
-        try {
-            ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
-
-            if (clientsConfigurations == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot build CUSTOM_HTTP_CLIENT because the CLIENTS_CONFIGURATIONS module is null.");
-
-            if (!clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT) {
-                ModuleManager.setCustomHttpClient(null);
-                return ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT is not configured to be built.", true);
-            }
-
-            CustomHttpClientBuilder customHttpClientBuilder = new CustomHttpClientBuilder();
-            ProcessingResult<HttpClient> customHttpClientBuildResult = customHttpClientBuilder.tryToBuild();
-
-            if (!customHttpClientBuildResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Failed to build CUSTOM_HTTP_CLIENT.");
-
-            ModuleManager.setCustomHttpClient(customHttpClientBuildResult.getData());
-            return ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was built successfully.", true);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building CUSTOM_HTTP_CLIENT.", e);
-        }
+        return buildHttpClient(HttpClientKind.CUSTOM);
     }
 
     public ProcessingResult<Boolean> buildTrustEveryOneHttpClient() {
-        try {
-            ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
-
-            if (clientsConfigurations == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot build TRUST_EVERY_ONE_HTTP_CLIENT because the CLIENTS_CONFIGURATIONS module is null.");
-
-            if (!clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT) {
-                ModuleManager.setTrustEveryOneHttpClient(null);
-                return ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT is not configured to be built.", true);
-            }
-
-            TrustEveryOneHttpClientBuilder trustEveryOneHttpClientBuilder = new TrustEveryOneHttpClientBuilder();
-            ProcessingResult<HttpClient> trustEveryOneHttpClientBuildResult = trustEveryOneHttpClientBuilder.tryToBuild();
-
-            if (!trustEveryOneHttpClientBuildResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Failed to build TRUST_EVERY_ONE_HTTP_CLIENT.");
-
-            ModuleManager.setTrustEveryOneHttpClient(trustEveryOneHttpClientBuildResult.getData());
-            return ProcessingResult.success(LogStatus.INFO, "TRUST_EVERY_ONE_HTTP_CLIENT was built successfully.", true);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building TRUST_EVERY_ONE_HTTP_CLIENT.", e);
-        }
+        return buildHttpClient(HttpClientKind.TRUST_EVERY_ONE);
     }
 
     @Deprecated(since = "1.4.5", forRemoval = true)
@@ -270,5 +204,81 @@ public class ModuleBuilderController {
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building HTTP clients.", e);
         }
+    }
+
+    private ProcessingResult<Boolean> buildHttpClient(
+        HttpClientKind httpClientKind
+    ) {
+        try {
+            ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
+            String httpClientModuleName = fetchHttpClientModuleName(httpClientKind);
+
+            if (clientsConfigurations == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot build " + httpClientModuleName + " because the CLIENTS_CONFIGURATIONS module is null.");
+
+            if (!checkHttpClientBuildEnabled(clientsConfigurations, httpClientKind)) {
+                placeHttpClient(httpClientKind, null);
+                return ProcessingResult.success(LogStatus.INFO, httpClientModuleName + " is not configured to be built.", true);
+            }
+
+            ProcessingResult<HttpClient> httpClientBuildResult = tryToBuildHttpClient(httpClientKind);
+
+            if (!httpClientBuildResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build " + httpClientModuleName + ".");
+
+            placeHttpClient(httpClientKind, httpClientBuildResult.getData());
+            return ProcessingResult.success(LogStatus.INFO, httpClientModuleName + " was built successfully.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building " + fetchHttpClientModuleName(httpClientKind) + ".", e);
+        }
+    }
+
+    private String fetchHttpClientModuleName(
+        HttpClientKind httpClientKind
+    ) {
+        switch (httpClientKind) {
+            case CUSTOM:          return "CUSTOM_HTTP_CLIENT";
+            case TRUST_EVERY_ONE: return "TRUST_EVERY_ONE_HTTP_CLIENT";
+            default:              return "DEFAULT_HTTP_CLIENT";
+        }
+    }
+
+    private boolean checkHttpClientBuildEnabled(
+        ClientsConfigurations clientsConfigurations,
+        HttpClientKind httpClientKind
+    ) {
+        switch (httpClientKind) {
+            case CUSTOM:          return clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT;
+            case TRUST_EVERY_ONE: return clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT;
+            default:              return clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT;
+        }
+    }
+
+    private ProcessingResult<HttpClient> tryToBuildHttpClient(
+        HttpClientKind httpClientKind
+    ) {
+        switch (httpClientKind) {
+            case CUSTOM:          return new CustomHttpClientBuilder().tryToBuild();
+            case TRUST_EVERY_ONE: return new TrustEveryOneHttpClientBuilder().tryToBuild();
+            default:              return new DefaultHttpClientBuilder().tryToBuild();
+        }
+    }
+
+    private void placeHttpClient(
+        HttpClientKind httpClientKind,
+        HttpClient httpClient
+    ) {
+        switch (httpClientKind) {
+            case CUSTOM:          ModuleManager.setCustomHttpClient(httpClient); return;
+            case TRUST_EVERY_ONE: ModuleManager.setTrustEveryOneHttpClient(httpClient); return;
+            default:              ModuleManager.setDefaultHttpClient(httpClient);
+        }
+    }
+
+    private enum HttpClientKind {
+        DEFAULT,
+        CUSTOM,
+        TRUST_EVERY_ONE
     }
 }

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 // mvn
 // own
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -15,11 +16,6 @@ public class PerformanceLineBuilder {
     public static final double LOAD_RED_LIMIT = 0.80;
 
     private static final double UNAVAILABLE_LOAD = -1.0;
-
-    private static final String RESET = "\u001B[0m";
-    private static final String GREEN = "\u001B[32m";
-    private static final String YELLOW = "\u001B[33m";
-    private static final String RED = "\u001B[31m";
 
     // CONSTRUCTORS
     public PerformanceLineBuilder() {
@@ -68,8 +64,8 @@ public class PerformanceLineBuilder {
             String coloredText = assembleColoredText(lineSegments, terminalWidth);
 
             int lineWidth = Math.max(plainText.length(), terminalWidth);
-            plainText = padRight(plainText, lineWidth);
-            coloredText = padRight(coloredText, lineWidth);
+            plainText = AnsiText.padRight(plainText, lineWidth);
+            coloredText = AnsiText.padRight(coloredText, lineWidth);
 
             TerminalFooterLine footerLine = new TerminalFooterLine(coloredText, plainText, plainText.length(), lineWidth);
             return ProcessingResult.success(LogStatus.INFO, "Performance metrics line was built.", footerLine);
@@ -119,12 +115,12 @@ public class PerformanceLineBuilder {
             return null;
 
         if (loadRatio < LOAD_GREEN_LIMIT)
-            return GREEN;
+            return AnsiText.GREEN;
 
         if (loadRatio < LOAD_RED_LIMIT)
-            return YELLOW;
+            return AnsiText.YELLOW;
 
-        return RED;
+        return AnsiText.RED;
     }
 
     private String assemblePlainText(
@@ -158,7 +154,7 @@ public class PerformanceLineBuilder {
             if (lineSegment.COLOR == null)
                 coloredTextBuilder.append(segmentText);
             else
-                coloredTextBuilder.append(lineSegment.COLOR).append(segmentText).append(RESET);
+                coloredTextBuilder.append(lineSegment.COLOR).append(segmentText).append(AnsiText.RESET);
 
             visibleWidthUsed += segmentText.length();
         }
@@ -214,48 +210,6 @@ public class PerformanceLineBuilder {
         long seconds = totalSeconds % 60L;
 
         return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds);
-    }
-
-    private String padRight(
-        String text,
-        int width
-    ) {
-        StringBuilder paddingBuilder = new StringBuilder(text);
-        int visibleLength = fetchVisibleLength(text);
-
-        while (visibleLength < width) {
-            paddingBuilder.append(' ');
-            visibleLength++;
-        }
-
-        return paddingBuilder.toString();
-    }
-
-    private int fetchVisibleLength(
-        String text
-    ) {
-        int visibleLength = 0;
-        boolean insideAnsiSequence = false;
-
-        for (int i = 0; i < text.length(); i++) {
-            char currentChar = text.charAt(i);
-
-            if (insideAnsiSequence) {
-                if (currentChar == 'm')
-                    insideAnsiSequence = false;
-
-                continue;
-            }
-
-            if (currentChar == 27) {
-                insideAnsiSequence = true;
-                continue;
-            }
-
-            visibleLength++;
-        }
-
-        return visibleLength;
     }
 
     private static final class LineSegment {
