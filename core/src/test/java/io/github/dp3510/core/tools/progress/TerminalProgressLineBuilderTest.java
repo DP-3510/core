@@ -21,7 +21,7 @@ public class TerminalProgressLineBuilderTest {
         TerminalProgressStatus status,
         boolean interrupted
     ) {
-        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime(), null);
+        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime(), null, -1, 0, System.nanoTime());
     }
 
     private TerminalProgressState buildStepState(
@@ -32,7 +32,7 @@ public class TerminalProgressLineBuilderTest {
         TerminalProgressStatus status,
         boolean interrupted
     ) {
-        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.STEPS, percent, completedSteps, skippedSteps, totalSteps, status, interrupted, 1, System.nanoTime(), null);
+        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.STEPS, percent, completedSteps, skippedSteps, totalSteps, status, interrupted, 1, System.nanoTime(), null, -1, 0, System.nanoTime());
     }
 
     private TerminalProgressState buildPercentStateWithDescription(
@@ -41,7 +41,7 @@ public class TerminalProgressLineBuilderTest {
         boolean interrupted,
         String progressDescription
     ) {
-        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime(), progressDescription);
+        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime(), progressDescription, -1, 0, System.nanoTime());
     }
 
     private TerminalFooterLine buildLine(
@@ -281,7 +281,7 @@ public class TerminalProgressLineBuilderTest {
 
     @Test
     public void testPercentModeRejectsNonZeroStepCounts() {
-        TerminalProgressState invalidState = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 1, 0, 5, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime(), null);
+        TerminalProgressState invalidState = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 1, 0, 5, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime(), null, -1, 0, System.nanoTime());
 
         ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(invalidState, 80);
 
@@ -305,7 +305,7 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testRunningLineShowsEtaSuffixForElapsedProgress() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, -1, 0, System.nanoTime());
 
         TerminalFooterLine footerLine = buildLine(state, 80);
 
@@ -316,9 +316,50 @@ public class TerminalProgressLineBuilderTest {
     }
 
     @Test
+    public void testRunningLineShowsEtaSuffixBelowTwoPercentWhenVelocityExists() {
+        long updatedAtNanos = System.nanoTime();
+        long previousUpdateNanos = updatedAtNanos - 10000000000L;
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 1, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime(), null, 0.5, previousUpdateNanos, updatedAtNanos);
+
+        TerminalFooterLine footerLine = buildLine(state, 120);
+
+        assertTrue(footerLine.getPlainText().contains(" · ~33m 0s left"));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
+    }
+
+    @Test
+    public void testRunningLinePrefersVelocityEtaOverSinceStartAverage() {
+        long updatedAtNanos = System.nanoTime();
+        long previousUpdateNanos = updatedAtNanos - 10000000000L;
+        long startedAtNanos = updatedAtNanos - 10000000000000L;
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 20, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, 10, previousUpdateNanos, updatedAtNanos);
+
+        TerminalFooterLine footerLine = buildLine(state, 120);
+
+        assertTrue(footerLine.getPlainText().contains(" · ~1m 20s left"));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
+    }
+
+    @Test
+    public void testRunningLineFallsBackToAverageEtaWhenProgressIsFlat() {
+        long updatedAtNanos = System.nanoTime();
+        long previousUpdateNanos = updatedAtNanos - 10000000000L;
+        long startedAtNanos = updatedAtNanos - 50000000000L;
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, 50, previousUpdateNanos, updatedAtNanos);
+
+        TerminalFooterLine footerLine = buildLine(state, 80);
+
+        assertTrue(footerLine.getPlainText().contains(" · ~50s left"));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 80));
+    }
+
+    @Test
     public void testInterruptedRunningLineHidesEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, true, 1, startedAtNanos, null);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, true, 1, startedAtNanos, null, -1, 0, System.nanoTime());
 
         TerminalFooterLine footerLine = buildLine(state, 80);
 
@@ -329,7 +370,7 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testNarrowTerminalDropsEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null, -1, 0, System.nanoTime());
 
         TerminalFooterLine footerLine = buildLine(state, 20);
 
@@ -341,7 +382,7 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testCompletedLineHidesEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 100, 0, 0, 0, TerminalProgressStatus.COMPLETED, false, 1, startedAtNanos, null);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 100, 0, 0, 0, TerminalProgressStatus.COMPLETED, false, 1, startedAtNanos, null, -1, 0, System.nanoTime());
 
         TerminalFooterLine footerLine = buildLine(state, 80);
 
@@ -383,7 +424,7 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testDescriptionPrefixSharesWidthBudgetWithEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, "load");
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, "load", -1, 0, System.nanoTime());
 
         TerminalFooterLine footerLine = buildLine(state, 120);
 

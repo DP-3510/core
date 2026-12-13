@@ -657,7 +657,7 @@ public class TerminalProgressTest {
         assertFalse(renderedColoredLines.isEmpty());
 
         ProcessingResult<TerminalFooterLine> expectedLineResult = new TerminalProgressLineBuilder().processing(
-            new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 90, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 2, System.nanoTime(), null),
+            new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 90, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 2, System.nanoTime(), null, -1, 0, System.nanoTime()),
             80
         );
         assertTrue(expectedLineResult.getSuccess());
