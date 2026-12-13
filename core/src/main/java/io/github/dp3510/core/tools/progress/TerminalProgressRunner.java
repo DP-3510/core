@@ -66,11 +66,20 @@ public class TerminalProgressRunner {
         long totalSteps,
         LxTerminalProgressTaskInt task
     ) {
+        return processing(progressName, totalSteps, null, task);
+    }
+
+    public ProcessingResult<Boolean> processing(
+        String progressName,
+        long totalSteps,
+        String progressDescription,
+        LxTerminalProgressTaskInt task
+    ) {
         try {
             if (!validateInputArgs(progressName, totalSteps, task))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            ProcessingResult<LxTerminalProgressInt> progressStartResult = PROGRESS_CONTROLLER.startStepProgress(progressName, totalSteps);
+            ProcessingResult<LxTerminalProgressInt> progressStartResult = PROGRESS_CONTROLLER.startStepProgress(progressName, totalSteps, progressDescription);
             if (!progressStartResult.getSuccess() || progressStartResult.getData() == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to start terminal progress.");
 

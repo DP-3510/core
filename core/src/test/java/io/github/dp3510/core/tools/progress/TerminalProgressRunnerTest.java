@@ -69,6 +69,44 @@ public class TerminalProgressRunnerTest {
     }
 
     @Test
+    public void testDescriptionOverloadStartsProgressWithDescription() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+        TerminalProgressRunner runner = new TerminalProgressRunner(controller);
+
+        final LxTerminalProgressInt[] taskProgressCapture = new LxTerminalProgressInt[1];
+
+        ProcessingResult<Boolean> runResult = runner.processing("test-run", 3, "Load market data", new LxTerminalProgressTaskInt() {
+            @Override
+            public ProcessingResult<Boolean> processing(
+                LxTerminalProgressInt progress
+            ) {
+                taskProgressCapture[0] = progress;
+                progress.advanceStep();
+                return successfulTaskResult();
+            }
+        });
+
+        assertTrue(runResult.getSuccess());
+        assertEquals("Load market data", taskProgressCapture[0].fetchState().getProgressDescription());
+        assertEquals(TerminalProgressStatus.COMPLETED, taskProgressCapture[0].fetchState().getStatus());
+
+        final LxTerminalProgressInt[] noDescriptionProgressCapture = new LxTerminalProgressInt[1];
+
+        assertTrue(runner.processing("second-run", 3, new LxTerminalProgressTaskInt() {
+            @Override
+            public ProcessingResult<Boolean> processing(
+                LxTerminalProgressInt progress
+            ) {
+                noDescriptionProgressCapture[0] = progress;
+                return successfulTaskResult();
+            }
+        }).getSuccess());
+
+        assertNull(noDescriptionProgressCapture[0].fetchState().getProgressDescription());
+    }
+
+    @Test
     public void testUnsuccessfulTaskResultFinalizesFailed() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
         TerminalProgressController controller = buildRecordingController(resolver);
