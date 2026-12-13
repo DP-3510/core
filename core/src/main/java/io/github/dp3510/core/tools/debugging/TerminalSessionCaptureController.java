@@ -31,6 +31,11 @@ public class TerminalSessionCaptureController {
 
     private volatile static TerminalSessionCaptureController ACTIVE_CONTROLLER;
 
+    // shared result for the inactive-capture fast path: built once at class
+    // load so the per-fragment hook never allocates a ProcessingResult
+    // (timestamp and output checks) while capture is off
+    private static final ProcessingResult<Boolean> INACTIVE_CAPTURE_RESULT = ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
     private final Object CAPTURE_LOCK;
 
     private Path runDirectory;
@@ -288,11 +293,14 @@ public class TerminalSessionCaptureController {
         String text,
         boolean errorStream
     ) {
-        try {
-            TerminalSessionCaptureController activeController = ACTIVE_CONTROLLER;
-            if (activeController == null)
-                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+        // fast path: with no active capture session the hook is a no-op, so the
+        // shared result is returned instead of allocating a ProcessingResult
+        // (timestamp and output checks) for every raw terminal write fragment
+        TerminalSessionCaptureController activeController = ACTIVE_CONTROLLER;
+        if (activeController == null)
+            return INACTIVE_CAPTURE_RESULT;
 
+        try {
             if (text == null || text.isEmpty())
                 return ProcessingResult.success(LogStatus.INFO, "Variable [text] is null or empty, nothing to capture.", false);
 

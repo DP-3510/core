@@ -16,7 +16,7 @@ public class TerminalInputStream extends InputStream {
     private static final int HISTORY_MAX_SIZE = 100;
 
     private final ConsoleController CONSOLE_CONTROLLER;
-    private final InputStream INPUT_STREAM;
+    private final InterruptibleInputStream INPUT_STREAM;
 
     private final ArrayList<String> HISTORY;
 
@@ -42,7 +42,7 @@ public class TerminalInputStream extends InputStream {
         InputStream inputStream
     ) {
         this.CONSOLE_CONTROLLER = consoleController;
-        this.INPUT_STREAM = inputStream;
+        this.INPUT_STREAM = new InterruptibleInputStream(inputStream);
         this.HISTORY = new ArrayList<>();
 
         this.pendingLine = new byte[0];
@@ -112,6 +112,12 @@ public class TerminalInputStream extends InputStream {
         }
     }
 
+    // closing unblocks the inner read loop so the terminal thread can stop
+    @Override
+    public void close() {
+        INPUT_STREAM.close();
+    }
+
     // GETTERS
     public boolean fetchCursorAtLineStart() {
         synchronized (CONSOLE_CONTROLLER) {
@@ -132,6 +138,10 @@ public class TerminalInputStream extends InputStream {
     }
 
     // IMPL
+    public void reopen() {
+        INPUT_STREAM.reopen();
+    }
+
     public void eraseInputLine() {
         eraseFooter();
     }
@@ -189,6 +199,10 @@ public class TerminalInputStream extends InputStream {
         redrawFooterUnsafe();
     }
 
+    void repaintFooterUnderLock() {
+        repaintFooterUnsafe();
+    }
+
     // TOOLS
     private boolean readNewLine() throws IOException {
         startLineSession();
@@ -236,18 +250,25 @@ public class TerminalInputStream extends InputStream {
 
         boolean inputShouldBeActive = CONSOLE_CONTROLLER.fetchWaitingForCommand();
 
-        if (hasDrawnFooterRowUnsafe() && inputShouldBeActive)
-            eraseFooterUnsafe();
+        // the session start composes erase, line break and redraw into one write
+        StringBuilder startSequence = new StringBuilder();
+
+        if (hasDrawnFooterRowUnsafe() && inputShouldBeActive) {
+            appendEraseSequenceUnsafe(startSequence);
+            markFooterRowsErasedUnsafe();
+        }
         else if (!hasDrawnFooterRowUnsafe() && !this.cursorAtLineStart) {
-            CONSOLE_CONTROLLER.writeRawString("\n");
+            startSequence.append("\n");
             this.cursorAtLineStart = true;
         }
 
         if (inputShouldBeActive) {
             this.promptDrawn = true;
             this.lineActive = true;
-            redrawFooterUnsafe();
+            appendRedrawSequenceUnsafe(startSequence);
         }
+
+        writeRawSequenceUnsafe(startSequence);
     }
 
     private boolean processKey(
@@ -476,13 +497,16 @@ public class TerminalInputStream extends InputStream {
         String line = BUFFER.toString();
         boolean wasPromptDrawn = this.promptDrawn;
 
-        eraseFooterUnsafe();
-
+        // erase, submitted line echo and footer repaint are emitted as one write
         StringBuilder submittedLineOutput = new StringBuilder();
+        if (this.inputLineDrawn || hasDrawnFooterRowUnsafe()) {
+            appendEraseSequenceUnsafe(submittedLineOutput);
+            markFooterRowsErasedUnsafe();
+        }
+
         if (wasPromptDrawn)
             submittedLineOutput.append(CONSOLE_CONTROLLER.fetchInputPrompt());
         submittedLineOutput.append(line).append("\n");
-        CONSOLE_CONTROLLER.writeRawString(submittedLineOutput.toString());
 
         // history
         if (line.trim().startsWith("$") && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) {
@@ -505,16 +529,24 @@ public class TerminalInputStream extends InputStream {
         this.promptDrawn = false;
         this.cursorAtLineStart = true;
 
-        redrawFooterUnsafe();
+        appendRedrawSequenceUnsafe(submittedLineOutput);
+        writeRawSequenceUnsafe(submittedLineOutput);
     }
 
     private void drawInputLine() {
-        if (this.inputLineDrawn || hasDrawnFooterRowUnsafe())
-            eraseFooterUnsafe();
-        else if (!this.cursorAtLineStart)
-            CONSOLE_CONTROLLER.writeRawString("\n");
+        // a keystroke repaint is emitted as one batched write
+        StringBuilder drawSequence = new StringBuilder();
 
-        redrawFooterUnsafe();
+        if (this.inputLineDrawn || hasDrawnFooterRowUnsafe()) {
+            appendEraseSequenceUnsafe(drawSequence);
+            markFooterRowsErasedUnsafe();
+        }
+        else if (!this.cursorAtLineStart) {
+            drawSequence.append("\n");
+        }
+
+        appendRedrawSequenceUnsafe(drawSequence);
+        writeRawSequenceUnsafe(drawSequence);
     }
 
     private boolean hasDrawnFooterRowUnsafe() {
@@ -525,6 +557,16 @@ public class TerminalInputStream extends InputStream {
         if (!this.inputLineDrawn && !hasDrawnFooterRowUnsafe())
             return;
 
+        StringBuilder eraseSequence = new StringBuilder();
+        appendEraseSequenceUnsafe(eraseSequence);
+        CONSOLE_CONTROLLER.writeRawString(eraseSequence.toString());
+
+        markFooterRowsErasedUnsafe();
+    }
+
+    private void appendEraseSequenceUnsafe(
+        StringBuilder eraseSequence
+    ) {
         // metrics and progress rows sit above the input row
         int drawnFooterRowCount = 0;
         if (this.metricsLineDrawn)
@@ -543,13 +585,13 @@ public class TerminalInputStream extends InputStream {
             rowsAboveCursor = drawnFooterRowCount - 1;
         }
 
-        StringBuilder eraseSequence = new StringBuilder("\r");
+        eraseSequence.append("\r");
         if (rowsAboveCursor > 0)
             eraseSequence.append(String.format("\u001B[%dA", rowsAboveCursor));
         eraseSequence.append("\u001B[J");
+    }
 
-        CONSOLE_CONTROLLER.writeRawString(eraseSequence.toString());
-
+    private void markFooterRowsErasedUnsafe() {
         this.inputLineDrawn = false;
         this.footerLineDrawn = false;
         this.metricsLineDrawn = false;
@@ -557,34 +599,58 @@ public class TerminalInputStream extends InputStream {
     }
 
     private void redrawFooterUnsafe() {
+        StringBuilder redrawSequence = new StringBuilder();
+        appendRedrawSequenceUnsafe(redrawSequence);
+        writeRawSequenceUnsafe(redrawSequence);
+    }
+
+    private void repaintFooterUnsafe() {
+        // the full repaint is one write: cursor-up erase, footer rows and the
+        // cursor reposition reach the console with a single print+flush
+        StringBuilder repaintSequence = new StringBuilder();
+
+        if (this.inputLineDrawn || hasDrawnFooterRowUnsafe()) {
+            appendEraseSequenceUnsafe(repaintSequence);
+            markFooterRowsErasedUnsafe();
+        }
+
+        appendRedrawSequenceUnsafe(repaintSequence);
+        writeRawSequenceUnsafe(repaintSequence);
+    }
+
+    private void appendRedrawSequenceUnsafe(
+        StringBuilder redrawSequence
+    ) {
         if (CONSOLE_CONTROLLER.fetchMetricsLineActive() && CONSOLE_CONTROLLER.fetchMetricsLineColoredText() != null) {
-            CONSOLE_CONTROLLER.writeRawString(CONSOLE_CONTROLLER.fetchMetricsLineColoredText());
+            redrawSequence.append(CONSOLE_CONTROLLER.fetchMetricsLineColoredText());
             this.metricsLineDrawn = true;
             this.cursorAtLineStart = false;
         }
 
         if (CONSOLE_CONTROLLER.fetchFooterLineActive() && CONSOLE_CONTROLLER.fetchFooterLineColoredText() != null) {
             if (this.metricsLineDrawn)
-                CONSOLE_CONTROLLER.writeRawString("\n");
+                redrawSequence.append("\n");
 
-            CONSOLE_CONTROLLER.writeRawString(CONSOLE_CONTROLLER.fetchFooterLineColoredText());
+            redrawSequence.append(CONSOLE_CONTROLLER.fetchFooterLineColoredText());
             this.footerLineDrawn = true;
             this.cursorAtLineStart = false;
         }
 
         if (this.lineActive) {
             if (hasDrawnFooterRowUnsafe())
-                CONSOLE_CONTROLLER.writeRawString("\n");
+                redrawSequence.append("\n");
 
-            drawPromptAndBuffer();
+            appendPromptAndBufferUnsafe(redrawSequence);
         }
     }
 
-    private void drawPromptAndBuffer() {
+    private void appendPromptAndBufferUnsafe(
+        StringBuilder redrawSequence
+    ) {
         if (this.promptDrawn)
-            CONSOLE_CONTROLLER.writeRawString(CONSOLE_CONTROLLER.fetchInputPrompt());
+            redrawSequence.append(CONSOLE_CONTROLLER.fetchInputPrompt());
 
-        CONSOLE_CONTROLLER.writeRawString(BUFFER.toString());
+        redrawSequence.append(BUFFER);
 
         this.lineActive = true;
         this.inputLineDrawn = true;
@@ -592,10 +658,14 @@ public class TerminalInputStream extends InputStream {
 
         // cursor is already at the end of drawn buffer, only editing position needs a move
         if (this.cursorPosition < BUFFER.length())
-            positionCursor();
+            redrawSequence.append(buildCursorMoveSequenceUnsafe());
     }
 
     private void positionCursor() {
+        CONSOLE_CONTROLLER.writeRawString(buildCursorMoveSequenceUnsafe());
+    }
+
+    private String buildCursorMoveSequenceUnsafe() {
         int terminalWidth = Math.max(1, CONSOLE_CONTROLLER.fetchTerminalWidth());
 
         int cursorColumn = fetchCursorColumn();
@@ -613,7 +683,16 @@ public class TerminalInputStream extends InputStream {
         if (cursorColumnInRow > 0)
             moveSequence.append(String.format("\u001B[%dC", cursorColumnInRow));
 
-        CONSOLE_CONTROLLER.writeRawString(moveSequence.toString());
+        return moveSequence.toString();
+    }
+
+    private void writeRawSequenceUnsafe(
+        StringBuilder rawSequence
+    ) {
+        if (rawSequence.length() < 1)
+            return;
+
+        CONSOLE_CONTROLLER.writeRawString(rawSequence.toString());
     }
 
     private int fetchCursorColumn() {

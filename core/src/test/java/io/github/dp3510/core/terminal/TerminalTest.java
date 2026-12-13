@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.github.dp3510.core.configs.FileLoggingConfigurations;
 import io.github.dp3510.core.interfaces.LxCommandInt;
 import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.terminal.tools.ConsoleController;
 import io.github.dp3510.core.tools.debugging.FileLoggingController;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -315,6 +318,70 @@ public class TerminalTest {
         assertEquals(1, countOccurrences(content, "[user-input:command] $ capture-input-test-command"));
         assertEquals(1, countOccurrences(content, "[user-input:command-answer] command-answer-value"));
         assertEquals(1, countOccurrences(content, "[user-input:invalid] plain-junk-line"));
+    }
+
+    @Test
+    public void testStopTerminatesBlockedReadLoopWithoutClosingInput() throws Exception {
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        try {
+            System.setIn(terminalInput);
+
+            Terminal terminal = new Terminal(true);
+            terminal.start();
+
+            // give the read loop time to reach the blocking input read
+            Thread.sleep(1200);
+
+            // a half-typed line keeps the read blocked inside the input stream
+            terminalOutput.write("partial".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+            Thread.sleep(300);
+
+            // the input source stays open: stop() alone must terminate the loop
+            assertTrue(terminal.stopAndWait(2000));
+            assertFalse(terminal.fetchTerminalEnabled());
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+        }
+    }
+
+    @Test
+    public void testStopTerminatesBlockedReadLoopInsideConsoleInputStream() throws Exception {
+        PipedInputStream sourceInput = new PipedInputStream();
+        PipedOutputStream sourceOutput = new PipedOutputStream(sourceInput);
+        ByteArrayOutputStream consoleOutput = new ByteArrayOutputStream();
+
+        try {
+            ConsoleController consoleController = new ConsoleController(
+                new PrintStream(consoleOutput),
+                new PrintStream(consoleOutput),
+                sourceInput
+            );
+
+            Terminal terminal = new Terminal(true);
+            terminal.setConsoleController(consoleController);
+            terminal.start();
+
+            // give the read loop time to reach the blocking input read
+            Thread.sleep(1200);
+
+            // a half-typed line keeps the read blocked inside the input stream
+            sourceOutput.write("partial".getBytes(StandardCharsets.UTF_8));
+            sourceOutput.flush();
+            Thread.sleep(300);
+
+            // the input source stays open: stop() alone must terminate the loop
+            assertTrue(terminal.stopAndWait(2000));
+            assertFalse(terminal.fetchTerminalEnabled());
+        }
+        finally {
+            sourceOutput.close();
+        }
     }
 
     @Test

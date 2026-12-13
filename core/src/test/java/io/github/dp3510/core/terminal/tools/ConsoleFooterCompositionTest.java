@@ -13,9 +13,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.TestSupport;
+import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.performance.PerformanceLineBuilder;
 import io.github.dp3510.core.tools.performance.PerformanceMetrics;
+import io.github.dp3510.core.tools.performance.PerformanceMonitor;
+import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRenderer;
 import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilder;
 import io.github.dp3510.core.tools.progress.TerminalProgressMode;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
@@ -29,6 +32,28 @@ public class ConsoleFooterCompositionTest {
     private Object scopedFooterOwnerAlternate;
     private Object scopedMetricsOwner;
     private Object scopedMetricsOwnerAlternate;
+
+    // counts explicit flush calls: every writeRawString ends in one flush, so
+    // the counter observes how many writes a repaint was batched into
+    private static class FlushCountingPrintStream extends PrintStream {
+
+        private int flushCount;
+
+        FlushCountingPrintStream(
+            ByteArrayOutputStream outputCapture
+        ) {
+            super(outputCapture);
+            this.flushCount = 0;
+        }
+
+        @Override
+        public void flush() {
+            this.flushCount++;
+            super.flush();
+        }
+
+        int fetchFlushCount() { return this.flushCount; }
+    }
 
     @AfterEach
     public void releaseLeakedFooterLease() {
@@ -239,6 +264,30 @@ public class ConsoleFooterCompositionTest {
         String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
         String expectedOutput = firstFooterLine.getColoredText() + "\r" + "\u001B[" + "J" + secondFooterLine.getColoredText();
 
+        assertEquals(expectedOutput, output);
+    }
+
+    @Test
+    public void testFooterRepaintBatchesEraseAndRedrawIntoOneFlush() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        FlushCountingPrintStream originalOut = new FlushCountingPrintStream(outputCapture);
+
+        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+
+        TerminalFooterLine firstFooterLine = buildFooterLine(38);
+        consoleController.renderFooterLine(firstFooterLine);
+
+        int flushesAfterFirstRender = originalOut.fetchFlushCount();
+
+        TerminalFooterLine secondFooterLine = buildFooterLine(76);
+        consoleController.renderFooterLine(secondFooterLine);
+
+        // the erase+redraw repaint is emitted as one batched write: one flush
+        assertEquals(1, originalOut.fetchFlushCount() - flushesAfterFirstRender);
+
+        // the emitted byte sequence is unchanged by the batching
+        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+        String expectedOutput = firstFooterLine.getColoredText() + "\r" + "\u001B[" + "J" + secondFooterLine.getColoredText();
         assertEquals(expectedOutput, output);
     }
 
@@ -824,6 +873,123 @@ public class ConsoleFooterCompositionTest {
         finally {
             System.setOut(realOut);
             System.setErr(realErr);
+        }
+    }
+
+    @Test
+    public void testStaleFooterLeaseIsReclaimedAfterOwnerSessionEnds() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+
+        StringBuilder logCapture = new StringBuilder();
+        TestSupport.installCaptureSink(logCapture);
+
+        try {
+            InteractiveTerminalProgressRenderer staleRenderer = new InteractiveTerminalProgressRenderer(consoleController);
+            Object foreignOwner = new Object();
+            this.scopedFooterOwner = staleRenderer;
+            this.scopedFooterOwnerAlternate = foreignOwner;
+
+            TerminalFooterLine firstFooterLine = buildFooterLine(38);
+            assertTrue(staleRenderer.render(firstFooterLine).getSuccess());
+            assertTrue(consoleController.fetchFooterLineActive());
+
+            // a live lease owner still rejects a foreign render
+            assertFalse(consoleController.renderFooterLine(buildFooterLine(76), foreignOwner).getSuccess());
+            assertEquals(firstFooterLine.getColoredText(), consoleController.fetchFooterLineColoredText());
+
+            // the owner session ends without committing the footer lease
+            TestSupport.terminateInteractiveRendererSession(staleRenderer);
+
+            TerminalFooterLine secondFooterLine = buildFooterLine(76);
+            ProcessingResult<Boolean> reclaimRenderResult = consoleController.renderFooterLine(secondFooterLine, foreignOwner);
+
+            assertTrue(reclaimRenderResult.getSuccess());
+            assertTrue(consoleController.fetchFooterLineActive());
+            assertEquals(secondFooterLine.getColoredText(), consoleController.fetchFooterLineColoredText());
+            assertTrue(TestSupport.fetchCapturedText(logCapture).contains("stale terminal footer lease"));
+        }
+        finally {
+            LogOutput.resetSink();
+        }
+    }
+
+    @Test
+    public void testStaleFooterLeaseIsReclaimedByForeignCommit() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+
+        StringBuilder logCapture = new StringBuilder();
+        TestSupport.installCaptureSink(logCapture);
+
+        try {
+            InteractiveTerminalProgressRenderer staleRenderer = new InteractiveTerminalProgressRenderer(consoleController);
+            Object foreignOwner = new Object();
+            Object nextOwner = new Object();
+            this.scopedFooterOwner = staleRenderer;
+            this.scopedFooterOwnerAlternate = foreignOwner;
+
+            TerminalFooterLine footerLine = buildFooterLine(38);
+            assertTrue(staleRenderer.render(footerLine).getSuccess());
+            assertTrue(consoleController.fetchFooterLineActive());
+
+            // the owner session ends without committing the footer lease
+            TestSupport.terminateInteractiveRendererSession(staleRenderer);
+
+            // a foreign final commit reclaims the stale lease and deactivates the frame
+            ProcessingResult<Boolean> commitResult = consoleController.commitFooterLine(footerLine, foreignOwner);
+            assertTrue(commitResult.getSuccess());
+            assertFalse(consoleController.fetchFooterLineActive());
+            assertNull(consoleController.fetchFooterLineColoredText());
+            assertTrue(TestSupport.fetchCapturedText(logCapture).contains("stale terminal footer lease"));
+
+            // the reclaimed lease is free for the next session
+            assertTrue(consoleController.renderFooterLine(buildFooterLine(76), nextOwner).getSuccess());
+            this.scopedFooterOwner = nextOwner;
+        }
+        finally {
+            LogOutput.resetSink();
+        }
+    }
+
+    @Test
+    public void testStaleMetricsLeaseIsReclaimedAfterMonitorOwnerStops() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+
+        StringBuilder logCapture = new StringBuilder();
+        TestSupport.installCaptureSink(logCapture);
+
+        try {
+            PerformanceMonitor staleMonitor = new PerformanceMonitor();
+            Object foreignMetricsOwner = new Object();
+            this.scopedMetricsOwner = staleMonitor;
+            this.scopedMetricsOwnerAlternate = foreignMetricsOwner;
+
+            TerminalFooterLine metricsLine = buildMetricsLine();
+            assertTrue(consoleController.renderMetricsLine(metricsLine, staleMonitor).getSuccess());
+            assertTrue(consoleController.fetchMetricsLineActive());
+
+            // an inactive monitor can never release its lease, so the recorded
+            // metrics owner is stale and the next session reclaims it
+            ProcessingResult<Boolean> reclaimRenderResult = consoleController.renderMetricsLine(buildMetricsLine(), foreignMetricsOwner);
+            assertTrue(reclaimRenderResult.getSuccess());
+            assertTrue(consoleController.fetchMetricsLineActive());
+            assertTrue(TestSupport.fetchCapturedText(logCapture).contains("stale terminal metrics lease"));
+
+            // the footer lease stays independent from the reclaimed metrics lease
+            Object footerOwner = new Object();
+            this.scopedFooterOwner = footerOwner;
+            assertTrue(consoleController.renderFooterLine(buildFooterLine(38), footerOwner).getSuccess());
+        }
+        finally {
+            LogOutput.resetSink();
         }
     }
 }

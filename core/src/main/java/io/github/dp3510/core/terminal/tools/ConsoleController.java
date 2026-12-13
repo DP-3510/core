@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 // mvn
 // own
+import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureController;
@@ -40,6 +41,7 @@ public class ConsoleController {
     private boolean rawModeEnabled;
     private volatile boolean consoleStreamsInstalled;
     private volatile boolean waitingForCommand;
+    private volatile Thread consoleRestoreHook;
 
     private String footerLineColoredText;
     private boolean footerLineActive;
@@ -77,6 +79,7 @@ public class ConsoleController {
         this.rawModeEnabled = false;
         this.consoleStreamsInstalled = false;
         this.waitingForCommand = true;
+        this.consoleRestoreHook = null;
 
         this.footerLineColoredText = null;
         this.footerLineActive = false;
@@ -151,6 +154,7 @@ public class ConsoleController {
             });
             consoleRestoreHook.setName("console-restore-hook");
             Runtime.getRuntime().addShutdownHook(consoleRestoreHook);
+            this.consoleRestoreHook = consoleRestoreHook;
 
             this.consoleStreamsInstalled = true;
 
@@ -169,6 +173,8 @@ public class ConsoleController {
             try {
                 if (!this.consoleStreamsInstalled)
                     return;
+
+                removeConsoleRestoreHook();
 
                 TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
 
@@ -262,22 +268,33 @@ public class ConsoleController {
             Exception caughtException = null;
             boolean frameWasRendered = false;
             boolean footerIsOwnedByAnotherSession = false;
+            Object staleFooterOwner = null;
 
             synchronized (this) {
                 synchronized (FOOTER_LEASE_LOCK) {
                     try {
-                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
+                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner && fetchLeaseOwnerAlive(ACTIVE_FOOTER_OWNER)) {
                             footerIsOwnedByAnotherSession = true;
                         }
                         else {
+                            // a recorded owner that is already dead can never release
+                            // its lease; the stale lease is reclaimed so the console
+                            // footer cannot stay wedged for the process lifetime
+                            if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
+                                staleFooterOwner = ACTIVE_FOOTER_OWNER;
+                                ACTIVE_FOOTER_OWNER = null;
+
+                                this.footerLineColoredText = null;
+                                this.footerLineActive = false;
+                            }
+
                             ACTIVE_FOOTER_OWNER = resolvedFooterOwner;
 
                             this.footerLineColoredText = footerLine.getColoredText();
                             this.footerLineActive = true;
 
                             if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
-                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
-                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                                TERMINAL_INPUT_STREAM.repaintFooterUnderLock();
                                 frameWasRendered = true;
                             }
                             else if (TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
@@ -297,6 +314,9 @@ public class ConsoleController {
 
             if (footerIsOwnedByAnotherSession)
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal footer line because the live footer is owned by another progress session.");
+
+            if (staleFooterOwner != null)
+                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal footer lease owned by [" + fetchLeaseOwnerName(staleFooterOwner) + "].");
 
             if (frameWasRendered)
                 return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was rendered.", true);
@@ -331,14 +351,23 @@ public class ConsoleController {
             Exception caughtException = null;
             boolean footerWasDeactivated = false;
             boolean footerIsOwnedByAnotherSession = false;
+            Object staleFooterOwner = null;
 
             synchronized (this) {
                 synchronized (FOOTER_LEASE_LOCK) {
                     try {
-                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
+                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner && fetchLeaseOwnerAlive(ACTIVE_FOOTER_OWNER)) {
                             footerIsOwnedByAnotherSession = true;
                         }
                         else {
+                            // a recorded owner that is already dead can never release
+                            // its lease; the stale lease is reclaimed so the console
+                            // footer cannot stay wedged for the process lifetime
+                            if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
+                                staleFooterOwner = ACTIVE_FOOTER_OWNER;
+                                ACTIVE_FOOTER_OWNER = null;
+                            }
+
                             footerWasDeactivated = this.footerLineActive;
 
                             if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
@@ -371,6 +400,9 @@ public class ConsoleController {
 
             if (footerIsOwnedByAnotherSession)
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal footer line because the live footer is owned by another progress session.");
+
+            if (staleFooterOwner != null)
+                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal footer lease owned by [" + fetchLeaseOwnerName(staleFooterOwner) + "].");
 
             return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was deactivated.", footerWasDeactivated);
         }
@@ -432,6 +464,7 @@ public class ConsoleController {
             boolean frameWasRendered = false;
             boolean metricsIsOwnedByAnotherSession = false;
             boolean consoleStreamsNotInstalled = false;
+            Object staleMetricsOwner = null;
 
             synchronized (this) {
                 synchronized (FOOTER_LEASE_LOCK) {
@@ -440,18 +473,28 @@ public class ConsoleController {
                         if (!this.consoleStreamsInstalled) {
                             consoleStreamsNotInstalled = true;
                         }
-                        else if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner) {
+                        else if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner && fetchLeaseOwnerAlive(ACTIVE_METRICS_OWNER)) {
                             metricsIsOwnedByAnotherSession = true;
                         }
                         else {
+                            // a recorded owner that is already dead can never release
+                            // its lease; the stale lease is reclaimed so the console
+                            // metrics row cannot stay wedged for the process lifetime
+                            if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner) {
+                                staleMetricsOwner = ACTIVE_METRICS_OWNER;
+                                ACTIVE_METRICS_OWNER = null;
+
+                                this.metricsLineColoredText = null;
+                                this.metricsLineActive = false;
+                            }
+
                             ACTIVE_METRICS_OWNER = resolvedMetricsOwner;
 
                             this.metricsLineColoredText = metricsLine.getColoredText();
                             this.metricsLineActive = true;
 
                             if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
-                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
-                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                                TERMINAL_INPUT_STREAM.repaintFooterUnderLock();
                                 frameWasRendered = true;
                             }
                             else if (TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
@@ -474,6 +517,9 @@ public class ConsoleController {
 
             if (metricsIsOwnedByAnotherSession)
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal metrics line because the live metrics line is owned by another metrics session.");
+
+            if (staleMetricsOwner != null)
+                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal metrics lease owned by [" + fetchLeaseOwnerName(staleMetricsOwner) + "].");
 
             if (frameWasRendered)
                 return ProcessingResult.success(LogStatus.INFO, "Terminal metrics line was rendered.", true);
@@ -509,6 +555,7 @@ public class ConsoleController {
             boolean metricsWasDeactivated = false;
             boolean metricsIsOwnedByAnotherSession = false;
             boolean consoleStreamsNotInstalled = false;
+            Object staleMetricsOwner = null;
 
             synchronized (this) {
                 synchronized (FOOTER_LEASE_LOCK) {
@@ -517,10 +564,18 @@ public class ConsoleController {
                         if (!this.consoleStreamsInstalled) {
                             consoleStreamsNotInstalled = true;
                         }
-                        else if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner) {
+                        else if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner && fetchLeaseOwnerAlive(ACTIVE_METRICS_OWNER)) {
                             metricsIsOwnedByAnotherSession = true;
                         }
                         else {
+                            // a recorded owner that is already dead can never release
+                            // its lease; the stale lease is reclaimed so the console
+                            // metrics row cannot stay wedged for the process lifetime
+                            if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner) {
+                                staleMetricsOwner = ACTIVE_METRICS_OWNER;
+                                ACTIVE_METRICS_OWNER = null;
+                            }
+
                             metricsWasDeactivated = this.metricsLineActive;
 
                             if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
@@ -556,6 +611,9 @@ public class ConsoleController {
 
             if (metricsIsOwnedByAnotherSession)
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal metrics line because the live metrics line is owned by another metrics session.");
+
+            if (staleMetricsOwner != null)
+                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal metrics lease owned by [" + fetchLeaseOwnerName(staleMetricsOwner) + "].");
 
             return ProcessingResult.success(LogStatus.INFO, "Terminal metrics line was deactivated.", metricsWasDeactivated);
         }
@@ -632,6 +690,32 @@ public class ConsoleController {
     }
 
     // TOOLS
+    private boolean fetchLeaseOwnerAlive(
+        Object leaseOwner
+    ) {
+        try {
+            // only owners that implement the liveness contract can be proven stale;
+            // every other owner is treated as alive and is never reclaimed
+            if (leaseOwner instanceof LxTerminalLeaseOwnerInt)
+                return ((LxTerminalLeaseOwnerInt) leaseOwner).isLeaseOwnerAlive();
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking terminal lease owner liveness.", e);
+            return true;
+        }
+    }
+
+    private String fetchLeaseOwnerName(
+        Object leaseOwner
+    ) {
+        if (leaseOwner == null)
+            return "unknown";
+
+        return leaseOwner.getClass().getSimpleName();
+    }
+
     private Object resolveFooterOwner(
         Object footerOwner
     ) {
@@ -689,6 +773,23 @@ public class ConsoleController {
 
     private ProcessingResult<Integer> readTerminalWidth() {
         return TERMINAL_WIDTH_PROBE.processing();
+    }
+
+    private void removeConsoleRestoreHook() {
+        try {
+            Thread consoleRestoreHook = this.consoleRestoreHook;
+            if (consoleRestoreHook == null)
+                return;
+
+            Runtime.getRuntime().removeShutdownHook(consoleRestoreHook);
+            this.consoleRestoreHook = null;
+        }
+        catch (IllegalStateException e) {
+            // the JVM is already shutting down; a running hook cannot be unregistered
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while removing console restore shutdown hook.", e);
+        }
     }
 
     private class ConsoleOutputStream extends OutputStream {

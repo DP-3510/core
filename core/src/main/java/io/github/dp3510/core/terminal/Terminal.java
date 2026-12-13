@@ -12,6 +12,8 @@ import io.github.dp3510.core.interfaces.LxCommandInt;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.setters.CommandSetter;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
+import io.github.dp3510.core.terminal.tools.InterruptibleInputStream;
+import io.github.dp3510.core.terminal.tools.TerminalInputStream;
 import io.github.dp3510.core.tools.debugging.FileLoggingController;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -29,6 +31,7 @@ public class Terminal {
     private volatile boolean terminalEnabled;
     private Thread terminalThread;
     private Scanner terminalScanner;
+    private InputStream terminalInputStream;
 
     // CONSTRUCTORS
     @SuppressWarnings("this-escape")
@@ -56,6 +59,7 @@ public class Terminal {
         terminalEnabled = false;
         terminalThread = null;
         terminalScanner = null;
+        terminalInputStream = null;
 
         CommandSetter commandSetter = new CommandSetter();
         commandSetter.setBuildInCommands(this);
@@ -160,10 +164,10 @@ public class Terminal {
         if (terminalThread != null && terminalThread.isAlive())
             return;
 
-        InputStream terminalInputStream = System.in;
+        InputStream inputStream = System.in;
 
         if (this.consoleController != null) {
-            terminalInputStream = this.consoleController.fetchTerminalInputStream();
+            inputStream = this.consoleController.fetchTerminalInputStream();
         }
         else {
             ConsoleController consoleController = new ConsoleController();
@@ -171,11 +175,22 @@ public class Terminal {
 
             if (consoleControllerInstallResult.getSuccess()) {
                 this.consoleController = consoleControllerInstallResult.getData();
-                terminalInputStream = this.consoleController.fetchTerminalInputStream();
+                inputStream = this.consoleController.fetchTerminalInputStream();
             }
         }
 
-        terminalScanner = new Scanner(terminalInputStream);
+        // the scanner source must be unblockable so stop() can end the read loop:
+        // the console input stream is reopened for the session, while a plain
+        // stream is wrapped into a poll-based interruptible one
+        if (inputStream instanceof TerminalInputStream) {
+            ((TerminalInputStream) inputStream).reopen();
+        }
+        else {
+            inputStream = new InterruptibleInputStream(inputStream);
+        }
+
+        this.terminalInputStream = inputStream;
+        terminalScanner = new Scanner(inputStream);
         ModuleManager.setScanner(new Scanner(COMMAND_CONTROLLER.fetchCommandInputStream()));
 
         terminalEnabled = true;
@@ -192,6 +207,18 @@ public class Terminal {
 
     public synchronized void stop() {
         terminalEnabled = false;
+
+        // closing the session input stream wakes the blocked read so the
+        // read loop can exit; the underlying console input stays open
+        InputStream inputStream = this.terminalInputStream;
+        if (inputStream != null) {
+            try {
+                inputStream.close();
+            }
+            catch (Exception e) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while closing terminal input stream.", e);
+            }
+        }
 
         if (terminalThread != null)
             terminalThread.interrupt();

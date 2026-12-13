@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 // own
 import io.github.dp3510.core.configs.PerformanceConfigurations;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.terminal.Terminal;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
@@ -15,7 +16,7 @@ import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class PerformanceMonitor implements LxPerformanceMonitorInt {
+public class PerformanceMonitor implements LxPerformanceMonitorInt, LxTerminalLeaseOwnerInt {
 
     // VARIABLES
     public static final long REFRESH_INTERVAL_MS = 1000;
@@ -52,6 +53,11 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt {
     // GETTERS & SETTERS
     @Override
     public boolean isActive() { return this.active; }
+
+    // an inactive monitor can never release the metrics lease it still owns,
+    // so the console may reclaim it
+    @Override
+    public boolean isLeaseOwnerAlive() { return this.active; }
 
     // VALIDATORS
     private boolean validateConsoleAvailable(

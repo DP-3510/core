@@ -195,6 +195,26 @@ public class TerminalSessionCaptureControllerTest {
     }
 
     @Test
+    public void testCaptureDirectWriteWithoutActiveCaptureHasNoSideEffects() {
+        ByteArrayOutputStream targetBytes = new ByteArrayOutputStream();
+        PrintStream targetStream = new PrintStream(targetBytes, true);
+
+        // no capture controller was ever started: the fast path is a pure no-op
+        ProcessingResult<Boolean> inactiveResult = TerminalSessionCaptureController.captureDirectWrite(targetStream, "inactive-fragment", false);
+        assertTrue(inactiveResult.getSuccess());
+        assertFalse(inactiveResult.getData());
+
+        ProcessingResult<Boolean> repeatedResult = TerminalSessionCaptureController.captureDirectWrite(targetStream, "inactive-fragment", false);
+        assertTrue(repeatedResult.getSuccess());
+        assertFalse(repeatedResult.getData());
+
+        // nothing reached the target stream and no session file was created
+        assertEquals(0, targetBytes.size());
+        String[] createdFiles = tempDir.toFile().list();
+        assertTrue(createdFiles == null || createdFiles.length == 0);
+    }
+
+    @Test
     public void testStopKeepsInertPassThroughWhenOuterWrapperInstalled() throws Exception {
         ByteArrayOutputStream downstreamBytes = new ByteArrayOutputStream();
         PrintStream testOutStream = new PrintStream(downstreamBytes, true);

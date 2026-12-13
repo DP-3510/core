@@ -2,6 +2,7 @@ package io.github.dp3510.core.tools.progress;
 // java
 // mvn
 // own
+import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
@@ -9,11 +10,16 @@ import io.github.dp3510.core.terminal.tools.TerminalFooterLineValidator;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class InteractiveTerminalProgressRenderer implements LxTerminalProgressRendererInt {
+public class InteractiveTerminalProgressRenderer implements LxTerminalProgressRendererInt, LxTerminalLeaseOwnerInt {
 
     // VARIABLES
     private final ConsoleController CONSOLE_CONTROLLER;
     private final Object FOOTER_OWNER;
+
+    // the session stays alive until the final commit path has run; after it the
+    // renderer can never hold the footer lease legitimately again, so a lease
+    // still recorded under its owner is stale and may be reclaimed
+    private volatile boolean footerSessionAlive;
 
     // CONSTRUCTORS
     public InteractiveTerminalProgressRenderer(
@@ -21,11 +27,15 @@ public class InteractiveTerminalProgressRenderer implements LxTerminalProgressRe
     ) {
         this.CONSOLE_CONTROLLER = consoleController;
         this.FOOTER_OWNER = this;
+        this.footerSessionAlive = true;
     }
 
     // GETTERS
     @Override
     public boolean isLive() { return this.CONSOLE_CONTROLLER != null; }
+
+    @Override
+    public boolean isLeaseOwnerAlive() { return this.footerSessionAlive; }
 
     @Override
     public int fetchTerminalWidth() {
@@ -92,6 +102,11 @@ public class InteractiveTerminalProgressRenderer implements LxTerminalProgressRe
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing interactive terminal progress.", e);
+        }
+        finally {
+            // once the final commit path ran, this session can never own the
+            // footer lease legitimately again; a lease it still holds is stale
+            this.footerSessionAlive = false;
         }
     }
 }

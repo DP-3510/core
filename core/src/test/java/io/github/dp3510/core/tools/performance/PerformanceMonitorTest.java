@@ -19,6 +19,7 @@ import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.terminal.Terminal;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
+import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
@@ -135,6 +136,13 @@ public class PerformanceMonitorTest {
         }
 
         return false;
+    }
+
+    private TerminalFooterLine buildMetricsLine(
+    ) {
+        ProcessingResult<TerminalFooterLine> lineResult = new PerformanceLineBuilder().processing(PerformanceMetrics.capture(), 80);
+        assertTrue(lineResult.getSuccess());
+        return lineResult.getData();
     }
 
     private PerformanceMonitor startInstalledMonitor(
@@ -424,5 +432,50 @@ public class PerformanceMonitorTest {
         // a later refresh tick still renders: the scheduler survived the sink failure
         assertTrue(awaitOutputCount(outputCapture, "perf", firstPerfCount + 1, 3000));
         assertTrue(monitor.isActive());
+    }
+
+    @Test
+    public void testStaleMetricsLeaseIsReclaimedAfterMonitorDiesWithoutRelease() throws Exception {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        ConsoleController consoleController = installedConsoleController(outputCapture);
+
+        Terminal terminal = new Terminal(true);
+        TestSupport.installConsoleController(terminal, consoleController);
+        ModuleManager.setTerminal(terminal);
+
+        StringBuilder logCapture = new StringBuilder();
+        TestSupport.installCaptureSink(logCapture);
+
+        Object foreignMetricsOwner = new Object();
+
+        try {
+            PerformanceMonitor monitor = new PerformanceMonitor();
+            this.startedMonitor = monitor;
+            assertTrue(monitor.processing().getSuccess());
+            assertTrue(awaitOutput(outputCapture, "perf", 3000));
+            assertTrue(consoleController.fetchMetricsLineActive());
+
+            TerminalFooterLine metricsLine = buildMetricsLine();
+
+            // a live monitor keeps its metrics lease against foreign sessions
+            assertFalse(consoleController.renderMetricsLine(metricsLine, foreignMetricsOwner).getSuccess());
+
+            // the monitor dies without releasing the metrics lease
+            TestSupport.terminatePerformanceMonitorSession(monitor);
+            this.startedMonitor = null;
+
+            ProcessingResult<Boolean> reclaimResult = consoleController.renderMetricsLine(metricsLine, foreignMetricsOwner);
+            assertTrue(reclaimResult.getSuccess());
+            assertEquals(metricsLine.getColoredText(), consoleController.fetchMetricsLineColoredText());
+            assertTrue(TestSupport.fetchCapturedText(logCapture).contains("stale terminal metrics lease"));
+
+            // the reclaimed lease behaves like a normal one afterwards
+            assertTrue(consoleController.releaseMetricsLease(foreignMetricsOwner).getData());
+        }
+        finally {
+            // the metrics lease is static; a failure mid-test must not wedge the suite
+            releaseMetricsLease(foreignMetricsOwner);
+            LogOutput.resetSink();
+        }
     }
 }
