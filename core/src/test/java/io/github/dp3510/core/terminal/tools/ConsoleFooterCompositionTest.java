@@ -2,6 +2,7 @@ package io.github.dp3510.core.terminal.tools;
 // java
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
@@ -13,6 +14,8 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.performance.PerformanceLineBuilder;
+import io.github.dp3510.core.tools.performance.PerformanceMetrics;
 import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilder;
 import io.github.dp3510.core.tools.progress.TerminalProgressMode;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
@@ -24,6 +27,8 @@ public class ConsoleFooterCompositionTest {
 
     private Object scopedFooterOwner;
     private Object scopedFooterOwnerAlternate;
+    private Object scopedMetricsOwner;
+    private Object scopedMetricsOwnerAlternate;
 
     @AfterEach
     public void releaseLeakedFooterLease() {
@@ -47,6 +52,20 @@ public class ConsoleFooterCompositionTest {
             cleanupController.releaseFooterLease(this.scopedFooterOwnerAlternate);
             this.scopedFooterOwnerAlternate = null;
         }
+
+        // the metrics lease is static too; release the unscoped owner and any
+        // scoped owners a test may have leaked
+        cleanupController.releaseMetricsLease(null);
+
+        if (this.scopedMetricsOwner != null) {
+            cleanupController.releaseMetricsLease(this.scopedMetricsOwner);
+            this.scopedMetricsOwner = null;
+        }
+
+        if (this.scopedMetricsOwnerAlternate != null) {
+            cleanupController.releaseMetricsLease(this.scopedMetricsOwnerAlternate);
+            this.scopedMetricsOwnerAlternate = null;
+        }
     }
 
     // SUPPORT
@@ -58,6 +77,25 @@ public class ConsoleFooterCompositionTest {
         ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, 80);
         assertTrue(lineResult.getSuccess());
         return lineResult.getData();
+    }
+
+    private TerminalFooterLine buildMetricsLine(
+    ) {
+        ProcessingResult<TerminalFooterLine> lineResult = new PerformanceLineBuilder().processing(PerformanceMetrics.capture(), 80);
+        assertTrue(lineResult.getSuccess());
+        return lineResult.getData();
+    }
+
+    private ConsoleController installedConsoleController(
+        PrintStream originalOut,
+        InputStream originalIn,
+        int terminalWidth
+    ) {
+        // the metrics slot is guarded by the consoleStreamsInstalled field, so
+        // the test flips it reflectively instead of installing real raw streams
+        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), originalIn, terminalWidth);
+        TestSupport.markConsoleStreamsInstalled(consoleController);
+        return consoleController;
     }
 
     private void writeChunkString(
@@ -545,5 +583,247 @@ public class ConsoleFooterCompositionTest {
 
         pipedOutput.close();
         pipedInput.close();
+    }
+
+    @Test
+    public void testMetricsLineDrawsAboveProgressFooter() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+
+        Object metricsOwner = new Object();
+        Object footerOwner = new Object();
+        this.scopedMetricsOwner = metricsOwner;
+        this.scopedFooterOwner = footerOwner;
+
+        TerminalFooterLine metricsLine = buildMetricsLine();
+        ProcessingResult<Boolean> metricsRenderResult = consoleController.renderMetricsLine(metricsLine, metricsOwner);
+
+        assertTrue(metricsRenderResult.getSuccess());
+        assertTrue(metricsRenderResult.getData());
+        assertTrue(consoleController.fetchMetricsLineActive());
+        assertFalse(consoleController.fetchFooterLineActive());
+
+        TerminalFooterLine footerLine = buildFooterLine(38);
+        assertTrue(consoleController.renderFooterLine(footerLine, footerOwner).getSuccess());
+
+        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+
+        // every composite redraw puts the metrics row on top of the progress row
+        assertTrue(output.endsWith(metricsLine.getColoredText() + "\n" + footerLine.getColoredText()));
+        assertEquals(2, TestSupport.countOccurrences(output, metricsLine.getColoredText()));
+        assertEquals(1, TestSupport.countOccurrences(output, footerLine.getColoredText()));
+    }
+
+    @Test
+    public void testMetricsOnlyFooterKeepsLogLinesAboveIt() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+
+        Object metricsOwner = new Object();
+        this.scopedMetricsOwner = metricsOwner;
+
+        TerminalFooterLine metricsLine = buildMetricsLine();
+        assertTrue(consoleController.renderMetricsLine(metricsLine, metricsOwner).getSuccess());
+        assertTrue(consoleController.fetchMetricsLineActive());
+        assertFalse(consoleController.fetchFooterLineActive());
+
+        writeChunkString(consoleController, "log line\n", originalOut);
+
+        // a single drawn footer row is erased without any cursor-up move
+        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+        String expectedOutput = metricsLine.getColoredText() + "\r" + "\u001B[" + "J" + "log line\n" + metricsLine.getColoredText();
+
+        assertEquals(expectedOutput, output);
+    }
+
+    @Test
+    public void testTwoFooterRowsWithoutInputEraseMovesOneRowUp() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+
+        Object metricsOwner = new Object();
+        Object footerOwner = new Object();
+        this.scopedMetricsOwner = metricsOwner;
+        this.scopedFooterOwner = footerOwner;
+
+        TerminalFooterLine metricsLine = buildMetricsLine();
+        TerminalFooterLine footerLine = buildFooterLine(38);
+        consoleController.renderMetricsLine(metricsLine, metricsOwner);
+        consoleController.renderFooterLine(footerLine, footerOwner);
+
+        writeChunkString(consoleController, "log line\n", originalOut);
+
+        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+
+        // the cursor rests on the last footer row, so two drawn rows erase one row up
+        assertTrue(output.contains("\r" + "\u001B[" + "1A" + "\u001B[" + "J" + "log line\n" + metricsLine.getColoredText() + "\n" + footerLine.getColoredText()));
+    }
+
+    @Test
+    public void testMetricsProgressAndInputEraseMovesTwoRowsUp() throws Exception {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture, true, "UTF-8");
+
+        PipedInputStream pipedInput = new PipedInputStream();
+        PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
+
+        ConsoleController consoleController = installedConsoleController(originalOut, pipedInput, 80);
+
+        Object metricsOwner = new Object();
+        Object footerOwner = new Object();
+        this.scopedMetricsOwner = metricsOwner;
+        this.scopedFooterOwner = footerOwner;
+
+        TerminalFooterLine metricsLine = buildMetricsLine();
+        TerminalFooterLine footerLine = buildFooterLine(38);
+        consoleController.renderMetricsLine(metricsLine, metricsOwner);
+        consoleController.renderFooterLine(footerLine, footerOwner);
+
+        final TerminalInputStream terminalInputStream = consoleController.fetchTerminalInputStream();
+
+        Thread readerThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    terminalInputStream.read();
+                }
+                catch (Exception e) {
+
+                }
+            }
+        });
+
+        readerThread.start();
+
+        // the composite footer stacks metrics above progress above the input row
+        assertTrue(awaitOutput(outputCapture, metricsLine.getColoredText() + "\n" + footerLine.getColoredText() + "\n> ", 2000));
+
+        pipedOutput.write("\n".getBytes(StandardCharsets.UTF_8));
+        pipedOutput.flush();
+
+        assertTrue(awaitOutput(outputCapture, "> \n", 2000));
+        readerThread.join(2000);
+
+        String output;
+        synchronized (outputCapture) {
+            output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+        }
+
+        // submitting from the input row erases the two footer rows above it
+        assertTrue(output.contains("\r" + "\u001B[" + "2A" + "\u001B[" + "J"));
+
+        pipedOutput.close();
+        pipedInput.close();
+    }
+
+    @Test
+    public void testMetricsLeaseIsIndependentFromProgressLease() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+
+        Object footerOwner = new Object();
+        Object metricsOwner = new Object();
+        Object foreignMetricsOwner = new Object();
+        this.scopedFooterOwner = footerOwner;
+        this.scopedMetricsOwner = metricsOwner;
+        this.scopedMetricsOwnerAlternate = foreignMetricsOwner;
+
+        // the progress session takes its lease first; the metrics row must still render
+        TerminalFooterLine footerLine = buildFooterLine(38);
+        assertTrue(consoleController.renderFooterLine(footerLine, footerOwner).getSuccess());
+
+        TerminalFooterLine metricsLine = buildMetricsLine();
+        assertTrue(consoleController.renderMetricsLine(metricsLine, metricsOwner).getSuccess());
+        assertTrue(consoleController.fetchMetricsLineActive());
+        assertTrue(consoleController.fetchFooterLineActive());
+
+        // a foreign metrics owner cannot steal the metrics slot
+        assertFalse(consoleController.renderMetricsLine(buildMetricsLine(), foreignMetricsOwner).getSuccess());
+        assertEquals(metricsLine.getColoredText(), consoleController.fetchMetricsLineColoredText());
+
+        // releasing the metrics lease clears only the metrics row
+        ProcessingResult<Boolean> releaseResult = consoleController.releaseMetricsLease(metricsOwner);
+        assertTrue(releaseResult.getSuccess());
+        assertTrue(releaseResult.getData());
+        assertFalse(consoleController.fetchMetricsLineActive());
+        assertNull(consoleController.fetchMetricsLineColoredText());
+        this.scopedMetricsOwner = null;
+
+        // the progress lease and its row are untouched by the metrics release
+        assertTrue(consoleController.fetchFooterLineActive());
+        assertEquals(footerLine.getColoredText(), consoleController.fetchFooterLineColoredText());
+        assertFalse(consoleController.renderFooterLine(buildFooterLine(76), new Object()).getSuccess());
+
+        assertTrue(consoleController.commitFooterLine(footerLine, footerOwner).getSuccess());
+        this.scopedFooterOwner = null;
+    }
+
+    @Test
+    public void testMetricsRenderAndCommitWarnWithoutInstalledStreams() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        // a plain controller without installed streams is the simple-mode console
+        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+
+        TerminalFooterLine metricsLine = buildMetricsLine();
+
+        ProcessingResult<Boolean> renderResult = consoleController.renderMetricsLine(metricsLine);
+        assertFalse(renderResult.getSuccess());
+
+        ProcessingResult<Boolean> commitResult = consoleController.commitMetricsLine(metricsLine);
+        assertFalse(commitResult.getSuccess());
+
+        // nothing was written and no metrics state was stored
+        assertEquals(0, outputCapture.toByteArray().length);
+        assertFalse(consoleController.fetchMetricsLineActive());
+        assertNull(consoleController.fetchMetricsLineColoredText());
+    }
+
+    @Test
+    public void testRestoreConsoleClearsMetricsSlotAndOwner() {
+        PrintStream realOut = System.out;
+        PrintStream realErr = System.err;
+
+        try {
+            ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+            ConsoleController consoleController = installedConsoleController(new PrintStream(outputCapture), new ByteArrayInputStream(new byte[0]), 80);
+
+            Object metricsOwner = new Object();
+            this.scopedMetricsOwner = metricsOwner;
+
+            TerminalFooterLine metricsLine = buildMetricsLine();
+            assertTrue(consoleController.renderMetricsLine(metricsLine, metricsOwner).getSuccess());
+            assertTrue(consoleController.fetchMetricsLineActive());
+
+            // restoreConsole replaces System streams with its originals, so the
+            // test owns the swap and puts them back in finally
+            consoleController.restoreConsole();
+
+            assertFalse(consoleController.fetchMetricsLineActive());
+            assertNull(consoleController.fetchMetricsLineColoredText());
+            this.scopedMetricsOwner = null;
+
+            // the static metrics lease was cleared as well: a different owner on
+            // a fresh installed controller can take it
+            ConsoleController otherConsoleController = installedConsoleController(new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+            Object nextMetricsOwner = new Object();
+            this.scopedMetricsOwner = nextMetricsOwner;
+            assertTrue(otherConsoleController.renderMetricsLine(metricsLine, nextMetricsOwner).getSuccess());
+            assertTrue(otherConsoleController.releaseMetricsLease(nextMetricsOwner).getData());
+            this.scopedMetricsOwner = null;
+        }
+        finally {
+            System.setOut(realOut);
+            System.setErr(realErr);
+        }
     }
 }

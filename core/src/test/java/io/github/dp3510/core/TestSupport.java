@@ -1,8 +1,11 @@
 package io.github.dp3510.core;
 // java
+import java.lang.reflect.Field;
 // mvn
 // own
 import io.github.dp3510.core.configs.DebuggingConfigurations;
+import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.terminal.tools.ConsoleController;
 import io.github.dp3510.core.tools.debugging.LogOutput;
 
 public final class TestSupport {
@@ -84,6 +87,38 @@ public final class TestSupport {
     ) {
         synchronized (captured) {
             return captured.toString();
+        }
+    }
+
+    // fake installed console: the private consoleStreamsInstalled field is read
+    // directly by the metrics/footer render paths, so it has to be flipped
+    // reflectively; this never installs real streams or touches System.out
+    public static void markConsoleStreamsInstalled(
+        ConsoleController consoleController
+    ) {
+        try {
+            Field consoleStreamsInstalledField = ConsoleController.class.getDeclaredField("consoleStreamsInstalled");
+            consoleStreamsInstalledField.setAccessible(true);
+            consoleStreamsInstalledField.setBoolean(consoleController, true);
+        }
+        catch (Exception e) {
+            throw new IllegalStateException("Cannot mark console streams as installed.", e);
+        }
+    }
+
+    // Terminal.setConsoleController is package-private, so tests outside the
+    // terminal package inject a fake console controller reflectively
+    public static void installConsoleController(
+        Terminal terminal,
+        ConsoleController consoleController
+    ) {
+        try {
+            Field consoleControllerField = Terminal.class.getDeclaredField("consoleController");
+            consoleControllerField.setAccessible(true);
+            consoleControllerField.set(terminal, consoleController);
+        }
+        catch (Exception e) {
+            throw new IllegalStateException("Cannot install console controller on terminal.", e);
         }
     }
 }
