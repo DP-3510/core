@@ -208,7 +208,10 @@ module (`io.github.dp3510.core.tools.progress`, see
 `[####........................................................] 38.46 %` capped at one third of the detected
 terminal width: step-driven sessions display the percent with up to two decimals resolved from the step
 counters. While running the `#` cells and the numeric percent are yellow; a successful completion renders
-all green; interrupted and failed states render red.
+all green; interrupted and failed states render red. While running, an optional session description
+can prefix the bar and a velocity-based ETA suffix (` · ~4m 30s left`) can follow the percent; both
+are hidden when they do not fit or are not applicable. Final messages report the outcome with the
+elapsed duration (`completed in 8m 12s`, `interrupted after ...`, `failed after ...`).
 
 In enhanced terminal mode the live progress row is composed into the same synchronized footer block as
 the `> ` input row — it is erased and redrawn atomically above the input line, so progress never breaks

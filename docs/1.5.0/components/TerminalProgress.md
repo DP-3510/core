@@ -33,8 +33,9 @@ Step-driven sessions display the percent with up to two decimals resolved from t
 
 `TerminalProgressState` is an immutable snapshot: progress id/name, `TerminalProgressMode`
 (`PERCENT` or `STEPS`), percent, completed steps, skipped steps, total steps, `TerminalProgressStatus`
-(`RUNNING`, `COMPLETED`, `INTERRUPTED`, `FAILED`), an interrupted flag, and an update sequence.
-`isFinal()` is true for every non-`RUNNING` status.
+(`RUNNING`, `COMPLETED`, `INTERRUPTED`, `FAILED`), an interrupted flag, an update sequence, the session
+start timestamp, and an optional progress description. `isFinal()` is true for every non-`RUNNING`
+status.
 
 - `PERCENT` mode is driven by `updatePercent(int)`; step counters stay zero.
 - `STEPS` mode is driven by `updateSteps(long)`, `advanceStep()`, `advanceSteps(long)`, and
@@ -70,7 +71,7 @@ environment, not hardcoded branches.
 
 ```java
 ProcessingResult<LxTerminalProgressInt> startResult =
-    controller.startStepProgress("my-bootstrap", 6);
+    controller.startStepProgress("my-bootstrap", 6);   // or ("my-bootstrap", 6, "Loading datasets")
 
 if (!startResult.getSuccess())
     return;
@@ -85,8 +86,12 @@ ProcessingResult<TerminalProgressState> finalResult = progress.complete();
 ```
 
 `startProgress(name)` creates a `PERCENT` session; `startStepProgress(name, totalSteps)` creates a
-`STEPS` session. `completeInterrupted()` and `completeFailed()` are the other terminal outcomes.
-`fetchState()` reads the current immutable state without side effects.
+`STEPS` session. Both also have overloads taking an optional `progressDescription`
+(`startProgress(name, description)`, `startStepProgress(name, totalSteps, description)`); the original
+two-argument/one-argument forms delegate with a `null` description, so existing callers are
+unaffected. The description is trimmed and may not contain control characters; `null` and blank
+values normalize to no description. `completeInterrupted()` and `completeFailed()` are the other
+terminal outcomes. `fetchState()` reads the current immutable state without side effects.
 
 Direct session users are responsible for cooperative interruption and exactly-once finalization;
 the terminal command controller itself is unchanged and does not finalize sessions for them.
@@ -116,6 +121,15 @@ Important behavior details:
   (see [File logging](FileLogging.md)). `commit()` restores the original `System.out` and
   `System.err` before the enhanced console installs.
 - Simple/non-interactive mode has **final output only** — no live frames.
+- While a session runs, an optional description is rendered as a plain-text prefix before the bar
+  (`loading market data [###...] 38.46 %`). The prefix appears only while `RUNNING` and only when the
+  bar still fits at the minimum width; it is dropped silently on narrow terminals. A blank
+  description renders no prefix.
+- While a session runs, the line may carry an ETA suffix ` · ~4m 30s left` computed from elapsed time
+  and the current percent (velocity-based linear estimate). The suffix is shown only while `RUNNING`
+  and not interrupted, only at percent `>= 2` and `< 100`, only when at least one second of work is
+  estimated to remain, and only when the line still fits — it is dropped first on narrow terminals.
+  Durations render as `Ns`, `Nm Ns`, or `Nh Nm`/`Nh`. Final lines never carry the suffix.
 - Terminal width is read once at session creation; terminal resize during a session is unsupported.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
 
@@ -126,9 +140,15 @@ directly to standard output with `System.out.println` — a single full-width co
 (`[###...] NN.NN %` padded to the terminal width, completion/interruption/failure colors preserved).
 The same line is persisted to file output through `LogOutput.print`, which strips the color
 attributes, so file logs always contain the plain-text version even when terminal session capture
-is disabled. The final `ProcessingResult<TerminalProgressState>` is then constructed **exactly
-once**, outside all locks; its message is stats-only —
-`Final state: completed [x], skipped [y], total [z].` — and contains no ANSI sequences.
+is disabled. A companion log message then records the final comment —
+`Terminal progress [name] [description] completed in 8m 12s.` /
+`... interrupted after 8m 12s.` / `... failed after 8m 12s.` — where the description segment appears
+only when one was supplied at start and the duration is the elapsed session time (omitted only when
+it cannot be measured). The returned `ProcessingResult<TerminalProgressState>` is constructed
+**exactly once**, outside all locks; its message stays stats-only —
+`Final state: completed [x], skipped [y], total [z].` — and contains no ANSI sequences. The session
+start is likewise logged as `Terminal progress [name] was started.` or
+`Terminal progress [name] was started: description.` when a description was supplied.
 
 ## Recommended usage patterns
 

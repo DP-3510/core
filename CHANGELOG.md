@@ -15,6 +15,15 @@ and the project uses semantic versioning once published.
   commands. Running progress cells are green with a yellow percent, completion is green, and
   interrupted or failed states are red; the final state is emitted exactly once as a colored
   `ProcessingResult` line while file logs keep the plain-text form.
+- Terminal progress sessions gained an optional description and richer live/final output:
+  `startProgress(name, description)` and `startStepProgress(name, totalSteps, description)`
+  overloads on `LxTerminalProgressControllerInt` (the original signatures delegate with `null`,
+  so existing callers are unaffected), the description renders as a plain-text prefix on the
+  live bar when it fits and appears in the start and final log messages, a velocity-based ETA
+  suffix ` · ~4m 30s left` is appended while running (hidden below 2%, at 100%, on final or
+  interrupted states, when under a second remains, or when the line does not fit), and final
+  messages now report the elapsed duration (`completed in ...`, `interrupted after ...`,
+  `failed after ...`).
 - `CoreStarter` bootstrap progress through `CoreBootstrapProgressController`: a 13-unit
   `core-bootstrap` step-mode session with aggregate skipped-step accounting when
   `CORE_AUTO_START=false`, finalized exactly once without changing bootstrap results or terminal
