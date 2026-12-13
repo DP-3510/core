@@ -80,6 +80,69 @@ of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
 - Environment variables have safe defaults; feature-specific values are required only when used.
 - Maven metadata, CI, tests, coverage, release artifacts, and open-source project files were added.
 
+## Features
+
+A general scroll of every capability the library provides — not only the ones new in the current
+development line.
+
+- **Bootstrap** — `CoreBootstrap` is the preferred builder-based facade and `CoreStarter` the
+  low-level L0 entry point. `CoreBootstrapProgressController` reports startup as a 13-unit
+  `core-bootstrap` step session, and `...WithResult` APIs and overloads return
+  `ProcessingResult<Boolean>` status alongside the preserved legacy `void` shapes.
+- **Configuration** — immutable `*Configurations` objects in `configs/` (main, debugging,
+  file-logging, network, Vault, clients) are assembled from environment variables by the
+  `builders/env/` builders orchestrated through `ModuleBuilderController`. `Environment` is an
+  injectable immutable configuration source with typed parsing (`parseBoolean`, `parseInt`,
+  `parsePort`, `parseLong`, `parseString`, `parseCharArray`) and optional defaults.
+- **Secrets** — `SecretManager` keeps secrets in memory as `char[]` with scoped
+  `use`/`useAndClear` access. `DataLoadController` loads them from the environment through
+  dedicated env loaders or remotely from Vault through `VaultServerAdapter` — custom and default
+  secure clients first, the trust-all client only as an explicit opt-in final fallback. `@Sensitive`
+  marks fields that `Output` redacts.
+- **Network and HTTP** — default, custom-TLS, and explicit trust-everyone `HttpClient` builders in
+  `builders/clients/`; `HttpRequestSender` with bounded retry attempts, per-attempt timeouts,
+  optional retry delays, and stall-aware stream-body buffering; `SslSetter` wiring SSL into
+  compatible Spring Boot embedded Tomcat applications.
+- **Terminal** — an interactive command loop on its own terminal thread. With an interactive TTY,
+  `ConsoleController` switches the console into raw mode and gates output so the typed line is
+  protected from concurrent logs; `TerminalInputStream` provides editable input with cursor
+  movement and command history; commands run asynchronously through `TerminalCommandController`
+  while the `> ` prompt stays responsive. `CommandSetter` registers built-ins in three groups —
+  main (`$ help`, `$ clear`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`), status
+  (`$ all-stats`, `$ main-stats`, `$ runtime-stats`, `$ debugging-stats`, `$ network-stats`,
+  `$ vault-stats`, `$ clients-stats`, `$ secrets-stats`, `$ perf-stats`), and management
+  (`$ edit-env-var`, `$ rebuild-tools`, `$ rebuild-config`, `$ modules-stats`,
+  `$ load-network-secrets`, `$ remove-secrets`) — under canonical names plus hidden short aliases.
+  `$ interrupt` requests cooperative interruption of the active command thread.
+- **Progress output** — the `tools/progress` module renders reusable step or percent sessions as a
+  full-width `<[####....] 38.46 %>`-style line through interactive, pre-terminal, and simple
+  renderers. In enhanced mode the row is composed into the footer above the input row, interrupted
+  and failed states render red, and `TerminalProgressRunner` plus `TerminalProgressCommandAdapter`
+  encode the synchronous and `$`-command compositions with exactly-once finalization.
+- **Live performance metrics** — `tools/performance` captures an immutable `PerformanceMetrics`
+  snapshot from `java.lang.management` MXBeans (heap, non-heap, GC, threads, uptime, system load);
+  `PerformanceMonitor` refreshes a load-colored metrics row once per second, composed above the
+  progress row in the same footer block. `$ perf-stats` toggles the row in interactive mode and
+  prints a one-shot performance section in simple mode.
+- **Operational output** — `ProcessingResult`/`LogStatus` is the status-and-logging contract,
+  `ExceptionDiagnostics` produces compact root-cause reports, and `Output.printSection` /
+  `formatSection` renders aligned grouped sections. All output is routed through the synchronized,
+  replaceable `LogOutput` boundary, isolated from the live footer rows.
+- **Logging** — optional file logging writes per-run files below a literal `<run>` folder renamed
+  to `yyyy.MM.dd-NN` archives on graceful shutdown (`!`-prefixed when a previous run was
+  interrupted); `TerminalSessionCaptureController` mirrors console output and submitted input into
+  `terminal-session.log`; file logs are always ANSI-stripped plain text.
+- **Shared state** — `ModuleManager` is the process-wide static registry: volatile fields for the
+  built-in modules, a type-keyed module map (`addModule(Class<T>, T)`, `getModule(Class<T>)`), and
+  a string-keyed additional-modules map. `requireModule` and `requireAdditionalModule` return
+  status so callers can stop when a dependency module is missing or has the wrong type.
+- **Lifecycle** — `CoreLifecycleStatus` exposes the `CoreLifecycleState` state and message,
+  `CoreRuntimeStatus.capture()` returns a live operational snapshot without secret values, and
+  `ShutdownController`/`ShutdownHandler` make process shutdown replaceable for embedded hosts.
+- **Ecosystem position** — core is the L0 layer consumed by L1 integration SDKs and L2 services
+  through `LxAppStarterInt` starters and shared `ModuleManager` modules. It ships as a library JAR,
+  not an application server.
+
 ## Requirements
 
 - Java 21
