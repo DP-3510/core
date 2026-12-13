@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import tools.jackson.databind.ObjectMapper;
 // own
 import io.github.dp3510.core.configs.*;
+import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
@@ -18,6 +19,7 @@ import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.tools.debugging.FileLoggingController;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.performance.PerformanceMonitor;
 import io.github.dp3510.core.tools.progress.TerminalProgressController;
 
 public class ModuleManager {
@@ -432,6 +434,39 @@ public class ModuleManager {
 
         if (wasInitialized)
             ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was initialized.");
+    }
+
+    // Performance monitor
+    private volatile static LxPerformanceMonitorInt PERFORMANCE_MONITOR;
+
+    public static LxPerformanceMonitorInt getPerformanceMonitor() {
+        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MONITOR module was retrieved.");
+
+        return PERFORMANCE_MONITOR;
+    }
+
+    public static void setPerformanceMonitor(
+        LxPerformanceMonitorInt performanceMonitor
+    ) {
+        PERFORMANCE_MONITOR = performanceMonitor;
+
+        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MONITOR module was set.");
+    }
+
+    public static void initPerformanceMonitor() {
+        if (PERFORMANCE_MONITOR != null)
+            return;
+
+        boolean wasInitialized = false;
+        synchronized (ModuleManager.class) {
+            if (PERFORMANCE_MONITOR == null) {
+                PERFORMANCE_MONITOR = new PerformanceMonitor();
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MONITOR module was initialized.");
     }
 
     // Terminal
