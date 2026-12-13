@@ -49,14 +49,14 @@ public class TerminalProgressTest {
     private TerminalProgress buildPercentProgress(
         RecordingTerminalProgressRenderer renderer
     ) {
-        return new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder());
+        return new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), null);
     }
 
     private TerminalProgress buildStepProgress(
         long totalSteps,
         RecordingTerminalProgressRenderer renderer
     ) {
-        return new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.STEPS, totalSteps, renderer, new TerminalProgressLineBuilder());
+        return new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.STEPS, totalSteps, renderer, new TerminalProgressLineBuilder(), null);
     }
 
     // TESTS
@@ -436,14 +436,14 @@ public class TerminalProgressTest {
         assertEquals(ProcessingResult.LogStatus.MESSAGE, finalResult.getLogStatus());
 
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [test-progress] completed."));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [test-progress] completed in"));
         assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Final state:"));
         assertTrue(capturedOutput.contains("completed [0], skipped [0], total [0]."));
 
         // the comment line carries no progress bar content
         String[] outputLines = capturedOutput.split("\n");
         for (int i = 0; i < outputLines.length; i++) {
-            if (outputLines[i].contains("Terminal progress [test-progress] completed."))
+            if (outputLines[i].contains("Terminal progress [test-progress] completed in"))
                 assertFalse(outputLines[i].contains("Final state:"));
         }
     }
@@ -470,6 +470,34 @@ public class TerminalProgressTest {
     }
 
     @Test
+    public void testFinalCommentContainsDescriptionAndElapsedDuration() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), "loading market data");
+
+        assertEquals("loading market data", progress.fetchState().getProgressDescription());
+
+        ProcessingResult<TerminalProgressState> finalResult = progress.complete();
+
+        assertTrue(finalResult.getSuccess());
+
+        String capturedOutput = TestSupport.fetchCapturedText(captured);
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [test-progress] [loading market data] completed in"));
+    }
+
+    @Test
+    public void testInterruptedFinalCommentContainsElapsedDuration() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgress progress = buildPercentProgress(renderer);
+
+        ProcessingResult<TerminalProgressState> finalResult = progress.completeInterrupted();
+
+        assertFalse(finalResult.getSuccess());
+
+        String capturedOutput = TestSupport.fetchCapturedText(captured);
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [test-progress] interrupted after"));
+    }
+
+    @Test
     public void testInterruptedAndFailedFinalCommentsUseMatchingLevels() {
         RecordingTerminalProgressRenderer interruptedRenderer = new RecordingTerminalProgressRenderer(80);
         TerminalProgress interruptedProgress = buildPercentProgress(interruptedRenderer);
@@ -481,7 +509,7 @@ public class TerminalProgressTest {
         assertTrue(interruptedResult.getMessage().startsWith("Final state:"));
 
         String interruptedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(interruptedOutput, "Terminal progress [test-progress] interrupted."));
+        assertEquals(1, TestSupport.countOccurrences(interruptedOutput, "Terminal progress [test-progress] interrupted after"));
         assertEquals(1, TestSupport.countOccurrences(interruptedOutput, "Final state:"));
 
         captured.setLength(0);
@@ -496,7 +524,7 @@ public class TerminalProgressTest {
         assertTrue(failedResult.getMessage().startsWith("Final state:"));
 
         String failedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(failedOutput, "Terminal progress [test-progress] failed."));
+        assertEquals(1, TestSupport.countOccurrences(failedOutput, "Terminal progress [test-progress] failed after"));
         assertEquals(1, TestSupport.countOccurrences(failedOutput, "Final state:"));
     }
 
@@ -598,7 +626,7 @@ public class TerminalProgressTest {
             public String fetchRendererName() { return "blocking-test-renderer"; }
         };
 
-        final TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, blockingRenderer, new TerminalProgressLineBuilder());
+        final TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, blockingRenderer, new TerminalProgressLineBuilder(), null);
 
         Thread olderUpdateThread = new Thread(new Runnable() {
             @Override
@@ -629,7 +657,7 @@ public class TerminalProgressTest {
         assertFalse(renderedColoredLines.isEmpty());
 
         ProcessingResult<TerminalFooterLine> expectedLineResult = new TerminalProgressLineBuilder().processing(
-            new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 90, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 2, System.nanoTime()),
+            new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 90, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 2, System.nanoTime(), null),
             80
         );
         assertTrue(expectedLineResult.getSuccess());
@@ -665,7 +693,7 @@ public class TerminalProgressTest {
             public String fetchRendererName() { return "null-result-renderer"; }
         };
 
-        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, nullRenderer, new TerminalProgressLineBuilder());
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, nullRenderer, new TerminalProgressLineBuilder(), null);
 
         assertTrue(progress.updatePercent(38).getSuccess());
 
@@ -704,7 +732,7 @@ public class TerminalProgressTest {
             public String fetchRendererName() { return "throwing-test-renderer"; }
         };
 
-        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, throwingRenderer, new TerminalProgressLineBuilder());
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, throwingRenderer, new TerminalProgressLineBuilder(), null);
 
         ProcessingResult<TerminalProgressState> finalResult = progress.complete();
 
@@ -731,14 +759,14 @@ public class TerminalProgressTest {
 
         // the rejected prefix never reaches the emitted comment line either
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [test-progress] completed."));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [test-progress] completed in"));
         assertFalse(capturedOutput.contains("bad"));
     }
 
     @Test
     public void testUnsafeProgressNameNeverReachesFinalMessage() {
         RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
-        TerminalProgress progress = new TerminalProgress("terminal-progress-9", "bad\u001B[2Jname", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder());
+        TerminalProgress progress = new TerminalProgress("terminal-progress-9", "bad\u001B[2Jname", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), null);
 
         ProcessingResult<TerminalProgressState> finalResult = progress.complete();
 
@@ -747,7 +775,7 @@ public class TerminalProgressTest {
 
         // the unsafe progress name is replaced by the progress id in the comment line
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [terminal-progress-9] completed."));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Terminal progress [terminal-progress-9] completed in"));
         assertFalse(capturedOutput.contains("2J"));
         assertFalse(capturedOutput.contains("\n\tTerminal progress"));
     }
@@ -766,7 +794,7 @@ public class TerminalProgressTest {
             }
         };
 
-        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, failingLineBuilder);
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, failingLineBuilder, null);
 
         PrintStream previousOut = System.out;
         ByteArrayOutputStream stdoutCapture = new ByteArrayOutputStream();
@@ -837,7 +865,7 @@ public class TerminalProgressTest {
             public String fetchRendererName() { return "blocking-commit-test-renderer"; }
         };
 
-        final TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, blockingCommitRenderer, new TerminalProgressLineBuilder());
+        final TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, blockingCommitRenderer, new TerminalProgressLineBuilder(), null);
         final java.util.concurrent.atomic.AtomicReference<ProcessingResult<TerminalProgressState>> finalResultCapture = new java.util.concurrent.atomic.AtomicReference<>();
 
         Thread completionThread = new Thread(new Runnable() {

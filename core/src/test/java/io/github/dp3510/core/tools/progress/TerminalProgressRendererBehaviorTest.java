@@ -19,7 +19,7 @@ public class TerminalProgressRendererBehaviorTest {
         TerminalProgressStatus status,
         boolean interrupted
     ) {
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime());
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime(), null);
 
         ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, 80);
         assertTrue(lineResult.getSuccess());
@@ -94,7 +94,7 @@ public class TerminalProgressRendererBehaviorTest {
         io.github.dp3510.core.RecordingTerminalProgressRenderer recordingRenderer = new io.github.dp3510.core.RecordingTerminalProgressRenderer(80);
         recordingRenderer.failOnRender(true);
 
-        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, recordingRenderer, new TerminalProgressLineBuilder());
+        TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, recordingRenderer, new TerminalProgressLineBuilder(), null);
 
         ProcessingResult<TerminalProgressState> updateResult = progress.updatePercent(38);
 

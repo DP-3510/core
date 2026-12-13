@@ -51,6 +51,58 @@ public class TerminalProgressControllerTest {
     }
 
     @Test
+    public void testStartProgressWithDescriptionStoresAndRendersIt() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> startResult = controller.startProgress("test-progress", "  loading  ");
+
+        assertTrue(startResult.getSuccess());
+        assertEquals("loading", startResult.getData().fetchState().getProgressDescription());
+        assertTrue(startResult.getMessage().contains("loading"));
+
+        RecordingTerminalProgressRenderer renderer = resolver.fetchCreatedRenderers().get(0);
+        assertTrue(renderer.fetchRenderedLines().get(0).getPlainText().startsWith("loading ["));
+    }
+
+    @Test
+    public void testStartStepProgressWithDescriptionStoresIt() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> startResult = controller.startStepProgress("test-progress", 13, "collecting frames");
+
+        assertTrue(startResult.getSuccess());
+        assertEquals(TerminalProgressMode.STEPS, startResult.getData().fetchState().getMode());
+        assertEquals("collecting frames", startResult.getData().fetchState().getProgressDescription());
+    }
+
+    @Test
+    public void testBlankDescriptionIsTreatedAsAbsent() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> startResult = controller.startProgress("test-progress", "   ");
+
+        assertTrue(startResult.getSuccess());
+        assertNull(startResult.getData().fetchState().getProgressDescription());
+        assertEquals("Terminal progress [test-progress] was started.", startResult.getMessage());
+    }
+
+    @Test
+    public void testDescriptionWithControlCharactersIsRejected() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        assertFalse(controller.startProgress("test-progress", "bad\ndescription").getSuccess());
+        assertFalse(controller.startProgress("test-progress", "bad\u001B[2Jdescription").getSuccess());
+        assertFalse(controller.startStepProgress("test-progress", 5, "bad\tdescription").getSuccess());
+
+        assertEquals(0, resolver.fetchCreatedRenderers().size());
+        assertFalse(controller.hasActiveProgress());
+    }
+
+    @Test
     public void testInjectedResolverIsUsedAndInitialZeroPercentRenderOccurs() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
         TerminalProgressController controller = buildRecordingController(resolver);

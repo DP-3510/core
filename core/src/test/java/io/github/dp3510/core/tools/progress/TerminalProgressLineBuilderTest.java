@@ -21,7 +21,7 @@ public class TerminalProgressLineBuilderTest {
         TerminalProgressStatus status,
         boolean interrupted
     ) {
-        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime());
+        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime(), null);
     }
 
     private TerminalProgressState buildStepState(
@@ -32,7 +32,16 @@ public class TerminalProgressLineBuilderTest {
         TerminalProgressStatus status,
         boolean interrupted
     ) {
-        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.STEPS, percent, completedSteps, skippedSteps, totalSteps, status, interrupted, 1, System.nanoTime());
+        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.STEPS, percent, completedSteps, skippedSteps, totalSteps, status, interrupted, 1, System.nanoTime(), null);
+    }
+
+    private TerminalProgressState buildPercentStateWithDescription(
+        int percent,
+        TerminalProgressStatus status,
+        boolean interrupted,
+        String progressDescription
+    ) {
+        return new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, status, interrupted, 1, System.nanoTime(), progressDescription);
     }
 
     private TerminalFooterLine buildLine(
@@ -272,7 +281,7 @@ public class TerminalProgressLineBuilderTest {
 
     @Test
     public void testPercentModeRejectsNonZeroStepCounts() {
-        TerminalProgressState invalidState = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 1, 0, 5, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime());
+        TerminalProgressState invalidState = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 1, 0, 5, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime(), null);
 
         ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(invalidState, 80);
 
@@ -296,7 +305,7 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testRunningLineShowsEtaSuffixForElapsedProgress() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null);
 
         TerminalFooterLine footerLine = buildLine(state, 80);
 
@@ -309,7 +318,7 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testInterruptedRunningLineHidesEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, true, 1, startedAtNanos);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, true, 1, startedAtNanos, null);
 
         TerminalFooterLine footerLine = buildLine(state, 80);
 
@@ -320,7 +329,7 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testNarrowTerminalDropsEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, null);
 
         TerminalFooterLine footerLine = buildLine(state, 20);
 
@@ -332,12 +341,57 @@ public class TerminalProgressLineBuilderTest {
     @Test
     public void testCompletedLineHidesEtaSuffix() {
         long startedAtNanos = System.nanoTime() - 50000000000L;
-        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 100, 0, 0, 0, TerminalProgressStatus.COMPLETED, false, 1, startedAtNanos);
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 100, 0, 0, 0, TerminalProgressStatus.COMPLETED, false, 1, startedAtNanos, null);
 
         TerminalFooterLine footerLine = buildLine(state, 80);
 
         assertFalse(footerLine.getPlainText().contains(" · ~"));
         assertFalse(footerLine.getPlainText().contains(" left"));
+    }
+
+    @Test
+    public void testRunningLineShowsDescriptionPrefix() {
+        TerminalFooterLine footerLine = buildLine(buildPercentStateWithDescription(38, TerminalProgressStatus.RUNNING, false, "loading"), 80);
+
+        assertTrue(footerLine.getPlainText().startsWith("loading ["));
+        assertTrue(footerLine.getPlainText().contains("] 38 %"));
+        assertEquals(footerLine.getPlainText(), io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 80));
+    }
+
+    @Test
+    public void testFinalLineHidesDescriptionPrefix() {
+        TerminalFooterLine footerLine = buildLine(buildPercentStateWithDescription(100, TerminalProgressStatus.COMPLETED, false, "loading"), 80);
+
+        assertFalse(footerLine.getPlainText().startsWith("loading"));
+        assertTrue(footerLine.getPlainText().trim().startsWith("["));
+    }
+
+    @Test
+    public void testOversizedDescriptionIsOmittedFromLineButKeptInState() {
+        String oversizedDescription = io.github.dp3510.core.TestSupport.repeatChars('d', 200);
+        TerminalProgressState state = buildPercentStateWithDescription(38, TerminalProgressStatus.RUNNING, false, oversizedDescription);
+
+        TerminalFooterLine footerLine = buildLine(state, 80);
+
+        assertFalse(footerLine.getPlainText().contains("ddd"));
+        assertEquals(oversizedDescription, state.getProgressDescription());
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 80));
+    }
+
+    @Test
+    public void testDescriptionPrefixSharesWidthBudgetWithEtaSuffix() {
+        long startedAtNanos = System.nanoTime() - 50000000000L;
+        TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 50, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, startedAtNanos, "load");
+
+        TerminalFooterLine footerLine = buildLine(state, 120);
+
+        assertTrue(footerLine.getPlainText().startsWith("load ["));
+        assertTrue(footerLine.getPlainText().contains(" · ~"));
+        assertTrue(footerLine.getPlainText().contains(" left"));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
     }
 
     // TOOLS
