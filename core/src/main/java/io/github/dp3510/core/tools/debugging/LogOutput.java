@@ -89,8 +89,15 @@ public final class LogOutput {
                 SINK.print(output, errorStream);
 
             Sink fileSink = FILE_SINK;
-            if (fileSink != null)
-                fileSink.print(output, errorStream, logStatus);
+            if (fileSink != null) {
+                try {
+                    fileSink.print(output, errorStream, logStatus);
+                }
+                catch (Exception e) {
+                    // no ProcessingResult logging here; it would recurse into the same failing sink
+                    System.err.println("File sink failed while writing the log line: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                }
+            }
         }
     }
 }
