@@ -17,6 +17,13 @@ public class MainStatusCommand implements LxNonInteractiveCommandInt {
         try {
             MainConfigurations mainConfigurations = ModuleManager.getMainConfigurations();
 
+            if (mainConfigurations == null) {
+                LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
+                missingRows.put("MAIN_CONFIGURATIONS", Output.OutputStatus.MISSING);
+                Output.printSection("Main configurations", missingRows);
+                return;
+            }
+
             LinkedHashMap<String, Object> coreRows = new LinkedHashMap<>();
             coreRows.put("CORE_VERSION", mainConfigurations.CORE_VERSION);
             coreRows.put("CORE_AUTO_START", mainConfigurations.CORE_AUTO_START);

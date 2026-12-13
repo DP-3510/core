@@ -20,6 +20,13 @@ public class DebuggingStatusCommand implements LxNonInteractiveCommandInt {
             FileLoggingConfigurations fileLoggingConfigurations = ModuleManager.getFileLoggingConfigurations();
             FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
 
+            if (debuggingConfigurations == null) {
+                LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
+                missingRows.put("DEBUGGING_CONFIGURATIONS", Output.OutputStatus.MISSING);
+                Output.printSection("Debugging configurations", missingRows);
+                return;
+            }
+
             LinkedHashMap<String, Object> timeRows = new LinkedHashMap<>();
             timeRows.put("TOGGLE_TIME_HOURS", debuggingConfigurations.TOGGLE_TIME_HOURS);
 
@@ -33,16 +40,20 @@ public class DebuggingStatusCommand implements LxNonInteractiveCommandInt {
 
             LinkedHashMap<String, Object> fileLoggingRows = new LinkedHashMap<>();
             fileLoggingRows.put("FILE_LOGGING", fetchFileLoggingStatus(fileLoggingConfigurations, fileLoggingController));
-            fileLoggingRows.put("FILE_LOGGING_ENABLED", fileLoggingConfigurations.FILE_LOGGING_ENABLED);
-            fileLoggingRows.put("FILE_LOGGING_BASE_DIRECTORY", fileLoggingConfigurations.FILE_LOGGING_BASE_DIRECTORY);
-            fileLoggingRows.put("FILE_LOGGING_MODE", fileLoggingConfigurations.FILE_LOGGING_MODE);
-            fileLoggingRows.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", fileLoggingConfigurations.FILE_LOGGING_ALL_IN_ONE_FILE_NAME);
-            fileLoggingRows.put("FILE_LOGGING_INFO_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_INFO_OUT_PUT);
-            fileLoggingRows.put("FILE_LOGGING_MESSAGE_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_MESSAGE_OUT_PUT);
-            fileLoggingRows.put("FILE_LOGGING_SECURITY_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_SECURITY_OUT_PUT);
-            fileLoggingRows.put("FILE_LOGGING_WARNING_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_WARNING_OUT_PUT);
-            fileLoggingRows.put("FILE_LOGGING_ERROR_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_ERROR_OUT_PUT);
-            fileLoggingRows.put("FILE_LOGGING_EXCEPTION_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_EXCEPTION_OUT_PUT);
+            if (fileLoggingConfigurations == null)
+                fileLoggingRows.put("FILE_LOGGING_CONFIGURATIONS", Output.OutputStatus.MISSING);
+            else {
+                fileLoggingRows.put("FILE_LOGGING_ENABLED", fileLoggingConfigurations.FILE_LOGGING_ENABLED);
+                fileLoggingRows.put("FILE_LOGGING_BASE_DIRECTORY", fileLoggingConfigurations.FILE_LOGGING_BASE_DIRECTORY);
+                fileLoggingRows.put("FILE_LOGGING_MODE", fileLoggingConfigurations.FILE_LOGGING_MODE);
+                fileLoggingRows.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", fileLoggingConfigurations.FILE_LOGGING_ALL_IN_ONE_FILE_NAME);
+                fileLoggingRows.put("FILE_LOGGING_INFO_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_INFO_OUT_PUT);
+                fileLoggingRows.put("FILE_LOGGING_MESSAGE_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_MESSAGE_OUT_PUT);
+                fileLoggingRows.put("FILE_LOGGING_SECURITY_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_SECURITY_OUT_PUT);
+                fileLoggingRows.put("FILE_LOGGING_WARNING_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_WARNING_OUT_PUT);
+                fileLoggingRows.put("FILE_LOGGING_ERROR_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_ERROR_OUT_PUT);
+                fileLoggingRows.put("FILE_LOGGING_EXCEPTION_OUT_PUT", fileLoggingConfigurations.FILE_LOGGING_EXCEPTION_OUT_PUT);
+            }
             fileLoggingRows.put("RUN_DIRECTORY", fileLoggingController == null ? "not-set" : String.valueOf(fileLoggingController.getRunDirectory()));
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();

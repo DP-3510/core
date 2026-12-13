@@ -16,6 +16,14 @@ public class AllSecretsStatusCommand implements LxNonInteractiveCommandInt {
     public void processing() {
         try {
             SecretManager secretManager = ModuleManager.getSecretManager();
+
+            if (secretManager == null) {
+                LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
+                missingRows.put("SECRET_MANAGER", Output.OutputStatus.MISSING);
+                Output.printSection("Loaded secrets", missingRows);
+                return;
+            }
+
             Set<String> keys = secretManager.keySet();
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();

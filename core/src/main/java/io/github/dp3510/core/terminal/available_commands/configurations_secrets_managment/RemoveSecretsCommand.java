@@ -18,6 +18,10 @@ public class RemoveSecretsCommand implements LxNonInteractiveCommandInt {
     public void processing() {
         try {
             SecretManager secretManager = ModuleManager.getSecretManager();
+            if (secretManager == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Cannot remove secrets because the SECRET_MANAGER module is null.");
+                return;
+            }
 
             List<String> keys = new ArrayList<>(secretManager.keySet());
 
