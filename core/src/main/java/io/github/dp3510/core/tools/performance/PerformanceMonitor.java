@@ -12,7 +12,6 @@ import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.terminal.Terminal;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
-import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -186,7 +185,7 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt {
                 return;
 
             this.lastStatsFileWriteAtMs = now;
-            LogOutput.print(statsFileLine, false, LogStatus.INFO, false);
+            ProcessingResult.success(LogStatus.INFO, statsFileLine, true);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing the performance stats file entry.", e);
