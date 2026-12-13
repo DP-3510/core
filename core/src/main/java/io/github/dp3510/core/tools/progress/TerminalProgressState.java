@@ -16,6 +16,7 @@ public final class TerminalProgressState {
     private final TerminalProgressStatus STATUS;
     private final boolean interrupted;
     private final long updateSequence;
+    private final long startedAtNanos;
 
     // CONSTRUCTORS
     public TerminalProgressState(
@@ -28,7 +29,8 @@ public final class TerminalProgressState {
         long totalSteps,
         TerminalProgressStatus status,
         boolean interrupted,
-        long updateSequence
+        long updateSequence,
+        long startedAtNanos
     ) {
         this.PROGRESS_ID = progressId;
         this.PROGRESS_NAME = progressName;
@@ -40,6 +42,7 @@ public final class TerminalProgressState {
         this.STATUS = status;
         this.interrupted = interrupted;
         this.updateSequence = updateSequence;
+        this.startedAtNanos = startedAtNanos;
     }
 
     // GETTERS
@@ -53,5 +56,6 @@ public final class TerminalProgressState {
     public TerminalProgressStatus getStatus() { return this.STATUS; }
     public boolean getInterrupted() { return this.interrupted; }
     public long getUpdateSequence() { return this.updateSequence; }
+    public long getStartedAtNanos() { return this.startedAtNanos; }
     public boolean isFinal() { return this.STATUS != TerminalProgressStatus.RUNNING; }
 }

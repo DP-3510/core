@@ -161,16 +161,21 @@ public class TerminalProgressLineBuilder {
 
             int maxLineWidth = Math.max(1, terminalWidth / MAX_WIDTH_DIVISOR);
             int effectiveWidth = Math.max(MIN_TERMINAL_WIDTH, Math.min(terminalWidth, maxLineWidth));
-            int barWidth = Math.max(MIN_BAR_WIDTH, effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN);
             BigDecimal percentValue = resolvePercentValue(state);
+            String etaSuffix = buildEtaSuffix(state, percentValue);
+
+            if (effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN - etaSuffix.length() < MIN_BAR_WIDTH)
+                etaSuffix = "";
+
+            int barWidth = Math.max(MIN_BAR_WIDTH, effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN - etaSuffix.length());
             int filledCells = percentValue.multiply(BigDecimal.valueOf(barWidth)).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue();
             int emptyCells = barWidth - filledCells;
 
             String filledText = AnsiText.repeatChars('#', filledCells);
             String emptyText = AnsiText.repeatChars('.', emptyCells);
             String percentText = formatPercentText(state);
-            String plainText = "[" + filledText + emptyText + "] " + percentText + " %";
-            String coloredText = buildColoredText(state, filledText, emptyText, percentText);
+            String plainText = "[" + filledText + emptyText + "] " + percentText + " %" + etaSuffix;
+            String coloredText = buildColoredText(state, filledText, emptyText, percentText) + etaSuffix;
 
             int lineWidth = Math.max(plainText.length(), Math.min(effectiveWidth, terminalWidth));
             plainText = AnsiText.padRight(plainText, lineWidth);
@@ -239,6 +244,64 @@ public class TerminalProgressLineBuilder {
         coloredTextBuilder.append(" %");
 
         return coloredTextBuilder.toString();
+    }
+
+    private String buildEtaSuffix(
+        TerminalProgressState state,
+        BigDecimal percentValue
+    ) {
+        try {
+            if (state.getStatus() != TerminalProgressStatus.RUNNING)
+                return "";
+
+            if (state.getInterrupted())
+                return "";
+
+            if (percentValue.compareTo(BigDecimal.valueOf(2)) < 0)
+                return "";
+
+            if (percentValue.compareTo(BigDecimal.valueOf(100)) >= 0)
+                return "";
+
+            long elapsedNanos = System.nanoTime() - state.getStartedAtNanos();
+            if (elapsedNanos <= 0)
+                return "";
+
+            double remainingNanos = elapsedNanos * (100.0 - percentValue.doubleValue()) / percentValue.doubleValue();
+            long remainingSeconds = (long) (remainingNanos / 1000000000.0);
+            if (remainingSeconds < 1)
+                return "";
+
+            return " · ~" + formatEtaDuration(remainingSeconds) + " left";
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress ETA suffix.", e);
+            return "";
+        }
+    }
+
+    private String formatEtaDuration(
+        long totalSeconds
+    ) {
+        try {
+            if (totalSeconds < 60)
+                return totalSeconds + "s";
+
+            if (totalSeconds < 3600)
+                return (totalSeconds / 60) + "m " + (totalSeconds % 60) + "s";
+
+            long hours = totalSeconds / 3600;
+            long minutes = (totalSeconds % 3600) / 60;
+
+            if (minutes == 0)
+                return hours + "h";
+
+            return hours + "h " + minutes + "m";
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while formatting terminal progress ETA duration.", e);
+            return "0s";
+        }
     }
 
     private int calculateStepPercent(

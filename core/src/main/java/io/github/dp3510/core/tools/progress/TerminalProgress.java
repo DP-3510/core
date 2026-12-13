@@ -29,6 +29,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     private final long TOTAL_STEPS;
     private final LxTerminalProgressRendererInt RENDERER;
     private final TerminalProgressLineBuilder LINE_BUILDER;
+    private final long STARTED_AT_NANOS;
 
     private volatile TerminalProgressState state;
 
@@ -59,8 +60,9 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         this.TOTAL_STEPS = mode == TerminalProgressMode.STEPS ? totalSteps : 0;
         this.RENDERER = renderer == null ? new SimpleTerminalProgressRenderer(TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH) : renderer;
         this.LINE_BUILDER = lineBuilder == null ? new TerminalProgressLineBuilder() : lineBuilder;
+        this.STARTED_AT_NANOS = System.nanoTime();
 
-        this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0);
+        this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0, this.STARTED_AT_NANOS);
 
         this.renderOperationActive = false;
         this.renderDriverEpoch = 0;
@@ -813,7 +815,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         TerminalProgressStatus status,
         long updateSequence
     ) {
-        return new TerminalProgressState(this.PROGRESS_ID, this.PROGRESS_NAME, this.MODE, percent, completedSteps, skippedSteps, this.TOTAL_STEPS, status, interrupted, updateSequence);
+        return new TerminalProgressState(this.PROGRESS_ID, this.PROGRESS_NAME, this.MODE, percent, completedSteps, skippedSteps, this.TOTAL_STEPS, status, interrupted, updateSequence, this.STARTED_AT_NANOS);
     }
 
     private int calculateStepPercent(
