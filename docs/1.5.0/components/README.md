@@ -8,7 +8,7 @@ Class-by-class reference for core `1.5.1-beta-01-SNAPSHOT`.
 | [CoreStarter](CoreStarter.md) | `io.github.dp3510.core.main` | Low-level bootstrap entry point — runs the bootstrap, sets the app version |
 | [ModuleManager](ModuleManager.md) | `io.github.dp3510.core.main` | Static registry holding every built module + app version |
 | [CoreRuntimeStatus](CoreRuntimeStatus.md) | `io.github.dp3510.core.main` | Immutable live runtime snapshot for diagnostics and service reports |
-| [Configurations](Configurations.md) | `io.github.dp3510.core.configs` | The six configuration objects, including file-logging configuration |
+| [Configurations](Configurations.md) | `io.github.dp3510.core.configs` | The seven configuration objects, including file-logging and performance configuration |
 | [ModuleBuilderController](ModuleBuilderController.md) | `io.github.dp3510.core.builders` | Orchestrates configuration and client builders |
 | [HTTP clients](HttpClients.md) | `io.github.dp3510.core.builders.clients` | The three `HttpClient` builders |
 | [DataLoadController](DataLoadController.md) | `io.github.dp3510.core.loaders` | Orchestrates secret loading |

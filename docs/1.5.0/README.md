@@ -110,7 +110,7 @@ Everything an application can customize on boot:
 
 | Contract | How |
 |----------|-----|
-| Main / debugging / network / vault / clients configuration | environment variables, one per value — [arguments/](arguments/) |
+| Main / debugging / file-logging / performance / network / vault / clients configuration | environment variables, one per value — [arguments/](arguments/) |
 | Network secrets (`KEY_STORE_PWD`, `TRUST_STORE_PWD`) | environment variables or Vault — [arguments/secrets/](arguments/secrets/) |
 | Vault path & token for remote secret loading | environment variables — [arguments/secrets/](arguments/secrets/) |
 | Application version | `CoreBootstrap.builder().appVersion("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")` |

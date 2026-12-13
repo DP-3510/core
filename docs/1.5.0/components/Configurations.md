@@ -1,6 +1,6 @@
 # Configurations
 
-`io.github.dp3510.core.configs` — six configuration objects. Most state is immutable after construction; the common
+`io.github.dp3510.core.configs` — seven configuration objects. Most state is immutable after construction; the common
 pattern is:
 
 - `public final` fields, grouped in logical pairs;
@@ -17,6 +17,7 @@ pattern is:
 | `NetworkConfigurations` | `APP_PORT`, `SSL_ENABLED`, `SSL_CONTEXT_NAME`, `TLS_VERSION`, `mTLS_ENABLED`, keystore/truststore path+type, `KEY_STORE_ALIAS` | `NetworkConfigurationsBuilder` |
 | `VaultConfigurations` | `VAULT_USE`, `VAULT_PROTOCOL`, `VAULT_HOST`, `VAULT_PORT`, computed `VAULT_ADDR` | `VaultConfigurationsBuilder` |
 | `ClientsConfigurations` | build flag + connection timeout + TLS version per client, `HTTP_REQUESTS_TIME_OUT_MS` | `ClientsConfigurationsBuilder` |
+| `PerformanceConfigurations` | `PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS` | `PerformanceConfigurationsBuilder` |
 
 `MainConfigurations.APP_VERSION` is not a configuration field — the application version lives in
 `ModuleManager.getAppVersion()`.

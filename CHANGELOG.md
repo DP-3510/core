@@ -32,6 +32,17 @@ and the project uses semantic versioning once published.
   `ModuleManager` module `PERFORMANCE_MONITOR`. `$ perf-stats` toggles the live row
   (hidden alias `$ prf-stats`), prints a one-shot `Output.printSection` summary in
   non-interactive mode, and is included in `$ all-stats` and `$ help`.
+- Periodic file-log persistence of the live performance stats line: while the monitor is
+  active, `PerformanceMonitor` writes the trimmed plain-text metrics line through
+  `LogOutput` to the file sink only — never to the console — once on activation and then
+  at most every `PERF_STATS_LOG_INTERVAL_MS` milliseconds. The new
+  `PerformanceConfigurations` module is built from `PERF_STATS_LOG_ENABLED` (default
+  `true`) and `PERF_STATS_LOG_INTERVAL_MS` (default `60000`, must be greater than `0` when
+  enabled) by `PerformanceConfigurationsBuilder`, held as the typed `ModuleManager` module
+  `PERFORMANCE_CONFIGURATIONS`, and the monitor falls back to the defaults when the module
+  is absent. Entries are emitted as `LogStatus.INFO` file lines, so they follow file
+  logging being enabled and the `FILE_LOGGING_INFO_OUT_PUT` toggle like any other `INFO`
+  file entry.
 
 ### Changed
 

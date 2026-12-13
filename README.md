@@ -123,7 +123,9 @@ development line.
   snapshot from `java.lang.management` MXBeans (heap, non-heap, GC, threads, uptime, system load);
   `PerformanceMonitor` refreshes a load-colored metrics row once per second, composed above the
   progress row in the same footer block. `$ perf-stats` toggles the row in interactive mode and
-  prints a one-shot performance section in simple mode.
+  prints a one-shot performance section in simple mode. While the monitor is active, the plain-text
+  stats line is also persisted to the file log at an env-configurable interval
+  (`PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS`, default 60 s) without console output.
 - **Operational output** — `ProcessingResult`/`LogStatus` is the status-and-logging contract,
   `ExceptionDiagnostics` produces compact root-cause reports, and `Output.printSection` /
   `formatSection` renders aligned grouped sections. All output is routed through the synchronized,

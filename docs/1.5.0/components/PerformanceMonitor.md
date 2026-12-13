@@ -57,6 +57,33 @@ line -> `renderMetricsLine` on the console controller. Each tick re-checks
 `fetchConsoleStreamsInstalled()` and self-stops — releasing the lease — when the console
 streams are uninstalled or rendering fails.
 
+## Periodic file-log stats
+
+Each successful tick also offers the freshly built metrics line to
+`writeStatsFileEntry`, which persists it into the file log on a slower cadence:
+
+- the first entry is written on activation — `lastStatsFileWriteAtMs` resets to `0` in
+  `processing()` — and after that at most once per `PERF_STATS_LOG_INTERVAL_MS` while the
+  monitor stays active;
+- the emitted text is the trimmed plain (uncolored) footer line, so the file entry needs
+  no extra ANSI stripping;
+- the write goes through `LogOutput.print(text, false, LogStatus.INFO, false)` —
+  `consoleOutput=false`, so the entry reaches the file sink only and never adds console
+  output. With file logging disabled the write is a no-op, and as an `INFO` file entry it
+  follows the `FILE_LOGGING_INFO_OUT_PUT` toggle like any other `INFO` line.
+
+The cadence comes from `PerformanceConfigurations` — built from the environment by
+`PerformanceConfigurationsBuilder`, held as the typed `ModuleManager` module
+`PERFORMANCE_CONFIGURATIONS`, and falling back to safe defaults when the module is absent:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `PERF_STATS_LOG_ENABLED` | `true` | enables the periodic file-log stats entries |
+| `PERF_STATS_LOG_INTERVAL_MS` | `60000` | minimum milliseconds between entries; must be `> 0` when logging is enabled |
+
+See [../arguments/performance/](../arguments/performance/) for the full variable
+contracts.
+
 ## ModuleManager access
 
 ```java
@@ -94,7 +121,8 @@ a progress session is running. See [ConsoleController](ConsoleController.md) and
   one-shot section instead.
 - One metrics row per console; the monitor holds the lease, so a second `processing()`
   call is refused while active.
-- Metrics are instantaneous MXBean reads; no history or persistence is kept.
+- Metrics are instantaneous MXBean reads; no history is kept in memory. The only
+  persistence is the periodic file-log stats entry described above.
 - `PROCESS_CPU_LOAD` / `SYSTEM_CPU_LOAD` depend on the `com.sun.management` MXBean and can
   be `-1.0` (`n/a`) on JVMs that do not provide them.
 - The refresh thread is a daemon; it never keeps the JVM alive and stops with the console.

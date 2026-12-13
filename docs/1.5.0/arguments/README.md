@@ -98,6 +98,27 @@ crash-recovery format, and exact `$ rebuild-config` restart behavior.
 
 ---
 
+## Performance configuration
+
+Controls periodic file-log persistence of the live performance stats line. Entries are
+written only while the performance monitor is active and file logging is enabled; as
+`LogStatus.INFO` file entries they also follow the `FILE_LOGGING_INFO_OUT_PUT` toggle.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_STATS_LOG_ENABLED` | `true` | [performance/PERF_STATS_LOG_ENABLED.md](performance/PERF_STATS_LOG_ENABLED.md) |
+| `PERF_STATS_LOG_INTERVAL_MS` | `60000` | [performance/PERF_STATS_LOG_INTERVAL_MS.md](performance/PERF_STATS_LOG_INTERVAL_MS.md) |
+
+`PERF_STATS_LOG_INTERVAL_MS` must be greater than `0` when `PERF_STATS_LOG_ENABLED=true`;
+a `0` or negative interval fails the configuration build only while logging is enabled.
+
+See [../components/PerformanceMonitor.md](../components/PerformanceMonitor.md) for the
+monitor lifecycle and the emitted stats-line format.
+
+**Loaded in:** Phase 1 (always)
+
+---
+
 ## Network configuration
 
 Controls server port, SSL/TLS, and keystore/truststore paths.
