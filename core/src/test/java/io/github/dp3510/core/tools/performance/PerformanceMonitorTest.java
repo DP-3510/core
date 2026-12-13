@@ -13,17 +13,21 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.TestSupport;
 // sdk
 // own
+import io.github.dp3510.core.configs.PerformanceConfigurations;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.terminal.Terminal;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
+import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class PerformanceMonitorTest {
 
     private final Terminal originalTerminal = ModuleManager.fetchTerminal();
+    private final PerformanceConfigurations originalPerformanceConfigurations = ModuleManager.getPerformanceConfigurations();
 
     private PerformanceMonitor startedMonitor;
+    private LogOutput.Sink installedFileSink;
 
     @AfterEach
     public void restoreRuntimeState() {
@@ -34,7 +38,14 @@ public class PerformanceMonitorTest {
             this.startedMonitor = null;
         }
 
+        // the file sink is static, so a test-installed capture must be released
+        if (this.installedFileSink != null) {
+            LogOutput.clearFileSink(this.installedFileSink);
+            this.installedFileSink = null;
+        }
+
         ModuleManager.setTerminal(this.originalTerminal);
+        ModuleManager.setPerformanceConfigurations(this.originalPerformanceConfigurations);
     }
 
     // SUPPORT
@@ -77,6 +88,96 @@ public class PerformanceMonitorTest {
                 if (new String(capturedBytes.toByteArray(), StandardCharsets.UTF_8).contains(expectedContent))
                     return true;
             }
+
+            try {
+                Thread.sleep(10);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private int consoleOutputOccurrences(
+        ByteArrayOutputStream capturedBytes,
+        String token
+    ) {
+        synchronized (capturedBytes) {
+            return TestSupport.countOccurrences(new String(capturedBytes.toByteArray(), StandardCharsets.UTF_8), token);
+        }
+    }
+
+    private boolean awaitOutputCount(
+        ByteArrayOutputStream capturedBytes,
+        String expectedContent,
+        int minimumCount,
+        long timeoutMillis
+    ) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (consoleOutputOccurrences(capturedBytes, expectedContent) >= minimumCount)
+                return true;
+
+            try {
+                Thread.sleep(10);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private PerformanceMonitor startInstalledMonitor(
+        ByteArrayOutputStream outputCapture
+    ) {
+        ConsoleController consoleController = installedConsoleController(outputCapture);
+
+        Terminal terminal = new Terminal(true);
+        TestSupport.installConsoleController(terminal, consoleController);
+        ModuleManager.setTerminal(terminal);
+
+        PerformanceMonitor monitor = new PerformanceMonitor();
+        this.startedMonitor = monitor;
+        return monitor;
+    }
+
+    private StringBuilder installFileSinkCapture() {
+        StringBuilder captured = new StringBuilder();
+
+        this.installedFileSink = new LogOutput.Sink() {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream
+            ) {
+                synchronized (captured) {
+                    captured.append(output);
+                    captured.append('\n');
+                }
+            }
+        };
+        LogOutput.setFileSink(this.installedFileSink);
+
+        return captured;
+    }
+
+    private boolean awaitCapturedText(
+        StringBuilder captured,
+        String expectedContent,
+        long timeoutMillis
+    ) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (TestSupport.fetchCapturedText(captured).contains(expectedContent))
+                return true;
 
             try {
                 Thread.sleep(10);
@@ -204,5 +305,91 @@ public class PerformanceMonitorTest {
 
         assertTrue(awaitInactive(monitor, 3000));
         this.startedMonitor = null;
+    }
+
+    @Test
+    public void testMonitorWritesStatsFileEntryOnActivationWhenEnabled() throws Exception {
+        ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(true, 60000));
+
+        StringBuilder fileCapture = installFileSinkCapture();
+
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PerformanceMonitor monitor = startInstalledMonitor(outputCapture);
+
+        assertTrue(monitor.processing().getSuccess());
+
+        // the first refresh tick writes a plain stats line into the file sink
+        assertTrue(awaitCapturedText(fileCapture, "perf [cpu", 3000));
+
+        String fileContent = TestSupport.fetchCapturedText(fileCapture);
+        int statsLineStart = fileContent.indexOf("perf [cpu");
+        int statsLineEnd = fileContent.indexOf('\n', statsLineStart);
+        String statsLine = statsLineEnd < 0 ? fileContent.substring(statsLineStart) : fileContent.substring(statsLineStart, statsLineEnd);
+        assertFalse(statsLine.contains("\u001B["));
+    }
+
+    @Test
+    public void testMonitorSkipsStatsFileEntryWhenDisabled() throws Exception {
+        ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(false, 50));
+
+        StringBuilder fileCapture = installFileSinkCapture();
+
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PerformanceMonitor monitor = startInstalledMonitor(outputCapture);
+
+        assertTrue(monitor.processing().getSuccess());
+
+        // the footer render proves refresh ticks run; the file entry must stay absent
+        assertTrue(awaitOutput(outputCapture, "perf", 3000));
+        Thread.sleep(1200);
+
+        assertFalse(TestSupport.fetchCapturedText(fileCapture).contains("perf [cpu"));
+    }
+
+    @Test
+    public void testMonitorWritesStatsFileEntryOnlyOncePerInterval() throws Exception {
+        ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(true, 60000));
+
+        StringBuilder fileCapture = installFileSinkCapture();
+
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PerformanceMonitor monitor = startInstalledMonitor(outputCapture);
+
+        assertTrue(monitor.processing().getSuccess());
+        assertTrue(awaitCapturedText(fileCapture, "perf [cpu", 3000));
+
+        // several refresh ticks pass while staying far below the 60 s stats interval
+        Thread.sleep(2300);
+
+        assertEquals(1, TestSupport.countOccurrences(TestSupport.fetchCapturedText(fileCapture), "perf [cpu"));
+    }
+
+    @Test
+    public void testMonitorKeepsTickingWhenFileSinkThrows() throws Exception {
+        ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(true, 50));
+
+        this.installedFileSink = new LogOutput.Sink() {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream
+            ) {
+                throw new RuntimeException("Simulated file sink failure.");
+            }
+        };
+        LogOutput.setFileSink(this.installedFileSink);
+
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PerformanceMonitor monitor = startInstalledMonitor(outputCapture);
+
+        assertTrue(monitor.processing().getSuccess());
+
+        // the first refresh tick renders the footer even though the file sink throws
+        assertTrue(awaitOutput(outputCapture, "perf", 3000));
+        int firstPerfCount = consoleOutputOccurrences(outputCapture, "perf");
+
+        // a later refresh tick still renders: the scheduler survived the sink failure
+        assertTrue(awaitOutputCount(outputCapture, "perf", firstPerfCount + 1, 3000));
+        assertTrue(monitor.isActive());
     }
 }
