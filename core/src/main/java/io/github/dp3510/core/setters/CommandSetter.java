@@ -23,6 +23,8 @@ public class CommandSetter {
     private void setMainCommands(Terminal terminal) {
         terminal.placeCommand("$ help", new HelpCommand());
         terminal.placeCommand("$ clear", new ClearCommand());
+        terminal.placeCommand("$ gc", new GcCommand());
+        terminal.placeCommand("$ gc-collect", new GcCommand()); // hidden alias
         terminal.placeCommand("$ start", new StartCommand());
         terminal.placeCommand("$ stop", new StopCommand());
         terminal.placeCommand("$ interrupt", new InterruptCommand(terminal));

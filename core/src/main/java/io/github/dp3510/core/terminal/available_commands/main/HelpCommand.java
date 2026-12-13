@@ -18,6 +18,7 @@ public class HelpCommand implements LxNonInteractiveCommandInt {
             LinkedHashMap<String, Object> mainCommands = new LinkedHashMap<>();
             mainCommands.put("[$ help]", "outputs all available commands.");
             mainCommands.put("[$ clear]", "clears terminal.");
+            mainCommands.put("[$ gc]", "invokes the garbage collector and reports freed heap.");
             mainCommands.put("[$ start]", "sets business activity of application to true.");
             mainCommands.put("[$ stop]", "sets business activity of application to false.");
             mainCommands.put("[$ interrupt]", "interrupts active terminal command processing.");
