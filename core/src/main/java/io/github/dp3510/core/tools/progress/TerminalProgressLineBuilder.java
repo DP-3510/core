@@ -12,6 +12,7 @@ public class TerminalProgressLineBuilder {
 
     // VARIABLES
     public static final int DEFAULT_TERMINAL_WIDTH = 80;
+    public static final int MAX_WIDTH_DIVISOR = 3;
     public static final int FIXED_VISIBLE_OVERHEAD = 10;
     public static final int WRAP_SAFETY_MARGIN = 1;
     public static final int MIN_BAR_WIDTH = 3;
@@ -162,7 +163,8 @@ public class TerminalProgressLineBuilder {
             if (!validateInputArgs(state, terminalWidth))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            int effectiveWidth = Math.max(MIN_TERMINAL_WIDTH, terminalWidth);
+            int maxLineWidth = Math.max(1, terminalWidth / MAX_WIDTH_DIVISOR);
+            int effectiveWidth = Math.max(MIN_TERMINAL_WIDTH, Math.min(terminalWidth, maxLineWidth));
             int barWidth = Math.max(MIN_BAR_WIDTH, effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN);
             BigDecimal percentValue = resolvePercentValue(state);
             int filledCells = percentValue.multiply(BigDecimal.valueOf(barWidth)).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue();
