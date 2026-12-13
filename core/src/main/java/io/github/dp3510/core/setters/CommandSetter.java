@@ -60,6 +60,10 @@ public class CommandSetter {
         // secrets
         terminal.placeCommand("$ secrets-stats", new AllSecretsStatusCommand());
         terminal.placeCommand("$ all-secrets-stats", new AllSecretsStatusCommand()); // hidden alias
+
+        // performance
+        terminal.placeCommand("$ perf-stats", new PerfStatsCommand());
+        terminal.placeCommand("$ prf-stats", new PerfStatsCommand()); // hidden alias
     }
 
     private void setConfigurationsAndSecretsManagmentCommands(Terminal terminal) {

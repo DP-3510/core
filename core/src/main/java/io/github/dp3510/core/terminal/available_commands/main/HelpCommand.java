@@ -32,6 +32,7 @@ public class HelpCommand implements LxNonInteractiveCommandInt {
             statusCommands.put("[$ vault-stats]", "outputs vault configurations.");
             statusCommands.put("[$ clients-stats]", "outputs clients configurations.");
             statusCommands.put("[$ secrets-stats]", "outputs secrets status.");
+            statusCommands.put("[$ perf-stats]", "toggles the live performance metrics row.");
 
             LinkedHashMap<String, Object> managementCommands = new LinkedHashMap<>();
             managementCommands.put("[$ edit-env-var]", "edits a runtime environment variable value.");
