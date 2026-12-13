@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 // mvn
 // own
+import io.github.dp3510.core.configs.ClientsConfigurations;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.main.ModuleManager;
@@ -52,6 +53,10 @@ public class HttpRequestSender {
         HttpRequest request,
         long timeout
     ) {
+        if (request == null) {
+            ProcessingResult.error(LogStatus.ERROR, "Cannot send the HTTP request because variable [request] is null.");
+            return false;
+        }
         if (uri == null) {
             ProcessingResult.error(LogStatus.ERROR, "Cannot send the HTTP request because variable [uri] is null.");
             return false;
@@ -60,10 +65,6 @@ public class HttpRequestSender {
             ProcessingResult.error(LogStatus.ERROR, "Cannot send the HTTP request because variable [client] is null.");
             return false;
         }
-        if (request == null) {
-            ProcessingResult.error(LogStatus.ERROR, "Cannot send the HTTP request because variable [request] is null.");
-            return false;
-        }        
         if (maxAttempts <= 0) {
             ProcessingResult.error(LogStatus.ERROR, "Cannot send the HTTP request because variable [maxAttempts] is less than or equal to zero.");
             return false;
@@ -81,7 +82,11 @@ public class HttpRequestSender {
         HttpRequest request,
         HttpResponse.BodyHandler<T> bodyHandler
     ) {
-        return processing(request, bodyHandler, ModuleManager.getClientsConfigurations().HTTP_REQUESTS_TIME_OUT_MS);
+        ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
+        if (clientsConfigurations == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot send the HTTP request because the CLIENTS_CONFIGURATIONS module is null.");
+
+        return processing(request, bodyHandler, clientsConfigurations.HTTP_REQUESTS_TIME_OUT_MS);
     }
 
     public <T> ProcessingResult<HttpResponse<T>> trySend(
@@ -98,7 +103,7 @@ public class HttpRequestSender {
         HttpResponse.BodyHandler<T> bodyHandler,
         long timeout
     ) {
-        String uri = request.uri().toString();
+        String uri = request == null ? null : request.uri().toString();
         if (!checkBeforeProcessing(uri, request, timeout))
             return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because validations did not pass.");
 

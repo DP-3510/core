@@ -2,6 +2,7 @@ package io.github.dp3510.core.lifecycle;
 // java
 // mvn
 // own
+import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.tools.debugging.FileLoggingController;
 
@@ -39,6 +40,10 @@ public class ShutdownController {
     public static void shutdown(
         int status
     ) {
+        LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
+        if (performanceMonitor != null)
+            performanceMonitor.stop();
+
         FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
         if (fileLoggingController != null)
             fileLoggingController.stopWithResult();
