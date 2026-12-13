@@ -22,6 +22,11 @@ public class ConsoleController {
     private static final Object UNSCOPED_FOOTER_OWNER = new Object();
     private static Object ACTIVE_FOOTER_OWNER = null;
 
+    // the metrics row keeps an independent owner under the same lease lock so
+    // progress sessions can never steal it
+    private static final Object UNSCOPED_METRICS_OWNER = new Object();
+    private static Object ACTIVE_METRICS_OWNER = null;
+
     private final PrintStream ORIGINAL_OUT;
     private final PrintStream ORIGINAL_ERR;
     private final InputStream ORIGINAL_IN;
@@ -38,6 +43,9 @@ public class ConsoleController {
 
     private String footerLineColoredText;
     private boolean footerLineActive;
+
+    private String metricsLineColoredText;
+    private boolean metricsLineActive;
 
     // CONSTRUCTORS
     @SuppressWarnings("this-escape")
@@ -72,6 +80,9 @@ public class ConsoleController {
 
         this.footerLineColoredText = null;
         this.footerLineActive = false;
+
+        this.metricsLineColoredText = null;
+        this.metricsLineActive = false;
     }
 
     public ConsoleController(
@@ -89,6 +100,9 @@ public class ConsoleController {
 
     public synchronized boolean fetchFooterLineActive() { return this.footerLineActive; }
     public synchronized String fetchFooterLineColoredText() { return this.footerLineColoredText; }
+
+    public synchronized boolean fetchMetricsLineActive() { return this.metricsLineActive; }
+    public synchronized String fetchMetricsLineColoredText() { return this.metricsLineColoredText; }
 
     // VALIDATORS
     private boolean validateInputArgs(
@@ -166,8 +180,12 @@ public class ConsoleController {
                 this.footerLineColoredText = null;
                 this.footerLineActive = false;
 
+                this.metricsLineColoredText = null;
+                this.metricsLineActive = false;
+
                 synchronized (FOOTER_LEASE_LOCK) {
                     ACTIVE_FOOTER_OWNER = null;
+                    ACTIVE_METRICS_OWNER = null;
                 }
 
                 this.consoleStreamsInstalled = false;
@@ -395,6 +413,191 @@ public class ConsoleController {
         }
     }
 
+    public ProcessingResult<Boolean> renderMetricsLine(
+        TerminalFooterLine metricsLine
+    ) {
+        return renderMetricsLine(metricsLine, UNSCOPED_METRICS_OWNER);
+    }
+
+    public ProcessingResult<Boolean> renderMetricsLine(
+        TerminalFooterLine metricsLine,
+        Object metricsOwner
+    ) {
+        try {
+            if (!validateInputArgs(metricsLine))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            Object resolvedMetricsOwner = resolveMetricsOwner(metricsOwner);
+            Exception caughtException = null;
+            boolean frameWasRendered = false;
+            boolean metricsIsOwnedByAnotherSession = false;
+            boolean consoleStreamsNotInstalled = false;
+
+            synchronized (this) {
+                synchronized (FOOTER_LEASE_LOCK) {
+                    try {
+                        // the metrics row is never written into a cooked console
+                        if (!this.consoleStreamsInstalled) {
+                            consoleStreamsNotInstalled = true;
+                        }
+                        else if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner) {
+                            metricsIsOwnedByAnotherSession = true;
+                        }
+                        else {
+                            ACTIVE_METRICS_OWNER = resolvedMetricsOwner;
+
+                            this.metricsLineColoredText = metricsLine.getColoredText();
+                            this.metricsLineActive = true;
+
+                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
+                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                                frameWasRendered = true;
+                            }
+                            else if (TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
+                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                                frameWasRendered = true;
+                            }
+                        }
+                    }
+                    catch (Exception e) {
+                        caughtException = e;
+                    }
+                }
+            }
+
+            if (caughtException != null)
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal metrics line.", caughtException);
+
+            if (consoleStreamsNotInstalled)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal metrics line because the console stream controller is not installed.");
+
+            if (metricsIsOwnedByAnotherSession)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal metrics line because the live metrics line is owned by another metrics session.");
+
+            if (frameWasRendered)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal metrics line was rendered.", true);
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal metrics line was stored until the current output line is completed.", false);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal metrics line rendering.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> commitMetricsLine(
+        TerminalFooterLine metricsLine
+    ) {
+        return commitMetricsLine(metricsLine, UNSCOPED_METRICS_OWNER);
+    }
+
+    public ProcessingResult<Boolean> commitMetricsLine(
+        TerminalFooterLine metricsLine,
+        Object metricsOwner
+    ) {
+        try {
+            Object resolvedMetricsOwner = resolveMetricsOwner(metricsOwner);
+
+            if (!validateInputArgs(metricsLine)) {
+                // a final commit without a usable line must still deactivate the live frame
+                // and release the lease so the console metrics row is never wedged
+                releaseMetricsLease(resolvedMetricsOwner);
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+            }
+
+            Exception caughtException = null;
+            boolean metricsWasDeactivated = false;
+            boolean metricsIsOwnedByAnotherSession = false;
+            boolean consoleStreamsNotInstalled = false;
+
+            synchronized (this) {
+                synchronized (FOOTER_LEASE_LOCK) {
+                    try {
+                        // the metrics row is never written into a cooked console
+                        if (!this.consoleStreamsInstalled) {
+                            consoleStreamsNotInstalled = true;
+                        }
+                        else if (ACTIVE_METRICS_OWNER != null && ACTIVE_METRICS_OWNER != resolvedMetricsOwner) {
+                            metricsIsOwnedByAnotherSession = true;
+                        }
+                        else {
+                            metricsWasDeactivated = this.metricsLineActive;
+
+                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
+                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+                                metricsWasDeactivated = true;
+                            }
+                            else if (!TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
+                                writeRawString("\n");
+                                TERMINAL_INPUT_STREAM.markCursorAtLineStart(true);
+                            }
+
+                            this.metricsLineColoredText = null;
+                            this.metricsLineActive = false;
+
+                            if (ACTIVE_METRICS_OWNER == resolvedMetricsOwner)
+                                ACTIVE_METRICS_OWNER = null;
+
+                            if (TERMINAL_INPUT_STREAM.isInputLineActive())
+                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                        }
+                    }
+                    catch (Exception e) {
+                        caughtException = e;
+                    }
+                }
+            }
+
+            if (caughtException != null)
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing terminal metrics line.", caughtException);
+
+            if (consoleStreamsNotInstalled)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal metrics line because the console stream controller is not installed.");
+
+            if (metricsIsOwnedByAnotherSession)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal metrics line because the live metrics line is owned by another metrics session.");
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal metrics line was deactivated.", metricsWasDeactivated);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal metrics line commit.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> releaseMetricsLease(
+        Object metricsOwner
+    ) {
+        try {
+            Object resolvedMetricsOwner = resolveMetricsOwner(metricsOwner);
+            boolean leaseWasReleased = false;
+
+            synchronized (this) {
+                synchronized (FOOTER_LEASE_LOCK) {
+                    if (ACTIVE_METRICS_OWNER == resolvedMetricsOwner) {
+                        ACTIVE_METRICS_OWNER = null;
+                        leaseWasReleased = true;
+
+                        TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+
+                        this.metricsLineColoredText = null;
+                        this.metricsLineActive = false;
+
+                        if (TERMINAL_INPUT_STREAM.isInputLineActive())
+                            TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                    }
+                }
+            }
+
+            if (leaseWasReleased)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal metrics lease was released.", true);
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal metrics lease is not owned by the requested session.", false);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while releasing terminal metrics lease.", e);
+        }
+    }
+
     public ProcessingResult<Boolean> clearConsole() {
         Exception caughtException = null;
 
@@ -436,6 +639,15 @@ public class ConsoleController {
             return UNSCOPED_FOOTER_OWNER;
 
         return footerOwner;
+    }
+
+    private Object resolveMetricsOwner(
+        Object metricsOwner
+    ) {
+        if (metricsOwner == null)
+            return UNSCOPED_METRICS_OWNER;
+
+        return metricsOwner;
     }
 
     private ProcessingResult<String> enableRawMode() {

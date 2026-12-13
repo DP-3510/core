@@ -31,6 +31,7 @@ public class TerminalInputStream extends InputStream {
     private boolean lineActive;
     private boolean inputLineDrawn;
     private boolean footerLineDrawn;
+    private boolean metricsLineDrawn;
     private boolean cursorAtLineStart;
     private boolean skipNextLineFeed;
     private int pushedBackByte;
@@ -55,6 +56,7 @@ public class TerminalInputStream extends InputStream {
         this.lineActive = false;
         this.inputLineDrawn = false;
         this.footerLineDrawn = false;
+        this.metricsLineDrawn = false;
         this.cursorAtLineStart = true;
         this.skipNextLineFeed = false;
         this.pushedBackByte = -1;
@@ -119,7 +121,7 @@ public class TerminalInputStream extends InputStream {
 
     public boolean fetchFooterBlockDrawn() {
         synchronized (CONSOLE_CONTROLLER) {
-            return this.inputLineDrawn || this.footerLineDrawn;
+            return this.inputLineDrawn || this.footerLineDrawn || this.metricsLineDrawn;
         }
     }
 
@@ -234,9 +236,9 @@ public class TerminalInputStream extends InputStream {
 
         boolean inputShouldBeActive = CONSOLE_CONTROLLER.fetchWaitingForCommand();
 
-        if (this.footerLineDrawn && inputShouldBeActive)
+        if (hasDrawnFooterRowUnsafe() && inputShouldBeActive)
             eraseFooterUnsafe();
-        else if (!this.footerLineDrawn && !this.cursorAtLineStart) {
+        else if (!hasDrawnFooterRowUnsafe() && !this.cursorAtLineStart) {
             CONSOLE_CONTROLLER.writeRawString("\n");
             this.cursorAtLineStart = true;
         }
@@ -507,7 +509,7 @@ public class TerminalInputStream extends InputStream {
     }
 
     private void drawInputLine() {
-        if (this.inputLineDrawn || this.footerLineDrawn)
+        if (this.inputLineDrawn || hasDrawnFooterRowUnsafe())
             eraseFooterUnsafe();
         else if (!this.cursorAtLineStart)
             CONSOLE_CONTROLLER.writeRawString("\n");
@@ -515,18 +517,30 @@ public class TerminalInputStream extends InputStream {
         redrawFooterUnsafe();
     }
 
+    private boolean hasDrawnFooterRowUnsafe() {
+        return this.footerLineDrawn || this.metricsLineDrawn;
+    }
+
     private void eraseFooterUnsafe() {
-        if (!this.inputLineDrawn && !this.footerLineDrawn)
+        if (!this.inputLineDrawn && !hasDrawnFooterRowUnsafe())
             return;
+
+        // metrics and progress rows sit above the input row
+        int drawnFooterRowCount = 0;
+        if (this.metricsLineDrawn)
+            drawnFooterRowCount++;
+        if (this.footerLineDrawn)
+            drawnFooterRowCount++;
 
         int rowsAboveCursor = 0;
         if (this.inputLineDrawn) {
             int terminalWidth = Math.max(1, CONSOLE_CONTROLLER.fetchTerminalWidth());
             int inputCursorRow = fetchCursorColumn() / terminalWidth;
-            rowsAboveCursor = inputCursorRow;
-
-            if (this.footerLineDrawn)
-                rowsAboveCursor++;
+            rowsAboveCursor = inputCursorRow + drawnFooterRowCount;
+        }
+        else {
+            // without an input row the cursor rests on the last drawn footer row
+            rowsAboveCursor = drawnFooterRowCount - 1;
         }
 
         StringBuilder eraseSequence = new StringBuilder("\r");
@@ -538,18 +552,28 @@ public class TerminalInputStream extends InputStream {
 
         this.inputLineDrawn = false;
         this.footerLineDrawn = false;
+        this.metricsLineDrawn = false;
         this.cursorAtLineStart = true;
     }
 
     private void redrawFooterUnsafe() {
+        if (CONSOLE_CONTROLLER.fetchMetricsLineActive() && CONSOLE_CONTROLLER.fetchMetricsLineColoredText() != null) {
+            CONSOLE_CONTROLLER.writeRawString(CONSOLE_CONTROLLER.fetchMetricsLineColoredText());
+            this.metricsLineDrawn = true;
+            this.cursorAtLineStart = false;
+        }
+
         if (CONSOLE_CONTROLLER.fetchFooterLineActive() && CONSOLE_CONTROLLER.fetchFooterLineColoredText() != null) {
+            if (this.metricsLineDrawn)
+                CONSOLE_CONTROLLER.writeRawString("\n");
+
             CONSOLE_CONTROLLER.writeRawString(CONSOLE_CONTROLLER.fetchFooterLineColoredText());
             this.footerLineDrawn = true;
             this.cursorAtLineStart = false;
         }
 
         if (this.lineActive) {
-            if (this.footerLineDrawn)
+            if (hasDrawnFooterRowUnsafe())
                 CONSOLE_CONTROLLER.writeRawString("\n");
 
             drawPromptAndBuffer();
