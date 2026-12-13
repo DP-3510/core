@@ -30,6 +30,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     private final LxTerminalProgressRendererInt RENDERER;
     private final TerminalProgressLineBuilder LINE_BUILDER;
     private final long STARTED_AT_NANOS;
+    private final String PROGRESS_DESCRIPTION;
 
     private volatile TerminalProgressState state;
 
@@ -49,7 +50,8 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         TerminalProgressMode mode,
         long totalSteps,
         LxTerminalProgressRendererInt renderer,
-        TerminalProgressLineBuilder lineBuilder
+        TerminalProgressLineBuilder lineBuilder,
+        String progressDescription
     ) {
         this.STATE_LOCK = new Object();
         this.RENDER_LOCK = new Object();
@@ -61,8 +63,9 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         this.RENDERER = renderer == null ? new SimpleTerminalProgressRenderer(TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH) : renderer;
         this.LINE_BUILDER = lineBuilder == null ? new TerminalProgressLineBuilder() : lineBuilder;
         this.STARTED_AT_NANOS = System.nanoTime();
+        this.PROGRESS_DESCRIPTION = normalizeProgressDescription(progressDescription);
 
-        this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0, this.STARTED_AT_NANOS);
+        this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0, this.STARTED_AT_NANOS, this.PROGRESS_DESCRIPTION);
 
         this.renderOperationActive = false;
         this.renderDriverEpoch = 0;
@@ -551,13 +554,76 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         if (safeProgressName == null || containsUnsafeControlCharacters(safeProgressName))
             safeProgressName = "progress";
 
-        if (finalState.getStatus() == TerminalProgressStatus.COMPLETED)
-            return "Terminal progress [" + safeProgressName + "] completed.";
+        String safeProgressDescription = this.PROGRESS_DESCRIPTION;
+        if (safeProgressDescription == null || containsUnsafeControlCharacters(safeProgressDescription))
+            safeProgressDescription = null;
 
-        if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED)
-            return "Terminal progress [" + safeProgressName + "] interrupted.";
+        String elapsedDurationText = buildElapsedDurationText();
 
-        return "Terminal progress [" + safeProgressName + "] failed.";
+        StringBuilder finalCommentBuilder = new StringBuilder();
+        finalCommentBuilder.append("Terminal progress [").append(safeProgressName).append("]");
+
+        if (safeProgressDescription != null)
+            finalCommentBuilder.append(" [").append(safeProgressDescription).append("]");
+
+        if (finalState.getStatus() == TerminalProgressStatus.COMPLETED) {
+            finalCommentBuilder.append(" completed");
+
+            if (elapsedDurationText != null)
+                finalCommentBuilder.append(" in ").append(elapsedDurationText);
+
+            return finalCommentBuilder.append(".").toString();
+        }
+
+        if (finalState.getStatus() == TerminalProgressStatus.INTERRUPTED) {
+            finalCommentBuilder.append(" interrupted");
+
+            if (elapsedDurationText != null)
+                finalCommentBuilder.append(" after ").append(elapsedDurationText);
+
+            return finalCommentBuilder.append(".").toString();
+        }
+
+        finalCommentBuilder.append(" failed");
+
+        if (elapsedDurationText != null)
+            finalCommentBuilder.append(" after ").append(elapsedDurationText);
+
+        return finalCommentBuilder.append(".").toString();
+    }
+
+    private String buildElapsedDurationText() {
+        try {
+            long elapsedNanos = System.nanoTime() - this.STARTED_AT_NANOS;
+            if (elapsedNanos <= 0)
+                return null;
+
+            long elapsedSeconds = elapsedNanos / 1000000000L;
+            return TerminalProgressLineBuilder.formatEtaDuration(elapsedSeconds);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress elapsed duration text.", e);
+            return null;
+        }
+    }
+
+    private static String normalizeProgressDescription(
+        String progressDescription
+    ) {
+        try {
+            if (progressDescription == null)
+                return null;
+
+            String trimmedProgressDescription = progressDescription.trim();
+            if (trimmedProgressDescription.isEmpty())
+                return null;
+
+            return trimmedProgressDescription;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while normalizing terminal progress description.", e);
+            return null;
+        }
     }
 
     private String buildFinalBarMessage(
@@ -815,7 +881,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         TerminalProgressStatus status,
         long updateSequence
     ) {
-        return new TerminalProgressState(this.PROGRESS_ID, this.PROGRESS_NAME, this.MODE, percent, completedSteps, skippedSteps, this.TOTAL_STEPS, status, interrupted, updateSequence, this.STARTED_AT_NANOS);
+        return new TerminalProgressState(this.PROGRESS_ID, this.PROGRESS_NAME, this.MODE, percent, completedSteps, skippedSteps, this.TOTAL_STEPS, status, interrupted, updateSequence, this.STARTED_AT_NANOS, this.PROGRESS_DESCRIPTION);
     }
 
     private int calculateStepPercent(

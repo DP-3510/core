@@ -11,9 +11,20 @@ public interface LxTerminalProgressControllerInt {
         String progressName
     );
 
+    public ProcessingResult<LxTerminalProgressInt> startProgress(
+        String progressName,
+        String progressDescription
+    );
+
     public ProcessingResult<LxTerminalProgressInt> startStepProgress(
         String progressName,
         long totalSteps
+    );
+
+    public ProcessingResult<LxTerminalProgressInt> startStepProgress(
+        String progressName,
+        long totalSteps,
+        String progressDescription
     );
 
     public boolean hasActiveProgress();

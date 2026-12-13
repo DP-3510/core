@@ -80,16 +80,86 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
         }
     }
 
+    private boolean validateInputArgs(
+        String progressName,
+        String progressDescription
+    ) {
+        try {
+            if (!validateInputArgs(progressName))
+                return false;
+
+            if (!validateProgressDescriptionInputArg(progressDescription))
+                return false;
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal progress controller description input arguments.", e);
+            return false;
+        }
+    }
+
+    private boolean validateInputArgs(
+        String progressName,
+        long totalSteps,
+        String progressDescription
+    ) {
+        try {
+            if (!validateInputArgs(progressName, totalSteps))
+                return false;
+
+            if (!validateProgressDescriptionInputArg(progressDescription))
+                return false;
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal progress controller step description input arguments.", e);
+            return false;
+        }
+    }
+
+    private boolean validateProgressDescriptionInputArg(
+        String progressDescription
+    ) {
+        try {
+            if (progressDescription == null)
+                return true;
+
+            if (progressDescription.trim().isEmpty())
+                return true;
+
+            if (containsUnsafeControlCharacters(progressDescription)) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [progressDescription] contains control characters.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal progress description input argument.", e);
+            return false;
+        }
+    }
+
     // IMPL
     @Override
     public ProcessingResult<LxTerminalProgressInt> startProgress(
         String progressName
     ) {
+        return startProgress(progressName, null);
+    }
+
+    @Override
+    public ProcessingResult<LxTerminalProgressInt> startProgress(
+        String progressName,
+        String progressDescription
+    ) {
         try {
-            if (!validateInputArgs(progressName))
+            if (!validateInputArgs(progressName, progressDescription))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            return startProgressInternal(progressName, TerminalProgressMode.PERCENT, 0);
+            return startProgressInternal(progressName, TerminalProgressMode.PERCENT, 0, progressDescription);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal progress.", e);
@@ -101,11 +171,20 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
         String progressName,
         long totalSteps
     ) {
+        return startStepProgress(progressName, totalSteps, null);
+    }
+
+    @Override
+    public ProcessingResult<LxTerminalProgressInt> startStepProgress(
+        String progressName,
+        long totalSteps,
+        String progressDescription
+    ) {
         try {
-            if (!validateInputArgs(progressName, totalSteps))
+            if (!validateInputArgs(progressName, totalSteps, progressDescription))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            return startProgressInternal(progressName, TerminalProgressMode.STEPS, totalSteps);
+            return startProgressInternal(progressName, TerminalProgressMode.STEPS, totalSteps, progressDescription);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal step progress.", e);
@@ -150,9 +229,11 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
     private ProcessingResult<LxTerminalProgressInt> startProgressInternal(
         String progressName,
         TerminalProgressMode mode,
-        long totalSteps
+        long totalSteps,
+        String progressDescription
     ) {
         String trimmedProgressName = progressName.trim();
+        String normalizedProgressDescription = normalizeProgressDescription(progressDescription);
         LxTerminalProgressRendererInt renderer = resolveRenderer();
         TerminalProgress createdProgress = null;
         String activeProgressName = null;
@@ -164,7 +245,7 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
                 activeProgressName = activeProgressSnapshot.fetchState().getProgressName();
             else {
                 this.nextProgressId++;
-                createdProgress = new TerminalProgress("terminal-progress-" + this.nextProgressId, trimmedProgressName, mode, totalSteps, renderer, LINE_BUILDER);
+                createdProgress = new TerminalProgress("terminal-progress-" + this.nextProgressId, trimmedProgressName, mode, totalSteps, renderer, LINE_BUILDER, normalizedProgressDescription);
                 this.activeProgress = createdProgress;
             }
         }
@@ -173,7 +254,30 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
             return ProcessingResult.error(LogStatus.WARNING, "Cannot start terminal progress [" + trimmedProgressName + "] because terminal progress [" + activeProgressName + "] is already active.");
 
         createdProgress.renderInitial();
+
+        if (normalizedProgressDescription != null)
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + trimmedProgressName + "] was started: " + normalizedProgressDescription + ".", createdProgress);
+
         return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + trimmedProgressName + "] was started.", createdProgress);
+    }
+
+    private static String normalizeProgressDescription(
+        String progressDescription
+    ) {
+        try {
+            if (progressDescription == null)
+                return null;
+
+            String trimmedProgressDescription = progressDescription.trim();
+            if (trimmedProgressDescription.isEmpty())
+                return null;
+
+            return trimmedProgressDescription;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while normalizing terminal progress description.", e);
+            return null;
+        }
     }
 
     private LxTerminalProgressRendererInt resolveRenderer() {
