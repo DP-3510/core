@@ -152,15 +152,15 @@ public class ConsoleFooterCompositionTest {
     }
 
     @Test
-    public void testExactFitFooterLineIsAcceptedAndDrawnFullWidth() {
+    public void testCappedFooterLineIsAcceptedAndDrawn() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
         ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
-        // the line is built for exactly the console width: allocated == terminal width
+        // the progress line is capped at one third of the console width
         TerminalFooterLine footerLine = buildFooterLine(38);
-        assertEquals(80, footerLine.getAllocatedVisibleWidth());
+        assertEquals(26, footerLine.getAllocatedVisibleWidth());
 
         ProcessingResult<Boolean> renderResult = consoleController.renderFooterLine(footerLine);
 
@@ -170,7 +170,7 @@ public class ConsoleFooterCompositionTest {
 
         String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
         assertEquals(footerLine.getColoredText(), output);
-        assertEquals(80, TestSupport.stripAnsiSequences(output).length());
+        assertEquals(26, TestSupport.stripAnsiSequences(output).length());
     }
 
     @Test
@@ -300,7 +300,7 @@ public class ConsoleFooterCompositionTest {
         assertTrue(clearResult.getSuccess());
 
         String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
-        assertTrue(output.contains("\u001B[" + "H" + "\u001B[" + "2J"));
+        assertTrue(output.contains("\u001B[" + "H" + "\u001B[" + "2J" + "\u001B[" + "3J"));
         assertTrue(output.endsWith(footerLine.getColoredText()));
     }
 

@@ -43,22 +43,22 @@ public class TransientProgressFooterControllerTest {
 
     // TESTS
     @Test
-    public void testFooterFrameSpansFullTerminalWidth() {
+    public void testFooterFrameSpansAllocatedLineWidth() {
         ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
         PrintStream consoleStream = new PrintStream(capturedBytes);
 
         TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
 
         TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false);
-        assertEquals(80, footerLine.getAllocatedVisibleWidth());
-        assertEquals(80, footerLine.getPlainText().length());
+        assertEquals(26, footerLine.getAllocatedVisibleWidth());
+        assertEquals(26, footerLine.getPlainText().length());
 
         assertTrue(controller.render(footerLine).getSuccess());
 
         String frame = fetchOutput(capturedBytes);
         String expectedFrame = "\r" + footerLine.getColoredText() + "\r";
 
-        // the footer body is already padded to the terminal width, so the
+        // the footer body is already padded to the allocated line width, so the
         // controller adds no extra padding
         assertEquals(expectedFrame, frame);
         assertEquals(footerLine.getPlainText(), io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()));

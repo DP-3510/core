@@ -171,7 +171,7 @@ public class CoreStarterProgressTest {
         assertTrue(capturedOutput.contains("Core bootstrap progress completed."));
         assertTrue(capturedOutput.contains("completed [7], skipped [6], total [13]"));
 
-        // the final bar is printed directly to stdout as one full-width colored line
+        // the final bar is printed directly to stdout as one colored line
         String stdOutText = fetchCapturedStdOutText();
         assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdOutText), "] 100 %"));
         assertTrue(stdOutText.contains("\u001B[32m"));

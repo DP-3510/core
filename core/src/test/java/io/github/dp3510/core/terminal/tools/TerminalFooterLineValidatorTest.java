@@ -14,7 +14,7 @@ import io.github.dp3510.core.tools.progress.TerminalProgressStatus;
 public class TerminalFooterLineValidatorTest {
 
     // SUPPORT
-    private TerminalFooterLine buildFullWidthLine(
+    private TerminalFooterLine buildProgressLine(
         int terminalWidth
     ) {
         TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1);
@@ -35,12 +35,23 @@ public class TerminalFooterLineValidatorTest {
     // TESTS
     @Test
     public void testExactFitAllocatedWidthEqualsTerminalWidthIsAccepted() {
-        TerminalFooterLine footerLine = buildFullWidthLine(80);
+        TerminalFooterLine footerLine = buildProgressLine(13);
 
-        assertEquals(80, footerLine.getAllocatedVisibleWidth());
+        assertEquals(13, footerLine.getAllocatedVisibleWidth());
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 13));
+        assertFalse(TerminalFooterLineValidator.validateWidth(footerLine, 12));
+    }
+
+    @Test
+    public void testCappedProgressLineFitsWithinTerminalWidth() {
+        TerminalFooterLine footerLine = buildProgressLine(80);
+
+        assertEquals(26, footerLine.getAllocatedVisibleWidth());
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 80));
-        assertFalse(TerminalFooterLineValidator.validateWidth(footerLine, 79));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 26));
+        assertFalse(TerminalFooterLineValidator.validateWidth(footerLine, 25));
     }
 
     @Test

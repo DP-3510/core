@@ -68,15 +68,15 @@ public class PreTerminalProgressRendererTest {
     }
 
     @Test
-    public void testLiveRenderAcceptsExactFitFullWidthLine() {
+    public void testLiveRenderAcceptsCappedWidthLine() {
         ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
         PrintStream targetStream = new PrintStream(capturedBytes);
 
         PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
 
-        // the line is built for exactly the renderer width: allocated == terminal width
+        // the progress line is capped at one third of the renderer width
         TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
-        assertEquals(80, footerLine.getAllocatedVisibleWidth());
+        assertEquals(26, footerLine.getAllocatedVisibleWidth());
 
         ProcessingResult<Boolean> renderResult = renderer.render(footerLine);
         assertTrue(renderResult.getSuccess());
@@ -84,7 +84,7 @@ public class PreTerminalProgressRendererTest {
 
         String frame = new String(capturedBytes.toByteArray());
         assertEquals("\r" + footerLine.getColoredText() + "\r", frame);
-        assertEquals(80, io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()).length());
+        assertEquals(26, io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()).length());
     }
 
     @Test

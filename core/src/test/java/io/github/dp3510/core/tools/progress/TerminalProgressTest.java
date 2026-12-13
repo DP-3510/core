@@ -377,7 +377,7 @@ public class TerminalProgressTest {
             assertTrue(barLine.contains(GREEN));
             assertTrue(barLine.contains("100"));
             assertFalse(barLine.contains("\r"));
-            assertEquals(80, TestSupport.stripAnsiSequences(barLine).length());
+            assertEquals(80 / TerminalProgressLineBuilder.MAX_WIDTH_DIVISOR, TestSupport.stripAnsiSequences(barLine).length());
             assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdoutText), "] 100 %"));
         }
         finally {
