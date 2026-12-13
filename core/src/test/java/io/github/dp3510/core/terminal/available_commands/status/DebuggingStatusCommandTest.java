@@ -89,4 +89,35 @@ public class DebuggingStatusCommandTest {
         assertTrue(output.contains("INFO_OUT_PUT"));
         assertTrue(output.contains("FILE_LOGGING"));
     }
+
+    @Test
+    public void testProcessingPrintsMissingRowWhenDebuggingConfigurationsAreNotBuilt() {
+        // removeModule is used because setDebuggingConfigurations(null) cannot log its own result without the module
+        ModuleManager.removeModule(DebuggingConfigurations.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new DebuggingStatusCommand().processing();
+            }
+        });
+
+        assertTrue(output.contains("=== Debugging configurations"));
+        assertTrue(output.contains("DEBUGGING_CONFIGURATIONS"));
+    }
+
+    @Test
+    public void testProcessingPrintsMissingRowWhenFileLoggingConfigurationsAreNotBuilt() {
+        ModuleManager.setFileLoggingConfigurations(null);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new DebuggingStatusCommand().processing();
+            }
+        });
+
+        assertTrue(output.contains("=== Debugging configurations"));
+        assertTrue(output.contains("FILE_LOGGING_CONFIGURATIONS"));
+    }
 }

@@ -18,8 +18,15 @@ public class AllSecretsStatusCommandTest {
 
     private static final String TEST_SECRET_KEY = "TEST_ALL_SECRETS_STATUS_KEY";
 
+    private SecretManager originalSecretManager;
+
     @AfterEach
     public void restoreRuntimeState() {
+        if (this.originalSecretManager != null && ModuleManager.getSecretManager() == null)
+            ModuleManager.addModule(SecretManager.class, this.originalSecretManager);
+
+        this.originalSecretManager = null;
+
         SecretManager secretManager = ModuleManager.getSecretManager();
         if (secretManager != null)
             secretManager.remove(TEST_SECRET_KEY);
@@ -70,5 +77,21 @@ public class AllSecretsStatusCommandTest {
         assertTrue(output.contains("TOTAL_ELEMENTS"));
         // secret key names are redacted by Output because the row name is sensitive
         assertTrue(output.contains("SECRET_KEYS"));
+    }
+
+    @Test
+    public void testProcessingPrintsMissingRowWhenSecretManagerIsNotBuilt() {
+        this.originalSecretManager = ModuleManager.getSecretManager();
+        ModuleManager.removeModule(SecretManager.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new AllSecretsStatusCommand().processing();
+            }
+        });
+
+        assertTrue(output.contains("=== Loaded secrets"));
+        assertTrue(output.contains("SECRET_MANAGER"));
     }
 }

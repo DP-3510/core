@@ -23,9 +23,15 @@ public class RemoveSecretsCommandTest {
     private static final String SECOND_TEST_SECRET_KEY = "TEST_REMOVE_SECRETS_SECOND_KEY";
 
     private Map<String, char[]> originalSecrets;
+    private SecretManager originalSecretManager;
 
     @AfterEach
     public void restoreRuntimeState() {
+        if (this.originalSecretManager != null && ModuleManager.getSecretManager() == null)
+            ModuleManager.addModule(SecretManager.class, this.originalSecretManager);
+
+        this.originalSecretManager = null;
+
         SecretManager secretManager = ModuleManager.getSecretManager();
         if (secretManager == null)
             return;
@@ -43,14 +49,17 @@ public class RemoveSecretsCommandTest {
         Runnable commandRun
     ) {
         PrintStream realOut = System.out;
+        PrintStream realErr = System.err;
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
 
         try {
             System.setOut(new PrintStream(outputCapture));
+            System.setErr(new PrintStream(outputCapture));
             commandRun.run();
         }
         finally {
             System.setOut(realOut);
+            System.setErr(realErr);
         }
 
         return outputCapture.toString(StandardCharsets.UTF_8);
@@ -94,5 +103,22 @@ public class RemoveSecretsCommandTest {
         assertTrue(output.contains("Removed all secrets from secret manager."));
         // secret key names are redacted by Output because the row names are sensitive
         assertEquals(0, secretManager.keySet().size());
+    }
+
+    @Test
+    public void testProcessingFailsGracefullyWhenSecretManagerIsNotBuilt() {
+        this.originalSecretManager = ModuleManager.getSecretManager();
+        ModuleManager.removeModule(SecretManager.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new RemoveSecretsCommand().processing();
+            }
+        });
+
+        assertFalse(output.contains("=== Remove secrets"));
+        assertFalse(output.contains("Exception while processing"));
+        assertTrue(output.contains("SECRET_MANAGER module is null"));
     }
 }
