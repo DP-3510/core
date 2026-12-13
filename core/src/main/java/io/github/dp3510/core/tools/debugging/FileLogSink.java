@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Locale;
+import java.util.regex.Pattern;
 // mvn
 // own
 import io.github.dp3510.core.configs.FileLoggingConfigurations;
@@ -17,12 +18,16 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class FileLogSink implements LogOutput.Sink, AutoCloseable {
 
+    private static final Pattern ANSI_COLOR_PATTERN = Pattern.compile("\u001B\\[[;\\d]*m");
+    private static final int FLUSH_EVERY_LINES = 10;
+
     private final Path runDirectory;
     private volatile FileLoggingConfigurations configurations;
     private final Map<String, BufferedWriter> writers;
 
     private boolean closed;
     private boolean failureWasReported;
+    private int unflushedWrites;
 
     public FileLogSink(
         Path runDirectory,
@@ -76,19 +81,64 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
             String strippedOutput = stripConsoleColors(output);
             String[] fileNames = fetchFileNames(currentConfigurations, logStatus);
 
+            // each file gets its own try so one failing target never loses the
+            // line in the remaining files (MODE_MIXED writes up to two files)
             for (int i = 0; i < fileNames.length; i++) {
                 if (fileNames[i] == null)
                     continue;
 
-                BufferedWriter writer = fetchWriter(fileNames[i]);
-                writer.write(strippedOutput);
-                writer.newLine();
-                writer.flush();
+                writeToFile(fileNames[i], strippedOutput);
             }
+
+            unflushedWrites++;
+            if (unflushedWrites >= FLUSH_EVERY_LINES || requiresImmediateFlush(logStatus))
+                flushWriters();
         }
         catch (Exception e) {
             reportFailure(e);
         }
+    }
+
+    private void writeToFile(
+        String fileName,
+        String strippedOutput
+    ) {
+        try {
+            BufferedWriter writer = fetchWriter(fileName);
+            writer.write(strippedOutput);
+            writer.newLine();
+        }
+        catch (Exception e) {
+            reportFailure(e);
+        }
+    }
+
+    private boolean requiresImmediateFlush(
+        LogStatus logStatus
+    ) {
+        if (logStatus == null)
+            return false;
+
+        switch (logStatus) {
+            case ERROR:
+            case EXCEPTION:
+            case SECURITY:  return true;
+            default:        return false;
+        }
+    }
+
+    private void flushWriters() {
+        Iterator<BufferedWriter> iterator = writers.values().iterator();
+        while (iterator.hasNext()) {
+            try {
+                iterator.next().flush();
+            }
+            catch (Exception e) {
+                reportFailure(e);
+            }
+        }
+
+        unflushedWrites = 0;
     }
 
     private boolean isEnabled(
@@ -152,7 +202,7 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
     private String stripConsoleColors(
         String output
     ) {
-        return output.replaceAll("\u001B\\[[;\\d]*m", "");
+        return ANSI_COLOR_PATTERN.matcher(output).replaceAll("");
     }
 
     private void reportFailure(
