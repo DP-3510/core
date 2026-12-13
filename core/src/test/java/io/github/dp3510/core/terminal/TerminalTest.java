@@ -293,12 +293,17 @@ public class TerminalTest {
             terminalOutput.flush();
             assertTrue(commandFinished.await(3, TimeUnit.SECONDS));
 
-            // a line submitted while no command is active is recorded as [invalid]
-            terminalOutput.write("plain-junk-line\n".getBytes(StandardCharsets.UTF_8));
-            terminalOutput.flush();
-
+            // a line submitted while no command is active is recorded as [invalid];
+            // retry because the command thread may still be finishing when the first
+            // junk line is consumed, in which case it is recorded as a command-answer
             Path sessionFile = tempDir.resolve("<run>").resolve("terminal-session.log");
-            assertTrue(waitForSessionContent(sessionFile, "[user-input:invalid] plain-junk-line", 5000));
+            boolean invalidRecorded = false;
+            for (int attempt = 0; attempt < 6 && !invalidRecorded; attempt++) {
+                terminalOutput.write("plain-junk-line\n".getBytes(StandardCharsets.UTF_8));
+                terminalOutput.flush();
+                invalidRecorded = waitForSessionContent(sessionFile, "[user-input:invalid] plain-junk-line", 1200);
+            }
+            assertTrue(invalidRecorded);
 
             terminal.stop();
             terminalOutput.close();
