@@ -323,7 +323,7 @@ public class TerminalProgressLineBuilderTest {
 
         TerminalFooterLine footerLine = buildLine(state, 120);
 
-        assertTrue(footerLine.getPlainText().contains(" · ~33m 0s left"));
+        assertTrue(footerLine.getPlainText().contains(" · ~00:33:00 left"));
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
     }
@@ -337,7 +337,7 @@ public class TerminalProgressLineBuilderTest {
 
         TerminalFooterLine footerLine = buildLine(state, 120);
 
-        assertTrue(footerLine.getPlainText().contains(" · ~1m 20s left"));
+        assertTrue(footerLine.getPlainText().contains(" · ~00:01:20 left"));
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
     }
@@ -351,8 +351,8 @@ public class TerminalProgressLineBuilderTest {
 
         TerminalFooterLine footerLine = buildLine(state, 120);
 
-        assertTrue(footerLine.getPlainText().contains(" · ~10m"));
-        assertFalse(footerLine.getPlainText().contains(" · ~25s"));
+        assertTrue(footerLine.getPlainText().contains(" · ~00:10:00"));
+        assertFalse(footerLine.getPlainText().contains(" · ~00:00:25"));
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
     }
@@ -366,7 +366,7 @@ public class TerminalProgressLineBuilderTest {
 
         TerminalFooterLine footerLine = buildLine(state, 120);
 
-        assertTrue(footerLine.getPlainText().contains(" · ~10m"));
+        assertTrue(footerLine.getPlainText().contains(" · ~00:10:00"));
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
     }
@@ -380,7 +380,7 @@ public class TerminalProgressLineBuilderTest {
 
         TerminalFooterLine footerLine = buildLine(state, 80);
 
-        assertTrue(footerLine.getPlainText().contains(" · ~50s left"));
+        assertTrue(footerLine.getPlainText().contains(" · ~00:00:50 left"));
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 80));
     }

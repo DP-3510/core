@@ -164,18 +164,22 @@ public class TerminalProgressLineBuilder {
             BigDecimal percentValue = resolvePercentValue(state);
             String etaSuffix = buildEtaSuffix(state, percentValue);
 
-            if (effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN - etaSuffix.length() < MIN_BAR_WIDTH)
-                etaSuffix = "";
-
-            int barWidth = Math.max(MIN_BAR_WIDTH, effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN - etaSuffix.length());
+            int barWidth = Math.max(MIN_BAR_WIDTH, effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN);
             int filledCells = percentValue.multiply(BigDecimal.valueOf(barWidth)).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue();
             int emptyCells = barWidth - filledCells;
 
             String filledText = AnsiText.repeatChars('#', filledCells);
             String emptyText = AnsiText.repeatChars('.', emptyCells);
             String percentText = formatPercentText(state);
-            String plainText = "[" + filledText + emptyText + "] " + percentText + " %" + etaSuffix;
-            String coloredText = buildColoredText(state, filledText, emptyText, percentText) + etaSuffix;
+            String plainText = "[" + filledText + emptyText + "] " + percentText + " %";
+            String coloredText = buildColoredText(state, filledText, emptyText, percentText);
+
+            // the ETA suffix never shrinks the bar; it is appended only when the
+            // whole line still fits the terminal width
+            if (plainText.length() + etaSuffix.length() <= terminalWidth) {
+                plainText = plainText + etaSuffix;
+                coloredText = coloredText + etaSuffix;
+            }
 
             int lineWidth = Math.max(plainText.length(), Math.min(effectiveWidth, terminalWidth));
             plainText = AnsiText.padRight(plainText, lineWidth);
@@ -306,23 +310,15 @@ public class TerminalProgressLineBuilder {
         long totalSeconds
     ) {
         try {
-            if (totalSeconds < 60)
-                return totalSeconds + "s";
-
-            if (totalSeconds < 3600)
-                return (totalSeconds / 60) + "m " + (totalSeconds % 60) + "s";
-
             long hours = totalSeconds / 3600;
             long minutes = (totalSeconds % 3600) / 60;
+            long seconds = totalSeconds % 60;
 
-            if (minutes == 0)
-                return hours + "h";
-
-            return hours + "h " + minutes + "m";
+            return String.format("%02d:%02d:%02d", hours, minutes, seconds);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while formatting terminal progress ETA duration.", e);
-            return "0s";
+            return "00:00:00";
         }
     }
 
