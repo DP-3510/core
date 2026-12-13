@@ -6,11 +6,13 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 // mvn
 // own
+import io.github.dp3510.core.configs.PerformanceConfigurations;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.terminal.Terminal;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -27,6 +29,8 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt {
     private volatile ScheduledExecutorService refreshScheduler;
     private volatile boolean active;
 
+    private volatile long lastStatsFileWriteAtMs;
+
     // CONSTRUCTORS
     public PerformanceMonitor() {
         this(new PerformanceLineBuilder());
@@ -42,6 +46,8 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt {
         this.consoleController = null;
         this.refreshScheduler = null;
         this.active = false;
+
+        this.lastStatsFileWriteAtMs = 0;
     }
 
     // GETTERS & SETTERS
@@ -86,6 +92,7 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt {
 
                 this.consoleController = resolvedConsoleController;
                 this.refreshScheduler = createRefreshScheduler();
+                this.lastStatsFileWriteAtMs = 0;
                 this.active = true;
 
                 this.refreshScheduler.scheduleAtFixedRate(new Runnable() {
@@ -137,6 +144,8 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt {
                 return;
             }
 
+            writeStatsFileEntry(metricsLineResult.getData().getPlainText());
+
             synchronized (MONITOR_LOCK) {
                 if (!this.active)
                     return;
@@ -148,6 +157,39 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt {
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while refreshing the performance metrics line.", e);
+        }
+    }
+
+    private void writeStatsFileEntry(
+        String metricsLineText
+    ) {
+        try {
+            if (metricsLineText == null)
+                return;
+
+            String statsFileLine = metricsLineText.trim();
+            if (statsFileLine.isEmpty())
+                return;
+
+            PerformanceConfigurations performanceConfigurations = ModuleManager.getPerformanceConfigurations();
+            if (performanceConfigurations == null)
+                performanceConfigurations = new PerformanceConfigurations();
+
+            if (!performanceConfigurations.PERF_STATS_LOG_ENABLED)
+                return;
+
+            long now = System.currentTimeMillis();
+            if (now - this.lastStatsFileWriteAtMs < performanceConfigurations.PERF_STATS_LOG_INTERVAL_MS)
+                return;
+
+            if (!this.active)
+                return;
+
+            this.lastStatsFileWriteAtMs = now;
+            LogOutput.print(statsFileLine, false, LogStatus.INFO, false);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing the performance stats file entry.", e);
         }
     }
 
