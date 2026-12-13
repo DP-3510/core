@@ -67,6 +67,14 @@ public class ModuleBuilderController {
             else
                 allModulesWereBuilt = false;
 
+            // performance
+            ProcessingResult<PerformanceConfigurations> performanceConfigurationsBuildResult = PerformanceConfigurationsBuilder.processing(environment);
+
+            if (performanceConfigurationsBuildResult.getSuccess())
+                ModuleManager.setPerformanceConfigurations(performanceConfigurationsBuildResult.getData());
+            else
+                allModulesWereBuilt = false;
+
             if (!allModulesWereBuilt)
                 return ProcessingResult.error(LogStatus.ERROR, "Failed to build one or more basic configuration modules.");
 

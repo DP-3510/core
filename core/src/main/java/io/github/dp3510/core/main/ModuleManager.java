@@ -84,7 +84,9 @@ public class ModuleManager {
     private volatile static VaultConfigurations VAULT_CONFIGURATIONS;
 
     private volatile static ClientsConfigurations CLIENTS_CONFIGURATIONS;
-    
+
+    private volatile static PerformanceConfigurations PERFORMANCE_CONFIGURATIONS = new PerformanceConfigurations();
+
     // Getters
     public static MainConfigurations getMainConfigurations() { 
         return MAIN_CONFIGURATIONS;
@@ -108,11 +110,16 @@ public class ModuleManager {
         return VAULT_CONFIGURATIONS;
     }
 
-    public static ClientsConfigurations getClientsConfigurations() { 
+    public static ClientsConfigurations getClientsConfigurations() {
         ProcessingResult.success(LogStatus.INFO, "The CLIENTS_CONFIGURATIONS module was retrieved.");
         return CLIENTS_CONFIGURATIONS;
     }
-    
+
+    public static PerformanceConfigurations getPerformanceConfigurations() {
+        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_CONFIGURATIONS module was retrieved.");
+        return PERFORMANCE_CONFIGURATIONS;
+    }
+
         // Setters
     public static void setMainConfigurations(MainConfigurations mainConfigurations) { 
         MAIN_CONFIGURATIONS = mainConfigurations; 
@@ -140,9 +147,14 @@ public class ModuleManager {
         ProcessingResult.success(LogStatus.INFO, "The VAULT_CONFIGURATIONS module was set.");
     }
 
-    public static void setClientsConfigurations(ClientsConfigurations clientsConfigurations) { 
-        CLIENTS_CONFIGURATIONS = clientsConfigurations; 
+    public static void setClientsConfigurations(ClientsConfigurations clientsConfigurations) {
+        CLIENTS_CONFIGURATIONS = clientsConfigurations;
         ProcessingResult.success(LogStatus.INFO, "The CLIENTS_CONFIGURATIONS module was set.");
+    }
+
+    public static void setPerformanceConfigurations(PerformanceConfigurations performanceConfigurations) {
+        PERFORMANCE_CONFIGURATIONS = performanceConfigurations;
+        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_CONFIGURATIONS module was set.");
     }
 
     // Lifecycle
