@@ -606,7 +606,7 @@ public class ConsoleController {
                 if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn())
                     TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
 
-                writeRawString("\u001B[H\u001B[2J");
+                writeRawString("\u001B[H\u001B[2J\u001B[3J");
                 TERMINAL_INPUT_STREAM.markCursorAtLineStart(true);
                 TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
             }
