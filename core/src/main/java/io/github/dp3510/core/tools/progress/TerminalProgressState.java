@@ -18,6 +18,9 @@ public final class TerminalProgressState {
     private final long updateSequence;
     private final long startedAtNanos;
     private final String progressDescription;
+    private final double previousPercent;
+    private final long previousUpdateNanos;
+    private final long updatedAtNanos;
 
     // CONSTRUCTORS
     public TerminalProgressState(
@@ -32,7 +35,10 @@ public final class TerminalProgressState {
         boolean interrupted,
         long updateSequence,
         long startedAtNanos,
-        String progressDescription
+        String progressDescription,
+        double previousPercent,
+        long previousUpdateNanos,
+        long updatedAtNanos
     ) {
         this.PROGRESS_ID = progressId;
         this.PROGRESS_NAME = progressName;
@@ -46,6 +52,9 @@ public final class TerminalProgressState {
         this.updateSequence = updateSequence;
         this.startedAtNanos = startedAtNanos;
         this.progressDescription = progressDescription;
+        this.previousPercent = previousPercent;
+        this.previousUpdateNanos = previousUpdateNanos;
+        this.updatedAtNanos = updatedAtNanos;
     }
 
     // GETTERS
@@ -61,5 +70,8 @@ public final class TerminalProgressState {
     public long getUpdateSequence() { return this.updateSequence; }
     public long getStartedAtNanos() { return this.startedAtNanos; }
     public String getProgressDescription() { return this.progressDescription; }
+    public double getPreviousPercent() { return this.previousPercent; }
+    public long getPreviousUpdateNanos() { return this.previousUpdateNanos; }
+    public long getUpdatedAtNanos() { return this.updatedAtNanos; }
     public boolean isFinal() { return this.STATUS != TerminalProgressStatus.RUNNING; }
 }

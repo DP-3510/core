@@ -65,7 +65,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         this.STARTED_AT_NANOS = System.nanoTime();
         this.PROGRESS_DESCRIPTION = normalizeProgressDescription(progressDescription);
 
-        this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0, this.STARTED_AT_NANOS, this.PROGRESS_DESCRIPTION);
+        this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0, this.STARTED_AT_NANOS, this.PROGRESS_DESCRIPTION, -1, 0, this.STARTED_AT_NANOS);
 
         this.renderOperationActive = false;
         this.renderDriverEpoch = 0;
@@ -155,7 +155,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
                 else if (this.MODE != TerminalProgressMode.PERCENT)
                     wrongMode = true;
                 else {
-                    nextState = buildNextState(percent, 0, 0, currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    nextState = buildNextState(currentState, percent, 0, 0, currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
                     this.state = nextState;
                 }
             }
@@ -199,7 +199,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
                     outOfRange = true;
                 else {
                     int nextPercent = calculateStepPercent(completedSteps, currentState.getSkippedSteps(), this.TOTAL_STEPS);
-                    nextState = buildNextState(nextPercent, completedSteps, currentState.getSkippedSteps(), currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    nextState = buildNextState(currentState, nextPercent, completedSteps, currentState.getSkippedSteps(), currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
                     this.state = nextState;
                 }
             }
@@ -252,7 +252,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
                 else {
                     long nextCompletedSteps = currentState.getCompletedSteps() + steps;
                     int nextPercent = calculateStepPercent(nextCompletedSteps, currentState.getSkippedSteps(), this.TOTAL_STEPS);
-                    nextState = buildNextState(nextPercent, nextCompletedSteps, currentState.getSkippedSteps(), currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    nextState = buildNextState(currentState, nextPercent, nextCompletedSteps, currentState.getSkippedSteps(), currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
                     this.state = nextState;
                 }
             }
@@ -300,7 +300,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
                 else {
                     long nextSkippedSteps = currentState.getSkippedSteps() + steps;
                     int nextPercent = calculateStepPercent(currentState.getCompletedSteps(), nextSkippedSteps, this.TOTAL_STEPS);
-                    nextState = buildNextState(nextPercent, currentState.getCompletedSteps(), nextSkippedSteps, currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    nextState = buildNextState(currentState, nextPercent, currentState.getCompletedSteps(), nextSkippedSteps, currentState.getInterrupted(), TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
                     this.state = nextState;
                 }
             }
@@ -338,7 +338,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
                 else if (currentState.getInterrupted())
                     alreadyInterrupted = true;
                 else {
-                    nextState = buildNextState(currentState.getPercent(), currentState.getCompletedSteps(), currentState.getSkippedSteps(), true, TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
+                    nextState = buildNextState(currentState, currentState.getPercent(), currentState.getCompletedSteps(), currentState.getSkippedSteps(), true, TerminalProgressStatus.RUNNING, currentState.getUpdateSequence() + 1);
                     this.state = nextState;
                 }
             }
@@ -442,7 +442,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
                         finalStatus = TerminalProgressStatus.FAILED;
                     }
 
-                    finalState = buildNextState(finalPercent, finalCompletedSteps, finalSkippedSteps, finalInterrupted, finalStatus, currentState.getUpdateSequence() + 1);
+                    finalState = buildNextState(currentState, finalPercent, finalCompletedSteps, finalSkippedSteps, finalInterrupted, finalStatus, currentState.getUpdateSequence() + 1);
                     this.state = finalState;
                 }
             }
@@ -874,6 +874,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     }
 
     private TerminalProgressState buildNextState(
+        TerminalProgressState currentState,
         int percent,
         long completedSteps,
         long skippedSteps,
@@ -881,7 +882,11 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         TerminalProgressStatus status,
         long updateSequence
     ) {
-        return new TerminalProgressState(this.PROGRESS_ID, this.PROGRESS_NAME, this.MODE, percent, completedSteps, skippedSteps, this.TOTAL_STEPS, status, interrupted, updateSequence, this.STARTED_AT_NANOS, this.PROGRESS_DESCRIPTION);
+        long updatedAtNanos = System.nanoTime();
+        double previousPercent = TerminalProgressLineBuilder.resolvePercentValue(currentState).doubleValue();
+        long previousUpdateNanos = currentState.getUpdatedAtNanos();
+
+        return new TerminalProgressState(this.PROGRESS_ID, this.PROGRESS_NAME, this.MODE, percent, completedSteps, skippedSteps, this.TOTAL_STEPS, status, interrupted, updateSequence, this.STARTED_AT_NANOS, this.PROGRESS_DESCRIPTION, previousPercent, previousUpdateNanos, updatedAtNanos);
     }
 
     private int calculateStepPercent(

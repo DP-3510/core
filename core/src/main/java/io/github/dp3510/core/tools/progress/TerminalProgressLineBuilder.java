@@ -203,7 +203,7 @@ public class TerminalProgressLineBuilder {
         }
     }
 
-    private static BigDecimal resolvePercentValue(
+    static BigDecimal resolvePercentValue(
         TerminalProgressState state
     ) {
         try {
@@ -258,17 +258,36 @@ public class TerminalProgressLineBuilder {
             if (state.getInterrupted())
                 return "";
 
-            if (percentValue.compareTo(BigDecimal.valueOf(2)) < 0)
+            if (percentValue.compareTo(BigDecimal.ZERO) <= 0)
                 return "";
 
             if (percentValue.compareTo(BigDecimal.valueOf(100)) >= 0)
                 return "";
 
-            long elapsedNanos = System.nanoTime() - state.getStartedAtNanos();
-            if (elapsedNanos <= 0)
-                return "";
+            double percentNow = percentValue.doubleValue();
+            double remainingNanos = -1;
 
-            double remainingNanos = elapsedNanos * (100.0 - percentValue.doubleValue()) / percentValue.doubleValue();
+            // velocity ETA between the last two progress samples
+            double previousPercent = state.getPreviousPercent();
+            long previousUpdateNanos = state.getPreviousUpdateNanos();
+            long updatedAtNanos = state.getUpdatedAtNanos();
+
+            if (previousPercent >= 0 && updatedAtNanos > previousUpdateNanos) {
+                double percentPerNanos = (percentNow - previousPercent) / (updatedAtNanos - previousUpdateNanos);
+
+                if (percentPerNanos > 0)
+                    remainingNanos = (100.0 - percentNow) / percentPerNanos;
+            }
+
+            // fall back to the since-start average when no usable velocity exists
+            if (remainingNanos < 0) {
+                long elapsedNanos = System.nanoTime() - state.getStartedAtNanos();
+                if (elapsedNanos <= 0)
+                    return "";
+
+                remainingNanos = elapsedNanos * (100.0 - percentNow) / percentNow;
+            }
+
             long remainingSeconds = (long) (remainingNanos / 1000000000.0);
             if (remainingSeconds < 1)
                 return "";
