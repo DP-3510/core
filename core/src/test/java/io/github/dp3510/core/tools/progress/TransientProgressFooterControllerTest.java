@@ -3,10 +3,13 @@ package io.github.dp3510.core.tools.progress;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 // own
+import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -33,6 +36,61 @@ public class TransientProgressFooterControllerTest {
     ) {
         int paddingWidth = footerLine.getAllocatedVisibleWidth() - footerLine.getVisibleWidth();
         return "\r" + footerLine.getColoredText() + io.github.dp3510.core.TestSupport.repeatChars(' ', paddingWidth) + "\r";
+    }
+
+    private TerminalFooterBlock buildFooterBlock(
+        TerminalFooterLine... footerLines
+    ) {
+        List<TerminalFooterLine> lines = new ArrayList<>();
+        for (int i = 0; i < footerLines.length; i++)
+            lines.add(footerLines[i]);
+
+        return new TerminalFooterBlock(lines);
+    }
+
+    private String buildExpectedBlockBody(
+        TerminalFooterBlock footerBlock
+    ) {
+        int blockWidth = footerBlock.getVisibleWidth();
+        StringBuilder bodyBuilder = new StringBuilder();
+
+        for (int i = 0; i < footerBlock.getLines().size(); i++) {
+            if (i > 0)
+                bodyBuilder.append("\r\n");
+
+            TerminalFooterLine footerLine = footerBlock.getLines().get(i);
+            int paddingWidth = Math.max(0, blockWidth - footerLine.getVisibleWidth());
+            bodyBuilder.append(footerLine.getColoredText());
+            bodyBuilder.append(io.github.dp3510.core.TestSupport.repeatChars(' ', paddingWidth));
+        }
+
+        return bodyBuilder.toString();
+    }
+
+    private String buildExpectedBlockFrame(
+        TerminalFooterBlock footerBlock
+    ) {
+        return "\r" + buildExpectedBlockBody(footerBlock) + "\r";
+    }
+
+    // a same-geometry repaint of a multi-row footer climbs from the last
+    // footer row back to the first one before the body is painted again
+    private String buildExpectedBlockRepaintFrame(
+        TerminalFooterBlock footerBlock
+    ) {
+        int rowCount = footerBlock.getLines().size();
+        String climbSequence = rowCount > 1 ? String.format("\u001B[%dA", rowCount - 1) : "";
+
+        return "\r" + climbSequence + buildExpectedBlockBody(footerBlock) + "\r";
+    }
+
+    private String buildExpectedBlockEraseSequence(
+        int rowCount
+    ) {
+        if (rowCount <= 1)
+            return FOOTER_ERASE_SEQUENCE;
+
+        return "\r" + String.format("\u001B[%dA", rowCount - 1) + "\u001B[J";
     }
 
     private String fetchOutput(
@@ -436,5 +494,247 @@ public class TransientProgressFooterControllerTest {
         assertFalse(output.contains(FOOTER_ERASE_SEQUENCE));
 
         assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testFooterBlockRendersAllRowsRootToLeaf() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterLine rootLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false);
+        TerminalFooterLine middleLine = buildPercentLine(76, TerminalProgressStatus.RUNNING, false);
+        TerminalFooterLine leafLine = buildPercentLine(12, TerminalProgressStatus.RUNNING, false);
+        TerminalFooterBlock footerBlock = buildFooterBlock(rootLine, middleLine, leafLine);
+
+        assertTrue(controller.renderFooterBlock(footerBlock).getSuccess());
+        assertTrue(controller.fetchFooterVisible());
+
+        // the frame is one write: carriage return, rows joined by CR/LF pairs,
+        // trailing carriage return; every row is padded to the block width
+        assertEquals(buildExpectedBlockFrame(footerBlock), fetchOutput(capturedBytes));
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testCommitErasesAllFooterBlockRows() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterBlock footerBlock = buildFooterBlock(
+            buildPercentLine(38, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(76, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(12, TerminalProgressStatus.RUNNING, false)
+        );
+
+        assertTrue(controller.renderFooterBlock(footerBlock).getSuccess());
+        assertTrue(controller.commit().getSuccess());
+
+        // the commit erase climbs from the last footer row to the first one and
+        // clears everything below it
+        String expectedOutput = buildExpectedBlockFrame(footerBlock) + buildExpectedBlockEraseSequence(3);
+        assertEquals(expectedOutput, fetchOutput(capturedBytes));
+        assertFalse(controller.fetchFooterVisible());
+        assertTrue(controller.fetchSessionCommitted());
+    }
+
+    @Test
+    public void testAppWriteWithFooterBlockErasesAndRedrawsAllRows() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterBlock footerBlock = buildFooterBlock(
+            buildPercentLine(38, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(76, TerminalProgressStatus.RUNNING, false)
+        );
+
+        assertTrue(controller.renderFooterBlock(footerBlock).getSuccess());
+
+        PrintStream appStream = controller.fetchWrappedStream();
+        assertNotNull(appStream);
+        appStream.println("log line");
+
+        String expectedFrame = buildExpectedBlockFrame(footerBlock);
+        String expectedErase = buildExpectedBlockEraseSequence(2);
+        String expectedOutput = expectedFrame + expectedErase + "log line\n" + expectedFrame;
+
+        assertEquals(expectedOutput, fetchOutput(capturedBytes));
+        assertTrue(controller.fetchFooterVisible());
+        assertTrue(controller.fetchCursorAtLineStart());
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testMidLineAppOutputSkipsFooterBlockFrameAndRedrawsLastBody() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterBlock firstBlock = buildFooterBlock(
+            buildPercentLine(38, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(76, TerminalProgressStatus.RUNNING, false)
+        );
+        assertTrue(controller.renderFooterBlock(firstBlock).getSuccess());
+
+        PrintStream appStream = controller.fetchWrappedStream();
+        appStream.print("partial");
+
+        TerminalFooterBlock secondBlock = buildFooterBlock(
+            buildPercentLine(12, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(64, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(90, TerminalProgressStatus.RUNNING, false)
+        );
+        ProcessingResult<Boolean> renderResult = controller.renderFooterBlock(secondBlock);
+
+        // the frame is skipped: no newline and no frame are injected mid-line,
+        // and the last footer body is kept intact for the redraw
+        assertTrue(renderResult.getSuccess());
+        assertFalse(renderResult.getData());
+        assertFalse(controller.fetchFooterVisible());
+        assertFalse(controller.fetchCursorAtLineStart());
+
+        String firstFrame = buildExpectedBlockFrame(firstBlock);
+        assertEquals(firstFrame + buildExpectedBlockEraseSequence(2) + "partial", fetchOutput(capturedBytes));
+
+        // the app write newline repaints the last footer body
+        appStream.print("rest\n");
+
+        assertEquals(firstFrame + buildExpectedBlockEraseSequence(2) + "partial" + "rest\n" + firstFrame, fetchOutput(capturedBytes));
+        assertTrue(controller.fetchFooterVisible());
+        assertTrue(controller.fetchCursorAtLineStart());
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testShrinkingFooterBlockErasesStaleRowsBeforeRedraw() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterBlock threeRowBlock = buildFooterBlock(
+            buildPercentLine(38, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(76, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(12, TerminalProgressStatus.RUNNING, false)
+        );
+        assertTrue(controller.renderFooterBlock(threeRowBlock).getSuccess());
+
+        // a child session completed: the block shrinks root->leaf, the two stale
+        // rows must be erased before the single remaining row is painted
+        TerminalFooterBlock oneRowBlock = buildFooterBlock(
+            buildPercentLine(38, TerminalProgressStatus.RUNNING, false)
+        );
+        assertTrue(controller.renderFooterBlock(oneRowBlock).getSuccess());
+
+        String expectedOutput = buildExpectedBlockFrame(threeRowBlock)
+            + buildExpectedBlockEraseSequence(3)
+            + buildExpectedBlockFrame(oneRowBlock);
+
+        assertEquals(expectedOutput, fetchOutput(capturedBytes));
+        assertTrue(controller.fetchFooterVisible());
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testSameGeometryFooterBlockRepaintWritesInPlace() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterBlock firstBlock = buildFooterBlock(
+            buildPercentLine(38, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(76, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(12, TerminalProgressStatus.RUNNING, false)
+        );
+        TerminalFooterBlock secondBlock = buildFooterBlock(
+            buildPercentLine(50, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(90, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(24, TerminalProgressStatus.RUNNING, false)
+        );
+
+        assertTrue(controller.renderFooterBlock(firstBlock).getSuccess());
+        assertTrue(controller.renderFooterBlock(secondBlock).getSuccess());
+
+        // same height and width: the repaint goes straight over the old rows
+        // with no erase sequence, but it must climb from the last footer row
+        // back to the first one before the body is painted again
+        String expectedOutput = buildExpectedBlockFrame(firstBlock) + buildExpectedBlockRepaintFrame(secondBlock);
+        String actualOutput = fetchOutput(capturedBytes);
+        assertEquals(expectedOutput, actualOutput);
+        assertTrue(actualOutput.contains("\r\u001B[2A"));
+        assertFalse(actualOutput.contains("\u001B[J"));
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testSameGeometryTwoRowFooterBlockRepaintClimbsOneRow() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterBlock firstBlock = buildFooterBlock(
+            buildPercentLine(38, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(76, TerminalProgressStatus.RUNNING, false)
+        );
+        TerminalFooterBlock secondBlock = buildFooterBlock(
+            buildPercentLine(50, TerminalProgressStatus.RUNNING, false),
+            buildPercentLine(90, TerminalProgressStatus.RUNNING, false)
+        );
+
+        assertTrue(controller.renderFooterBlock(firstBlock).getSuccess());
+        assertTrue(controller.renderFooterBlock(secondBlock).getSuccess());
+
+        // a two-row footer climbs exactly one row before the repaint
+        String expectedOutput = buildExpectedBlockFrame(firstBlock) + buildExpectedBlockRepaintFrame(secondBlock);
+        String actualOutput = fetchOutput(capturedBytes);
+        assertEquals(expectedOutput, actualOutput);
+        assertTrue(actualOutput.contains("\r\u001B[1A"));
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testSingleLineRenderMatchesSingleRowBlockBytes() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false);
+        TerminalFooterBlock singleRowBlock = buildFooterBlock(footerLine);
+
+        assertTrue(controller.render(footerLine).getSuccess());
+        assertTrue(controller.renderFooterBlock(singleRowBlock).getSuccess());
+
+        // the single-line entry point delegates to the one-row block path, so
+        // both frames are byte-identical
+        String expectedFrame = buildExpectedBlockFrame(singleRowBlock);
+        assertEquals(expectedFrame + expectedFrame, fetchOutput(capturedBytes));
+
+        assertTrue(controller.commit().getSuccess());
+    }
+
+    @Test
+    public void testNullFooterBlockIsRejected() {
+        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
+        PrintStream consoleStream = new PrintStream(capturedBytes);
+
+        TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
+
+        assertFalse(controller.renderFooterBlock(null).getSuccess());
+        assertEquals(0, capturedBytes.toByteArray().length);
     }
 }

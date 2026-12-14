@@ -3,9 +3,11 @@ package io.github.dp3510.core.tools.progress;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -33,6 +35,8 @@ public class TransientProgressFooterController {
     private volatile boolean sessionCommitted;
 
     private String footerBody;
+    private int footerRowCount;
+    private int footerWidth;
     private boolean footerVisible;
     private boolean cursorAtLineStart;
 
@@ -57,6 +61,8 @@ public class TransientProgressFooterController {
         this.sessionCommitted = false;
 
         this.footerBody = null;
+        this.footerRowCount = 0;
+        this.footerWidth = 0;
         this.footerVisible = false;
         this.cursorAtLineStart = true;
     }
@@ -110,12 +116,54 @@ public class TransientProgressFooterController {
         }
     }
 
+    private boolean validateInputArgs(
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            if (footerBlock == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock] is null.");
+                return false;
+            }
+
+            List<TerminalFooterLine> footerLines = footerBlock.getLines();
+            if (footerLines == null || footerLines.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock] has no footer lines.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating transient progress footer block input arguments.", e);
+            return false;
+        }
+    }
+
     // IMPL
     public ProcessingResult<Boolean> render(
         TerminalFooterLine footerLine
     ) {
         try {
             if (!validateInputArgs(footerLine))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            // a single footer line is rendered as a one-row block so the
+            // single-bar byte output stays identical to the legacy path
+            return renderFooterBlock(new TerminalFooterBlock(List.of(footerLine)));
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing transient progress footer rendering.", e);
+        }
+    }
+
+    // the frame body is a list of ordered root->leaf lines: each line is padded
+    // to the block width and joined with carriage-return/line-feed pairs, so a
+    // one-row block produces exactly the legacy single-line frame bytes
+    public ProcessingResult<Boolean> renderFooterBlock(
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            if (!validateInputArgs(footerBlock))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
             if (this.sessionCommitted)
@@ -144,12 +192,37 @@ public class TransientProgressFooterController {
                     if (!this.cursorAtLineStart)
                         return ProcessingResult.success(LogStatus.INFO, "Transient progress footer frame was skipped because application output is mid-line.", false);
 
-                    int paddingWidth = Math.max(0, footerLine.getAllocatedVisibleWidth() - footerLine.getVisibleWidth());
-                    String footerBody = footerLine.getColoredText() + AnsiText.repeatChars(' ', paddingWidth);
+                    int newRowCount = footerBlock.getLines().size();
+                    int newBlockWidth = footerBlock.getVisibleWidth();
 
-                    writeRaw(this.ORIGINAL_STREAM, "\r" + footerBody + "\r");
+                    // a frame that changes the footer height or width cannot be
+                    // painted in place: stale rows or columns would stay on the
+                    // screen, so the old footer is erased first and the cursor
+                    // lands on the first footer row for the new frame
+                    boolean footerGeometryChanged = this.footerVisible
+                        && (this.footerRowCount != newRowCount || this.footerWidth != newBlockWidth);
+
+                    if (footerGeometryChanged) {
+                        writeRaw(this.ORIGINAL_STREAM, fetchFooterEraseSequence());
+                        this.footerVisible = false;
+                    }
+
+                    String footerBody = buildFooterBodyUnsafe(footerBlock);
+
+                    // after a multi-row frame the cursor rests on the last
+                    // footer row, so a same-geometry repaint must climb back to
+                    // the first row before the body is painted; without the
+                    // climb the first row would overwrite the last row and the
+                    // block would visually shift on every frame
+                    String framePrefix = "\r";
+                    if (this.footerVisible && newRowCount > 1)
+                        framePrefix = framePrefix + String.format("\u001B[%dA", newRowCount - 1);
+
+                    writeRaw(this.ORIGINAL_STREAM, framePrefix + footerBody + "\r");
 
                     this.footerBody = footerBody;
+                    this.footerRowCount = newRowCount;
+                    this.footerWidth = newBlockWidth;
                     this.footerVisible = true;
                     this.cursorAtLineStart = true;
                     frameWasRendered = true;
@@ -172,6 +245,50 @@ public class TransientProgressFooterController {
         }
     }
 
+    // hides the live footer frame without ending the session; used by the
+    // composite display when the remaining sessions have no frame to show yet.
+    // the output wrapper stays installed and the stored body is dropped so an
+    // application write cannot repaint a stale frame; the next renderFooterBlock
+    // rebuilds and repaints the footer normally
+    public ProcessingResult<Boolean> hideFooter() {
+        try {
+            if (this.sessionCommitted)
+                return ProcessingResult.success(LogStatus.INFO, "Transient progress footer session is already committed.", false);
+
+            if (!this.wrapperInstalled)
+                return ProcessingResult.success(LogStatus.INFO, "Transient progress footer wrapper is not installed.", false);
+
+            Exception caughtException = null;
+            boolean footerWasHidden = false;
+
+            synchronized (WRITE_LOCK) {
+                try {
+                    if (this.footerVisible) {
+                        writeRaw(this.ORIGINAL_STREAM, fetchFooterEraseSequence());
+                        this.footerVisible = false;
+
+                        this.footerBody = null;
+                        this.footerRowCount = 0;
+                        this.footerWidth = 0;
+                        this.cursorAtLineStart = true;
+                        footerWasHidden = true;
+                    }
+                }
+                catch (Exception e) {
+                    caughtException = e;
+                }
+            }
+
+            if (caughtException != null)
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while hiding transient progress footer.", caughtException);
+
+            return ProcessingResult.success(LogStatus.INFO, "Transient progress footer was hidden.", footerWasHidden);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing transient progress footer hiding.", e);
+        }
+    }
+
     public ProcessingResult<Boolean> commit() {
         try {
             if (!this.wrapperInstalled || this.sessionCommitted)
@@ -183,7 +300,7 @@ public class TransientProgressFooterController {
             synchronized (WRITE_LOCK) {
                 try {
                     if (this.footerVisible) {
-                        writeRaw(this.ORIGINAL_STREAM, FOOTER_ERASE_SEQUENCE);
+                        writeRaw(this.ORIGINAL_STREAM, fetchFooterEraseSequence());
                         this.footerVisible = false;
                         this.cursorAtLineStart = true;
                         footerWasDeactivated = true;
@@ -197,6 +314,8 @@ public class TransientProgressFooterController {
                     }
 
                     this.footerBody = null;
+                    this.footerRowCount = 0;
+                    this.footerWidth = 0;
                     this.sessionCommitted = true;
                 }
                 catch (Exception e) {
@@ -309,7 +428,7 @@ public class TransientProgressFooterController {
                 }
 
                 if (this.footerVisible) {
-                    writeRaw(targetStream, FOOTER_ERASE_SEQUENCE);
+                    writeRaw(targetStream, fetchFooterEraseSequence());
                     this.footerVisible = false;
                 }
 
@@ -342,6 +461,43 @@ public class TransientProgressFooterController {
     }
 
     // TOOLS
+    // must be called only under WRITE_LOCK; every footer line is padded to the
+    // block width so stale wide remnants are always overwritten, and rows are
+    // joined root->leaf with carriage-return/line-feed pairs
+    private String buildFooterBodyUnsafe(
+        TerminalFooterBlock footerBlock
+    ) {
+        int blockWidth = footerBlock.getVisibleWidth();
+        List<TerminalFooterLine> footerLines = footerBlock.getLines();
+        StringBuilder footerBodyBuilder = new StringBuilder();
+
+        for (int i = 0; i < footerLines.size(); i++) {
+            TerminalFooterLine footerLine = footerLines.get(i);
+            if (footerLine == null)
+                continue;
+
+            if (i > 0)
+                footerBodyBuilder.append("\r\n");
+
+            int paddingWidth = Math.max(0, blockWidth - footerLine.getVisibleWidth());
+            footerBodyBuilder.append(footerLine.getColoredText());
+            footerBodyBuilder.append(AnsiText.repeatChars(' ', paddingWidth));
+        }
+
+        return footerBodyBuilder.toString();
+    }
+
+    // must be called only under WRITE_LOCK; the cursor rests on the last footer
+    // row, so a multi-row footer climbs to its first row and clears everything
+    // below it; a single-row footer keeps the legacy erase-to-end-of-line
+    // sequence so single-bar byte output is unchanged
+    private String fetchFooterEraseSequence() {
+        if (this.footerRowCount <= 1)
+            return FOOTER_ERASE_SEQUENCE;
+
+        return "\r" + String.format("\u001B[%dA", this.footerRowCount - 1) + "\u001B[J";
+    }
+
     private void redrawFooterUnderLock(
         PrintStream targetStream
     ) {

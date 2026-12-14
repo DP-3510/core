@@ -4,6 +4,8 @@ import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.util.Collections;
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
@@ -141,6 +143,40 @@ public class ConsoleController {
         }
     }
 
+    private boolean validateFooterBlock(
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            if (footerBlock == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock] is null.");
+                return false;
+            }
+
+            List<TerminalFooterLine> footerLines = footerBlock.getLines();
+
+            if (footerLines.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock lines] is empty.");
+                return false;
+            }
+
+            for (int i = 0; i < footerLines.size(); i++) {
+                TerminalFooterLine footerLine = footerLines.get(i);
+
+                if (!TerminalFooterLineValidator.validateStructure(footerLine))
+                    return false;
+
+                if (!TerminalFooterLineValidator.validateWidth(footerLine, this.terminalWidth))
+                    return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating console footer block input arguments.", e);
+            return false;
+        }
+    }
+
     // OTHER
     public ProcessingResult<ConsoleController> processing() {
         try {
@@ -200,6 +236,7 @@ public class ConsoleController {
 
                 this.footerLineColoredText = null;
                 this.footerLineActive = false;
+                TERMINAL_INPUT_STREAM.setFooterBlock(null);
 
                 this.metricsLineColoredText = null;
                 this.metricsLineActive = false;
@@ -279,8 +316,23 @@ public class ConsoleController {
         TerminalFooterLine footerLine,
         Object footerOwner
     ) {
+        // the single footer line is rendered as a one-row footer block so both
+        // paths share the same lease, validation and draw/erase machinery
+        return renderFooterBlock(toFooterBlock(footerLine), footerOwner);
+    }
+
+    public ProcessingResult<Boolean> renderFooterBlock(
+        TerminalFooterBlock footerBlock
+    ) {
+        return renderFooterBlock(footerBlock, UNSCOPED_FOOTER_OWNER);
+    }
+
+    public ProcessingResult<Boolean> renderFooterBlock(
+        TerminalFooterBlock footerBlock,
+        Object footerOwner
+    ) {
         try {
-            if (!validateInputArgs(footerLine))
+            if (!validateFooterBlock(footerBlock))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
             Object resolvedFooterOwner = resolveFooterOwner(footerOwner);
@@ -305,12 +357,18 @@ public class ConsoleController {
 
                                 this.footerLineColoredText = null;
                                 this.footerLineActive = false;
+                                TERMINAL_INPUT_STREAM.setFooterBlock(null);
                             }
 
                             ACTIVE_FOOTER_OWNER = resolvedFooterOwner;
 
-                            this.footerLineColoredText = footerLine.getColoredText();
+                            // the leaf line is the innermost progress row and stays
+                            // visible through the single-line getters for compatibility
+                            List<TerminalFooterLine> footerLines = footerBlock.getLines();
+                            this.footerLineColoredText = footerLines.get(footerLines.size() - 1).getColoredText();
                             this.footerLineActive = true;
+
+                            TERMINAL_INPUT_STREAM.setFooterBlock(footerBlock);
 
                             if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
                                 TERMINAL_INPUT_STREAM.repaintFooterUnderLock();
@@ -329,21 +387,21 @@ public class ConsoleController {
             }
 
             if (caughtException != null)
-                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal footer line.", caughtException);
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal footer block.", caughtException);
 
             if (footerIsOwnedByAnotherSession)
-                return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal footer line because the live footer is owned by another progress session.");
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal footer block because the live footer is owned by another progress session.");
 
             if (staleFooterOwner != null)
                 ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal footer lease owned by [" + fetchLeaseOwnerName(staleFooterOwner) + "].");
 
             if (frameWasRendered)
-                return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was rendered.", true);
+                return ProcessingResult.success(LogStatus.INFO, "Terminal footer block was rendered.", true);
 
-            return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was stored until the current output line is completed.", false);
+            return ProcessingResult.success(LogStatus.INFO, "Terminal footer block was stored until the current output line is completed.", false);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer line rendering.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer block rendering.", e);
         }
     }
 
@@ -357,76 +415,48 @@ public class ConsoleController {
         TerminalFooterLine footerLine,
         Object footerOwner
     ) {
+        // the single footer line commits as a one-row footer block so both
+        // paths share the same lease, validation and erase machinery
+        return commitFooterBlock(toFooterBlock(footerLine), footerOwner);
+    }
+
+    public ProcessingResult<Boolean> commitFooterBlock(
+        TerminalFooterBlock footerBlock
+    ) {
+        return commitFooterBlock(footerBlock, UNSCOPED_FOOTER_OWNER);
+    }
+
+    public ProcessingResult<Boolean> commitFooterBlock(
+        TerminalFooterBlock footerBlock,
+        Object footerOwner
+    ) {
         try {
             Object resolvedFooterOwner = resolveFooterOwner(footerOwner);
 
-            if (!validateInputArgs(footerLine)) {
-                // a final commit without a usable line must still deactivate the live frame
+            if (!validateFooterBlock(footerBlock)) {
+                // a final commit without a usable block must still deactivate the live frame
                 // and release the lease so the console footer is never wedged
                 releaseFooterLease(resolvedFooterOwner);
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
             }
 
-            Exception caughtException = null;
-            boolean footerWasDeactivated = false;
-            boolean footerIsOwnedByAnotherSession = false;
-            Object staleFooterOwner = null;
-
-            synchronized (this) {
-                synchronized (FOOTER_LEASE_LOCK) {
-                    try {
-                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner && fetchLeaseOwnerAlive(ACTIVE_FOOTER_OWNER)) {
-                            footerIsOwnedByAnotherSession = true;
-                        }
-                        else {
-                            // a recorded owner that is already dead can never release
-                            // its lease; the stale lease is reclaimed so the console
-                            // footer cannot stay wedged for the process lifetime
-                            if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
-                                staleFooterOwner = ACTIVE_FOOTER_OWNER;
-                                ACTIVE_FOOTER_OWNER = null;
-                            }
-
-                            footerWasDeactivated = this.footerLineActive;
-
-                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
-                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
-                                footerWasDeactivated = true;
-                            }
-                            else if (!TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
-                                writeRawString("\n");
-                                TERMINAL_INPUT_STREAM.markCursorAtLineStart(true);
-                            }
-
-                            this.footerLineColoredText = null;
-                            this.footerLineActive = false;
-
-                            if (ACTIVE_FOOTER_OWNER == resolvedFooterOwner)
-                                ACTIVE_FOOTER_OWNER = null;
-
-                            if (TERMINAL_INPUT_STREAM.isInputLineActive())
-                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
-                        }
-                    }
-                    catch (Exception e) {
-                        caughtException = e;
-                    }
-                }
-            }
-
-            if (caughtException != null)
-                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing terminal footer line.", caughtException);
-
-            if (footerIsOwnedByAnotherSession)
-                return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal footer line because the live footer is owned by another progress session.");
-
-            if (staleFooterOwner != null)
-                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal footer lease owned by [" + fetchLeaseOwnerName(staleFooterOwner) + "].");
-
-            return ProcessingResult.success(LogStatus.INFO, "Terminal footer line was deactivated.", footerWasDeactivated);
+            return commitFooterBlockInternal(resolvedFooterOwner);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer line commit.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer block commit.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> commitFooterBlock(
+        Object footerOwner
+    ) {
+        try {
+            // a commit by owner alone deactivates whatever footer block the owning
+            // session stored; there is no payload to validate
+            return commitFooterBlockInternal(resolveFooterOwner(footerOwner));
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer block commit.", e);
         }
     }
 
@@ -447,6 +477,7 @@ public class ConsoleController {
 
                         this.footerLineColoredText = null;
                         this.footerLineActive = false;
+                        TERMINAL_INPUT_STREAM.setFooterBlock(null);
 
                         if (TERMINAL_INPUT_STREAM.isInputLineActive())
                             TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
@@ -955,6 +986,82 @@ public class ConsoleController {
             return UNSCOPED_CAPTION_OWNER;
 
         return captionOwner;
+    }
+
+    private TerminalFooterBlock toFooterBlock(
+        TerminalFooterLine footerLine
+    ) {
+        // a single footer line is wrapped into a one-row block so the block
+        // path renders byte-identical output for the legacy single-bar case
+        return new TerminalFooterBlock(Collections.singletonList(footerLine));
+    }
+
+    private ProcessingResult<Boolean> commitFooterBlockInternal(
+        Object resolvedFooterOwner
+    ) {
+        try {
+            Exception caughtException = null;
+            boolean footerWasDeactivated = false;
+            boolean footerIsOwnedByAnotherSession = false;
+            Object staleFooterOwner = null;
+
+            synchronized (this) {
+                synchronized (FOOTER_LEASE_LOCK) {
+                    try {
+                        if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner && fetchLeaseOwnerAlive(ACTIVE_FOOTER_OWNER)) {
+                            footerIsOwnedByAnotherSession = true;
+                        }
+                        else {
+                            // a recorded owner that is already dead can never release
+                            // its lease; the stale lease is reclaimed so the console
+                            // footer cannot stay wedged for the process lifetime
+                            if (ACTIVE_FOOTER_OWNER != null && ACTIVE_FOOTER_OWNER != resolvedFooterOwner) {
+                                staleFooterOwner = ACTIVE_FOOTER_OWNER;
+                                ACTIVE_FOOTER_OWNER = null;
+                            }
+
+                            footerWasDeactivated = this.footerLineActive || TERMINAL_INPUT_STREAM.fetchFooterBlock() != null;
+
+                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
+                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
+                                footerWasDeactivated = true;
+                            }
+                            else if (!TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
+                                writeRawString("\n");
+                                TERMINAL_INPUT_STREAM.markCursorAtLineStart(true);
+                            }
+
+                            this.footerLineColoredText = null;
+                            this.footerLineActive = false;
+                            TERMINAL_INPUT_STREAM.setFooterBlock(null);
+
+                            if (ACTIVE_FOOTER_OWNER == resolvedFooterOwner)
+                                ACTIVE_FOOTER_OWNER = null;
+
+                            if (TERMINAL_INPUT_STREAM.isInputLineActive())
+                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
+                        }
+                    }
+                    catch (Exception e) {
+                        caughtException = e;
+                    }
+                }
+            }
+
+            if (caughtException != null)
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing terminal footer block.", caughtException);
+
+            if (footerIsOwnedByAnotherSession)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal footer block because the live footer is owned by another progress session.");
+
+            if (staleFooterOwner != null)
+                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal footer lease owned by [" + fetchLeaseOwnerName(staleFooterOwner) + "].");
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal footer block was deactivated.", footerWasDeactivated);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal footer block commit.", e);
+        }
     }
 
     private ProcessingResult<String> enableRawMode() {
