@@ -2,7 +2,8 @@
 
 `io.github.dp3510.core.tools.progress` and `io.github.dp3510.core.terminal.tools` — reusable
 terminal progress output for long-running bootstrap steps and terminal commands (since
-`1.5.1-beta-01-SNAPSHOT`).
+`1.5.1-beta-01-SNAPSHOT`), including nested session stacks rendered as stacked bars in a single
+footer block.
 
 Core bootstrap uses this module to show its startup progress, and upper layers can reuse the same
 contracts for their own synchronous compositions or `$`-command work. All ANSI/cursor handling,
@@ -62,10 +63,13 @@ LxTerminalProgressControllerInt controller = ModuleManager.getTerminalProgressCo
 ModuleManager.setTerminalProgressController(customController);  // replaceable for tests/hosts
 ```
 
-`TerminalProgressController` allows **one active live session** per controller; a conflicting start
-is rejected. It resolves the renderer once at session creation through
-`TerminalProgressRendererResolver`, so renderers are interchangeable modules selected by
-environment, not hardcoded branches.
+`TerminalProgressController` keeps an ordered session registry (start order is ancestor-before-
+descendant, i.e. root→leaf) instead of a single active session. A second `start` while sessions
+are live no longer fails: it creates a **nested child** session (see [Nested sessions](#nested-sessions)).
+The controller resolves the renderer once per session through `TerminalProgressRendererResolver`,
+so renderers remain interchangeable modules selected by environment, not hardcoded branches; all
+sessions of one controller share a single composite display owner that renders them as one stacked
+footer block.
 
 ## Starting a session
 
@@ -96,14 +100,82 @@ terminal outcomes. `fetchState()` reads the current immutable state without side
 Direct session users are responsible for cooperative interruption and exactly-once finalization;
 the terminal command controller itself is unchanged and does not finalize sessions for them.
 
+Parent-aware overloads accept an explicit parent session (`null` means "attach to the innermost
+live session", the same implicit rule as above):
+
+```java
+controller.startProgress("outer-step", "Parsing datasets", parentProgress);
+controller.startStepProgress("inner-day", 24, "Day 3", parentProgress);
+```
+
+An explicit parent must be a live session owned by the same controller; anything else — a foreign
+session, a finalized session, or a handle this controller did not create — is rejected with a
+`WARNING` error result.
+
+## Nested sessions
+
+Sessions form a stack, rendered as **stacked bars in one footer block** — each live session keeps
+its own bar row, in root→leaf order, inside the same recomposed footer (or the same transient
+pre-terminal frame) that a single session used before. A parent stays live and keeps re-rendering
+while its children run; there is no suspend/resume and no depth cap in the model.
+
+- **Implicit parent**: a start without an explicit parent attaches to the *innermost* (deepest)
+  non-final session, not merely the most recently started one. Sibling starts from different
+  threads therefore nest in start order under whatever is deepest at that moment — display order
+  is start order, not true concurrency semantics.
+- **Explicit parent**: the `parentProgress` overloads above attach under a chosen ancestor, which
+  may be shallower than the current innermost session.
+- **Row cap**: the display shows at most `TerminalProgressDisplayController.MAX_VISIBLE_PROGRESS_ROWS`
+  (= 8) progress rows. When the stack is deeper, the root-most (earliest) ancestors collapse into a
+  leading `… +N more` summary row shown above the remaining leaf-most rows — the innermost bars
+  always stay visible; the model still tracks every session — `fetchActiveStates()` returns the
+  full stack regardless of the cap.
+- **Stack query**: `fetchActiveState()` returns the innermost session's state (the one whose bar
+  is on top); the new `fetchActiveStates()` returns the full stack as `List<TerminalProgressState>`
+  in root→leaf order, empty when nothing is live. `hasActiveProgress()` is true while *any*
+  registered session is non-final.
+- **Caption policy**: only the latest-rendered (innermost/top) session's description occupies the
+  caption row; ancestor captions are suppressed while a descendant is live. Suppressed captions
+  are not re-emitted later — when the top session finalizes, the next ancestor's caption appears
+  only if that session renders again with its description. Blank descriptions render no caption.
+- **No interruption cascade**: `markInterrupted()`/`completeInterrupted()` affect only the session
+  they are called on; `$ interrupt` through `TerminalProgressCommandAdapter` marks its own session
+  and does not propagate to ancestors or descendants. A child may also **outlive** its parent —
+  completing or interrupting a parent leaves live children registered and rendering until they
+  finalize; the registry drops final sessions lazily.
+- **Finalization**: each session still commits its own live frame out of the block and prints its
+  colored final line to `System.out.println`; application log writes erase and redraw the
+  remaining rows exactly as before, so logging keeps working unchanged while bars are nested.
+  When the last session finalizes, the composite commits the real footer and releases the
+  console/pre-terminal lease — the same lifecycle a single session had.
+
+### Backward compatibility
+
+All existing `startProgress`/`startStepProgress` signatures and every `LxTerminalProgressInt`
+method keep identical per-session semantics. Two intentional behavioral deltas:
+
+1. A second start while a session is active used to be rejected with a `WARNING` "already active"
+   error; it now nests as a child of the innermost session. Callers that relied on the rejection
+   (for example `hasActiveProgress()` guards used to *skip* bar creation) will now get real nested
+   bars and should drop those guards.
+2. `fetchActiveState()` now reports the innermost session rather than the only session; use
+   `fetchActiveStates()` when the whole stack is needed.
+
+Degraded modes are unchanged: with no TTY, a narrow terminal, or simple terminal mode the resolver
+still yields simple-renderer-backed facades — sessions track state correctly but emit no visible
+frames; pre-terminal (`consoleAttached=false` / `System.console()==null`) bootstrap-style sessions
+behave exactly as before, with multi-row frames handled by the same footer wrapper.
+
 ## Renderers and environments
 
-The resolver picks one renderer per session:
+Each session resolves a per-session renderer facade through the resolver, but all facades of one
+controller share a single composite display owner (`TerminalProgressDisplayController`) that holds
+the one real backend renderer and assembles the stacked `TerminalFooterBlock`:
 
 | Renderer | Selected when | Live behavior |
 |----------|---------------|---------------|
-| `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress row composed into the recomposed console footer **above** the editable input row (and below the optional `$ perf-stats` metrics row — see [PerformanceMonitor](PerformanceMonitor.md)) |
-| `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | transient single line glued to the bottom terminal row through `TransientProgressFooterController`, which wraps `System.out` and `System.err` for the session: app writes erase the footer row first and newline-terminated writes redraw it, so bootstrap logs never corrupt the bar and the bar never corrupts logs |
+| `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress rows composed into the recomposed console footer **above** the editable input row (and below the optional `$ perf-stats` metrics row — see [PerformanceMonitor](PerformanceMonitor.md)); nested sessions stack one row each, root→leaf |
+| `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | transient footer lines glued to the bottom terminal row through `TransientProgressFooterController`, which wraps `System.out` and `System.err` for the session: app writes erase the footer first and newline-terminated writes redraw it, so bootstrap logs never corrupt the bars and the bars never corrupt logs; nested sessions draw as a multi-row frame |
 | `SimpleTerminalProgressRenderer` | no TTY, narrow terminal, detached/CI output, or simple terminal mode | no live frames at all; state is tracked silently |
 
 Important behavior details:
@@ -124,7 +196,8 @@ Important behavior details:
 - While a session runs, an optional description renders as a persistent caption row on its own
   footer line directly above the bar — the bar itself never contains the description and always
   keeps its full width. The caption is emitted once per session, truncated to the terminal width,
-  and cleared on every final path. A blank description renders no caption.
+  and cleared on every final path. A blank description renders no caption. With nested sessions
+  only the innermost live session's caption is shown (see [Nested sessions](#nested-sessions)).
 - While a session runs, the line may carry an ETA suffix ` · ~00:04:30 left` computed from the
   velocity between the last two progress samples, combined with the since-start average — the
   larger of the two estimates wins, so the ETA never underestimates the long-run pace. The suffix
@@ -209,14 +282,17 @@ or be composed through the adapter.
 `CoreStarter` drives bootstrap progress through `CoreBootstrapProgressController`
 (`io.github.dp3510.core.main`), which composes one `STEPS` session named `core-bootstrap` with `13`
 canonical units. When `CORE_AUTO_START=false`, the six full-bootstrap units are recorded through one
-aggregate `advanceSkippedSteps(6)` call and normal completion still reaches 100%. Bootstrap finishes
-and deactivates its session before the optional terminal startup, so core bootstrap and later layer
-sessions are always sequential, never nested live footers. Bootstrap progress is observability: it
+aggregate `advanceSkippedSteps(6)` call and normal completion still reaches 100%. The bootstrap
+session finalizes before the optional terminal startup, so it does not nest under later layer
+sessions; if another session happens to be live when bootstrap starts, the bootstrap bar nests
+under it like any other child. Bootstrap progress is observability: it
 never fails bootstrap, and `$ interrupt` cannot target it because the terminal starts afterward.
 
 ## Limitations
 
-- One active live progress session per progress controller; concurrent live starts are rejected.
+- Sessions nest without a model-level depth cap; only the display caps visible rows at 8 with a
+  `… +N more` summary row, so very deep stacks hide ancestor bars (the sessions still run and
+  `fetchActiveStates()` still reports them).
 - Enhanced-mode positioning is a recomposed footer adjacent to input, not a fixed scroll-region row;
   the block can additionally carry the optional `$ perf-stats` metrics row above the progress row.
 - Pre-terminal frames are best-effort transient; writes that bypass `System.out`/`System.err`
