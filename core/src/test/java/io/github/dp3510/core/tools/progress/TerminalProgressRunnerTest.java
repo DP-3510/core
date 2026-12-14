@@ -269,7 +269,7 @@ public class TerminalProgressRunnerTest {
     }
 
     @Test
-    public void testStartupRejectionPreventsTaskExecution() {
+    public void testRunNestsUnderActiveSessionAndExecutesTask() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
         TerminalProgressController controller = buildRecordingController(resolver);
         TerminalProgressRunner runner = new TerminalProgressRunner(controller);
@@ -289,10 +289,14 @@ public class TerminalProgressRunnerTest {
             }
         });
 
-        assertFalse(runResult.getSuccess());
-        assertFalse(taskRan.get());
+        // a second start no longer rejects: the run nests under the blocking
+        // session, executes its task and finalizes only its own session
+        assertTrue(runResult.getSuccess());
+        assertTrue(taskRan.get());
+        assertTrue(controller.hasActiveProgress());
 
         assertTrue(blockingStartResult.getData().complete().getSuccess());
+        assertFalse(controller.hasActiveProgress());
     }
 
     @Test

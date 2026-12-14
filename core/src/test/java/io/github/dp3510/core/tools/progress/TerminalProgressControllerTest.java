@@ -1,6 +1,8 @@
 package io.github.dp3510.core.tools.progress;
 // java
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -8,11 +10,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 // own
+import io.github.dp3510.core.RecordingTerminalProgressBlockRenderer;
 import io.github.dp3510.core.RecordingTerminalProgressRenderer;
 import io.github.dp3510.core.RecordingTerminalProgressRendererResolver;
 import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererResolverInt;
+import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class TerminalProgressControllerTest {
@@ -120,20 +124,237 @@ public class TerminalProgressControllerTest {
     }
 
     @Test
-    public void testSecondNonFinalSessionIsRejectedWithWarning() {
+    public void testSecondNonFinalSessionNestsAsChildOfInnermost() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
         TerminalProgressController controller = buildRecordingController(resolver);
 
         assertTrue(controller.startProgress("first-progress").getSuccess());
         assertTrue(controller.hasActiveProgress());
 
-        ProcessingResult<LxTerminalProgressInt> conflictResult = controller.startStepProgress("second-progress", 5);
+        ProcessingResult<LxTerminalProgressInt> nestedStartResult = controller.startStepProgress("second-progress", 5);
 
-        assertFalse(conflictResult.getSuccess());
-        assertEquals(ProcessingResult.LogStatus.WARNING, conflictResult.getLogStatus());
-        assertTrue(conflictResult.getMessage().contains("first-progress"));
-        assertTrue(conflictResult.getMessage().contains("second-progress"));
-        assertNull(conflictResult.getData());
+        assertTrue(nestedStartResult.getSuccess());
+        assertNotNull(nestedStartResult.getData());
+
+        List<TerminalProgressState> activeStates = controller.fetchActiveStates();
+        assertEquals(2, activeStates.size());
+        assertEquals("first-progress", activeStates.get(0).getProgressName());
+        assertEquals("second-progress", activeStates.get(1).getProgressName());
+
+        TerminalProgressState activeState = controller.fetchActiveState();
+        assertNotNull(activeState);
+        assertEquals("second-progress", activeState.getProgressName());
+    }
+
+    @Test
+    public void testNestedSessionsReportStackInRootToLeafOrder() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> rootStartResult = controller.startProgress("root-progress");
+        ProcessingResult<LxTerminalProgressInt> childStartResult = controller.startStepProgress("child-progress", 4);
+        ProcessingResult<LxTerminalProgressInt> leafStartResult = controller.startProgress("leaf-progress");
+
+        assertTrue(rootStartResult.getSuccess());
+        assertTrue(childStartResult.getSuccess());
+        assertTrue(leafStartResult.getSuccess());
+
+        List<TerminalProgressState> activeStates = controller.fetchActiveStates();
+        assertEquals(3, activeStates.size());
+        assertEquals("root-progress", activeStates.get(0).getProgressName());
+        assertEquals("child-progress", activeStates.get(1).getProgressName());
+        assertEquals("leaf-progress", activeStates.get(2).getProgressName());
+        assertEquals("leaf-progress", controller.fetchActiveState().getProgressName());
+
+        assertTrue(leafStartResult.getData().complete().getSuccess());
+
+        activeStates = controller.fetchActiveStates();
+        assertEquals(2, activeStates.size());
+        assertEquals("root-progress", activeStates.get(0).getProgressName());
+        assertEquals("child-progress", activeStates.get(1).getProgressName());
+        assertEquals("child-progress", controller.fetchActiveState().getProgressName());
+
+        assertTrue(childStartResult.getData().complete().getSuccess());
+        assertTrue(rootStartResult.getData().complete().getSuccess());
+
+        assertFalse(controller.hasActiveProgress());
+        assertNull(controller.fetchActiveState());
+        assertTrue(controller.fetchActiveStates().isEmpty());
+    }
+
+    @Test
+    public void testFetchActiveStateReturnsInnermostSessionNotLatest() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> rootStartResult = controller.startProgress("root-progress");
+        ProcessingResult<LxTerminalProgressInt> childStartResult = controller.startProgress("child-progress");
+        ProcessingResult<LxTerminalProgressInt> leafStartResult = controller.startProgress("leaf-progress");
+        assertTrue(rootStartResult.getSuccess());
+        assertTrue(childStartResult.getSuccess());
+        assertTrue(leafStartResult.getSuccess());
+
+        // an explicit parent to the root makes a shallower sibling that was
+        // started after the deepest session; the innermost state must still
+        // report the deepest live session
+        ProcessingResult<LxTerminalProgressInt> shallowStartResult = controller.startProgress("shallow-progress", null, rootStartResult.getData());
+        assertTrue(shallowStartResult.getSuccess());
+
+        TerminalProgressState activeState = controller.fetchActiveState();
+        assertNotNull(activeState);
+        assertEquals("leaf-progress", activeState.getProgressName());
+
+        List<TerminalProgressState> activeStates = controller.fetchActiveStates();
+        assertEquals(4, activeStates.size());
+        assertEquals("root-progress", activeStates.get(0).getProgressName());
+        assertEquals("child-progress", activeStates.get(1).getProgressName());
+        assertEquals("leaf-progress", activeStates.get(2).getProgressName());
+        assertEquals("shallow-progress", activeStates.get(3).getProgressName());
+    }
+
+    @Test
+    public void testExplicitParentMustBeLiveSessionOfSameController() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        RecordingTerminalProgressRendererResolver foreignResolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController foreignController = buildRecordingController(foreignResolver);
+
+        ProcessingResult<LxTerminalProgressInt> ownedParentResult = controller.startProgress("owned-parent");
+        ProcessingResult<LxTerminalProgressInt> foreignParentResult = foreignController.startProgress("foreign-parent");
+        assertTrue(ownedParentResult.getSuccess());
+        assertTrue(foreignParentResult.getSuccess());
+
+        ProcessingResult<LxTerminalProgressInt> foreignParentStartResult = controller.startProgress("foreign-child", null, foreignParentResult.getData());
+        assertFalse(foreignParentStartResult.getSuccess());
+        assertEquals(ProcessingResult.LogStatus.WARNING, foreignParentStartResult.getLogStatus());
+        assertNull(foreignParentStartResult.getData());
+
+        ProcessingResult<LxTerminalProgressInt> completedParentResult = controller.startProgress("completed-parent");
+        assertTrue(completedParentResult.getSuccess());
+        assertTrue(completedParentResult.getData().complete().getSuccess());
+
+        ProcessingResult<LxTerminalProgressInt> completedParentStartResult = controller.startProgress("orphan-child", null, completedParentResult.getData());
+        assertFalse(completedParentStartResult.getSuccess());
+        assertEquals(ProcessingResult.LogStatus.WARNING, completedParentStartResult.getLogStatus());
+        assertNull(completedParentStartResult.getData());
+
+        ProcessingResult<LxTerminalProgressInt> validParentStartResult = controller.startProgress("real-child", null, ownedParentResult.getData());
+        assertTrue(validParentStartResult.getSuccess());
+        assertNotNull(validParentStartResult.getData());
+
+        List<TerminalProgressState> activeStates = controller.fetchActiveStates();
+        assertEquals(2, activeStates.size());
+        assertEquals("owned-parent", activeStates.get(0).getProgressName());
+        assertEquals("real-child", activeStates.get(1).getProgressName());
+    }
+
+    @Test
+    public void testChildSessionMayOutliveCompletedParent() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> parentStartResult = controller.startProgress("parent-progress");
+        ProcessingResult<LxTerminalProgressInt> childStartResult = controller.startProgress("child-progress");
+        assertTrue(parentStartResult.getSuccess());
+        assertTrue(childStartResult.getSuccess());
+
+        assertTrue(parentStartResult.getData().complete().getSuccess());
+
+        assertTrue(controller.hasActiveProgress());
+
+        List<TerminalProgressState> activeStates = controller.fetchActiveStates();
+        assertEquals(1, activeStates.size());
+        assertEquals("child-progress", activeStates.get(0).getProgressName());
+
+        assertTrue(childStartResult.getData().complete().getSuccess());
+        assertFalse(controller.hasActiveProgress());
+    }
+
+    @Test
+    public void testFinalSessionsAreRemovedFromRegistryLazily() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> parentStartResult = controller.startProgress("parent-progress");
+        ProcessingResult<LxTerminalProgressInt> childStartResult = controller.startProgress("child-progress");
+        assertTrue(parentStartResult.getSuccess());
+        assertTrue(childStartResult.getSuccess());
+
+        assertEquals(2, controller.fetchLiveSessionCount());
+
+        assertTrue(childStartResult.getData().complete().getSuccess());
+        assertEquals(1, controller.fetchLiveSessionCount());
+
+        assertTrue(parentStartResult.getData().complete().getSuccess());
+        assertEquals(0, controller.fetchLiveSessionCount());
+    }
+
+    @Test
+    public void testSingleSessionReportsOneEntryStack() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressController controller = buildRecordingController(resolver);
+
+        ProcessingResult<LxTerminalProgressInt> startResult = controller.startProgress("single-progress");
+        assertTrue(startResult.getSuccess());
+
+        List<TerminalProgressState> activeStates = controller.fetchActiveStates();
+        assertEquals(1, activeStates.size());
+        assertEquals("single-progress", activeStates.get(0).getProgressName());
+        assertEquals("single-progress", controller.fetchActiveState().getProgressName());
+
+        assertTrue(startResult.getData().complete().getSuccess());
+        assertTrue(controller.fetchActiveStates().isEmpty());
+    }
+
+    @Test
+    public void testSessionsShareOneCompositeDisplayBlock() {
+        RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
+        TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(blockRenderer);
+        AtomicInteger sessionCounter = new AtomicInteger(0);
+
+        LxTerminalProgressRendererResolverInt facadeResolver = new LxTerminalProgressRendererResolverInt() {
+            @Override
+            public ProcessingResult<LxTerminalProgressRendererInt> processing() {
+                return ProcessingResult.error(ProcessingResult.LogStatus.ERROR, "Bare resolution is not used by this test.");
+            }
+
+            @Override
+            public ProcessingResult<LxTerminalProgressRendererInt> processing(
+                TerminalProgressDisplayController resolvedDisplayController
+            ) {
+                int sessionNumber = sessionCounter.incrementAndGet();
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Facade test renderer was resolved.", new NestedTerminalProgressSessionRenderer(resolvedDisplayController, "wired-session-" + sessionNumber));
+            }
+        };
+
+        TerminalProgressController controller = new TerminalProgressController(facadeResolver, new TerminalProgressLineBuilder(), displayController);
+
+        ProcessingResult<LxTerminalProgressInt> firstStartResult = controller.startProgress("first-progress");
+        ProcessingResult<LxTerminalProgressInt> secondStartResult = controller.startStepProgress("second-progress", 4);
+        assertTrue(firstStartResult.getSuccess());
+        assertTrue(secondStartResult.getSuccess());
+
+        // footer lines carry no session name, so the root row is identified by
+        // giving the root session a distinct percent before reading the block
+        assertTrue(firstStartResult.getData().updatePercent(42).getSuccess());
+
+        TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
+        assertNotNull(lastBlock);
+        assertEquals(2, lastBlock.getLines().size());
+        assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 42 %"));
+        assertFalse(lastBlock.getLines().get(1).getPlainText().contains("] 42 %"));
+
+        assertTrue(secondStartResult.getData().complete().getSuccess());
+
+        lastBlock = blockRenderer.fetchLastRenderedBlock();
+        assertNotNull(lastBlock);
+        assertEquals(1, lastBlock.getLines().size());
+        assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 42 %"));
+        assertEquals(0, blockRenderer.fetchCommitInvocationCount());
+
+        assertTrue(firstStartResult.getData().complete().getSuccess());
+        assertEquals(1, blockRenderer.fetchCommitInvocationCount());
     }
 
     @Test
@@ -270,7 +491,7 @@ public class TerminalProgressControllerTest {
     }
 
     @Test
-    public void testConcurrentStartAttemptsProduceExactlyOneActiveSession() throws Exception {
+    public void testConcurrentStartAttemptsAllNestAsLiveSessions() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
         final TerminalProgressController controller = buildRecordingController(resolver);
 
@@ -311,17 +532,22 @@ public class TerminalProgressControllerTest {
         for (int i = 0; i < threads.size(); i++)
             threads.get(i).join(5000);
 
-        assertEquals(1, successCount.get());
-        assertEquals(threadCount - 1, rejectionCount.get());
+        assertEquals(threadCount, successCount.get());
+        assertEquals(0, rejectionCount.get());
         assertTrue(controller.hasActiveProgress());
 
-        TerminalProgressState activeState = controller.fetchActiveState();
-        assertNotNull(activeState);
-        assertTrue(activeState.getProgressName().startsWith("racer-progress-"));
+        List<TerminalProgressState> activeStates = controller.fetchActiveStates();
+        assertEquals(threadCount, activeStates.size());
+
+        HashSet<String> progressIds = new HashSet<>();
+        for (int i = 0; i < activeStates.size(); i++) {
+            assertTrue(activeStates.get(i).getProgressName().startsWith("racer-progress-"));
+            assertTrue(progressIds.add(activeStates.get(i).getProgressId()));
+        }
     }
 
     @Test
-    public void testLoserRendererNeverRenders() throws Exception {
+    public void testEveryConcurrentSessionRendersItsInitialFrame() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
         final TerminalProgressController controller = buildRecordingController(resolver);
 
@@ -356,6 +582,6 @@ public class TerminalProgressControllerTest {
             threads.get(i).join(5000);
 
         int totalRenderInvocations = resolver.fetchTotalRenderInvocationCount();
-        assertEquals(1, totalRenderInvocations);
+        assertEquals(4, totalRenderInvocations);
     }
 }

@@ -1,5 +1,7 @@
 package io.github.dp3510.core.tools.progress;
 // java
+import java.util.ArrayList;
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxTerminalProgressControllerInt;
@@ -16,7 +18,17 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
     private final LxTerminalProgressRendererResolverInt RENDERER_RESOLVER;
     private final TerminalProgressLineBuilder LINE_BUILDER;
 
-    private volatile TerminalProgress activeProgress;
+    // sessions stay in start order which is always ancestor-before-
+    // descendant, so the list order doubles as the root->leaf stack order;
+    // final sessions are removed lazily on the next registry access so the
+    // registry never leaks completed sessions
+    private final List<ProgressSession> SESSIONS;
+
+    // every session this controller spawns shares the one composite display;
+    // it is created lazily and resolves its single real backend renderer on
+    // first use, exactly like the old per-session resolver did
+    private TerminalProgressDisplayController displayController;
+
     private long nextProgressId;
 
     // CONSTRUCTORS
@@ -28,11 +40,20 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
         LxTerminalProgressRendererResolverInt rendererResolver,
         TerminalProgressLineBuilder lineBuilder
     ) {
+        this(rendererResolver, lineBuilder, null);
+    }
+
+    public TerminalProgressController(
+        LxTerminalProgressRendererResolverInt rendererResolver,
+        TerminalProgressLineBuilder lineBuilder,
+        TerminalProgressDisplayController displayController
+    ) {
         this.CONTROLLER_LOCK = new Object();
         this.RENDERER_RESOLVER = rendererResolver == null ? new TerminalProgressRendererResolver() : rendererResolver;
         this.LINE_BUILDER = lineBuilder == null ? new TerminalProgressLineBuilder() : lineBuilder;
 
-        this.activeProgress = null;
+        this.SESSIONS = new ArrayList<>();
+        this.displayController = displayController;
         this.nextProgressId = 0;
     }
 
@@ -159,7 +180,7 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
             if (!validateInputArgs(progressName, progressDescription))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            return startProgressInternal(progressName, TerminalProgressMode.PERCENT, 0, progressDescription);
+            return startProgressInternal(progressName, TerminalProgressMode.PERCENT, 0, progressDescription, null);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal progress.", e);
@@ -175,6 +196,23 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
     }
 
     @Override
+    public ProcessingResult<LxTerminalProgressInt> startProgress(
+        String progressName,
+        String progressDescription,
+        LxTerminalProgressInt parentProgress
+    ) {
+        try {
+            if (!validateInputArgs(progressName, progressDescription))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            return startProgressInternal(progressName, TerminalProgressMode.PERCENT, 0, progressDescription, parentProgress);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting nested terminal progress.", e);
+        }
+    }
+
+    @Override
     public ProcessingResult<LxTerminalProgressInt> startStepProgress(
         String progressName,
         long totalSteps,
@@ -184,7 +222,7 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
             if (!validateInputArgs(progressName, totalSteps, progressDescription))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            return startProgressInternal(progressName, TerminalProgressMode.STEPS, totalSteps, progressDescription);
+            return startProgressInternal(progressName, TerminalProgressMode.STEPS, totalSteps, progressDescription, null);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal step progress.", e);
@@ -192,22 +230,65 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
     }
 
     @Override
+    public ProcessingResult<LxTerminalProgressInt> startStepProgress(
+        String progressName,
+        long totalSteps,
+        String progressDescription,
+        LxTerminalProgressInt parentProgress
+    ) {
+        try {
+            if (!validateInputArgs(progressName, totalSteps, progressDescription))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            return startProgressInternal(progressName, TerminalProgressMode.STEPS, totalSteps, progressDescription, parentProgress);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting nested terminal step progress.", e);
+        }
+    }
+
+    @Override
     public boolean hasActiveProgress() {
-        TerminalProgress activeProgressSnapshot = this.activeProgress;
-        return activeProgressSnapshot != null && !activeProgressSnapshot.fetchState().isFinal();
+        synchronized (CONTROLLER_LOCK) {
+            purgeFinalSessionsUnsafe();
+            return !this.SESSIONS.isEmpty();
+        }
     }
 
     @Override
     public TerminalProgressState fetchActiveState() {
-        TerminalProgress activeProgressSnapshot = this.activeProgress;
-        if (activeProgressSnapshot == null)
-            return null;
+        synchronized (CONTROLLER_LOCK) {
+            purgeFinalSessionsUnsafe();
 
-        TerminalProgressState activeState = activeProgressSnapshot.fetchState();
-        if (activeState == null || activeState.isFinal())
-            return null;
+            ProgressSession innermostSession = fetchInnermostSessionUnsafe();
+            if (innermostSession == null)
+                return null;
 
-        return activeState;
+            return innermostSession.progress.fetchState();
+        }
+    }
+
+    @Override
+    public List<TerminalProgressState> fetchActiveStates() {
+        List<TerminalProgressState> activeStates = new ArrayList<>();
+
+        synchronized (CONTROLLER_LOCK) {
+            purgeFinalSessionsUnsafe();
+
+            for (int i = 0; i < this.SESSIONS.size(); i++)
+                activeStates.add(this.SESSIONS.get(i).progress.fetchState());
+        }
+
+        return activeStates;
+    }
+
+    // package-private diagnostic seam for tests: purges final sessions and
+    // returns the live registry size so lazy removal stays observable
+    int fetchLiveSessionCount() {
+        synchronized (CONTROLLER_LOCK) {
+            purgeFinalSessionsUnsafe();
+            return this.SESSIONS.size();
+        }
     }
 
     // TOOLS
@@ -230,28 +311,60 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
         String progressName,
         TerminalProgressMode mode,
         long totalSteps,
-        String progressDescription
+        String progressDescription,
+        LxTerminalProgressInt parentProgress
     ) {
         String trimmedProgressName = progressName.trim();
         String normalizedProgressDescription = normalizeProgressDescription(progressDescription);
-        LxTerminalProgressRendererInt renderer = resolveRenderer();
-        TerminalProgress createdProgress = null;
-        String activeProgressName = null;
 
-        synchronized (CONTROLLER_LOCK) {
-            TerminalProgress activeProgressSnapshot = this.activeProgress;
+        TerminalProgressDisplayController controllerDisplay = fetchDisplayController();
+        LxTerminalProgressRendererInt renderer = resolveRenderer(controllerDisplay);
 
-            if (activeProgressSnapshot != null && !activeProgressSnapshot.fetchState().isFinal())
-                activeProgressName = activeProgressSnapshot.fetchState().getProgressName();
-            else {
-                this.nextProgressId++;
-                createdProgress = new TerminalProgress("terminal-progress-" + this.nextProgressId, trimmedProgressName, mode, totalSteps, renderer, LINE_BUILDER, normalizedProgressDescription);
-                this.activeProgress = createdProgress;
-            }
+        // only facades bound to this controller's own display take part in the
+        // composite block; resolvers that ignore the display-aware overload
+        // keep producing standalone renderers exactly like before
+        String displaySessionId = null;
+        if (renderer instanceof NestedTerminalProgressSessionRenderer) {
+            NestedTerminalProgressSessionRenderer sessionRenderer = (NestedTerminalProgressSessionRenderer) renderer;
+
+            if (sessionRenderer.fetchDisplayController() == controllerDisplay)
+                displaySessionId = sessionRenderer.fetchSessionId();
         }
 
-        if (createdProgress == null)
-            return ProcessingResult.error(LogStatus.WARNING, "Cannot start terminal progress [" + trimmedProgressName + "] because terminal progress [" + activeProgressName + "] is already active.");
+        TerminalProgress createdProgress = null;
+
+        synchronized (CONTROLLER_LOCK) {
+            purgeFinalSessionsUnsafe();
+
+            ProgressSession parentSession = null;
+
+            if (parentProgress == null) {
+                // implicit parent: the innermost (deepest) live session, so a
+                // plain second start nests as a child with no signature change
+                parentSession = fetchInnermostSessionUnsafe();
+            }
+            else {
+                parentSession = fetchSessionByProgressUnsafe(parentProgress);
+
+                if (parentSession == null)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot start terminal progress [" + trimmedProgressName + "] because the parent progress is not a live session of this controller.");
+            }
+
+            this.nextProgressId++;
+            createdProgress = new TerminalProgress("terminal-progress-" + this.nextProgressId, trimmedProgressName, mode, totalSteps, renderer, LINE_BUILDER, normalizedProgressDescription);
+
+            // the display session is registered before the first frame so the
+            // composite block keeps the root->leaf row order pinned at start
+            // order even when renders race on different threads
+            if (displaySessionId != null) {
+                ProcessingResult<Boolean> registerSessionResult = controllerDisplay.registerSession(displaySessionId);
+
+                if (!registerSessionResult.getSuccess())
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot start terminal progress [" + trimmedProgressName + "] because its display session could not be registered.");
+            }
+
+            this.SESSIONS.add(new ProgressSession(createdProgress, parentSession, parentSession == null ? 0 : parentSession.depth + 1));
+        }
 
         createdProgress.renderInitial();
 
@@ -280,11 +393,22 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
         }
     }
 
-    private LxTerminalProgressRendererInt resolveRenderer() {
+    private TerminalProgressDisplayController fetchDisplayController() {
+        synchronized (CONTROLLER_LOCK) {
+            if (this.displayController == null)
+                this.displayController = new TerminalProgressDisplayController();
+
+            return this.displayController;
+        }
+    }
+
+    private LxTerminalProgressRendererInt resolveRenderer(
+        TerminalProgressDisplayController displayController
+    ) {
         ProcessingResult<LxTerminalProgressRendererInt> rendererResolutionResult = null;
 
         try {
-            rendererResolutionResult = RENDERER_RESOLVER.processing();
+            rendererResolutionResult = RENDERER_RESOLVER.processing(displayController);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving terminal progress renderer.", e);
@@ -297,5 +421,64 @@ public class TerminalProgressController implements LxTerminalProgressControllerI
             ProcessingResult.error(LogStatus.ERROR, "The terminal progress renderer resolver returned a null renderer.");
 
         return new SimpleTerminalProgressRenderer(TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH);
+    }
+
+    // must be called only under CONTROLLER_LOCK; every remaining session is
+    // non-final, so the deepest entry is the innermost live session and the
+    // latest one wins depth ties
+    private ProgressSession fetchInnermostSessionUnsafe() {
+        ProgressSession innermostSession = null;
+
+        for (int i = 0; i < this.SESSIONS.size(); i++) {
+            ProgressSession candidateSession = this.SESSIONS.get(i);
+
+            if (innermostSession == null || candidateSession.depth >= innermostSession.depth)
+                innermostSession = candidateSession;
+        }
+
+        return innermostSession;
+    }
+
+    // must be called only under CONTROLLER_LOCK; the parent must be a session
+    // this controller spawned and still live, anything else is rejected
+    private ProgressSession fetchSessionByProgressUnsafe(
+        LxTerminalProgressInt parentProgress
+    ) {
+        for (int i = 0; i < this.SESSIONS.size(); i++) {
+            if (this.SESSIONS.get(i).progress == parentProgress)
+                return this.SESSIONS.get(i);
+        }
+
+        return null;
+    }
+
+    // must be called only under CONTROLLER_LOCK
+    private void purgeFinalSessionsUnsafe() {
+        for (int i = this.SESSIONS.size() - 1; i >= 0; i--) {
+            TerminalProgressState sessionState = this.SESSIONS.get(i).progress.fetchState();
+
+            if (sessionState != null && sessionState.isFinal())
+                this.SESSIONS.remove(i);
+        }
+    }
+
+    // INTERNAL MODELS
+    private static final class ProgressSession {
+
+        // VARIABLES
+        private final TerminalProgress progress;
+        private final ProgressSession parent;
+        private final int depth;
+
+        // CONSTRUCTORS
+        private ProgressSession(
+            TerminalProgress progress,
+            ProgressSession parent,
+            int depth
+        ) {
+            this.progress = progress;
+            this.parent = parent;
+            this.depth = depth;
+        }
     }
 }

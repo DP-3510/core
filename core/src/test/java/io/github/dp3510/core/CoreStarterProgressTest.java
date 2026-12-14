@@ -294,7 +294,7 @@ public class CoreStarterProgressTest {
     }
 
     @Test
-    public void testProgressCreationConflictDoesNotChangeBootstrapResult() {
+    public void testBootstrapProgressNestsUnderActiveSession() {
         Map<String, String> values = new HashMap<>();
         values.put("CORE_AUTO_START", "false");
         values.put("IS_APP_ACTIVE", "true");
@@ -312,10 +312,13 @@ public class CoreStarterProgressTest {
 
         assertTrue(result.getSuccess());
 
-        // the conflicting session was never adopted by bootstrap: no core-bootstrap final emission exists
+        // the bootstrap progress no longer conflicts: it nests under the
+        // blocking session, completes its own session and leaves the blocker live
         String capturedOutput = TestSupport.fetchCapturedText(captured);
-        assertEquals(0, TestSupport.countOccurrences(capturedOutput, "Core bootstrap progress completed."));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Core bootstrap progress completed."));
+        assertEquals(1, TestSupport.countOccurrences(capturedOutput, "Final state: completed [7], skipped [6], total [13]."));
         assertEquals(0, TestSupport.countOccurrences(capturedOutput, "core-bootstrap] completed."));
+        assertTrue(ModuleManager.getTerminalProgressController().hasActiveProgress());
 
         assertTrue(blockingStartResult.getData().complete().getSuccess());
     }
