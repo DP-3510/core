@@ -19,6 +19,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     private static final int COMPLETION_NORMAL = 1;
     private static final int COMPLETION_INTERRUPTED = 2;
     private static final int COMPLETION_FAILED = 3;
+    private static final long BLINK_PERIOD_MILLIS = 500;
 
     private final Object STATE_LOCK;
     private final Object RENDER_LOCK;
@@ -42,6 +43,11 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     private String lastRenderedColoredText;
     private boolean finalRenderCommitted;
     private ProcessingResult<Boolean> finalRenderResult;
+
+    // the frontier cell blink phase: toggled by the daemon blink driver while
+    // the bar is live and read by every live frame build
+    private volatile boolean frontierCellFilled;
+    private boolean blinkDriverStarted;
 
     // the caption row is static for the whole session: it is rendered once
     // before the first live frame and cleared on every final path
@@ -80,6 +86,8 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         this.finalRenderCommitted = false;
         this.finalRenderResult = null;
         this.captionHandled = false;
+        this.frontierCellFilled = false;
+        this.blinkDriverStarted = false;
     }
 
     // GETTERS
@@ -404,6 +412,10 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             TerminalProgressState initialState = this.state;
             renderAcceptedState(initialState, false);
 
+            // the blink driver starts with the first live frame; a failure to
+            // start it is non-fatal because the bar still renders without blink
+            startBlinkDriver();
+
             return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] initial frame was processed.", initialState);
         }
         catch (Exception e) {
@@ -459,7 +471,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             // fall back to the default-width line and finally to a lease-releasing
             // commit without a line so the console footer can never stay owned
             TerminalFooterLine commitFooterLine = null;
-            ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(finalState);
+            ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(finalState, true);
 
             if (footerLineResult.getSuccess() && footerLineResult.getData() != null)
                 commitFooterLine = footerLineResult.getData();
@@ -512,7 +524,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
         TerminalProgressState stateToRender,
         boolean finalFrame
     ) {
-        ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(stateToRender);
+        ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(stateToRender, finalFrame);
         if (!footerLineResult.getSuccess())
             return;
 
@@ -520,14 +532,103 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
     }
 
     private ProcessingResult<TerminalFooterLine> buildFooterLine(
-        TerminalProgressState stateToBuild
+        TerminalProgressState stateToBuild,
+        boolean finalFrame
     ) {
         try {
             int terminalWidth = this.RENDERER.fetchTerminalWidth();
-            return LINE_BUILDER.processing(stateToBuild, terminalWidth);
+
+            // final frames are one-shot scrollback prints, so the frontier cell
+            // is pinned to '#' there; live frames follow the blink phase
+            boolean frontierCellFilled = finalFrame || this.frontierCellFilled;
+
+            return LINE_BUILDER.processing(stateToBuild, terminalWidth, frontierCellFilled);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress footer line.", e);
+        }
+    }
+
+    private ProcessingResult<Boolean> startBlinkDriver() {
+        try {
+            synchronized (STATE_LOCK) {
+                if (this.blinkDriverStarted)
+                    return ProcessingResult.success(LogStatus.INFO, "Terminal progress blink driver was already started.", false);
+
+                this.blinkDriverStarted = true;
+            }
+
+            Thread blinkThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    driveBlinkLoop();
+                }
+            });
+            blinkThread.setName("terminal-progress-blink-" + this.PROGRESS_ID);
+            blinkThread.setDaemon(true);
+            blinkThread.start();
+
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress blink driver was started.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the terminal progress blink driver.", e);
+        }
+    }
+
+    private void driveBlinkLoop() {
+        try {
+            while (true) {
+                try {
+                    Thread.sleep(BLINK_PERIOD_MILLIS);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+
+                TerminalProgressState currentState = this.state;
+
+                if (currentState == null || currentState.isFinal())
+                    break;
+
+                if (this.RENDERER == null || !this.RENDERER.isLive())
+                    break;
+
+                // a busy render pipeline owns the next frame; the blink tick is
+                // skipped instead of queueing behind in-flight renders
+                synchronized (RENDER_LOCK) {
+                    if (this.renderOperationActive || this.pendingFooterLine != null)
+                        continue;
+                }
+
+                // a full bar has no frontier cell, so there is nothing to blink
+                if (!hasFrontierCell(currentState))
+                    continue;
+
+                this.frontierCellFilled = !this.frontierCellFilled;
+                renderAcceptedState(currentState, false);
+            }
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while driving the terminal progress blink loop.", t);
+        }
+    }
+
+    private boolean hasFrontierCell(
+        TerminalProgressState stateToCheck
+    ) {
+        try {
+            if (stateToCheck == null)
+                return false;
+
+            // percentValue < 100 is equivalent to filledCells < barWidth, the
+            // only condition under which the frontier cell exists
+            BigDecimal percentValue = TerminalProgressLineBuilder.resolvePercentValue(stateToCheck);
+            return percentValue.compareTo(BigDecimal.valueOf(100)) < 0;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the terminal progress frontier cell.", e);
+            return false;
         }
     }
 
@@ -649,7 +750,7 @@ public class TerminalProgress implements LxTerminalProgressInt, LxTerminalProgre
             return footerLineResult.getData();
 
         try {
-            ProcessingResult<TerminalFooterLine> fallbackLineResult = LINE_BUILDER.processing(finalState, TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH);
+            ProcessingResult<TerminalFooterLine> fallbackLineResult = LINE_BUILDER.processing(finalState, TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH, true);
             if (fallbackLineResult != null && fallbackLineResult.getSuccess())
                 return fallbackLineResult.getData();
         }

@@ -48,7 +48,15 @@ public class TerminalProgressLineBuilderTest {
         TerminalProgressState state,
         int terminalWidth
     ) {
-        ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, terminalWidth);
+        return buildLine(state, terminalWidth, false);
+    }
+
+    private TerminalFooterLine buildLine(
+        TerminalProgressState state,
+        int terminalWidth,
+        boolean frontierCellFilled
+    ) {
+        ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, terminalWidth, frontierCellFilled);
         assertTrue(lineResult.getSuccess());
         assertNotNull(lineResult.getData());
         return lineResult.getData();
@@ -469,6 +477,60 @@ public class TerminalProgressLineBuilderTest {
         assertEquals(referenceLine.getAllocatedVisibleWidth(), footerLine.getAllocatedVisibleWidth());
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 120));
+    }
+
+    @Test
+    public void testFrontierCellRendersHashWhenBlinkPhaseIsOn() {
+        TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, false), 80, true);
+
+        // bar width is 15 and 38% fills 5 cells, so the frontier cell adds one
+        // more '#' and leaves 9 '.' cells
+        String expectedPlain = padRightVisible("[" + repeatHashes(6) + repeatDots(9) + "] 38 %", 26);
+        assertEquals(expectedPlain, footerLine.getPlainText());
+
+        String expectedColored = padRightVisible("[" + YELLOW + repeatHashes(6) + RESET + repeatDots(9) + "] " + YELLOW + "38" + RESET + " %", 26);
+        assertEquals(expectedColored, footerLine.getColoredText());
+    }
+
+    @Test
+    public void testFrontierCellRendersDotWhenBlinkPhaseIsOff() {
+        TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.RUNNING, false), 80, false);
+
+        String expectedPlain = padRightVisible("[" + repeatHashes(5) + repeatDots(10) + "] 38 %", 26);
+        assertEquals(expectedPlain, footerLine.getPlainText());
+    }
+
+    @Test
+    public void testFrontierCellIsFirstCellOnEmptyBarWhenPhaseIsOn() {
+        TerminalFooterLine footerLine = buildLine(buildPercentState(0, TerminalProgressStatus.RUNNING, false), 80, true);
+
+        String expectedPlain = padRightVisible("[" + repeatHashes(1) + repeatDots(14) + "] 0 %", 26);
+        assertEquals(expectedPlain, footerLine.getPlainText());
+
+        // the single '#' is still part of the colored filled segment
+        String expectedColored = padRightVisible("[" + YELLOW + repeatHashes(1) + RESET + repeatDots(14) + "] " + YELLOW + "0" + RESET + " %", 26);
+        assertEquals(expectedColored, footerLine.getColoredText());
+    }
+
+    @Test
+    public void testFrontierCellDoesNotExistOnFullBar() {
+        TerminalFooterLine footerLine = buildLine(buildPercentState(100, TerminalProgressStatus.COMPLETED, false), 80, true);
+
+        String expectedPlain = padRightVisible("[" + repeatHashes(15) + "] 100 %", 26);
+        assertEquals(expectedPlain, footerLine.getPlainText());
+
+        String expectedColored = padRightVisible("[" + GREEN + repeatHashes(15) + RESET + "] " + GREEN + "100" + RESET + " %", 26);
+        assertEquals(expectedColored, footerLine.getColoredText());
+    }
+
+    @Test
+    public void testFrontierCellRendersHashOnFinalPartialBar() {
+        TerminalFooterLine footerLine = buildLine(buildPercentState(38, TerminalProgressStatus.FAILED, false), 80, true);
+
+        // final frames pin the frontier cell to '#' so the scrollback line stays
+        // steady; the cell keeps the failure color of the filled segment
+        assertTrue(footerLine.getPlainText().contains("[" + repeatHashes(6) + repeatDots(9) + "]"));
+        assertTrue(footerLine.getColoredText().contains(RED + repeatHashes(6) + RESET));
     }
 
     // TOOLS

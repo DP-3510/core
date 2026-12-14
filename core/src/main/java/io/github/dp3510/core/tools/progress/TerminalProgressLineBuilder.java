@@ -155,6 +155,14 @@ public class TerminalProgressLineBuilder {
         TerminalProgressState state,
         int terminalWidth
     ) {
+        return processing(state, terminalWidth, false);
+    }
+
+    public ProcessingResult<TerminalFooterLine> processing(
+        TerminalProgressState state,
+        int terminalWidth,
+        boolean frontierCellFilled
+    ) {
         try {
             if (!validateInputArgs(state, terminalWidth))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
@@ -168,8 +176,13 @@ public class TerminalProgressLineBuilder {
             int filledCells = percentValue.multiply(BigDecimal.valueOf(barWidth)).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue();
             int emptyCells = barWidth - filledCells;
 
-            String filledText = AnsiText.repeatChars('#', filledCells);
-            String emptyText = AnsiText.repeatChars('.', emptyCells);
+            // the frontier cell is the first not-yet-filled cell right after the
+            // '#' run; it renders as '#' while the blink phase is on and as '.'
+            // while off, and it does not exist on a full bar
+            boolean frontierCellActive = frontierCellFilled && filledCells < barWidth;
+
+            String filledText = AnsiText.repeatChars('#', filledCells + (frontierCellActive ? 1 : 0));
+            String emptyText = AnsiText.repeatChars('.', emptyCells - (frontierCellActive ? 1 : 0));
             String percentText = formatPercentText(state);
             String plainText = "[" + filledText + emptyText + "] " + percentText + " %";
             String coloredText = buildColoredText(state, filledText, emptyText, percentText);

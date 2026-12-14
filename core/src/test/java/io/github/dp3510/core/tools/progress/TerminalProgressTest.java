@@ -824,7 +824,8 @@ public class TerminalProgressTest {
             @Override
             public ProcessingResult<TerminalFooterLine> processing(
                 TerminalProgressState state,
-                int terminalWidth
+                int terminalWidth,
+                boolean frontierCellFilled
             ) {
                 return ProcessingResult.error(ProcessingResult.LogStatus.ERROR, "Intentional line builder failure.");
             }
@@ -1012,6 +1013,46 @@ public class TerminalProgressTest {
         assertEquals(0, renderer.fetchRenderCaptionInvocationCount());
         assertEquals(0, renderer.fetchRenderedCaptionLines().size());
         assertEquals(1, renderer.fetchClearCaptionInvocationCount());
+        assertEquals(1, renderer.fetchCommitInvocationCount());
+    }
+
+    @Test
+    public void testFinalInterruptedCommitPinsFrontierCellToHash() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgress progress = buildPercentProgress(renderer);
+
+        assertTrue(progress.updatePercent(38).getSuccess());
+
+        ProcessingResult<TerminalProgressState> finalResult = progress.completeInterrupted();
+
+        assertFalse(finalResult.getSuccess());
+        assertEquals(TerminalProgressStatus.INTERRUPTED, finalResult.getData().getStatus());
+        assertEquals(1, renderer.fetchCommitInvocationCount());
+
+        // the committed scrollback line keeps a steady '#' frontier cell: 5
+        // filled cells plus the frontier make 6 '#' cells on a 15-cell bar
+        TerminalFooterLine committedLine = renderer.fetchCommittedLines().get(0);
+        assertTrue(committedLine.getPlainText().contains("[" + TestSupport.repeatChars('#', 6)));
+        assertTrue(committedLine.getColoredText().contains(RED + TestSupport.repeatChars('#', 6)));
+    }
+
+    @Test
+    public void testRenderInitialStartsLiveSessionThatStillCompletes() {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgress progress = buildPercentProgress(renderer);
+
+        // renderInitial is the canonical session entry point; it renders the
+        // first live frame and starts the blink driver without breaking updates
+        ProcessingResult<TerminalProgressState> initialResult = progress.renderInitial();
+        assertTrue(initialResult.getSuccess());
+        assertEquals(0, initialResult.getData().getPercent());
+
+        assertTrue(progress.updatePercent(38).getSuccess());
+
+        ProcessingResult<TerminalProgressState> finalResult = progress.complete();
+
+        assertTrue(finalResult.getSuccess());
+        assertEquals(TerminalProgressStatus.COMPLETED, finalResult.getData().getStatus());
         assertEquals(1, renderer.fetchCommitInvocationCount());
     }
 }
