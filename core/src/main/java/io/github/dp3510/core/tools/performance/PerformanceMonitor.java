@@ -1,11 +1,14 @@
 package io.github.dp3510.core.tools.performance;
 // java
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 // mvn
 // own
+import io.github.dp3510.core.configs.DebuggingConfigurations;
 import io.github.dp3510.core.configs.PerformanceConfigurations;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
@@ -13,6 +16,7 @@ import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.terminal.Terminal;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.tools.debugging.FileLoggingController;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -20,6 +24,7 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt, LxTerminalLe
 
     // VARIABLES
     public static final long REFRESH_INTERVAL_MS = 1000;
+    private static final DateTimeFormatter SESSION_ENTRY_TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
     private final Object MONITOR_LOCK;
     private final Object METRICS_OWNER;
@@ -192,10 +197,43 @@ public class PerformanceMonitor implements LxPerformanceMonitorInt, LxTerminalLe
 
             this.lastStatsFileWriteAtMs = now;
             ProcessingResult.success(LogStatus.INFO, statsFileLine, true);
+
+            writeSessionFileEntry(statsFileLine);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing the performance stats file entry.", e);
         }
+    }
+
+    // the same throttled stats line is mirrored into the terminal session file so
+    // the perf picture is interleaved with the actual terminal output; the write
+    // is best-effort and skipped silently when no capture session is active
+    private void writeSessionFileEntry(
+        String statsFileLine
+    ) {
+        try {
+            FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
+            if (fileLoggingController == null)
+                return;
+
+            String sessionEntry = "[perf-stats] " + fetchSessionEntryTimestamp() + " " + statsFileLine;
+            ProcessingResult<Boolean> sessionEntryResult = fileLoggingController.recordTerminalSessionEntry(sessionEntry);
+            if (!sessionEntryResult.getSuccess())
+                ProcessingResult.error(LogStatus.ERROR, "Cannot write the performance stats entry into the terminal session file.");
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing the performance stats session entry.", e);
+        }
+    }
+
+    // the timestamp matches the [date] [time] log prefix of ProcessingResult,
+    // including the configured toggle-time offset
+    private String fetchSessionEntryTimestamp() {
+        DebuggingConfigurations debuggingConfigurations = ModuleManager.getDebuggingConfigurations();
+        if (debuggingConfigurations == null)
+            debuggingConfigurations = new DebuggingConfigurations();
+
+        return ZonedDateTime.now().minusHours(debuggingConfigurations.TOGGLE_TIME_HOURS).format(SESSION_ENTRY_TIMESTAMP_FORMATTER);
     }
 
     private void stopMonitorSelf(

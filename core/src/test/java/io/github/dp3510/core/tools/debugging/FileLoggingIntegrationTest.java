@@ -394,6 +394,10 @@ public class FileLoggingIntegrationTest {
             assertTrue(recordResult.getSuccess());
             assertFalse(recordResult.getData());
 
+            ProcessingResult<Boolean> entryResult = controller.recordTerminalSessionEntry("[perf-stats] 2026-12-14 10:00:00.000 perf [cpu 12%]");
+            assertTrue(entryResult.getSuccess());
+            assertFalse(entryResult.getData());
+
             assertTrue(controller.stopWithResult().getSuccess());
         }
         finally {
@@ -446,6 +450,46 @@ public class FileLoggingIntegrationTest {
         String content = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
         assertTrue(content.contains("File logging survived capture failure."));
         assertFalse(Files.exists(controller.getRunDirectory().resolve("missing-dir")));
+    }
+
+    @Test
+    public void testRecordTerminalSessionEntryWritesIntoSessionFile() throws Exception {
+        FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingConfigurations(configurations);
+
+        FileLoggingController controller = new FileLoggingController(configurations);
+        controller.startWithResult();
+        ModuleManager.setFileLoggingController(controller);
+
+        try {
+            ProcessingResult<Boolean> recordResult = controller.recordTerminalSessionEntry("[perf-stats] 2026-12-14 10:00:00.000 perf [cpu 12%]");
+            assertTrue(recordResult.getSuccess());
+            assertTrue(recordResult.getData());
+
+            assertTrue(controller.stopWithResult().getSuccess());
+        }
+        finally {
+            controller.close();
+        }
+
+        Path sessionFile = controller.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        assertTrue(content.contains("[perf-stats] 2026-12-14 10:00:00.000 perf [cpu 12%]"));
+    }
+
+    @Test
+    public void testRecordTerminalSessionEntryOnInactiveControllerIsNoOp() {
+        FileLoggingController controller = new FileLoggingController(new FileLoggingConfigurations());
+
+        // a controller that never started reports the capture as inactive
+        ProcessingResult<Boolean> inactiveResult = controller.recordTerminalSessionEntry("[perf-stats] entry");
+        assertTrue(inactiveResult.getSuccess());
+        assertFalse(inactiveResult.getData());
+
+        assertFalse(controller.recordTerminalSessionEntry(null).getSuccess());
+        assertFalse(controller.recordTerminalSessionEntry("").getSuccess());
     }
 
     @Test

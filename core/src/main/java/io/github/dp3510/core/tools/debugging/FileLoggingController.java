@@ -58,6 +58,23 @@ public class FileLoggingController implements AutoCloseable {
         }
     }
 
+    public ProcessingResult<Boolean> recordTerminalSessionEntry(
+        String entry
+    ) {
+        try {
+            if (entry == null || entry.isEmpty())
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            if (!this.running || this.terminalSessionCaptureController == null)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
+            return this.terminalSessionCaptureController.recordSessionEntry(entry);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording terminal session entry.", e);
+        }
+    }
+
     public void updateConfigurations(
         FileLoggingConfigurations configurations
     ) {

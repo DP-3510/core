@@ -5,10 +5,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 // core
 import io.github.dp3510.core.TestSupport;
 // sdk
@@ -20,16 +23,22 @@ import io.github.dp3510.core.main.ModuleManager;
 import io.github.dp3510.core.terminal.Terminal;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.tools.debugging.FileLoggingController;
 import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class PerformanceMonitorTest {
 
+    @TempDir
+    Path tempDir;
+
     private final Terminal originalTerminal = ModuleManager.fetchTerminal();
     private final PerformanceConfigurations originalPerformanceConfigurations = ModuleManager.getPerformanceConfigurations();
     private final FileLoggingConfigurations originalFileLoggingConfigurations = ModuleManager.getFileLoggingConfigurations();
+    private final FileLoggingController originalFileLoggingController = ModuleManager.getFileLoggingController();
 
     private PerformanceMonitor startedMonitor;
+    private FileLoggingController startedFileLoggingController;
     private LogOutput.Sink installedFileSink;
 
     @AfterEach
@@ -47,9 +56,16 @@ public class PerformanceMonitorTest {
             this.installedFileSink = null;
         }
 
+        // the file logging controller owns the terminal session capture streams
+        if (this.startedFileLoggingController != null) {
+            this.startedFileLoggingController.close();
+            this.startedFileLoggingController = null;
+        }
+
         ModuleManager.setTerminal(this.originalTerminal);
         ModuleManager.setPerformanceConfigurations(this.originalPerformanceConfigurations);
         ModuleManager.setFileLoggingConfigurations(this.originalFileLoggingConfigurations);
+        ModuleManager.setFileLoggingController(this.originalFileLoggingController);
     }
 
     // SUPPORT
@@ -208,6 +224,34 @@ public class PerformanceMonitorTest {
         while (System.currentTimeMillis() < deadline) {
             if (TestSupport.fetchCapturedText(captured).contains(expectedContent))
                 return true;
+
+            try {
+                Thread.sleep(10);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private boolean awaitFileContent(
+        Path file,
+        String expectedContent,
+        long timeoutMillis
+    ) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                if (Files.exists(file) && new String(Files.readAllBytes(file), StandardCharsets.UTF_8).contains(expectedContent))
+                    return true;
+            }
+            catch (Exception ignored) {
+
+            }
 
             try {
                 Thread.sleep(10);
@@ -402,6 +446,52 @@ public class PerformanceMonitorTest {
         Thread.sleep(2300);
 
         assertEquals(1, TestSupport.countOccurrences(TestSupport.fetchCapturedText(fileCapture), "perf [cpu"));
+    }
+
+    @Test
+    public void testMonitorWritesStatsEntryIntoTerminalSessionFile() throws Exception {
+        ModuleManager.setPerformanceConfigurations(new PerformanceConfigurations(true, 50));
+
+        FileLoggingConfigurations fileLoggingConfigurations = new FileLoggingConfigurations(
+            true,
+            this.tempDir.toString(),
+            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log"
+        );
+        ModuleManager.setFileLoggingConfigurations(fileLoggingConfigurations);
+
+        FileLoggingController fileLoggingController = new FileLoggingController(fileLoggingConfigurations);
+        assertTrue(fileLoggingController.startWithResult().getSuccess());
+        ModuleManager.setFileLoggingController(fileLoggingController);
+        this.startedFileLoggingController = fileLoggingController;
+
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PerformanceMonitor monitor = startInstalledMonitor(outputCapture);
+
+        assertTrue(monitor.processing().getSuccess());
+
+        // the first refresh tick mirrors the throttled stats line into the
+        // terminal session file inside the file-logging run directory
+        Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(awaitFileContent(sessionFile, "[perf-stats]", 3000));
+
+        String sessionContent = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        assertTrue(sessionContent.contains("[perf-stats]"));
+        assertTrue(sessionContent.contains("perf [cpu"));
+
+        assertTrue(monitor.stop().getSuccess());
+        this.startedMonitor = null;
+
+        assertTrue(fileLoggingController.stopWithResult().getSuccess());
+        this.startedFileLoggingController = null;
     }
 
     @Test

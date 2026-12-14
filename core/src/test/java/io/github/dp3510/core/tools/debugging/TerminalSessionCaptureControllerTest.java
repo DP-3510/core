@@ -163,6 +163,44 @@ public class TerminalSessionCaptureControllerTest {
     }
 
     @Test
+    public void testRecordSessionEntryAppendsSanitizedEntry() throws Exception {
+        ByteArrayOutputStream downstreamBytes = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(downstreamBytes, true));
+        System.setErr(new PrintStream(new ByteArrayOutputStream(), true));
+
+        TerminalSessionCaptureController controller = startCapture("session-entry.log");
+
+        ProcessingResult<Boolean> recordResult = controller.recordSessionEntry("[perf-stats] 2026-12-14 10:00:00.000 perf [cpu 12%]");
+        assertTrue(recordResult.getSuccess());
+        assertTrue(recordResult.getData());
+
+        // ANSI/C0 bytes inside the entry are sanitized before persisting
+        ProcessingResult<Boolean> dirtyResult = controller.recordSessionEntry("\u001B[31m[perf-stats] dirty-line\u001B[0m");
+        assertTrue(dirtyResult.getSuccess());
+        assertTrue(dirtyResult.getData());
+
+        assertTrue(controller.stop().getSuccess());
+
+        String content = new String(Files.readAllBytes(tempDir.resolve("session-entry.log")), StandardCharsets.UTF_8);
+        assertTrue(content.contains("[perf-stats] 2026-12-14 10:00:00.000 perf [cpu 12%]"));
+        assertTrue(content.contains("[perf-stats] dirty-line"));
+        assertFalse(content.contains("\u001B"));
+    }
+
+    @Test
+    public void testRecordSessionEntryOnInactiveCaptureIsNoOp() {
+        TerminalSessionCaptureController controller = new TerminalSessionCaptureController();
+
+        // recording an entry on an inactive controller is a successful no-op
+        ProcessingResult<Boolean> inactiveResult = controller.recordSessionEntry("[perf-stats] entry");
+        assertTrue(inactiveResult.getSuccess());
+        assertFalse(inactiveResult.getData());
+
+        assertFalse(controller.recordSessionEntry(null).getSuccess());
+        assertFalse(controller.recordSessionEntry("").getSuccess());
+    }
+
+    @Test
     public void testCaptureDirectWriteAppendsOnlyForNonCaptureTargets() throws Exception {
         ByteArrayOutputStream plainTargetBytes = new ByteArrayOutputStream();
         PrintStream plainTargetStream = new PrintStream(plainTargetBytes, true);

@@ -123,6 +123,28 @@ public class TerminalSessionCaptureController {
         }
     }
 
+    private boolean validateSessionEntryArgs(
+        String entry
+    ) {
+        try {
+            if (entry == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [entry] is null.");
+                return false;
+            }
+
+            if (entry.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [entry] is empty.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating terminal session entry arguments.", e);
+            return false;
+        }
+    }
+
     // IMPL
     public ProcessingResult<Boolean> start(
         FileLoggingConfigurations configurations,
@@ -270,6 +292,26 @@ public class TerminalSessionCaptureController {
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording terminal session input.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> recordSessionEntry(
+        String entry
+    ) {
+        try {
+            if (!validateSessionEntryArgs(entry))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            synchronized (CAPTURE_LOCK) {
+                if (!this.captureActive || this.writerFailed || this.sessionWriter == null)
+                    return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
+                String sanitizedEntry = sanitizeCapturedText(entry);
+                return appendSessionEntry(sanitizedEntry + "\n");
+            }
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording terminal session entry.", e);
         }
     }
 
