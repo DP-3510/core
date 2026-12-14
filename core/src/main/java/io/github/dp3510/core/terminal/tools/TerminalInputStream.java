@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -30,7 +31,8 @@ public class TerminalInputStream extends InputStream {
     private boolean promptDrawn;
     private boolean lineActive;
     private boolean inputLineDrawn;
-    private boolean footerLineDrawn;
+    private int progressRowsDrawn;
+    private TerminalFooterBlock footerBlock;
     private boolean metricsLineDrawn;
     private boolean captionLineDrawn;
     private boolean cursorAtLineStart;
@@ -56,7 +58,8 @@ public class TerminalInputStream extends InputStream {
         this.promptDrawn = false;
         this.lineActive = false;
         this.inputLineDrawn = false;
-        this.footerLineDrawn = false;
+        this.progressRowsDrawn = 0;
+        this.footerBlock = null;
         this.metricsLineDrawn = false;
         this.captionLineDrawn = false;
         this.cursorAtLineStart = true;
@@ -129,7 +132,7 @@ public class TerminalInputStream extends InputStream {
 
     public boolean fetchFooterBlockDrawn() {
         synchronized (CONSOLE_CONTROLLER) {
-            return this.inputLineDrawn || this.footerLineDrawn || this.metricsLineDrawn || this.captionLineDrawn;
+            return this.inputLineDrawn || this.progressRowsDrawn > 0 || this.metricsLineDrawn || this.captionLineDrawn;
         }
     }
 
@@ -189,6 +192,22 @@ public class TerminalInputStream extends InputStream {
     ) {
         synchronized (CONSOLE_CONTROLLER) {
             this.cursorAtLineStart = cursorAtLineStart;
+        }
+    }
+
+    // a footer block replaces the single progress row with N rows root->leaf;
+    // a null block restores the single footer line stored on the console controller
+    void setFooterBlock(
+        TerminalFooterBlock footerBlock
+    ) {
+        synchronized (CONSOLE_CONTROLLER) {
+            this.footerBlock = footerBlock;
+        }
+    }
+
+    TerminalFooterBlock fetchFooterBlock() {
+        synchronized (CONSOLE_CONTROLLER) {
+            return this.footerBlock;
         }
     }
 
@@ -552,7 +571,7 @@ public class TerminalInputStream extends InputStream {
     }
 
     private boolean hasDrawnFooterRowUnsafe() {
-        return this.footerLineDrawn || this.metricsLineDrawn || this.captionLineDrawn;
+        return this.progressRowsDrawn > 0 || this.metricsLineDrawn || this.captionLineDrawn;
     }
 
     private void eraseFooterUnsafe() {
@@ -575,8 +594,7 @@ public class TerminalInputStream extends InputStream {
             drawnFooterRowCount++;
         if (this.captionLineDrawn)
             drawnFooterRowCount++;
-        if (this.footerLineDrawn)
-            drawnFooterRowCount++;
+        drawnFooterRowCount = drawnFooterRowCount + this.progressRowsDrawn;
 
         int rowsAboveCursor = 0;
         if (this.inputLineDrawn) {
@@ -597,7 +615,7 @@ public class TerminalInputStream extends InputStream {
 
     private void markFooterRowsErasedUnsafe() {
         this.inputLineDrawn = false;
-        this.footerLineDrawn = false;
+        this.progressRowsDrawn = 0;
         this.metricsLineDrawn = false;
         this.captionLineDrawn = false;
         this.cursorAtLineStart = true;
@@ -642,20 +660,53 @@ public class TerminalInputStream extends InputStream {
             this.cursorAtLineStart = false;
         }
 
-        if (CONSOLE_CONTROLLER.fetchFooterLineActive() && CONSOLE_CONTROLLER.fetchFooterLineColoredText() != null) {
-            if (this.metricsLineDrawn || this.captionLineDrawn)
-                redrawSequence.append("\n");
-
-            redrawSequence.append(CONSOLE_CONTROLLER.fetchFooterLineColoredText());
-            this.footerLineDrawn = true;
-            this.cursorAtLineStart = false;
-        }
+        appendProgressRowsUnsafe(redrawSequence);
 
         if (this.lineActive) {
             if (hasDrawnFooterRowUnsafe())
                 redrawSequence.append("\n");
 
             appendPromptAndBufferUnsafe(redrawSequence);
+        }
+    }
+
+    // a footer block renders its lines root->leaf as N progress rows; a null
+    // or empty block falls back to the single footer line stored on the
+    // console controller so single-bar behavior is preserved
+    private void appendProgressRowsUnsafe(
+        StringBuilder redrawSequence
+    ) {
+        TerminalFooterBlock block = this.footerBlock;
+
+        if (block != null && !block.getLines().isEmpty()) {
+            boolean lineBreakNeeded = this.metricsLineDrawn || this.captionLineDrawn;
+            int progressRowCount = 0;
+
+            for (int i = 0; i < block.getLines().size(); i++) {
+                if (lineBreakNeeded)
+                    redrawSequence.append("\n");
+
+                String coloredText = block.getLines().get(i).getColoredText();
+                if (coloredText != null)
+                    redrawSequence.append(coloredText);
+
+                progressRowCount++;
+                lineBreakNeeded = true;
+            }
+
+            this.progressRowsDrawn = progressRowCount;
+            this.cursorAtLineStart = false;
+
+            return;
+        }
+
+        if (CONSOLE_CONTROLLER.fetchFooterLineActive() && CONSOLE_CONTROLLER.fetchFooterLineColoredText() != null) {
+            if (this.metricsLineDrawn || this.captionLineDrawn)
+                redrawSequence.append("\n");
+
+            redrawSequence.append(CONSOLE_CONTROLLER.fetchFooterLineColoredText());
+            this.progressRowsDrawn = 1;
+            this.cursorAtLineStart = false;
         }
     }
 
