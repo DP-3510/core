@@ -2,15 +2,18 @@ package io.github.dp3510.core.tools.progress;
 // java
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 // mvn
 // own
+import io.github.dp3510.core.interfaces.LxTerminalProgressBlockRendererInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLineValidator;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class PreTerminalProgressRenderer implements LxTerminalProgressRendererInt {
+public class PreTerminalProgressRenderer implements LxTerminalProgressBlockRendererInt {
 
     // VARIABLES
     private final PrintStream TARGET_STREAM;
@@ -63,6 +66,39 @@ public class PreTerminalProgressRenderer implements LxTerminalProgressRendererIn
         }
     }
 
+    private boolean validateFooterBlockInputArgs(
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            if (footerBlock == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock] is null.");
+                return false;
+            }
+
+            List<TerminalFooterLine> footerLines = footerBlock.getLines();
+            if (footerLines == null || footerLines.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock lines] is empty.");
+                return false;
+            }
+
+            for (int i = 0; i < footerLines.size(); i++) {
+                TerminalFooterLine footerLine = footerLines.get(i);
+
+                if (!TerminalFooterLineValidator.validateStructure(footerLine))
+                    return false;
+
+                if (this.consoleAttached && !TerminalFooterLineValidator.validateWidth(footerLine, this.terminalWidth))
+                    return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating pre-terminal progress renderer footer block input arguments.", e);
+            return false;
+        }
+    }
+
     // IMPL
     @Override
     public ProcessingResult<Boolean> render(
@@ -85,6 +121,49 @@ public class PreTerminalProgressRenderer implements LxTerminalProgressRendererIn
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress rendering.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> renderFooterBlock(
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            if (!validateFooterBlockInputArgs(footerBlock))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            if (!this.consoleAttached || this.liveOutputClosed)
+                return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress live rendering is not active.", false);
+
+            if (this.TARGET_STREAM == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot render pre-terminal progress because variable [targetStream] is null.");
+
+            if (this.FOOTER_CONTROLLER == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot render pre-terminal progress because the transient progress footer controller is null.");
+
+            return this.FOOTER_CONTROLLER.renderFooterBlock(footerBlock);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress footer block rendering.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> clearFooterBlock() {
+        try {
+            if (!this.consoleAttached || this.liveOutputClosed)
+                return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress live rendering is not active.", false);
+
+            if (this.TARGET_STREAM == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot clear pre-terminal progress footer because variable [targetStream] is null.");
+
+            if (this.FOOTER_CONTROLLER == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot clear pre-terminal progress footer because the transient progress footer controller is null.");
+
+            return this.FOOTER_CONTROLLER.hideFooter();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress footer block clearing.", e);
         }
     }
 

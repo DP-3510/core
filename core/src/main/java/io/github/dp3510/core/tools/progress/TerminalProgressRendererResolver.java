@@ -13,9 +13,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class TerminalProgressRendererResolver implements LxTerminalProgressRendererResolverInt {
 
+    // VARIABLES
+    private long nextSessionId;
+
     // CONSTRUCTORS
     public TerminalProgressRendererResolver() {
-
+        this.nextSessionId = 0;
     }
 
     // IMPL
@@ -57,6 +60,35 @@ public class TerminalProgressRendererResolver implements LxTerminalProgressRende
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving terminal progress renderer.", e);
+        }
+    }
+
+    // IMPL
+    // every call resolves one per-session facade of the shared display
+    // controller; the display owns the single real backend renderer, so all
+    // sessions of one controller multiplex into one composite footer block
+    @Override
+    public ProcessingResult<LxTerminalProgressRendererInt> processing(
+        TerminalProgressDisplayController displayController
+    ) {
+        try {
+            if (displayController == null)
+                return processing();
+
+            // session starts can race on different threads, so the id
+            // allocation is synchronized to keep display session ids unique
+            String sessionId;
+            synchronized (this) {
+                this.nextSessionId++;
+                sessionId = "terminal-progress-session-" + this.nextSessionId;
+            }
+
+            NestedTerminalProgressSessionRenderer sessionRenderer = new NestedTerminalProgressSessionRenderer(displayController, sessionId);
+
+            return ProcessingResult.success(LogStatus.INFO, "Nested terminal progress session renderer was resolved.", sessionRenderer);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving nested terminal progress session renderer.", e);
         }
     }
 }

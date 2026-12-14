@@ -1,16 +1,19 @@
 package io.github.dp3510.core.tools.progress;
 // java
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
+import io.github.dp3510.core.interfaces.LxTerminalProgressBlockRendererInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.terminal.tools.ConsoleController;
+import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLineValidator;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class InteractiveTerminalProgressRenderer implements LxTerminalProgressRendererInt, LxTerminalLeaseOwnerInt {
+public class InteractiveTerminalProgressRenderer implements LxTerminalProgressBlockRendererInt, LxTerminalLeaseOwnerInt {
 
     // VARIABLES
     private final ConsoleController CONSOLE_CONTROLLER;
@@ -68,6 +71,44 @@ public class InteractiveTerminalProgressRenderer implements LxTerminalProgressRe
         }
     }
 
+    private boolean validateFooterBlockInputArgs(
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            if (this.CONSOLE_CONTROLLER == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [consoleController] is null.");
+                return false;
+            }
+
+            if (footerBlock == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock] is null.");
+                return false;
+            }
+
+            List<TerminalFooterLine> footerLines = footerBlock.getLines();
+            if (footerLines == null || footerLines.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [footerBlock lines] is empty.");
+                return false;
+            }
+
+            for (int i = 0; i < footerLines.size(); i++) {
+                TerminalFooterLine footerLine = footerLines.get(i);
+
+                if (!TerminalFooterLineValidator.validateStructure(footerLine))
+                    return false;
+
+                if (!TerminalFooterLineValidator.validateWidth(footerLine, this.CONSOLE_CONTROLLER.fetchTerminalWidth()))
+                    return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating interactive terminal progress renderer footer block input arguments.", e);
+            return false;
+        }
+    }
+
     // IMPL
     @Override
     public ProcessingResult<Boolean> render(
@@ -81,6 +122,36 @@ public class InteractiveTerminalProgressRenderer implements LxTerminalProgressRe
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering interactive terminal progress.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> renderFooterBlock(
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            if (!validateFooterBlockInputArgs(footerBlock))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            return CONSOLE_CONTROLLER.renderFooterBlock(footerBlock, this.FOOTER_OWNER);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering interactive terminal progress footer block.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> clearFooterBlock() {
+        try {
+            if (this.CONSOLE_CONTROLLER == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [consoleController] is null.");
+
+            // releasing the footer lease erases the drawn block and frees the
+            // console footer slot without ending this renderer session
+            return CONSOLE_CONTROLLER.releaseFooterLease(this.FOOTER_OWNER);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing interactive terminal progress footer block.", e);
         }
     }
 
