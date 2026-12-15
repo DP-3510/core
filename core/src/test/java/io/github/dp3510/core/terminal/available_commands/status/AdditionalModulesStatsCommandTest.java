@@ -10,8 +10,8 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class AdditionalModulesStatsCommandTest {
 
@@ -43,7 +43,7 @@ public class AdditionalModulesStatsCommandTest {
     // TESTS
     @Test
     public void testModulesStatsCommandsAreRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
         assertTrue(terminal.fetchCommand("$ mod-stats") instanceof AdditionalModulesStatsCommand);
         assertNull(terminal.fetchCommand("$ add-modules-stats"));

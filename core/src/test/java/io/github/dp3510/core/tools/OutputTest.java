@@ -165,11 +165,11 @@ public class OutputTest {
         managementCommands.put("[$ sec-stats]", "outputs secrets status.");
 
         LinkedHashMap<String, Object> commandGroups = new LinkedHashMap<>();
-        commandGroups.put("Configurations & secrets management", managementCommands);
+        commandGroups.put("Modules & secrets management", managementCommands);
 
         String output = Output.formatSection("CORE commands", commandGroups);
 
-        assertTrue(output.contains("[Configurations & secrets management]"));
+        assertTrue(output.contains("[Modules & secrets management]"));
         assertTrue(output.contains("[$ sec-stats]: outputs secrets status."));
         assertFalse(output.contains("<redacted>"));
     }

@@ -13,13 +13,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.TestSupport;
-import io.github.dp3510.core.tools.debugging.LogOutput;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.performance.PerformanceLineBuilder;
+import io.github.dp3510.core.tools.performance.PerformanceLineBuilderModule;
 import io.github.dp3510.core.tools.performance.PerformanceMetrics;
-import io.github.dp3510.core.tools.performance.PerformanceMonitor;
-import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRenderer;
-import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilder;
+import io.github.dp3510.core.tools.performance.PerformanceMonitorModule;
+import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRendererModule;
+import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressMode;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 import io.github.dp3510.core.tools.progress.TerminalProgressStatus;
@@ -58,7 +58,7 @@ public class ConsoleFooterCompositionTest {
     @AfterEach
     public void releaseLeakedFooterLease() {
         // the footer lease is static, so every test must leave it free for the next one
-        ConsoleController cleanupController = new ConsoleController(
+        ConsoleControllerModule cleanupController = new ConsoleControllerModule(
             new PrintStream(new ByteArrayOutputStream()),
             new PrintStream(new ByteArrayOutputStream()),
             new ByteArrayInputStream(new byte[0]),
@@ -99,32 +99,32 @@ public class ConsoleFooterCompositionTest {
     ) {
         TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, percent, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime(), null, -1, 0, System.nanoTime());
 
-        ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, 80);
+        ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilderModule().processing(state, 80);
         assertTrue(lineResult.getSuccess());
         return lineResult.getData();
     }
 
     private TerminalFooterLine buildMetricsLine(
     ) {
-        ProcessingResult<TerminalFooterLine> lineResult = new PerformanceLineBuilder().processing(PerformanceMetrics.capture(), 80);
+        ProcessingResult<TerminalFooterLine> lineResult = new PerformanceLineBuilderModule().build(PerformanceMetrics.capture(), 80);
         assertTrue(lineResult.getSuccess());
         return lineResult.getData();
     }
 
-    private ConsoleController installedConsoleController(
+    private ConsoleControllerModule installedConsoleController(
         PrintStream originalOut,
         InputStream originalIn,
         int terminalWidth
     ) {
         // the metrics slot is guarded by the consoleStreamsInstalled field, so
         // the test flips it reflectively instead of installing real raw streams
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), originalIn, terminalWidth);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), originalIn, terminalWidth);
         TestSupport.markConsoleStreamsInstalled(consoleController);
         return consoleController;
     }
 
     private void writeChunkString(
-        ConsoleController consoleController,
+        ConsoleControllerModule consoleController,
         String chunk,
         PrintStream targetStream
     ) {
@@ -163,7 +163,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         ProcessingResult<Boolean> renderResult = consoleController.renderFooterLine(footerLine);
@@ -181,7 +181,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         // the strict progress line spans the full console width minus the wrap
         // safety margin
@@ -204,7 +204,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
@@ -222,7 +222,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
@@ -251,7 +251,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine firstFooterLine = buildFooterLine(38);
         consoleController.renderFooterLine(firstFooterLine);
@@ -273,7 +273,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         FlushCountingPrintStream originalOut = new FlushCountingPrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine firstFooterLine = buildFooterLine(38);
         consoleController.renderFooterLine(firstFooterLine);
@@ -297,7 +297,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
@@ -320,7 +320,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
@@ -340,7 +340,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
@@ -359,7 +359,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 20);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 20);
 
         TerminalFooterLine oversizedFooterLine = buildFooterLine(38);
 
@@ -378,12 +378,12 @@ public class ConsoleFooterCompositionTest {
         PipedInputStream pipedInput = new PipedInputStream();
         PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
 
-        final TerminalInputStream terminalInputStream = consoleController.fetchTerminalInputStream();
+        final TerminalInputStreamModule terminalInputStream = consoleController.fetchTerminalInputStream();
         final int[] firstReadByte = new int[1];
         firstReadByte[0] = -2;
 
@@ -439,12 +439,12 @@ public class ConsoleFooterCompositionTest {
         PipedInputStream pipedInput = new PipedInputStream();
         PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
 
-        final TerminalInputStream terminalInputStream = consoleController.fetchTerminalInputStream();
+        final TerminalInputStreamModule terminalInputStream = consoleController.fetchTerminalInputStream();
 
         Thread readerThread = new Thread(new Runnable() {
             @Override
@@ -485,7 +485,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         Object firstOwner = new Object();
         Object secondOwner = new Object();
@@ -520,13 +520,13 @@ public class ConsoleFooterCompositionTest {
 
     @Test
     public void testFooterLeaseIsSharedAcrossConsoleControllerInstances() {
-        ConsoleController firstConsoleController = new ConsoleController(
+        ConsoleControllerModule firstConsoleController = new ConsoleControllerModule(
             new PrintStream(new ByteArrayOutputStream()),
             new PrintStream(new ByteArrayOutputStream()),
             new ByteArrayInputStream(new byte[0]),
             80
         );
-        ConsoleController secondConsoleController = new ConsoleController(
+        ConsoleControllerModule secondConsoleController = new ConsoleControllerModule(
             new PrintStream(new ByteArrayOutputStream()),
             new PrintStream(new ByteArrayOutputStream()),
             new ByteArrayInputStream(new byte[0]),
@@ -560,7 +560,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         Object footerOwner = new Object();
         Object foreignOwner = new Object();
@@ -590,12 +590,12 @@ public class ConsoleFooterCompositionTest {
         PipedInputStream pipedInput = new PipedInputStream();
         PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
 
         TerminalFooterLine footerLine = buildFooterLine(38);
         consoleController.renderFooterLine(footerLine);
 
-        final TerminalInputStream terminalInputStream = consoleController.fetchTerminalInputStream();
+        final TerminalInputStreamModule terminalInputStream = consoleController.fetchTerminalInputStream();
 
         Thread readerThread = new Thread(new Runnable() {
             @Override
@@ -640,7 +640,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
 
         Object metricsOwner = new Object();
         Object footerOwner = new Object();
@@ -671,7 +671,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
 
         Object metricsOwner = new Object();
         this.scopedMetricsOwner = metricsOwner;
@@ -695,7 +695,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
 
         Object metricsOwner = new Object();
         Object footerOwner = new Object();
@@ -723,7 +723,7 @@ public class ConsoleFooterCompositionTest {
         PipedInputStream pipedInput = new PipedInputStream();
         PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
 
-        ConsoleController consoleController = installedConsoleController(originalOut, pipedInput, 80);
+        ConsoleControllerModule consoleController = installedConsoleController(originalOut, pipedInput, 80);
 
         Object metricsOwner = new Object();
         Object footerOwner = new Object();
@@ -735,7 +735,7 @@ public class ConsoleFooterCompositionTest {
         consoleController.renderMetricsLine(metricsLine, metricsOwner);
         consoleController.renderFooterLine(footerLine, footerOwner);
 
-        final TerminalInputStream terminalInputStream = consoleController.fetchTerminalInputStream();
+        final TerminalInputStreamModule terminalInputStream = consoleController.fetchTerminalInputStream();
 
         Thread readerThread = new Thread(new Runnable() {
             @Override
@@ -777,7 +777,7 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
 
         Object footerOwner = new Object();
         Object metricsOwner = new Object();
@@ -822,7 +822,7 @@ public class ConsoleFooterCompositionTest {
         PrintStream originalOut = new PrintStream(outputCapture);
 
         // a plain controller without installed streams is the simple-mode console
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         TerminalFooterLine metricsLine = buildMetricsLine();
 
@@ -845,7 +845,7 @@ public class ConsoleFooterCompositionTest {
 
         try {
             ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-            ConsoleController consoleController = installedConsoleController(new PrintStream(outputCapture), new ByteArrayInputStream(new byte[0]), 80);
+            ConsoleControllerModule consoleController = installedConsoleController(new PrintStream(outputCapture), new ByteArrayInputStream(new byte[0]), 80);
 
             Object metricsOwner = new Object();
             this.scopedMetricsOwner = metricsOwner;
@@ -864,7 +864,7 @@ public class ConsoleFooterCompositionTest {
 
             // the static metrics lease was cleared as well: a different owner on
             // a fresh installed controller can take it
-            ConsoleController otherConsoleController = installedConsoleController(new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+            ConsoleControllerModule otherConsoleController = installedConsoleController(new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
             Object nextMetricsOwner = new Object();
             this.scopedMetricsOwner = nextMetricsOwner;
             assertTrue(otherConsoleController.renderMetricsLine(metricsLine, nextMetricsOwner).getSuccess());
@@ -882,13 +882,13 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         StringBuilder logCapture = new StringBuilder();
         TestSupport.installCaptureSink(logCapture);
 
         try {
-            InteractiveTerminalProgressRenderer staleRenderer = new InteractiveTerminalProgressRenderer(consoleController);
+            InteractiveTerminalProgressRendererModule staleRenderer = new InteractiveTerminalProgressRendererModule(consoleController);
             Object foreignOwner = new Object();
             this.scopedFooterOwner = staleRenderer;
             this.scopedFooterOwnerAlternate = foreignOwner;
@@ -913,7 +913,7 @@ public class ConsoleFooterCompositionTest {
             assertTrue(TestSupport.fetchCapturedText(logCapture).contains("stale terminal footer lease"));
         }
         finally {
-            LogOutput.resetSink();
+            LogOutputModule.getInstance().resetSink();
         }
     }
 
@@ -922,13 +922,13 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
         StringBuilder logCapture = new StringBuilder();
         TestSupport.installCaptureSink(logCapture);
 
         try {
-            InteractiveTerminalProgressRenderer staleRenderer = new InteractiveTerminalProgressRenderer(consoleController);
+            InteractiveTerminalProgressRendererModule staleRenderer = new InteractiveTerminalProgressRendererModule(consoleController);
             Object foreignOwner = new Object();
             Object nextOwner = new Object();
             this.scopedFooterOwner = staleRenderer;
@@ -953,7 +953,7 @@ public class ConsoleFooterCompositionTest {
             this.scopedFooterOwner = nextOwner;
         }
         finally {
-            LogOutput.resetSink();
+            LogOutputModule.getInstance().resetSink();
         }
     }
 
@@ -962,13 +962,13 @@ public class ConsoleFooterCompositionTest {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
-        ConsoleController consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
+        ConsoleControllerModule consoleController = installedConsoleController(originalOut, new ByteArrayInputStream(new byte[0]), 80);
 
         StringBuilder logCapture = new StringBuilder();
         TestSupport.installCaptureSink(logCapture);
 
         try {
-            PerformanceMonitor staleMonitor = new PerformanceMonitor();
+            PerformanceMonitorModule staleMonitor = new PerformanceMonitorModule();
             Object foreignMetricsOwner = new Object();
             this.scopedMetricsOwner = staleMonitor;
             this.scopedMetricsOwnerAlternate = foreignMetricsOwner;
@@ -990,7 +990,7 @@ public class ConsoleFooterCompositionTest {
             assertTrue(consoleController.renderFooterLine(buildFooterLine(38), footerOwner).getSuccess());
         }
         finally {
-            LogOutput.resetSink();
+            LogOutputModule.getInstance().resetSink();
         }
     }
 }

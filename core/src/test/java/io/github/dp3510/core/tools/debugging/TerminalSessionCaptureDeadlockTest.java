@@ -2,8 +2,8 @@ package io.github.dp3510.core.tools.debugging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.configs.FileLoggingConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -31,12 +31,12 @@ public class TerminalSessionCaptureDeadlockTest {
 
     @AfterEach
     public void restoreConsoleStreams() {
-        FileLoggingController controller = ModuleManager.getFileLoggingController();
+        FileLoggingControllerModule controller = ModuleManager.getFileLoggingControllerModule();
         if (controller != null)
             controller.close();
 
-        ModuleManager.setFileLoggingConfigurations(new FileLoggingConfigurations());
-        ModuleManager.setFileLoggingController(null);
+        ModuleManager.setFileLoggingModule(new FileLoggingModule());
+        ModuleManager.setFileLoggingControllerModule(null);
 
         System.setOut(this.realOutStream);
         System.setErr(this.realErrStream);
@@ -46,19 +46,19 @@ public class TerminalSessionCaptureDeadlockTest {
     public void testFileLoggingShutdownDoesNotDeadlockAgainstConcurrentLoggingProducer() throws Exception {
         // the console streams are redirected into byte sinks so the whole
         // capture/write path stays inside the test; the producer mimics a
-        // still-running command thread during shutdown: every LogOutput.print
+        // still-running command thread during shutdown: every LogOutputModule.getInstance().print
         // holds OUTPUT_LOCK and then blocks on CAPTURE_LOCK inside
-        // appendCapturedBytes and on the FileLogSink monitor, while the
+        // appendCapturedBytes and on the FileLogSinkModule monitor, while the
         // shutdown path holds LIFECYCLE_LOCK, CAPTURE_LOCK and the sink
         // monitor; no ProcessingResult may be constructed while any of those
         // locks is held (the verified CAPTURE_LOCK/OUTPUT_LOCK ABBA deadlock)
         System.setOut(new PrintStream(new ByteArrayOutputStream(), true));
         System.setErr(new PrintStream(new ByteArrayOutputStream(), true));
 
-        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
             true,
             tempDir.toString(),
-            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            FileLoggingModule.MODE_ALL_IN_ONE,
             "core.log",
             true,
             true,
@@ -67,22 +67,24 @@ public class TerminalSessionCaptureDeadlockTest {
             true,
             true,
             true,
-            "terminal-session.log"
+            "terminal-session.log",
+            "tasks",
+            true
         );
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
         for (int cycle = 0; cycle < 5; cycle++) {
-            FileLoggingController controller = new FileLoggingController(configurations);
-            ProcessingResult<Boolean> startResult = controller.startWithResult();
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            ProcessingResult<Boolean> startResult = controller.start();
             assertTrue(startResult.getSuccess());
-            ModuleManager.setFileLoggingController(controller);
+            ModuleManager.setFileLoggingControllerModule(controller);
 
             final AtomicBoolean producerRunning = new AtomicBoolean(true);
             Thread producerThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
                     while (producerRunning.get()) {
-                        LogOutput.print("producer-heartbeat-line", false);
+                        LogOutputModule.getInstance().print("producer-heartbeat-line", false);
                         ProcessingResult.success(LogStatus.MESSAGE, "producer-result-line");
                         System.out.println("producer-console-line");
                     }
@@ -95,7 +97,7 @@ public class TerminalSessionCaptureDeadlockTest {
             Thread stopThread = new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    stopResultReference.set(controller.stopWithResult());
+                    stopResultReference.set(controller.stop());
                 }
             });
             stopThread.setDaemon(true);

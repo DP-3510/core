@@ -1,14 +1,31 @@
 package io.github.dp3510.core.terminal.available_commands.status;
 // java
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.tools.debugging.audit.LogAuditStatistics;
+import io.github.dp3510.core.tools.debugging.audit.LogAuditSessionInfo;
+import io.github.dp3510.core.tools.debugging.audit.LogAuditStatisticsModule;
+import io.github.dp3510.core.tools.debugging.audit.LogAuditTargetResolverModule;
 import io.github.dp3510.core.tools.debugging.audit.LogEntry;
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.progress.TerminalProgressState;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Scanner;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class LogsAuditCommandTest {
@@ -18,9 +35,23 @@ public class LogsAuditCommandTest {
         .toInstant()
         .toEpochMilli();
 
+    @TempDir
+    Path tempDir;
+
+    private final LogsAuditCommand command = new LogsAuditCommand();
+    private final LxProgressControllerInt originalProgressController = ModuleManager.getTerminalProgressController();
+
+    @AfterEach
+    public void restoreRuntimeState() {
+        if (this.originalProgressController != null)
+            ModuleManager.setTerminalProgressController(this.originalProgressController);
+        else
+            ModuleManager.removeModule(LxProgressControllerInt.class);
+    }
+
     @Test
     public void testBuildLevelsRowsCoversAllStatusesWithShare() {
-        LogAuditStatistics statistics = new LogAuditStatistics();
+        LogAuditStatisticsModule statistics = new LogAuditStatisticsModule();
         accumulate(statistics, LogStatus.INFO, BASE_MILLIS, "Info one.");
         accumulate(statistics, LogStatus.INFO, BASE_MILLIS + 1000, "Info two.");
         accumulate(statistics, LogStatus.ERROR, BASE_MILLIS + 2000, "Failure.");
@@ -40,7 +71,7 @@ public class LogsAuditCommandTest {
 
     @Test
     public void testBuildErrorIntervalRowsFormatsDurations() {
-        LogAuditStatistics statistics = new LogAuditStatistics();
+        LogAuditStatisticsModule statistics = new LogAuditStatisticsModule();
         accumulate(statistics, LogStatus.INFO, BASE_MILLIS, "Quiet.");
         accumulate(statistics, LogStatus.ERROR, BASE_MILLIS + 2000, "First.");
         accumulate(statistics, LogStatus.ERROR, BASE_MILLIS + 5000, "Second.");
@@ -63,7 +94,7 @@ public class LogsAuditCommandTest {
 
     @Test
     public void testBuildErrorIntervalRowsWithoutErrorsShowsDashGaps() {
-        LogAuditStatistics statistics = new LogAuditStatistics();
+        LogAuditStatisticsModule statistics = new LogAuditStatisticsModule();
         accumulate(statistics, LogStatus.INFO, BASE_MILLIS, "Only info.");
 
         ArrayList<ArrayList<String>> rows = LogsAuditCommand.buildErrorIntervalRows(statistics);
@@ -80,7 +111,7 @@ public class LogsAuditCommandTest {
 
     @Test
     public void testBuildTimelineRowsScalesBarsToFortyChars() {
-        LogAuditStatistics statistics = new LogAuditStatistics();
+        LogAuditStatisticsModule statistics = new LogAuditStatisticsModule();
         accumulate(statistics, LogStatus.INFO, BASE_MILLIS, "Peak hour.");
         accumulate(statistics, LogStatus.INFO, BASE_MILLIS + 1000, "Peak hour two.");
         accumulate(statistics, LogStatus.INFO, BASE_MILLIS + 2 * 3600 * 1000, "Later hour.");
@@ -115,7 +146,7 @@ public class LogsAuditCommandTest {
 
     @Test
     public void testBuildTopMessageRowsTruncatesToSixtyChars() {
-        LogAuditStatistics statistics = new LogAuditStatistics();
+        LogAuditStatisticsModule statistics = new LogAuditStatisticsModule();
         StringBuilder longMessage = new StringBuilder();
         for (int i = 0; i < 80; i++)
             longMessage.append('x');
@@ -153,8 +184,222 @@ public class LogsAuditCommandTest {
         assertEquals("2.0 GB", LogsAuditCommand.formatFileSize(2147483648L));
     }
 
+    // SELECTION
+    @Test
+    public void testPromptSelectionAcceptsValidIndex() {
+        Scanner scanner = new Scanner(new ByteArrayInputStream("2\n".getBytes(StandardCharsets.UTF_8)));
+
+        ProcessingResult<Integer> result = this.command.promptSelection("log session", 3, scanner);
+
+        assertTrue(result.getSuccess());
+        assertEquals(Integer.valueOf(1), result.getData());
+    }
+
+    @Test
+    public void testPromptSelectionAbortsOnCancel() {
+        Scanner scanner = new Scanner(new ByteArrayInputStream("cancel\n".getBytes(StandardCharsets.UTF_8)));
+
+        ProcessingResult<Integer> result = this.command.promptSelection("log session", 3, scanner);
+
+        assertTrue(result.getSuccess());
+        assertNull(result.getData());
+    }
+
+    @Test
+    public void testPromptSelectionRetriesInvalidInput() {
+        Scanner scanner = new Scanner(new ByteArrayInputStream("x\n9\n2\n".getBytes(StandardCharsets.UTF_8)));
+
+        ProcessingResult<Integer> result = this.command.promptSelection("log session", 3, scanner);
+
+        assertTrue(result.getSuccess());
+        assertEquals(Integer.valueOf(1), result.getData());
+    }
+
+    @Test
+    public void testPromptSelectionAbortsAfterMaxAttempts() {
+        Scanner scanner = new Scanner(new ByteArrayInputStream("a\nb\nc\n".getBytes(StandardCharsets.UTF_8)));
+
+        ProcessingResult<Integer> result = this.command.promptSelection("log session", 3, scanner);
+
+        assertTrue(result.getSuccess());
+        assertNull(result.getData());
+    }
+
+    @Test
+    public void testPromptSelectionFailsOnClosedInput() {
+        Scanner scanner = new Scanner(new ByteArrayInputStream(new byte[0]));
+
+        ProcessingResult<Integer> result = this.command.promptSelection("log session", 3, scanner);
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testSelectLogSessionAutoSelectsSingleCandidate() throws Exception {
+        Path appSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.15-100000"));
+        Files.createDirectories(appSession.resolve("2026.01.15-01"));
+
+        // a flat-layout date-session directory under the base is not an
+        // app-session and must not leak into the candidate list
+        Files.createDirectories(this.tempDir.resolve("2026.01.20-01"));
+
+        List<LogAuditSessionInfo> sessions = new LogAuditTargetResolverModule().listAuditableSessions(this.tempDir).getData();
+        assertEquals(1, sessions.size());
+
+        ProcessingResult<LogAuditSessionInfo> result = this.command.selectLogSession(sessions, null);
+
+        assertTrue(result.getSuccess());
+        assertEquals("app-2026.01.15-100000", result.getData().getDisplayName());
+    }
+
+    @Test
+    public void testSelectDateSessionPrefersInProgressOverArchived() throws Exception {
+        Path appSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.15-100000"));
+        Path archivedDirectory = Files.createDirectories(appSession.resolve("2026.01.15-01"));
+        Path activeDirectory = Files.createDirectories(appSession.resolve("current-run"));
+        Files.setLastModifiedTime(archivedDirectory, java.nio.file.attribute.FileTime.from(Instant.ofEpochMilli(5000)));
+
+        ProcessingResult<Path> result = this.command.selectDateSession(appSession, null, new LogAuditTargetResolverModule(), null);
+
+        assertTrue(result.getSuccess());
+        assertEquals(activeDirectory, result.getData());
+    }
+
+    @Test
+    public void testSelectDateSessionPicksSingleArchived() throws Exception {
+        Path appSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.15-100000"));
+        Path archivedDirectory = Files.createDirectories(appSession.resolve("2026.01.15-01"));
+
+        ProcessingResult<Path> result = this.command.selectDateSession(appSession, null, new LogAuditTargetResolverModule(), null);
+
+        assertTrue(result.getSuccess());
+        assertEquals(archivedDirectory, result.getData());
+    }
+
+    @Test
+    public void testSelectDateSessionPromptsOnMultipleArchived() throws Exception {
+        Path appSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.15-100000"));
+        Path olderDirectory = Files.createDirectories(appSession.resolve("2026.01.15-01"));
+        Path newerDirectory = Files.createDirectories(appSession.resolve("!2026.01.15-02"));
+
+        Files.setLastModifiedTime(olderDirectory, java.nio.file.attribute.FileTime.from(Instant.ofEpochMilli(1000)));
+        Files.setLastModifiedTime(newerDirectory, java.nio.file.attribute.FileTime.from(Instant.ofEpochMilli(2000)));
+
+        // newest-first order: "!2026.01.15-02" is #1, "2026.01.15-01" is #2
+        Scanner scanner = new Scanner(new ByteArrayInputStream("2\n".getBytes(StandardCharsets.UTF_8)));
+
+        ProcessingResult<Path> result = this.command.selectDateSession(appSession, null, new LogAuditTargetResolverModule(), scanner);
+
+        assertTrue(result.getSuccess());
+        assertEquals(olderDirectory, result.getData());
+    }
+
+    @Test
+    public void testSelectDateSessionAbortsOnCancel() throws Exception {
+        Path appSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.15-100000"));
+        Files.createDirectories(appSession.resolve("2026.01.15-01"));
+        Files.createDirectories(appSession.resolve("2026.01.15-02"));
+
+        Scanner scanner = new Scanner(new ByteArrayInputStream("cancel\n".getBytes(StandardCharsets.UTF_8)));
+
+        ProcessingResult<Path> result = this.command.selectDateSession(appSession, null, new LogAuditTargetResolverModule(), scanner);
+
+        assertTrue(result.getSuccess());
+        assertNull(result.getData());
+    }
+
+    @Test
+    public void testSelectDateSessionPrefersLiveControllerDirectory() throws Exception {
+        Path appSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.15-100000"));
+        Path liveRunDirectory = Files.createDirectories(appSession.resolve("current-run"));
+        Files.createDirectories(appSession.resolve("2026.01.15-01"));
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fetchFileLoggingModule());
+        setRunDirectory(controller, liveRunDirectory);
+
+        ProcessingResult<Path> result = this.command.selectDateSession(appSession, controller, new LogAuditTargetResolverModule(), null);
+
+        assertTrue(result.getSuccess());
+        assertEquals(liveRunDirectory, result.getData());
+    }
+
+    // AUDIT PROGRESS
+    @Test
+    public void testAuditLogFilesFinalizesProgressExactlyOnce() throws Exception {
+        Path dateSessionDir = Files.createDirectories(this.tempDir.resolve("current-run"));
+        Files.write(dateSessionDir.resolve("info.log"), new byte[]{1});
+        Path tasksDir = Files.createDirectories(dateSessionDir.resolve("tasks"));
+        Files.write(tasksDir.resolve("task-one.log"), new byte[]{1});
+        Files.write(tasksDir.resolve("task-one.perf.log"), new byte[]{1});
+
+        List<Path> logFiles = new LogAuditTargetResolverModule().selectLogFiles(dateSessionDir, fetchFileLoggingModule()).getData();
+        assertEquals(3, logFiles.size());
+
+        FakeProgressSessionInt fakeSession = new FakeProgressSessionInt();
+        ModuleManager.setTerminalProgressController(new FakeProgressControllerInt(fakeSession));
+
+        ProcessingResult<Long> result = this.command.auditLogFiles(logFiles, dateSessionDir, "app-2026.01.15-100000");
+
+        assertTrue(result.getSuccess());
+        assertEquals(1, fakeSession.getCompleteCount());
+        assertEquals(0, fakeSession.getCompleteFailedCount());
+        assertEquals(0, fakeSession.getCompleteInterruptedCount());
+        assertEquals(3, fakeSession.getAdvanceStepCount());
+    }
+
+    @Test
+    public void testAuditLogFilesMarksProgressFailedOnReadFailure() throws Exception {
+        Path dateSessionDir = Files.createDirectories(this.tempDir.resolve("current-run"));
+        Path missingFile = dateSessionDir.resolve("absent.log");
+
+        List<Path> logFiles = new ArrayList<>();
+        logFiles.add(missingFile);
+
+        FakeProgressSessionInt fakeSession = new FakeProgressSessionInt();
+        ModuleManager.setTerminalProgressController(new FakeProgressControllerInt(fakeSession));
+
+        ProcessingResult<Long> result = this.command.auditLogFiles(logFiles, dateSessionDir, "app-2026.01.15-100000");
+
+        assertTrue(result.getSuccess());
+        assertEquals(1, fakeSession.getCompleteFailedCount());
+        assertEquals(0, fakeSession.getCompleteCount());
+    }
+
+    // SUPPORT
+    private FileLoggingModule fetchFileLoggingModule() {
+        return new FileLoggingModule(
+            true,
+            this.tempDir.toString(),
+            FileLoggingModule.MODE_PER_TYPE,
+            "core.log",
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+    }
+
+    private void setRunDirectory(
+        FileLoggingControllerModule controller,
+        Path runDirectory
+    ) throws Exception {
+        java.lang.reflect.Field runDirectoryField = FileLoggingControllerModule.class.getDeclaredField("runDirectory");
+        runDirectoryField.setAccessible(true);
+        runDirectoryField.set(controller, runDirectory);
+
+        java.lang.reflect.Field runningField = FileLoggingControllerModule.class.getDeclaredField("running");
+        runningField.setAccessible(true);
+        runningField.setBoolean(controller, true);
+    }
+
     private void accumulate(
-        LogAuditStatistics statistics,
+        LogAuditStatisticsModule statistics,
         LogStatus level,
         long timestampMillis,
         String message
@@ -165,5 +410,134 @@ public class LogsAuditCommandTest {
 
         LogEntry entry = new LogEntry(date, time, timestampMillis, level, message);
         statistics.accumulate(entry);
+    }
+
+    // FAKE PROGRESS (package-private test doubles)
+    private static class FakeProgressSessionInt implements LxProgressSessionInt {
+
+        private int advanceStepCount;
+        private int completeCount;
+        private int completeFailedCount;
+        private int completeInterruptedCount;
+
+        FakeProgressSessionInt() {
+            this.advanceStepCount = 0;
+            this.completeCount = 0;
+            this.completeFailedCount = 0;
+            this.completeInterruptedCount = 0;
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> updatePercent(int percent) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> updateSteps(long completedSteps) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> advanceStep() {
+            this.advanceStepCount++;
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> advanceSteps(long steps) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> advanceSkippedSteps(long steps) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> markInterrupted() {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> complete() {
+            this.completeCount++;
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> completeInterrupted() {
+            this.completeInterruptedCount++;
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public ProcessingResult<TerminalProgressState> completeFailed() {
+            this.completeFailedCount++;
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", null);
+        }
+
+        @Override
+        public TerminalProgressState fetchState() {
+            return null;
+        }
+
+        int getAdvanceStepCount() { return this.advanceStepCount; }
+        int getCompleteCount() { return this.completeCount; }
+        int getCompleteFailedCount() { return this.completeFailedCount; }
+        int getCompleteInterruptedCount() { return this.completeInterruptedCount; }
+    }
+
+    private static class FakeProgressControllerInt implements LxProgressControllerInt {
+
+        private final LxProgressSessionInt session;
+
+        FakeProgressControllerInt(LxProgressSessionInt session) {
+            this.session = session;
+        }
+
+        @Override
+        public ProcessingResult<LxProgressSessionInt> startProgress(String progressName) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", this.session);
+        }
+
+        @Override
+        public ProcessingResult<LxProgressSessionInt> startProgress(String progressName, String progressDescription) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", this.session);
+        }
+
+        @Override
+        public ProcessingResult<LxProgressSessionInt> startStepProgress(String progressName, long totalSteps) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", this.session);
+        }
+
+        @Override
+        public ProcessingResult<LxProgressSessionInt> startStepProgress(String progressName, long totalSteps, String progressDescription) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", this.session);
+        }
+
+        @Override
+        public ProcessingResult<LxProgressSessionInt> startProgress(String progressName, String progressDescription, LxProgressSessionInt parentProgress) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", this.session);
+        }
+
+        @Override
+        public ProcessingResult<LxProgressSessionInt> startStepProgress(String progressName, long totalSteps, String progressDescription, LxProgressSessionInt parentProgress) {
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok.", this.session);
+        }
+
+        @Override
+        public boolean hasActiveProgress() {
+            return false;
+        }
+
+        @Override
+        public TerminalProgressState fetchActiveState() {
+            return null;
+        }
+
+        @Override
+        public List<TerminalProgressState> fetchActiveStates() {
+            return new ArrayList<>();
+        }
     }
 }

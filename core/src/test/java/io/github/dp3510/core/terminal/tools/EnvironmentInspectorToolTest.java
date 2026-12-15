@@ -12,8 +12,9 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class EnvironmentInspectorToolTest {
@@ -23,7 +24,7 @@ public class EnvironmentInspectorToolTest {
     private static final String SENSITIVE_VARIABLE_NAME = "TEST_INSPECT_SECRET_TOKEN";
     private static final String SENSITIVE_VARIABLE_VALUE = "super-secret-inspect-value";
 
-    private final Environment originalEnvironment = ModuleManager.getEnvironment();
+    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
 
     @AfterEach
     public void restoreRuntimeState() {
@@ -52,7 +53,7 @@ public class EnvironmentInspectorToolTest {
         Map<String, String> environmentValues = new HashMap<>();
         environmentValues.put(PLAIN_VARIABLE_NAME, PLAIN_VARIABLE_VALUE);
         environmentValues.put(SENSITIVE_VARIABLE_NAME, SENSITIVE_VARIABLE_VALUE);
-        ModuleManager.setEnvironment(Environment.of(environmentValues));
+        ModuleManager.setEnvironment(EnvironmentModule.of(environmentValues));
     }
 
     // TESTS

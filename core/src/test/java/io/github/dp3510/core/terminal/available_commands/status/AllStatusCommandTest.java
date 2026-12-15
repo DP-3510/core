@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class AllStatusCommandTest {
 
@@ -34,7 +34,7 @@ public class AllStatusCommandTest {
     // TESTS
     @Test
     public void testAllStatsCommandIsRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
         assertTrue(terminal.fetchCommand("$ all-stats") instanceof AllStatusCommand);
     }
@@ -48,12 +48,12 @@ public class AllStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Main configurations"));
+        assertTrue(output.contains("=== Main modules"));
         assertTrue(output.contains("=== Core runtime status"));
-        assertTrue(output.contains("=== Debugging configurations"));
-        assertTrue(output.contains("=== Network configurations"));
-        assertTrue(output.contains("=== Vault configurations"));
-        assertTrue(output.contains("=== Clients configurations"));
+        assertTrue(output.contains("=== Debugging modules"));
+        assertTrue(output.contains("=== Network modules"));
+        assertTrue(output.contains("=== Vault modules"));
+        assertTrue(output.contains("=== Clients modules"));
         assertTrue(output.contains("=== Loaded secrets"));
         assertTrue(output.contains("=== Additional modules"));
         assertTrue(output.contains("=== Performance"));

@@ -2,12 +2,13 @@ package io.github.dp3510.core.tools.debugging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.configs.FileLoggingConfigurations;
-import io.github.dp3510.core.main.CoreStarter;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.available_commands.configurations_secrets_managment.BuildConfigurationsModulesCommand;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.core.CoreStarterModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.BuildModulesCommand;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,31 +25,31 @@ public class FileLoggingRebuildIntegrationTest {
 
     @AfterEach
     public void cleanUp() {
-        FileLoggingController controller = ModuleManager.getFileLoggingController();
+        FileLoggingControllerModule controller = ModuleManager.getFileLoggingControllerModule();
         if (controller != null)
             controller.close();
 
-        ModuleManager.setFileLoggingConfigurations(new FileLoggingConfigurations());
-        ModuleManager.setFileLoggingController(null);
-        ModuleManager.setDebuggingConfigurations(new DebuggingConfigurations());
-        ModuleManager.setEnvironment(Environment.system());
+        ModuleManager.setFileLoggingModule(new FileLoggingModule());
+        ModuleManager.setFileLoggingControllerModule(null);
+        ModuleManager.setDebuggingModule(new DebuggingModule());
+        ModuleManager.setEnvironment(EnvironmentModule.system());
     }
 
     @Test
     public void testRebuildActivatesFileInfoOutputInPlace() throws Exception {
-        Environment environment = fetchBaseEnvironment();
-        FileLoggingController controller = startCore(environment);
+        LxEnvironmentInt environment = fetchBaseEnvironment();
+        FileLoggingControllerModule controller = startCore(environment);
         Path runDirectoryBeforeRebuild = controller.getRunDirectory();
 
         ModuleManager.setEnvironmentVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
-        new BuildConfigurationsModulesCommand().processing();
+        new BuildModulesCommand().processing();
 
-        assertTrue(ModuleManager.getFileLoggingConfigurations().FILE_LOGGING_INFO_OUT_PUT);
-        assertSame(controller, ModuleManager.getFileLoggingController());
+        assertTrue(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
+        assertSame(controller, ModuleManager.getFileLoggingControllerModule());
         assertEquals(runDirectoryBeforeRebuild, controller.getRunDirectory());
 
         ProcessingResult.success(LogStatus.INFO, "Rebuild activated file info output.");
-        controller.stopWithResult();
+        controller.stop();
 
         Path infoFile = controller.getRunDirectory().resolve("info.log");
         assertTrue(Files.exists(infoFile));
@@ -58,19 +59,19 @@ public class FileLoggingRebuildIntegrationTest {
     }
 
     @Test
-    public void testFileLoggingUpdateAppliesWhenAdditionalConfigurationRebuildFails() throws Exception {
-        Environment environment = fetchBaseEnvironment();
-        FileLoggingController controller = startCore(environment);
+    public void testFileLoggingUpdateAppliesWhenAdditionalModulesRebuildFails() throws Exception {
+        LxEnvironmentInt environment = fetchBaseEnvironment();
+        FileLoggingControllerModule controller = startCore(environment);
 
         ModuleManager.setEnvironmentVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
-        ModuleManager.setEnvironmentVariable("APP_PORT", "wrong");
-        new BuildConfigurationsModulesCommand().processing();
+        ModuleManager.setEnvironmentVariable("MAIN_MODULE_APP_PORT", "wrong");
+        new BuildModulesCommand().processing();
 
-        assertTrue(ModuleManager.getFileLoggingConfigurations().FILE_LOGGING_INFO_OUT_PUT);
-        assertSame(controller, ModuleManager.getFileLoggingController());
+        assertTrue(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
+        assertSame(controller, ModuleManager.getFileLoggingControllerModule());
 
         ProcessingResult.success(LogStatus.INFO, "File logging update survived partial rebuild failure.");
-        controller.stopWithResult();
+        controller.stop();
 
         Path infoFile = controller.getRunDirectory().resolve("info.log");
         assertTrue(Files.exists(infoFile));
@@ -81,17 +82,17 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testConsoleInfoToggleDoesNotActivateFileInfoOutput() throws Exception {
-        Environment environment = fetchBaseEnvironment();
-        FileLoggingController controller = startCore(environment);
+        LxEnvironmentInt environment = fetchBaseEnvironment();
+        FileLoggingControllerModule controller = startCore(environment);
 
-        ModuleManager.setEnvironmentVariable("INFO_OUT_PUT", "true");
-        new BuildConfigurationsModulesCommand().processing();
+        ModuleManager.setEnvironmentVariable("DEBUGGING_MODULE_INFO_OUT_PUT", "true");
+        new BuildModulesCommand().processing();
 
-        assertTrue(ModuleManager.getDebuggingConfigurations().INFO_OUT_PUT);
-        assertFalse(ModuleManager.getFileLoggingConfigurations().FILE_LOGGING_INFO_OUT_PUT);
+        assertTrue(ModuleManager.getDebuggingModule().INFO_OUT_PUT);
+        assertFalse(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
 
         ProcessingResult.success(LogStatus.INFO, "Console only rebuild info entry.");
-        controller.stopWithResult();
+        controller.stop();
 
         Path infoFile = controller.getRunDirectory().resolve("info.log");
         assertFalse(Files.exists(infoFile));
@@ -99,16 +100,16 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testRebuildDoesNotInterruptEnabledFileOutput() throws Exception {
-        Environment environment = fetchBaseEnvironment();
-        FileLoggingController controller = startCore(environment);
+        LxEnvironmentInt environment = fetchBaseEnvironment();
+        FileLoggingControllerModule controller = startCore(environment);
 
         ModuleManager.setEnvironmentVariable("REBUILD_CONTINUITY_TEST", "changed");
-        new BuildConfigurationsModulesCommand().processing();
+        new BuildModulesCommand().processing();
 
-        assertSame(controller, ModuleManager.getFileLoggingController());
+        assertSame(controller, ModuleManager.getFileLoggingControllerModule());
 
         ProcessingResult.success(LogStatus.MESSAGE, "Message output continued after rebuild.");
-        controller.stopWithResult();
+        controller.stop();
 
         Path messageFile = controller.getRunDirectory().resolve("message.log");
         assertTrue(Files.exists(messageFile));
@@ -119,20 +120,20 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testLifecycleChangeRestartsFileLoggingWithNewSettings() throws Exception {
-        Environment environment = fetchBaseEnvironment();
-        FileLoggingController controller = startCore(environment);
+        LxEnvironmentInt environment = fetchBaseEnvironment();
+        FileLoggingControllerModule controller = startCore(environment);
 
-        ModuleManager.setEnvironmentVariable("FILE_LOGGING_MODE", FileLoggingConfigurations.MODE_ALL_IN_ONE);
-        new BuildConfigurationsModulesCommand().processing();
+        ModuleManager.setEnvironmentVariable("FILE_LOGGING_MODE", FileLoggingModule.MODE_ALL_IN_ONE);
+        new BuildModulesCommand().processing();
 
-        FileLoggingController replacementController = ModuleManager.getFileLoggingController();
+        FileLoggingControllerModule replacementController = ModuleManager.getFileLoggingControllerModule();
         assertNotSame(controller, replacementController);
         assertFalse(controller.isRunning());
         assertTrue(replacementController.isRunning());
-        assertEquals(FileLoggingConfigurations.MODE_ALL_IN_ONE, ModuleManager.getFileLoggingConfigurations().FILE_LOGGING_MODE);
+        assertEquals(FileLoggingModule.MODE_ALL_IN_ONE, ModuleManager.getFileLoggingModule().FILE_LOGGING_MODE);
 
         ProcessingResult.success(LogStatus.MESSAGE, "Restarted file logging accepted new settings.");
-        replacementController.stopWithResult();
+        replacementController.stop();
 
         Path logFile = replacementController.getRunDirectory().resolve("core.log");
         assertTrue(Files.exists(logFile));
@@ -141,27 +142,27 @@ public class FileLoggingRebuildIntegrationTest {
         assertTrue(content.contains("Restarted file logging accepted new settings."));
     }
 
-    private FileLoggingController startCore(
-        Environment environment
+    private FileLoggingControllerModule startCore(
+        LxEnvironmentInt environment
     ) {
-        CoreStarter coreStarter = new CoreStarter("file-logging-rebuild-test", environment);
+        CoreStarterModule coreStarter = new CoreStarterModule("file-logging-rebuild-test", environment);
         ProcessingResult<Boolean> startResult = coreStarter.processing(environment);
 
         assertTrue(startResult.getSuccess());
 
-        FileLoggingController controller = ModuleManager.getFileLoggingController();
+        FileLoggingControllerModule controller = ModuleManager.getFileLoggingControllerModule();
         assertNotNull(controller);
         assertTrue(controller.isRunning());
 
         return controller;
     }
 
-    private Environment fetchBaseEnvironment() {
-        return Environment.of(new HashMap<String, String>())
+    private LxEnvironmentInt fetchBaseEnvironment() {
+        return EnvironmentModule.of(new HashMap<String, String>())
             .with("FILE_LOGGING_ENABLED", "true")
             .with("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString())
-            .with("FILE_LOGGING_MODE", FileLoggingConfigurations.MODE_PER_TYPE)
+            .with("FILE_LOGGING_MODE", FileLoggingModule.MODE_PER_TYPE)
             .with("FILE_LOGGING_INFO_OUT_PUT", "false")
-            .with("INFO_OUT_PUT", "false");
+            .with("DEBUGGING_MODULE_INFO_OUT_PUT", "false");
     }
 }

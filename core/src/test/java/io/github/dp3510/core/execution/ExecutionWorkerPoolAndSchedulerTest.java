@@ -1,0 +1,666 @@
+package io.github.dp3510.core.execution;
+
+// java
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+// mvn
+import org.junit.jupiter.api.Test;
+// core
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.execution.models.BatchDistributionMode;
+import io.github.dp3510.core.execution.models.DataStrategyType;
+import io.github.dp3510.core.execution.models.ExecutionStrategyType;
+import io.github.dp3510.core.execution.models.ExecutionTask;
+import io.github.dp3510.core.execution.models.TaskRun;
+import io.github.dp3510.core.execution.models.TaskRunOutcome;
+import io.github.dp3510.core.execution.models.TaskRunState;
+import io.github.dp3510.core.execution.models.TaskSchedulingMode;
+import io.github.dp3510.core.execution.models.WorkloadRun;
+import io.github.dp3510.core.execution.spi.ExecutionPermitInt;
+import io.github.dp3510.core.execution.spi.WorkerPoolInt;
+import io.github.dp3510.core.interfaces.LxCancellationCheckpointInt;
+import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+// own
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+public class ExecutionWorkerPoolAndSchedulerTest {
+
+    // HELPERS
+    private static ExecutionModule newExecutionModule(
+        int maxConcurrency,
+        int queueCapacity
+    ) {
+        return new ExecutionModule(
+            true,
+            maxConcurrency,
+            8,
+            4,
+            -1L,
+            queueCapacity,
+            5000L,
+            0,
+            true,
+            250L,
+            true,
+            60000L
+        );
+    }
+
+    private static ExecutionWorkerPoolModule newPool(
+        int maxConcurrency
+    ) {
+        return new ExecutionWorkerPoolModule(newExecutionModule(maxConcurrency, 16));
+    }
+
+    private static LxExecutionProfileInt newProfile(
+        ExecutionStrategyType strategy
+    ) {
+        return new io.github.dp3510.core.execution.models.ExecutionProfile(
+            1, 1, 1, 1, 1,
+            DataStrategyType.SHARED_READ_ONLY,
+            null,
+            false, false, false,
+            -1L, 0L, 0L,
+            null,
+            1, -1,
+            BatchDistributionMode.DYNAMIC,
+            false,
+            TaskSchedulingMode.SEQUENTIAL,
+            strategy,
+            0, 0L, 0.0,
+            false,
+            0L,
+            true,
+            0L
+        );
+    }
+
+    private static WorkloadRun newWorkloadRun(
+        String runId,
+        int taskCount,
+        LxExecutionProfileInt profile
+    ) {
+        WorkloadRun run = new WorkloadRun(runId, new FakeWorkload());
+
+        for (int i = 0; i < taskCount; i++) {
+            TaskRun taskRun = new TaskRun("task-run-" + runId + "-" + i, i, null, run);
+
+            if (profile != null)
+                taskRun.setProfile(profile);
+
+            run.addTaskRun(taskRun);
+        }
+
+        return run;
+    }
+
+    private static void await(
+        CountDownLatch latch
+    ) throws InterruptedException {
+        assertTrue(latch.await(10L, TimeUnit.SECONDS), "timed out waiting for latch");
+    }
+
+    // FAKE WORKLOAD / CONTEXT / TOKEN / LISTENER / PERF CONSTRAINTS
+    private static class FakeWorkload implements LxWorkloadInt {
+
+        @Override
+        public String getWorkloadId() { return "fake-workload"; }
+        @Override
+        public String getWorkloadName() { return "Fake Workload"; }
+        @Override
+        public ProcessingResult<List<io.github.dp3510.core.interfaces.LxTaskInt>> fetchTasks() {
+            return ProcessingResult.success(new ArrayList<>());
+        }
+        @Override
+        public LxWorkloadConfigurationInt getConfiguration() { return null; }
+        @Override
+        public ProcessingResult<Boolean> validate() {
+            return ProcessingResult.success(true);
+        }
+    }
+
+    private static class FakeWorkloadContext implements LxWorkloadContextInt {
+
+        private final LxCancellationTokenInt token;
+
+        private FakeWorkloadContext(
+            LxCancellationTokenInt token
+        ) {
+            this.token = token;
+        }
+
+        @Override
+        public String getWorkloadId() { return "fake-workload"; }
+        @Override
+        public LxCancellationTokenInt getCancellationToken() { return this.token; }
+        @Override
+        public LxCancellationTokenInt getWorkloadCancellationToken() { return this.token; }
+        @Override
+        public LxExecutionMetricsInt getMetrics() { return null; }
+        @Override
+        public LxProgressSessionInt getWorkloadProgress() { return null; }
+        @Override
+        public LxWorkloadConfigurationInt getConfiguration() { return null; }
+        @Override
+        public ProcessingResult<Boolean> requestWorkloadTermination(
+            String reason
+        ) {
+            return ProcessingResult.success(true);
+        }
+    }
+
+    private static class FakeCancellationToken implements LxCancellationTokenInt {
+
+        private final AtomicBoolean cancelled;
+
+        private FakeCancellationToken() {
+            this.cancelled = new AtomicBoolean(false);
+        }
+
+        @Override
+        public boolean isCancellationRequested() { return this.cancelled.get(); }
+        @Override
+        public String getCancellationReason() { return this.isCancellationRequested() ? "test-cancel" : null; }
+        @Override
+        public boolean checkpoint(
+            String location
+        ) {
+            return !this.isCancellationRequested();
+        }
+        @Override
+        public ProcessingResult<Boolean> requestCancellation(
+            String reason
+        ) {
+            this.cancelled.set(true);
+            return ProcessingResult.success(true);
+        }
+        @Override
+        public ProcessingResult<Boolean> requestCancellation(
+            String reason,
+            boolean interruptThreads
+        ) {
+            this.cancelled.set(true);
+            return ProcessingResult.success(true);
+        }
+        @Override
+        public void registerCheckpoint(
+            LxCancellationCheckpointInt checkpoint
+        ) {
+        }
+        @Override
+        public ProcessingResult<Boolean> awaitCheckpoint(
+            long timeoutMillis
+        ) {
+            return ProcessingResult.success(!this.isCancellationRequested());
+        }
+        @Override
+        public LxCancellationTokenInt getParentToken() { return null; }
+    }
+
+    private static class FakeListener implements LxExecutionListenerInt {
+
+        private final CountDownLatch workloadLatch;
+        private final List<String> finishedTaskRunIds;
+
+        private FakeListener() {
+            this.workloadLatch = new CountDownLatch(1);
+            this.finishedTaskRunIds = new CopyOnWriteArrayList<>();
+        }
+
+        @Override
+        public void onTaskRunFinished(
+            io.github.dp3510.core.execution.models.TaskRunResult result
+        ) {
+            this.finishedTaskRunIds.add(result.getTaskRunId());
+        }
+
+        @Override
+        public void onWorkloadFinished(
+            io.github.dp3510.core.execution.models.WorkloadRunResult result
+        ) {
+            this.workloadLatch.countDown();
+        }
+    }
+
+    private static class FakePerformanceConstraints implements LxPerformanceConstraintsInt {
+
+        private final AtomicInteger maxWorkerThreads;
+        private final AtomicInteger maxRealCores;
+        private final AtomicInteger reservedCores;
+        private final AtomicInteger defaultWorkerPriority;
+
+        private FakePerformanceConstraints() {
+            this.maxWorkerThreads = new AtomicInteger(0);
+            this.maxRealCores = new AtomicInteger(0);
+            this.reservedCores = new AtomicInteger(0);
+            this.defaultWorkerPriority = new AtomicInteger(0);
+        }
+
+        @Override
+        public int getMaxWorkerThreads() { return this.maxWorkerThreads.get(); }
+        @Override
+        public int getMaxRealCores() { return this.maxRealCores.get(); }
+        @Override
+        public int getReservedCores() { return this.reservedCores.get(); }
+        @Override
+        public int getDefaultWorkerPriority() { return this.defaultWorkerPriority.get(); }
+    }
+
+    // never-running pool for deterministic scheduler bookkeeping tests
+    private static class IdleWorkerPool implements WorkerPoolInt {
+
+        private final List<ExecutionTask> submitted;
+        private final AtomicBoolean shutdown;
+
+        private IdleWorkerPool() {
+            this.submitted = new CopyOnWriteArrayList<>();
+            this.shutdown = new AtomicBoolean(false);
+        }
+
+        @Override
+        public ProcessingResult<ExecutionPermitInt> acquirePermit(
+            String ownerId,
+            int maxConcurrency
+        ) {
+            return ProcessingResult.success(new FakePermit(ownerId, maxConcurrency));
+        }
+
+        @Override
+        public ProcessingResult<Boolean> releasePermit(
+            ExecutionPermitInt permit
+        ) {
+            return ProcessingResult.success(true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> submit(
+            ExecutionTask task
+        ) {
+            this.submitted.add(task);
+            return ProcessingResult.success(true);
+        }
+
+        @Override
+        public ProcessingResult<Integer> getActiveWorkerCount() {
+            return ProcessingResult.success(0);
+        }
+
+        @Override
+        public ProcessingResult<Integer> getQueuedCount() {
+            return ProcessingResult.success(this.submitted.size());
+        }
+
+        @Override
+        public ProcessingResult<Boolean> shutdown(
+            long timeoutMillis
+        ) {
+            this.shutdown.set(true);
+            return ProcessingResult.success(true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> isShutdown() {
+            return ProcessingResult.success(this.shutdown.get());
+        }
+    }
+
+    private static class FakePermit implements ExecutionPermitInt {
+
+        private final String ownerId;
+        private final int maxConcurrency;
+
+        private FakePermit(
+            String ownerId,
+            int maxConcurrency
+        ) {
+            this.ownerId = ownerId;
+            this.maxConcurrency = maxConcurrency;
+        }
+
+        @Override
+        public String getPermitId() { return "fake-permit-" + this.ownerId; }
+        @Override
+        public String getOwnerId() { return this.ownerId; }
+        @Override
+        public int getMaxConcurrency() { return this.maxConcurrency; }
+    }
+
+    // POOL — permit bound, release, double-release
+    @Test
+    public void permitAcquisitionRespectsCeilingAndReleases() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(2);
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 2, "test requires pool ceiling >= 2");
+
+            ProcessingResult<ExecutionPermitInt> first = pool.acquirePermit("owner-a", 2);
+            assertTrue(first.getSuccess());
+            assertEquals(2, first.getData().getMaxConcurrency());
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<ProcessingResult<ExecutionPermitInt>> secondFuture = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-b", 1);
+                    }
+                });
+
+                Thread.sleep(400L);
+                assertFalse(secondFuture.isDone(), "second acquisition must wait while the ceiling is saturated");
+
+                ProcessingResult<Boolean> releaseResult = pool.releasePermit(first.getData());
+                assertTrue(releaseResult.getSuccess());
+
+                ProcessingResult<ExecutionPermitInt> second = secondFuture.get(5L, TimeUnit.SECONDS);
+                assertTrue(second.getSuccess());
+                assertEquals(1, second.getData().getMaxConcurrency());
+
+                // double release must not inflate the permit count
+                ProcessingResult<Boolean> doubleRelease = pool.releasePermit(second.getData());
+                assertTrue(doubleRelease.getSuccess());
+                assertFalse(pool.releasePermit(second.getData()).getSuccess(), "second release of the same permit must fail");
+            }
+            finally {
+                waiter.shutdownNow();
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // POOL — cancellation during permit wait returns promptly with WARNING
+    @Test
+    public void permitAcquisitionCancelledWhileWaiting() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(1);
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 1);
+
+            ProcessingResult<ExecutionPermitInt> held = pool.acquirePermit("owner-a", 1);
+            assertTrue(held.getSuccess());
+
+            FakeCancellationToken token = new FakeCancellationToken();
+            assertTrue(pool.registerOwnerToken("owner-b", token).getSuccess());
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<ProcessingResult<ExecutionPermitInt>> future = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-b", 1);
+                    }
+                });
+
+                Thread.sleep(200L);
+                token.requestCancellation("test-cancel");
+
+                ProcessingResult<ExecutionPermitInt> result = future.get(5L, TimeUnit.SECONDS);
+                assertFalse(result.getSuccess(), "cancelled acquisition must not grant a permit");
+                assertEquals(LogStatus.WARNING, result.getLogStatus());
+            }
+            finally {
+                waiter.shutdownNow();
+                pool.unregisterOwnerToken("owner-b");
+                pool.releasePermit(held.getData());
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // POOL — worker threads are daemon and named execution-worker-<pool>-<n>
+    @Test
+    public void workerThreadsAreDaemonAndNamed() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(2);
+
+        try {
+            final List<String> threadNames = new CopyOnWriteArrayList<>();
+            final List<Boolean> daemonFlags = new CopyOnWriteArrayList<>();
+            final CountDownLatch done = new CountDownLatch(2);
+
+            for (int i = 0; i < 2; i++) {
+                pool.submit(new ExecutionTask("daemon-check", "daemon-task-" + i, new Runnable() {
+                    @Override
+                    public void run() {
+                        Thread current = Thread.currentThread();
+                        threadNames.add(current.getName());
+                        daemonFlags.add(current.isDaemon());
+                        done.countDown();
+                    }
+                }));
+            }
+
+            await(done);
+
+            assertEquals(2, threadNames.size());
+
+            for (int i = 0; i < threadNames.size(); i++) {
+                assertTrue(threadNames.get(i).startsWith("execution-worker-"), "unexpected worker thread name [" + threadNames.get(i) + "]");
+                assertTrue(daemonFlags.get(i), "worker thread [" + threadNames.get(i) + "] must be daemon");
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // POOL — drain shutdown then reject new submissions
+    @Test
+    public void shutdownDrainsStopsAndRejects() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(2);
+
+        final CountDownLatch done = new CountDownLatch(2);
+
+        for (int i = 0; i < 2; i++) {
+            pool.submit(new ExecutionTask("shutdown-check", "shutdown-task-" + i, new Runnable() {
+                @Override
+                public void run() {
+                    done.countDown();
+                }
+            }));
+        }
+
+        await(done);
+
+        ProcessingResult<Boolean> shutdownResult = pool.shutdown(5000L);
+        assertTrue(shutdownResult.getSuccess());
+        assertTrue(shutdownResult.getData(), "clean drain expected");
+
+        assertTrue(pool.isShutdown().getData());
+        assertFalse(pool.submit(new ExecutionTask("late", "late-task", new Runnable() {
+            @Override
+            public void run() {
+            }
+        })).getSuccess(), "submit after shutdown must fail");
+
+        // idempotent second shutdown
+        assertTrue(pool.shutdown(1000L).getSuccess());
+    }
+
+    // POOL — live perf ceiling tightens NEW acquisitions immediately
+    @Test
+    public void livePerfCeilingTightensNewAcquisitions() throws Exception {
+        FakePerformanceConstraints constraints = new FakePerformanceConstraints();
+        boolean registered = ModuleManager.addModule(LxPerformanceConstraintsInt.class, constraints);
+        assertTrue(registered, "failed to register fake performance constraints");
+
+        ExecutionWorkerPoolModule pool = newPool(4);
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 2, "test requires pool ceiling >= 2");
+
+            ProcessingResult<ExecutionPermitInt> held = pool.acquirePermit("owner-a", 1);
+            assertTrue(held.getSuccess());
+
+            // tighten the live ceiling below the already-held units
+            constraints.maxWorkerThreads.set(1);
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<ProcessingResult<ExecutionPermitInt>> future = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-b", 4);
+                    }
+                });
+
+                Thread.sleep(400L);
+                assertFalse(future.isDone(), "tightened ceiling must block NEW acquisitions while units are held");
+
+                pool.releasePermit(held.getData());
+
+                ProcessingResult<ExecutionPermitInt> granted = future.get(5L, TimeUnit.SECONDS);
+                assertTrue(granted.getSuccess());
+                assertEquals(1, granted.getData().getMaxConcurrency(), "grant must clamp to the tightened live ceiling");
+
+                pool.releasePermit(granted.getData());
+            }
+            finally {
+                waiter.shutdownNow();
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+
+            ModuleManager.removeModule(LxPerformanceConstraintsInt.class);
+        }
+    }
+
+    // SCHEDULER — sequential fallback + bookkeeping transitions
+    @Test
+    public void schedulerSequentialFallbackTracksBookkeeping() {
+        IdleWorkerPool pool = new IdleWorkerPool();
+
+        List<io.github.dp3510.core.execution.spi.TaskSchedulerInt> schedulers = new ArrayList<>();
+        schedulers.add(new SequentialTaskSchedulerModule(pool));
+
+        ExecutionSchedulerModule scheduler = new ExecutionSchedulerModule(new ArrayList<io.github.dp3510.core.execution.spi.ExecutionStrategyInt>(), schedulers);
+
+        WorkloadRun run = newWorkloadRun("run-seq", 2, null);
+        FakeWorkloadContext context = new FakeWorkloadContext(new FakeCancellationToken());
+
+        ProcessingResult<Boolean> result = scheduler.scheduleWorkload(run, context);
+        assertTrue(result.getSuccess());
+        assertEquals(1, pool.submitted.size(), "sequential mode must submit exactly one execution task");
+
+        // bookkeeping: both task runs QUEUED
+        ProcessingResult<Map<String, TaskRunState>> statesResult = scheduler.fetchWorkloadStates("run-seq");
+        assertTrue(statesResult.getSuccess());
+        assertEquals(2, statesResult.getData().size());
+
+        String firstId = run.getTaskRuns().get(0).getTaskRunId();
+        assertEquals(TaskRunState.QUEUED, scheduler.fetchTaskRunState(firstId).getData());
+
+        // explicit transitions
+        assertTrue(scheduler.markTaskRunRunning(firstId).getSuccess());
+        assertEquals(TaskRunState.RUNNING, scheduler.fetchTaskRunState(firstId).getData());
+
+        assertTrue(scheduler.markTaskRunFinished(firstId, TaskRunOutcome.COMPLETED).getSuccess());
+        assertEquals(TaskRunState.COMPLETED, scheduler.fetchTaskRunState(firstId).getData());
+
+        // unknown ids error out
+        assertFalse(scheduler.fetchTaskRunState("unknown").getSuccess());
+        assertFalse(scheduler.markTaskRunFinished("unknown", TaskRunOutcome.COMPLETED).getSuccess());
+
+        // release is idempotent
+        assertTrue(scheduler.releaseWorkload("run-seq").getSuccess());
+        assertTrue(scheduler.releaseWorkload("run-seq").getSuccess());
+        assertTrue(scheduler.fetchWorkloadStates("run-seq").getData().isEmpty());
+    }
+
+    // SCHEDULER — batch strategy dispatch + listener-driven terminal states
+    @Test
+    public void schedulerDispatchesBatchStrategyAndTracksTerminalStates() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(2);
+
+        try {
+            List<io.github.dp3510.core.execution.spi.ExecutionStrategyInt> strategies = new ArrayList<>();
+            strategies.add(new BatchDistributionStrategyModule(pool));
+
+            ExecutionSchedulerModule scheduler = new ExecutionSchedulerModule(strategies, new ArrayList<io.github.dp3510.core.execution.spi.TaskSchedulerInt>());
+
+            WorkloadRun run = newWorkloadRun("run-batch", 2, newProfile(ExecutionStrategyType.BATCH_DISTRIBUTION));
+            FakeListener listener = new FakeListener();
+            run.addListener(listener);
+
+            ProcessingResult<Boolean> result = scheduler.scheduleWorkload(run, new FakeWorkloadContext(new FakeCancellationToken()));
+            assertTrue(result.getSuccess());
+
+            await(listener.workloadLatch);
+
+            ProcessingResult<Map<String, TaskRunState>> statesResult = scheduler.fetchWorkloadStates("run-batch");
+            assertTrue(statesResult.getSuccess());
+            assertEquals(2, statesResult.getData().size());
+
+            // tasks carry no execution context -> FAILED terminal state via
+            // the scheduler's bookkeeping listener
+            for (int i = 0; i < run.getTaskRuns().size(); i++) {
+                String taskRunId = run.getTaskRuns().get(i).getTaskRunId();
+                assertEquals(TaskRunState.FAILED, statesResult.getData().get(taskRunId), "task run [" + taskRunId + "] must be FAILED");
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // SCHEDULER — mixed strategies rejected, missing strategy module errors
+    @Test
+    public void schedulerRejectsMixedStrategiesAndMissingModules() {
+        IdleWorkerPool pool = new IdleWorkerPool();
+        List<io.github.dp3510.core.execution.spi.TaskSchedulerInt> schedulers = new ArrayList<>();
+        schedulers.add(new SequentialTaskSchedulerModule(pool));
+
+        List<io.github.dp3510.core.execution.spi.ExecutionStrategyInt> strategies = new ArrayList<>();
+        strategies.add(new BatchDistributionStrategyModule(pool));
+
+        ExecutionSchedulerModule scheduler = new ExecutionSchedulerModule(strategies, schedulers);
+
+        // mixed strategies across task runs -> error
+        WorkloadRun mixed = new WorkloadRun("run-mixed", new FakeWorkload());
+        TaskRun first = new TaskRun("mixed-1", 0, null, mixed);
+        first.setProfile(newProfile(ExecutionStrategyType.BATCH_DISTRIBUTION));
+        TaskRun second = new TaskRun("mixed-2", 1, null, mixed);
+        second.setProfile(newProfile(ExecutionStrategyType.PARTITIONING));
+        mixed.addTaskRun(first);
+        mixed.addTaskRun(second);
+
+        assertFalse(scheduler.scheduleWorkload(mixed, new FakeWorkloadContext(new FakeCancellationToken())).getSuccess());
+
+        // PARTITIONING requested but no partitioning strategy registered -> error
+        WorkloadRun partitioned = newWorkloadRun("run-partitioned", 1, newProfile(ExecutionStrategyType.PARTITIONING));
+        assertFalse(scheduler.scheduleWorkload(partitioned, new FakeWorkloadContext(new FakeCancellationToken())).getSuccess());
+
+        // null args -> error
+        assertFalse(scheduler.scheduleWorkload(null, new FakeWorkloadContext(new FakeCancellationToken())).getSuccess());
+        assertFalse(scheduler.scheduleWorkload(newWorkloadRun("run-null-ctx", 1, null), null).getSuccess());
+    }
+}

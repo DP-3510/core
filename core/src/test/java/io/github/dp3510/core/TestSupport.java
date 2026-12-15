@@ -4,12 +4,13 @@ import java.lang.reflect.Field;
 import java.util.concurrent.ScheduledExecutorService;
 // mvn
 // own
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.terminal.Terminal;
-import io.github.dp3510.core.terminal.tools.ConsoleController;
-import io.github.dp3510.core.tools.debugging.LogOutput;
-import io.github.dp3510.core.tools.performance.PerformanceMonitor;
-import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRenderer;
+import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
+import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.tools.performance.PerformanceMonitorModule;
+import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRendererModule;
 
 public final class TestSupport {
 
@@ -19,8 +20,8 @@ public final class TestSupport {
     }
 
     // TOOLS
-    public static DebuggingConfigurations allOutputEnabledConfigurations() {
-        return new DebuggingConfigurations(
+    public static DebuggingModule allOutputEnabledModule() {
+        return new DebuggingModule(
             0,
             true,
             true,
@@ -34,7 +35,7 @@ public final class TestSupport {
     public static void installCaptureSink(
         StringBuilder captured
     ) {
-        LogOutput.setSink(new LogOutput.Sink() {
+        LogOutputModule.getInstance().setSink(new LxLogSinkInt() {
             @Override
             public void print(
                 String output,
@@ -97,10 +98,10 @@ public final class TestSupport {
     // directly by the metrics/footer render paths, so it has to be flipped
     // reflectively; this never installs real streams or touches System.out
     public static void markConsoleStreamsInstalled(
-        ConsoleController consoleController
+        ConsoleControllerModule consoleController
     ) {
         try {
-            Field consoleStreamsInstalledField = ConsoleController.class.getDeclaredField("consoleStreamsInstalled");
+            Field consoleStreamsInstalledField = ConsoleControllerModule.class.getDeclaredField("consoleStreamsInstalled");
             consoleStreamsInstalledField.setAccessible(true);
             consoleStreamsInstalledField.setBoolean(consoleController, true);
         }
@@ -109,14 +110,14 @@ public final class TestSupport {
         }
     }
 
-    // Terminal.setConsoleController is package-private, so tests outside the
+    // TerminalModule.setConsoleController is package-private, so tests outside the
     // terminal package inject a fake console controller reflectively
     public static void installConsoleController(
-        Terminal terminal,
-        ConsoleController consoleController
+        TerminalModule terminal,
+        ConsoleControllerModule consoleController
     ) {
         try {
-            Field consoleControllerField = Terminal.class.getDeclaredField("consoleController");
+            Field consoleControllerField = TerminalModule.class.getDeclaredField("consoleController");
             consoleControllerField.setAccessible(true);
             consoleControllerField.set(terminal, consoleController);
         }
@@ -129,10 +130,10 @@ public final class TestSupport {
     // commit path clears when the renderer session ends; flipping it
     // reflectively simulates an owner that died without releasing the lease
     public static void terminateInteractiveRendererSession(
-        InteractiveTerminalProgressRenderer renderer
+        InteractiveTerminalProgressRendererModule renderer
     ) {
         try {
-            Field footerSessionAliveField = InteractiveTerminalProgressRenderer.class.getDeclaredField("footerSessionAlive");
+            Field footerSessionAliveField = InteractiveTerminalProgressRendererModule.class.getDeclaredField("footerSessionAlive");
             footerSessionAliveField.setAccessible(true);
             footerSessionAliveField.setBoolean(renderer, false);
         }
@@ -144,19 +145,19 @@ public final class TestSupport {
     // fake monitor death: mirrors the field writes of stopMonitorInternal but
     // skips the metrics lease release, so the lease stays owned by a dead owner
     public static void terminatePerformanceMonitorSession(
-        PerformanceMonitor performanceMonitor
+        PerformanceMonitorModule performanceMonitor
     ) {
         try {
-            Field activeField = PerformanceMonitor.class.getDeclaredField("active");
+            Field activeField = PerformanceMonitorModule.class.getDeclaredField("active");
             activeField.setAccessible(true);
             activeField.setBoolean(performanceMonitor, false);
 
-            Field refreshSchedulerField = PerformanceMonitor.class.getDeclaredField("refreshScheduler");
+            Field refreshSchedulerField = PerformanceMonitorModule.class.getDeclaredField("refreshScheduler");
             refreshSchedulerField.setAccessible(true);
             Object refreshScheduler = refreshSchedulerField.get(performanceMonitor);
             refreshSchedulerField.set(performanceMonitor, null);
 
-            Field consoleControllerField = PerformanceMonitor.class.getDeclaredField("consoleController");
+            Field consoleControllerField = PerformanceMonitorModule.class.getDeclaredField("consoleController");
             consoleControllerField.setAccessible(true);
             consoleControllerField.set(performanceMonitor, null);
 

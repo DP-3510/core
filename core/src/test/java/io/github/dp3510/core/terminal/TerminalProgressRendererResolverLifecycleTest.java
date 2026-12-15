@@ -9,17 +9,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.tools.ConsoleController;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRenderer;
-import io.github.dp3510.core.tools.progress.PreTerminalProgressRenderer;
-import io.github.dp3510.core.tools.progress.SimpleTerminalProgressRenderer;
-import io.github.dp3510.core.tools.progress.TerminalProgressRendererResolver;
+import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRendererModule;
+import io.github.dp3510.core.tools.progress.PreTerminalProgressRendererModule;
+import io.github.dp3510.core.tools.progress.SimpleTerminalProgressRendererModule;
+import io.github.dp3510.core.tools.progress.TerminalProgressRendererResolverModule;
 
 public class TerminalProgressRendererResolverLifecycleTest {
 
-    private final Terminal originalTerminal = ModuleManager.fetchTerminal();
+    private final TerminalModule originalTerminal = ModuleManager.fetchTerminal();
 
     @AfterEach
     public void restoreTerminalModule() {
@@ -27,10 +27,10 @@ public class TerminalProgressRendererResolverLifecycleTest {
     }
 
     // SUPPORT
-    private ConsoleController installedConsoleController(
+    private ConsoleControllerModule installedConsoleController(
         int terminalWidth
     ) {
-        return new ConsoleController(
+        return new ConsoleControllerModule(
             new PrintStream(new ByteArrayOutputStream()),
             new PrintStream(new ByteArrayOutputStream()),
             new ByteArrayInputStream(new byte[0])
@@ -52,46 +52,46 @@ public class TerminalProgressRendererResolverLifecycleTest {
     public void testStoppedTerminalWithInstalledConsoleResolvesInteractiveRenderer() {
         // the terminal input loop was never started, but the enhanced console
         // streams are installed, so the interactive footer renderer must be used
-        Terminal terminal = new Terminal(true);
+        TerminalModule terminal = new TerminalModule(true);
         terminal.setConsoleController(installedConsoleController(80));
         ModuleManager.setTerminal(terminal);
 
-        ProcessingResult<LxTerminalProgressRendererInt> resolverResult = new TerminalProgressRendererResolver().processing();
+        ProcessingResult<LxTerminalProgressRendererInt> resolverResult = new TerminalProgressRendererResolverModule().processing();
 
         assertTrue(resolverResult.getSuccess());
-        assertTrue(resolverResult.getData() instanceof InteractiveTerminalProgressRenderer);
+        assertTrue(resolverResult.getData() instanceof InteractiveTerminalProgressRendererModule);
         assertTrue(resolverResult.getData().isLive());
     }
 
     @Test
     public void testNarrowInstalledConsoleResolvesSimpleRenderer() {
-        Terminal terminal = new Terminal(true);
+        TerminalModule terminal = new TerminalModule(true);
         terminal.setConsoleController(installedConsoleController(10));
         ModuleManager.setTerminal(terminal);
 
-        ProcessingResult<LxTerminalProgressRendererInt> resolverResult = new TerminalProgressRendererResolver().processing();
+        ProcessingResult<LxTerminalProgressRendererInt> resolverResult = new TerminalProgressRendererResolverModule().processing();
 
         assertTrue(resolverResult.getSuccess());
-        assertTrue(resolverResult.getData() instanceof SimpleTerminalProgressRenderer);
+        assertTrue(resolverResult.getData() instanceof SimpleTerminalProgressRendererModule);
         assertFalse(resolverResult.getData().isLive());
     }
 
     @Test
     public void testTerminalModuleReplacementDropsInteractiveResolution() {
-        Terminal terminalWithConsole = new Terminal(true);
+        TerminalModule terminalWithConsole = new TerminalModule(true);
         terminalWithConsole.setConsoleController(installedConsoleController(80));
         ModuleManager.setTerminal(terminalWithConsole);
 
-        ProcessingResult<LxTerminalProgressRendererInt> firstResolution = new TerminalProgressRendererResolver().processing();
-        assertTrue(firstResolution.getData() instanceof InteractiveTerminalProgressRenderer);
+        ProcessingResult<LxTerminalProgressRendererInt> firstResolution = new TerminalProgressRendererResolverModule().processing();
+        assertTrue(firstResolution.getData() instanceof InteractiveTerminalProgressRendererModule);
 
         // replacing the terminal module removes the installed console, so the
         // resolver must not keep resolving the interactive renderer
-        ModuleManager.setTerminal(new Terminal(true));
+        ModuleManager.setTerminal(new TerminalModule(true));
 
-        ProcessingResult<LxTerminalProgressRendererInt> secondResolution = new TerminalProgressRendererResolver().processing();
+        ProcessingResult<LxTerminalProgressRendererInt> secondResolution = new TerminalProgressRendererResolverModule().processing();
         assertTrue(secondResolution.getSuccess());
-        assertTrue(secondResolution.getData() instanceof PreTerminalProgressRenderer);
+        assertTrue(secondResolution.getData() instanceof PreTerminalProgressRendererModule);
         assertFalse(secondResolution.getData().isLive());
     }
 }

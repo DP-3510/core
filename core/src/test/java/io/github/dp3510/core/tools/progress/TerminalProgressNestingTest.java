@@ -20,18 +20,18 @@ import org.junit.jupiter.api.io.TempDir;
 import io.github.dp3510.core.RecordingTerminalProgressBlockRenderer;
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.interfaces.LxTerminalProgressBlockRendererInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererResolverInt;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureController;
+import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureControllerModule;
 
 // lifecycle, logging and regression coverage for nested terminal progress
-// sessions: every test drives real TerminalProgress sessions through the
+// sessions: every test drives real TerminalProgressModule sessions through the
 // composite display wiring (per-session facades over one
-// TerminalProgressDisplayController) so the assertions observe the same code
+// TerminalProgressDisplayControllerModule) so the assertions observe the same code
 // path production uses; the only injected doubles are the backend block
 // renderer and the facade resolver
 public class TerminalProgressNestingTest {
@@ -84,23 +84,23 @@ public class TerminalProgressNestingTest {
 
         @Override
         public ProcessingResult<LxTerminalProgressRendererInt> processing(
-            TerminalProgressDisplayController displayController
+            TerminalProgressDisplayControllerModule displayController
         ) {
             if (displayController == null)
                 return processing();
 
             int sessionNumber = this.sessionCounter.incrementAndGet();
 
-            return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Nested facade test renderer was resolved.", new NestedTerminalProgressSessionRenderer(displayController, "nesting-session-" + sessionNumber));
+            return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Nested facade test renderer was resolved.", new NestedTerminalProgressSessionRendererModule(displayController, "nesting-session-" + sessionNumber));
         }
     }
 
-    private TerminalProgressController buildNestedController(
+    private TerminalProgressControllerModule buildNestedController(
         LxTerminalProgressBlockRendererInt backendRenderer
     ) {
-        TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(backendRenderer);
+        TerminalProgressDisplayControllerModule displayController = new TerminalProgressDisplayControllerModule(backendRenderer);
 
-        return new TerminalProgressController(new FacadeResolver(), new TerminalProgressLineBuilder(), displayController);
+        return new TerminalProgressControllerModule(new FacadeResolver(), new TerminalProgressLineBuilderModule(), displayController);
     }
 
     private ArrayList<String> fetchBlockPlainTexts(
@@ -120,7 +120,7 @@ public class TerminalProgressNestingTest {
     }
 
     private void finalizeSessionSafely(
-        LxTerminalProgressInt progress
+        LxProgressSessionInt progress
     ) {
         try {
             if (progress != null && progress.fetchState() != null && !progress.fetchState().isFinal())
@@ -147,10 +147,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentAndChildRowsRenderRootToLeafWhileChildRuns() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -186,10 +186,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testChildCompletionRemovesItsRowAndParentKeepsRendering() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -236,10 +236,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentCompletionLeavesOrphanedChildRenderingItsOwnRow() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -286,10 +286,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentCompleteFailedDoesNotCascadeToLiveChild() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -325,10 +325,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentInterruptedCompletionDoesNotCascadeToChild() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -368,11 +368,11 @@ public class TerminalProgressNestingTest {
     @Test
     public void testSiblingSessionsUnderOneParentKeepStartOrder() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt firstChildProgress = null;
-        LxTerminalProgressInt secondChildProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt firstChildProgress = null;
+        LxProgressSessionInt secondChildProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -432,10 +432,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testPerSessionAdvanceInterruptAndFailureStayIndependent() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startStepProgress("nest-parent-steps", 4).getData();
@@ -489,9 +489,9 @@ public class TerminalProgressNestingTest {
     @Test
     public void testSingleSessionRendersOneRowBlocksAndCommitsOnce() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt progress = null;
+        LxProgressSessionInt progress = null;
 
         try {
             progress = controller.startStepProgress("single-bar", 3).getData();
@@ -527,7 +527,7 @@ public class TerminalProgressNestingTest {
 
     @Test
     public void testHeadlessSimpleBackendKeepsStateWithoutVisibleFrames() {
-        SimpleTerminalProgressRenderer simpleBackend = new SimpleTerminalProgressRenderer(80);
+        SimpleTerminalProgressRendererModule simpleBackend = new SimpleTerminalProgressRendererModule(80);
 
         runDetachedBackendScenario(simpleBackend);
     }
@@ -535,7 +535,7 @@ public class TerminalProgressNestingTest {
     @Test
     public void testDetachedPreTerminalBackendKeepsStateWithoutVisibleFrames() {
         ByteArrayOutputStream backendBytes = new ByteArrayOutputStream();
-        PreTerminalProgressRenderer detachedBackend = new PreTerminalProgressRenderer(new PrintStream(backendBytes), false, 80);
+        PreTerminalProgressRendererModule detachedBackend = new PreTerminalProgressRendererModule(new PrintStream(backendBytes), false, 80);
 
         runDetachedBackendScenario(detachedBackend);
     }
@@ -552,10 +552,10 @@ public class TerminalProgressNestingTest {
 
         System.setOut(capturedOutStream);
 
-        TerminalProgressController controller = buildNestedController(backendRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(backendRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("detached-parent").getData();
@@ -601,12 +601,12 @@ public class TerminalProgressNestingTest {
 
         // the pre-terminal backend wraps the console streams exactly like the
         // production pre-terminal path does
-        PreTerminalProgressRenderer preTerminalBackend = new PreTerminalProgressRenderer(System.out, true, 80);
-        TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(preTerminalBackend);
-        TerminalProgressController controller = new TerminalProgressController(new FacadeResolver(), new TerminalProgressLineBuilder(), displayController);
+        PreTerminalProgressRendererModule preTerminalBackend = new PreTerminalProgressRendererModule(System.out, true, 80);
+        TerminalProgressDisplayControllerModule displayController = new TerminalProgressDisplayControllerModule(preTerminalBackend);
+        TerminalProgressControllerModule controller = new TerminalProgressControllerModule(new FacadeResolver(), new TerminalProgressLineBuilderModule(), displayController);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-e2e-parent", "parent-caption").getData();
@@ -673,19 +673,19 @@ public class TerminalProgressNestingTest {
 
         // production ordering: the session capture wraps the console streams
         // first, then the pre-terminal footer wraps on top of it
-        TerminalSessionCaptureController captureController = new TerminalSessionCaptureController();
+        TerminalSessionCaptureControllerModule captureController = new TerminalSessionCaptureControllerModule();
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             ProcessingResult<Boolean> captureStartResult = captureController.start(tempDir, "nested-session.log");
             assertTrue(captureStartResult.getSuccess());
             assertTrue(captureStartResult.getData());
 
-            PreTerminalProgressRenderer preTerminalBackend = new PreTerminalProgressRenderer(System.out, true, 80);
-            TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(preTerminalBackend);
-            TerminalProgressController controller = new TerminalProgressController(new FacadeResolver(), new TerminalProgressLineBuilder(), displayController);
+            PreTerminalProgressRendererModule preTerminalBackend = new PreTerminalProgressRendererModule(System.out, true, 80);
+            TerminalProgressDisplayControllerModule displayController = new TerminalProgressDisplayControllerModule(preTerminalBackend);
+            TerminalProgressControllerModule controller = new TerminalProgressControllerModule(new FacadeResolver(), new TerminalProgressLineBuilderModule(), displayController);
 
             parentProgress = controller.startProgress("nest-capture-parent", "capture-parent-caption").getData();
             childProgress = controller.startStepProgress("nest-capture-child", 4, "capture-child-caption").getData();
@@ -733,7 +733,7 @@ public class TerminalProgressNestingTest {
     @Test
     public void testBlinkThreadsExitWhenTheirSessionFinalizes() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
         // identity-based tracking: other test classes may leave their own
         // blink threads alive in this shared JVM, so only the threads spawned
@@ -741,8 +741,8 @@ public class TerminalProgressNestingTest {
         ArrayList<Thread> blinkThreadsBefore = fetchBlinkThreads();
         Set<Thread> knownBlinkThreads = new HashSet<Thread>(blinkThreadsBefore);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-blink-parent").getData();
@@ -810,15 +810,15 @@ public class TerminalProgressNestingTest {
     @Test
     public void testVisibleRowCapCollapsesAncestorsWithSummaryRow() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        ArrayList<LxTerminalProgressInt> startedProgresses = new ArrayList<>();
+        ArrayList<LxProgressSessionInt> startedProgresses = new ArrayList<>();
 
         try {
-            int sessionCount = TerminalProgressDisplayController.MAX_VISIBLE_PROGRESS_ROWS + 2;
+            int sessionCount = TerminalProgressDisplayControllerModule.MAX_VISIBLE_PROGRESS_ROWS + 2;
 
             for (int i = 0; i < sessionCount; i++) {
-                ProcessingResult<LxTerminalProgressInt> startResult = controller.startProgress("cap-session-" + (i + 1));
+                ProcessingResult<LxProgressSessionInt> startResult = controller.startProgress("cap-session-" + (i + 1));
                 assertTrue(startResult.getSuccess());
                 startedProgresses.add(startResult.getData());
             }
@@ -829,7 +829,7 @@ public class TerminalProgressNestingTest {
 
             TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
-            assertEquals(TerminalProgressDisplayController.MAX_VISIBLE_PROGRESS_ROWS, lastBlock.getLines().size());
+            assertEquals(TerminalProgressDisplayControllerModule.MAX_VISIBLE_PROGRESS_ROWS, lastBlock.getLines().size());
             // the collapsed ancestors render as a strict zero-percent progress
             // row named "… +N more"
             assertTrue(lastBlock.getLines().get(0).getPlainText().startsWith("… +3 more"));

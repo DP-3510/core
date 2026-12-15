@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilder;
+import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressMode;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 import io.github.dp3510.core.tools.progress.TerminalProgressStatus;
@@ -19,7 +19,7 @@ public class TerminalFooterLineValidatorTest {
     ) {
         TerminalProgressState state = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 38, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 1, System.nanoTime(), null, -1, 0, System.nanoTime());
 
-        ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, terminalWidth);
+        ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilderModule().processing(state, terminalWidth);
         assertTrue(lineResult.getSuccess());
         return lineResult.getData();
     }

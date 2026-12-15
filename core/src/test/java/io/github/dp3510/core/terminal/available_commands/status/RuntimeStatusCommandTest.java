@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class RuntimeStatusCommandTest {
 
@@ -34,7 +34,7 @@ public class RuntimeStatusCommandTest {
     // TESTS
     @Test
     public void testRuntimeStatsCommandIsRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
         assertTrue(terminal.fetchCommand("$ rtm-stats") instanceof RuntimeStatusCommand);
     }

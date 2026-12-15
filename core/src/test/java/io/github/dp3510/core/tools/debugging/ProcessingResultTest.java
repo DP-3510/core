@@ -8,21 +8,21 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class ProcessingResultTest {
 
     @AfterEach
     public void tearDown() {
-        if (ModuleManager.getDebuggingConfigurations() == null)
-            ModuleManager.addModule(DebuggingConfigurations.class, new DebuggingConfigurations());
+        if (ModuleManager.getDebuggingModule() == null)
+            ModuleManager.addModule(DebuggingModule.class, new DebuggingModule());
     }
 
     @Test
-    public void testResultConstructionWithoutDebuggingConfigurationsDoesNotThrow() {
-        ModuleManager.removeModule(DebuggingConfigurations.class);
+    public void testResultConstructionWithoutDebuggingModuleDoesNotThrow() {
+        ModuleManager.removeModule(DebuggingModule.class);
 
         ProcessingResult<Boolean> result = ProcessingResult.success(LogStatus.INFO, "probe message.", true);
 
@@ -32,8 +32,8 @@ public class ProcessingResultTest {
     }
 
     @Test
-    public void testErrorResultConstructionWithoutDebuggingConfigurationsDoesNotThrow() {
-        ModuleManager.removeModule(DebuggingConfigurations.class);
+    public void testErrorResultConstructionWithoutDebuggingModuleDoesNotThrow() {
+        ModuleManager.removeModule(DebuggingModule.class);
 
         ProcessingResult<Boolean> result = ProcessingResult.error(LogStatus.ERROR, "probe error.");
 

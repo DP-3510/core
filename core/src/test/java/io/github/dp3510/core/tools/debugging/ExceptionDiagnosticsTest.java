@@ -10,7 +10,7 @@ public class ExceptionDiagnosticsTest {
     @Test
     public void testExceptionDiagnosticsExposeRootCauseAndReportedCaller() {
         IOException rootCause = new IOException("root disk failure");
-        IllegalArgumentException middleCause = new IllegalArgumentException("invalid storage configuration", rootCause);
+        IllegalArgumentException middleCause = new IllegalArgumentException("invalid storage settings", rootCause);
         IllegalStateException wrapper = new IllegalStateException("wrapper failure", middleCause);
 
         ProcessingResult<Object> result = ProcessingResult.error(ProcessingResult.LogStatus.EXCEPTION, "Operation failed.", wrapper);
@@ -22,7 +22,7 @@ public class ExceptionDiagnosticsTest {
         assertTrue(diagnostics.contains("Root cause location:"));
         assertTrue(diagnostics.contains("Exception chain:"));
         assertTrue(diagnostics.contains("java.lang.IllegalStateException: wrapper failure"));
-        assertTrue(diagnostics.contains("java.lang.IllegalArgumentException: invalid storage configuration"));
+        assertTrue(diagnostics.contains("java.lang.IllegalArgumentException: invalid storage settings"));
         assertTrue(diagnostics.contains("java.io.IOException: root disk failure (root cause)"));
         assertTrue(diagnostics.contains("testExceptionDiagnosticsExposeRootCauseAndReportedCaller"));
     }

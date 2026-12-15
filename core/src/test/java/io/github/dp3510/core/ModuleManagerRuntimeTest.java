@@ -2,10 +2,11 @@ package io.github.dp3510.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.configs.MainConfigurations;
-import io.github.dp3510.core.main.CoreRuntimeStatus;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.secrets.SecretManager;
+import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.core.CoreRuntimeStatus;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -76,20 +77,20 @@ public class ModuleManagerRuntimeTest {
 
     @Test
     public void testSharedModuleRegistryBacksTypedAccessors() {
-        SecretManager defaultSecretManager = ModuleManager.getSecretManager();
+        LxSecretStoreInt defaultSecretManager = ModuleManager.getSecretManager();
         assertNotNull(defaultSecretManager);
 
         try {
-            SecretManager replacement = new SecretManager();
-            assertTrue(ModuleManager.replaceModule(SecretManager.class, replacement));
+            LxSecretStoreInt replacement = new SecretManagerModule();
+            assertTrue(ModuleManager.replaceModule(LxSecretStoreInt.class, replacement));
             assertSame(replacement, ModuleManager.getSecretManager());
 
-            assertTrue(ModuleManager.removeModule(SecretManager.class));
+            assertTrue(ModuleManager.removeModule(LxSecretStoreInt.class));
             assertNull(ModuleManager.getSecretManager());
         }
         finally {
-            ModuleManager.removeModule(SecretManager.class);
-            ModuleManager.addModule(SecretManager.class, defaultSecretManager);
+            ModuleManager.removeModule(LxSecretStoreInt.class);
+            ModuleManager.addModule(LxSecretStoreInt.class, defaultSecretManager);
         }
 
         assertSame(defaultSecretManager, ModuleManager.getSecretManager());
@@ -116,16 +117,16 @@ public class ModuleManagerRuntimeTest {
 
     @Test
     public void testCoreRuntimeStatusReportsRemovedSeededModule() {
-        MainConfigurations defaultMainConfigurations = ModuleManager.getMainConfigurations();
-        assertNotNull(defaultMainConfigurations);
+        MainModule defaultMainModule = ModuleManager.getMainModule();
+        assertNotNull(defaultMainModule);
 
         try {
-            assertTrue(ModuleManager.removeModule(MainConfigurations.class));
-            assertNull(ModuleManager.getMainConfigurations());
+            assertTrue(ModuleManager.removeModule(MainModule.class));
+            assertNull(ModuleManager.getMainModule());
 
             CoreRuntimeStatus status = CoreRuntimeStatus.capture();
 
-            assertFalse(status.MAIN_CONFIGURATIONS_AVAILABLE);
+            assertFalse(status.MAIN_MODULE_AVAILABLE);
             assertEquals("not-set", status.CORE_VERSION);
             assertEquals("not-set", status.APP_NAME);
             assertFalse(status.CORE_AUTO_START);
@@ -133,13 +134,13 @@ public class ModuleManagerRuntimeTest {
             assertTrue(status.SECRET_MANAGER_AVAILABLE);
         }
         finally {
-            ModuleManager.removeModule(MainConfigurations.class);
-            ModuleManager.addModule(MainConfigurations.class, defaultMainConfigurations);
+            ModuleManager.removeModule(MainModule.class);
+            ModuleManager.addModule(MainModule.class, defaultMainModule);
         }
 
         CoreRuntimeStatus restoredStatus = CoreRuntimeStatus.capture();
-        assertTrue(restoredStatus.MAIN_CONFIGURATIONS_AVAILABLE);
-        assertEquals(defaultMainConfigurations.CORE_VERSION, restoredStatus.CORE_VERSION);
+        assertTrue(restoredStatus.MAIN_MODULE_AVAILABLE);
+        assertEquals(defaultMainModule.CORE_VERSION, restoredStatus.CORE_VERSION);
     }
 
     @Test
