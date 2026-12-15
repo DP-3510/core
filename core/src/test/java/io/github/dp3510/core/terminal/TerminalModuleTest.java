@@ -8,6 +8,8 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.util.Scanner;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -449,7 +452,77 @@ public class TerminalModuleTest {
         assertFalse(terminal.invokeCommand("$ missing-test-command").getSuccess());
     }
 
+    @Test
+    public void testTerminalLoopSurvivesErrorThrownDuringInputProcessing() throws Exception {
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        // the file-logging seam inside processTerminalInput throws an
+        // Error once; the terminal loop must log it and keep reading input
+        final AtomicBoolean failOnce = new AtomicBoolean(true);
+        FileLoggingControllerModule failingController = new FileLoggingControllerModule(new FileLoggingModule()) {
+            @Override
+            public ProcessingResult<Boolean> recordTerminalSessionInput(
+                String input,
+                String inputKind
+            ) {
+                if (failOnce.compareAndSet(true, false))
+                    throw new InjectedTerminalError("injected terminal session input error");
+
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+            }
+        };
+        ModuleManager.setFileLoggingControllerModule(failingController);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final CountDownLatch commandRan = new CountDownLatch(1);
+
+        try {
+            terminal.placeCommand("$ survive-error-test-command", new LxCommandInt() {
+                @Override
+                public void processing() {
+                    commandRan.countDown();
+                }
+            });
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // this line triggers the injected Error before command dispatch
+            terminalOutput.write("junk-line\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            // the loop must survive and still accept and dispatch the next command
+            terminalOutput.write("$ survive-error-test-command\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            assertTrue(commandRan.await(3, TimeUnit.SECONDS));
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            ModuleManager.setFileLoggingControllerModule(null);
+        }
+    }
+
     // TOOLS
+    private static class InjectedTerminalError extends Error {
+
+        private static final long serialVersionUID = 1L;
+
+        InjectedTerminalError(
+            String message
+        ) {
+            super(message);
+        }
+    }
+
     private boolean waitForSessionContent(
         Path sessionFile,
         String expectedContent,

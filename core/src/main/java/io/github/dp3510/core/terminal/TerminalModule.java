@@ -339,8 +339,8 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 String input = scanner.nextLine();
                 processTerminalInput(input);
             }
-            catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal command.", e);
+            catch (Throwable t) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while processing terminal command.", t);
             }
         }
     }
