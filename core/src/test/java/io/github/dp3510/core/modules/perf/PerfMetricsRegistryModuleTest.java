@@ -239,7 +239,49 @@ public class PerfMetricsRegistryModuleTest {
         assertFalse(registry.closeScope("never-seen").getSuccess());
 
         assertTrue(registry.closeScope("auto-scope").getSuccess());
-        assertTrue(registry.fetchSeriesSnapshot("auto-scope").getData().isClosed());
+        // D18: the closed series is evicted — the scope is no longer queryable
+        assertFalse(registry.fetchSeriesSnapshot("auto-scope").getSuccess());
+        assertEquals(0, registry.seriesCount());
+    }
+
+    @Test
+    public void testClosedScopeSeriesAreEvictedSoSeriesCountStaysBounded() {
+        removeSiblingEngines();
+        ModuleManager.setPerformanceTuningModule(buildTuningModule(new HashMap<>()));
+
+        PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule();
+
+        // many unique per-taskRun scope keys — the exact leak shape from
+        // ExecutionTaskLogSupport.taskScopeKey (workloadRunId/taskRunId)
+        int closedScopes = 300;
+
+        for (int i = 0; i < closedScopes; i++) {
+            String scopeKey = "wl-run-" + i + "/task-run-" + i;
+
+            assertTrue(registry.recordElements(scopeKey, 10L).getSuccess());
+            assertTrue(registry.recordTaskLifecycle(scopeKey, "finished", "completed").getSuccess());
+            assertTrue(registry.closeScope(scopeKey).getSuccess());
+        }
+
+        // a workload-level scope (no '/' task segment) evicts on close too
+        assertTrue(registry.recordElements("wl-run-workload", 5L).getSuccess());
+        assertTrue(registry.closeScope("wl-run-workload").getSuccess());
+
+        // a few still-open scopes stay registered and queryable
+        int openScopes = 3;
+
+        for (int i = 0; i < openScopes; i++)
+            assertTrue(registry.recordElements("wl-open/task-" + i, 1L).getSuccess());
+
+        // the map holds ONLY the open scopes — closed series cannot accumulate
+        assertEquals(openScopes, registry.seriesCount());
+        assertEquals(openScopes, registry.fetchAllSeriesSnapshots().getData().size());
+
+        // every closed scope reports not-found on the read paths and a
+        // repeated close is an error, not a silent re-close
+        assertFalse(registry.fetchSeriesSnapshot("wl-run-0/task-run-0").getSuccess());
+        assertFalse(registry.closeScope("wl-run-0/task-run-0").getSuccess());
+        assertTrue(registry.fetchSeriesSnapshot("wl-open/task-0").getSuccess());
     }
 
     @Test

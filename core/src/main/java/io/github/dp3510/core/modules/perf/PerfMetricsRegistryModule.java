@@ -145,6 +145,15 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
     // the query API (not part of the frozen LxPerfMetricsInt contract)
     PerfMetricsPersistenceModule fetchPersistence() { return this.PERSISTENCE; }
 
+    // package-visible observation seam for the bounded-retention
+    // regression tests — SERIES stays private; the count is read under
+    // SERIES_LOCK so it never observes a half-mutated map
+    int seriesCount() {
+        synchronized (this.SERIES_LOCK) {
+            return this.SERIES.size();
+        }
+    }
+
     // LIFECYCLE
     public ProcessingResult<Boolean> start() {
         try {
@@ -428,10 +437,28 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
 
             // PERF-08: task scopes get one aggregated scope-summary
             // record appended to the task's .perf.log through the LOG-04
-            // controller; quiet-path, every absence degrades silently
+            // controller; quiet-path, every absence degrades silently.
+            // This MUST run before the eviction below — it reads the
+            // closing series through fetchSeriesSnapshot
             this.PERSISTENCE.recordScopeClosed(this, scopeKey.trim());
 
-            return ProcessingResult.success(LogStatus.INFO, "The metric scope [" + scopeKey + "] was closed; its series stays queryable until unregistered.", true);
+            // D18 (RESOLVED: evict on close) — per-taskRun scope keys are
+            // unique per run, so a closed series that stayed in SERIES
+            // would grow the map without bound. remove(key, series)
+            // drops only THIS instance: a late record that already
+            // recreated the key keeps its fresh open series. Closed
+            // scopes become non-queryable — fetchSeriesSnapshot and
+            // fetchAllSeriesSnapshots report not-found for them; open
+            // scopes are unaffected. No aggregate fold-in is required:
+            // task scopes already persist their final snapshot through
+            // recordScopeClosed above, workload scopes record their own
+            // counters on the workloadRunId key, and no read path needs
+            // a closed series post-close.
+            synchronized (this.SERIES_LOCK) {
+                this.SERIES.remove(scopeKey.trim(), series);
+            }
+
+            return ProcessingResult.success(LogStatus.INFO, "The metric scope [" + scopeKey + "] was closed and its series was evicted.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while closing the metric scope [" + scopeKey + "].", e);

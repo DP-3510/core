@@ -237,7 +237,20 @@ public class PerfMetricsFacadeTest {
         assertTrue(facade.recordGcEvent("wl/task-1").getSuccess());
         assertTrue(facade.recordPressureEvent("wl/task-1", MemoryPressureState.CRITICAL).getSuccess());
         assertTrue(facade.recordTaskFinished("wl/task-1", "completed").getSuccess());
-        assertTrue(facade.closeScope("wl/task-1").getSuccess());
+
+        // snapshot is captured BEFORE closeScope — D18 evicts the series
+        // on close, so the closed scope is no longer queryable afterwards
+        // (closed-state coverage lives in WorkloadMetricSeriesTest)
+        ProcessingResult<WorkloadMetricSnapshot> snapshotResult = registry.fetchSeriesSnapshot("wl/task-1");
+        assertTrue(snapshotResult.getSuccess());
+
+        WorkloadMetricSnapshot snapshot = snapshotResult.getData();
+        assertEquals("test", snapshot.getMetricLabels().get("env"));
+        assertEquals(500L, snapshot.getElementsProcessed());
+        assertEquals(0L, snapshot.getInFlightTasks());
+        assertEquals(1L, snapshot.getTaskDurationCount());
+        assertEquals(Long.valueOf(1L), snapshot.getOutcomeCounts().get("completed"));
+        assertFalse(snapshot.isClosed());
 
         // memory-plane delegates reached the fake engine
         assertTrue(facade.beginScope("mem-scope", 7L).getSuccess());
@@ -252,16 +265,9 @@ public class PerfMetricsFacadeTest {
         assertTrue(memoryManagement.CALLS.contains("sweepTempResourcesScoped"));
         assertTrue(memoryManagement.CALLS.contains("sweepTempResources"));
 
-        ProcessingResult<WorkloadMetricSnapshot> snapshotResult = registry.fetchSeriesSnapshot("wl/task-1");
-        assertTrue(snapshotResult.getSuccess());
-
-        WorkloadMetricSnapshot snapshot = snapshotResult.getData();
-        assertEquals("test", snapshot.getMetricLabels().get("env"));
-        assertEquals(500L, snapshot.getElementsProcessed());
-        assertEquals(0L, snapshot.getInFlightTasks());
-        assertEquals(1L, snapshot.getTaskDurationCount());
-        assertEquals(Long.valueOf(1L), snapshot.getOutcomeCounts().get("completed"));
-        assertTrue(snapshot.isClosed());
+        assertTrue(facade.closeScope("wl/task-1").getSuccess());
+        // D18: the closed series was evicted — the scope reports not-found
+        assertFalse(registry.fetchSeriesSnapshot("wl/task-1").getSuccess());
 
         // extended §2.2 surface landed on the series
         assertEquals(2_097_152L, snapshot.getNamedCounters().get(PerfMetricsFacade.METRIC_BYTES_PROCESSED).longValue());
@@ -275,7 +281,9 @@ public class PerfMetricsFacadeTest {
         assertEquals(10_000_000L, snapshot.getNamedTimers().get(PerfMetricsFacade.TIMER_CYCLE_DURATION_NANOS).getTotalNanos());
         assertEquals(1L, snapshot.getNamedTimers().get(PerfMetricsFacade.TIMER_QUEUE_WAIT_NANOS).getCount());
 
-        assertTrue(facade.unregisterWorkloadProfile("wl").getSuccess());
+        // the series was already evicted by closeScope, so there is no
+        // remaining registration for the workload id to remove
+        assertFalse(facade.unregisterWorkloadProfile("wl").getSuccess());
         assertTrue(registry.fetchAllSeriesSnapshots().getData().isEmpty());
     }
 
