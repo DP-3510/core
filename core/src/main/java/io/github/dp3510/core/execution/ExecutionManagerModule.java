@@ -237,6 +237,11 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     public ProcessingResult<String> runWorkload(
         String workloadId
     ) {
+        // rollback state for the catch below — the run built by this
+        // call and whether its capacity slot was reserved
+        ActiveWorkloadRun escapedRun = null;
+        boolean runSlotReserved = false;
+
         try {
             if (!validateWorkloadId(workloadId))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload, validations are not passed.");
@@ -254,7 +259,11 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             if (registered == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is not registered.");
 
-            if (this.inFlightRuns.get() >= executionModule.EXECUTION_MODULE_MAX_WORKLOADS)
+            // advisory fast-path only — the real ceiling enforcement is
+            // the atomic reservation at dispatch (<= 0 means unlimited,
+            // so the check itself is gated on a positive ceiling)
+            if (executionModule.EXECUTION_MODULE_MAX_WORKLOADS > 0
+                && this.inFlightRuns.get() >= executionModule.EXECUTION_MODULE_MAX_WORKLOADS)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], the max concurrent workloads ceiling [" + executionModule.EXECUTION_MODULE_MAX_WORKLOADS + "] is reached.");
 
             ensureAppActivitySubscription();
@@ -392,6 +401,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             run.setContext(workloadContext);
 
             ActiveWorkloadRun activeRun = new ActiveWorkloadRun(workloadId, run, lifecycle, workloadToken, workloadContext);
+            escapedRun = activeRun;
 
             // register per-task lifecycle/progress handles for the listener
             List<TaskRun> builtTaskRuns = run.getTaskRuns();
@@ -406,10 +416,25 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             }
 
             attachRegisteredListeners(run, registered);
+
+            // atomic admission reservation — the ceiling check at the
+            // top of this method is only an advisory fast-path; the real
+            // enforcement is this CAS loop so no interleaving can push
+            // inFlightRuns above a positive EXECUTION_MODULE_MAX_WORKLOADS
+            // (<= 0 reserves unconditionally — unlimited). A rejected run
+            // was fully built but never registered nor counted: it is
+            // unwound quietly — no consumer notification, no counter
+            // touch — mirroring the silent ceiling rejection above.
+            runSlotReserved = tryReserveInFlightSlot(executionModule.EXECUTION_MODULE_MAX_WORKLOADS);
+
+            if (!runSlotReserved) {
+                discardUnadmittedRun(activeRun, "admission-ceiling");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], the max concurrent workloads ceiling [" + executionModule.EXECUTION_MODULE_MAX_WORKLOADS + "] is reached.");
+            }
+
             run.addListener(new RunAggregationListener(activeRun, metricsRegistry, failurePolicy, executionModule));
 
             this.activeRuns.put(runId, activeRun);
-            this.inFlightRuns.incrementAndGet();
 
             if (this.workerPool instanceof ExecutionWorkerPoolModule)
                 ((ExecutionWorkerPoolModule) this.workerPool).registerOwnerToken(runId, workloadToken);
@@ -445,8 +470,14 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] run [" + runId + "] dispatched for execution.", runId);
         }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running workload.", e);
+        catch (Throwable t) {
+            // compensating rollback — a Throwable/Error escape after
+            // registration must not leak the capacity slot, the
+            // activeRuns entry or the completion latch; the finalized
+            // CAS inside the rollback paths keeps this exactly-once
+            // against runs that already reached a designed terminal path
+            rollbackEscapedRun(escapedRun, runSlotReserved);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running workload.", t);
         }
     }
 
@@ -872,7 +903,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             driveLifecycleToTerminal(activeRun.getLifecycle(), ExecutionLifecycleState.FAILED, "shutdown-drain-exceeded");
             recordWorkloadMetricsQuietly(result);
             completeWorkloadProgressQuietly(activeRun, result.getOutcome());
-            finalizeStragglerTaskProgressQuietly(activeRun);
+            finalizeStragglerTaskProgressQuietly(activeRun, "shutdown-drain-exceeded");
             releaseSharedDataQuietly(run);
             releaseSchedulerBookkeepingQuietly(run.getRunId());
             unregisterPoolOwnerQuietly(run.getRunId());
@@ -892,6 +923,131 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 ProcessingResult.error(LogStatus.EXCEPTION, "Exception while counting down forced-finalize latch.", inner);
             }
         }
+    }
+
+    // atomic admission reservation — a positive
+    // EXECUTION_MODULE_MAX_WORKLOADS is a hard ceiling enforced by this
+    // CAS loop so no interleaving can push inFlightRuns above it; <= 0
+    // reserves unconditionally (unlimited). Returns true when the slot
+    // was counted; every successful reservation is released exactly
+    // once by the listener finalizer, forceFinalizeRun or the runWorkload
+    // escape rollback
+    private boolean tryReserveInFlightSlot(
+        int maxWorkloads
+    ) {
+        try {
+            while (true) {
+                int current = this.inFlightRuns.get();
+
+                if (maxWorkloads > 0 && current >= maxWorkloads)
+                    return false;
+
+                if (this.inFlightRuns.compareAndSet(current, current + 1))
+                    return true;
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reserving in-flight run slot.", e);
+            return false;
+        }
+    }
+
+    // compensating rollback for a runWorkload escape — releases exactly
+    // what this call reserved/registered and nothing more. A run still
+    // present in activeRuns goes through forceFinalizeRun: its
+    // finalized CAS makes the rollback a no-op when a designed terminal
+    // path (listener finalization or shutdown force-finalize) already
+    // ran. A reserved but never-registered run is unwound quietly and
+    // its reservation released exactly once. Consumer notifications are
+    // never fired from this path — the same claim-without-notify
+    // semantics as forceFinalizeRun.
+    private void rollbackEscapedRun(
+        ActiveWorkloadRun activeRun,
+        boolean slotReserved
+    ) {
+        try {
+            if (activeRun == null)
+                return;
+
+            String runId = activeRun.getRun().getRunId();
+
+            if (this.activeRuns.get(runId) == activeRun) {
+                forceFinalizeRun(activeRun);
+                return;
+            }
+
+            if (!slotReserved)
+                return;
+
+            // reserved but never reached activeRuns (escape between the
+            // atomic reservation and registration) — discardUnadmittedRun
+            // returns true only when THIS call claimed the finalized CAS,
+            // so the slot release below can never double-count against a
+            // finalizer that already owns the run
+            if (!discardUnadmittedRun(activeRun, "dispatch-escape"))
+                return;
+
+            this.inFlightRuns.decrementAndGet();
+            activeRun.getCompletionLatch().countDown();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rolling back escaped run.", e);
+        }
+    }
+
+    // quiet unwind for a fully built run that was never admitted —
+    // ceiling rejection or a post-reservation escape before
+    // registration. Mirrors forceFinalizeRun's claim-without-notify
+    // semantics: claims the finalized CAS and the finished-notification
+    // claim so no later path can double-finalize or notify consumers,
+    // emits the LOG-06 finish brackets, drives lifecycle FAILED and
+    // releases shared data. Never touches inFlightRuns/activeRuns —
+    // callers own counter symmetry. Returns true when this call claimed
+    // the finalization (the unwind itself is best-effort and always
+    // completes the claim), false when the run was already finalized.
+    private boolean discardUnadmittedRun(
+        ActiveWorkloadRun activeRun,
+        String reason
+    ) {
+        try {
+            if (activeRun == null)
+                return false;
+
+            if (!activeRun.getFinalized().compareAndSet(false, true))
+                return false;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while claiming unadmitted run finalization.", e);
+            return false;
+        }
+
+        try {
+            WorkloadRun run = activeRun.getRun();
+
+            // claim the once-only consumer notification WITHOUT firing
+            // it — same suppression semantics as forceFinalizeRun
+            run.tryClaimFinishedNotification();
+
+            LxCancellationTokenInt workloadToken = activeRun.getWorkloadToken();
+
+            if (workloadToken != null)
+                workloadToken.requestCancellation(reason, false);
+
+            WorkloadRunResult result = aggregateWorkloadResult(run, WorkloadOutcome.FAILED, reason);
+
+            ExecutionTaskLogSupport.emitWorkloadFinished(result);
+            driveLifecycleToTerminal(activeRun.getLifecycle(), ExecutionLifecycleState.FAILED, reason);
+            recordWorkloadMetricsQuietly(result);
+            completeWorkloadProgressQuietly(activeRun, result.getOutcome());
+            finalizeStragglerTaskProgressQuietly(activeRun, reason);
+            releaseSharedDataQuietly(run);
+            releaseSchedulerBookkeepingQuietly(run.getRunId());
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while discarding unadmitted run.", e);
+        }
+
+        return true;
     }
 
     // aggregation mirror of TaskRunExecutionSupport.fireWorkloadFinished —
@@ -1311,7 +1467,8 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     // progress-finalization audit). Task runs that already finished
     // had their session finalized by RunAggregationListener.
     private void finalizeStragglerTaskProgressQuietly(
-        ActiveWorkloadRun activeRun
+        ActiveWorkloadRun activeRun,
+        String reason
     ) {
         try {
             List<TaskRun> taskRuns = activeRun.getRun().getTaskRuns();
@@ -1329,7 +1486,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                     // INTERRUPTED so shutdown stragglers never leave an
                     // abandoned UNFINISHED marker or an open perf scope
                     long startedAtNanos = taskRun.getStartedAtNanos() > 0L ? taskRun.getStartedAtNanos() : taskRun.getCreatedAtNanos();
-                    ExecutionTaskLogSupport.emitTaskFinished(taskRun, null, System.nanoTime() - startedAtNanos, taskRun.getItemsProcessed(), "shutdown-drain-exceeded");
+                    ExecutionTaskLogSupport.emitTaskFinished(taskRun, null, System.nanoTime() - startedAtNanos, taskRun.getItemsProcessed(), reason);
 
                     if (taskProgress != null)
                         taskProgress.completeInterrupted();

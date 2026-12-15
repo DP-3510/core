@@ -3,9 +3,15 @@ package io.github.dp3510.core.execution;
 // java
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 import org.junit.jupiter.api.AfterEach;
@@ -15,7 +21,10 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.DataStrategyType;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.ExecutionStrategyType;
+import io.github.dp3510.core.execution.models.TaskRunOutcome;
+import io.github.dp3510.core.execution.models.TaskRunState;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
+import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.execution.models.WorkloadStateSnapshot;
 import io.github.dp3510.core.execution.spi.CycleControllerInt;
@@ -67,10 +76,17 @@ public class ExecutionManagerModuleTest {
     private static ExecutionModule newExecutionModule(
         int failurePolicyOrdinal
     ) {
+        return newExecutionModule(failurePolicyOrdinal, 8);
+    }
+
+    private static ExecutionModule newExecutionModule(
+        int failurePolicyOrdinal,
+        int maxWorkloads
+    ) {
         return new ExecutionModule(
             true,
             4,
-            8,
+            maxWorkloads,
             4,
             -1L,
             64,
@@ -83,14 +99,9 @@ public class ExecutionManagerModuleTest {
         );
     }
 
-    private static ExecutionManagerModule newManager(
-        ExecutionModule executionModule
+    private static ExecutionSchedulerInt newScheduler(
+        WorkerPoolInt workerPool
     ) {
-        ModuleManager.setExecutionModule(executionModule);
-
-        WorkerPoolInt workerPool = new ExecutionWorkerPoolModule(executionModule);
-        CREATED_POOLS.add(workerPool);
-
         List<ExecutionStrategyInt> strategies = new ArrayList<>();
         strategies.add(new BatchDistributionStrategyModule(workerPool));
         strategies.add(new PartitioningStrategyModule(workerPool));
@@ -99,7 +110,18 @@ public class ExecutionManagerModuleTest {
         taskSchedulers.add(new SequentialTaskSchedulerModule(workerPool));
         taskSchedulers.add(new ParallelTaskSchedulerModule(workerPool));
 
-        ExecutionSchedulerInt scheduler = new ExecutionSchedulerModule(strategies, taskSchedulers);
+        return new ExecutionSchedulerModule(strategies, taskSchedulers);
+    }
+
+    private static ExecutionManagerModule newManager(
+        ExecutionModule executionModule
+    ) {
+        ModuleManager.setExecutionModule(executionModule);
+
+        WorkerPoolInt workerPool = new ExecutionWorkerPoolModule(executionModule);
+        CREATED_POOLS.add(workerPool);
+
+        ExecutionSchedulerInt scheduler = newScheduler(workerPool);
         CycleControllerInt cycleController = new CycleControllerModule(new ArrayList<LxDataStrategyInt>());
         ConfigurationResolverInt resolver = new ExecutionProfileResolverModule();
 
@@ -452,6 +474,177 @@ public class ExecutionManagerModuleTest {
         assertEquals(WorkloadOutcome.COMPLETED, listener.workloadResult.getOutcome());
     }
 
+    // ADMISSION — positive EXECUTION_MODULE_MAX_WORKLOADS is a hard
+    // atomic ceiling: N concurrent runWorkload calls can never push the
+    // admitted count (or the observed active-run count) above it
+    @Test
+    public void testConcurrentRunWorkloadNeverExceedsMaxWorkloadsCeiling() throws Exception {
+        int maxWorkloads = 2;
+        int callers = 6;
+
+        ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), maxWorkloads));
+
+        // tasks block until released so every admitted run holds its
+        // slot while all callers race through admission — the outcome
+        // is deterministic: exactly maxWorkloads admitted, the rest rejected
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        FakeWorkload workload = new FakeWorkload("wl-ceiling", new BlockingTask("ceiling-blocker", releaseLatch));
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+
+        AtomicInteger maxActive = new AtomicInteger(0);
+        AtomicBoolean monitoring = new AtomicBoolean(true);
+
+        Thread monitor = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (monitoring.get()) {
+                    int active = manager.getActiveRunCount();
+
+                    if (active > maxActive.get())
+                        maxActive.set(active);
+
+                    try {
+                        Thread.sleep(2L);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        });
+        monitor.setDaemon(true);
+        monitor.start();
+
+        ExecutorService callersPool = Executors.newFixedThreadPool(callers);
+        List<Future<ProcessingResult<String>>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < callers; i++) {
+                futures.add(callersPool.submit(new Callable<ProcessingResult<String>>() {
+                    @Override
+                    public ProcessingResult<String> call() {
+                        return manager.runWorkload("wl-ceiling");
+                    }
+                }));
+            }
+
+            int admitted = 0;
+            int rejected = 0;
+
+            for (int i = 0; i < futures.size(); i++) {
+                ProcessingResult<String> result = futures.get(i).get(30L, TimeUnit.SECONDS);
+
+                if (result.getSuccess())
+                    admitted++;
+                else
+                    rejected++;
+            }
+
+            assertEquals(maxWorkloads, admitted, "exactly the ceiling number of concurrent runs must be admitted");
+            assertEquals(callers - maxWorkloads, rejected, "every overshooting run must be rejected");
+        }
+        finally {
+            releaseLatch.countDown();
+            callersPool.shutdownNow();
+            monitoring.set(false);
+            monitor.join(5000L);
+        }
+
+        assertTrue(manager.awaitTermination(15000L).getData());
+        assertEquals(0, manager.getActiveRunCount());
+        assertTrue(maxActive.get() <= maxWorkloads, "observed active runs [" + maxActive.get() + "] exceeded the ceiling [" + maxWorkloads + "]");
+    }
+
+    // ADMISSION — EXECUTION_MODULE_MAX_WORKLOADS <= 0 means unlimited
+    // (D20): zero and negative values admit every run instead of
+    // rejecting everything
+    @Test
+    public void testNonPositiveMaxWorkloadsMeansUnlimited() throws Exception {
+        ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 0));
+
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        FakeWorkload workload = new FakeWorkload("wl-unlimited", new BlockingTask("unlimited-blocker", releaseLatch));
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+
+        ExecutorService callersPool = Executors.newFixedThreadPool(3);
+        List<Future<ProcessingResult<String>>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < 3; i++) {
+                futures.add(callersPool.submit(new Callable<ProcessingResult<String>>() {
+                    @Override
+                    public ProcessingResult<String> call() {
+                        return manager.runWorkload("wl-unlimited");
+                    }
+                }));
+            }
+
+            for (int i = 0; i < futures.size(); i++)
+                assertTrue(futures.get(i).get(30L, TimeUnit.SECONDS).getSuccess(), "MAX_WORKLOADS=0 must admit every run");
+
+            assertEquals(3, manager.getActiveRunCount());
+        }
+        finally {
+            releaseLatch.countDown();
+            callersPool.shutdownNow();
+        }
+
+        assertTrue(manager.awaitTermination(15000L).getData());
+        assertEquals(0, manager.getActiveRunCount());
+
+        // negative ceiling is unlimited too
+        ExecutionManagerModule negativeManager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), -1));
+        FakeWorkload negativeWorkload = new FakeWorkload("wl-negative", new FakeTask("negative-task"));
+
+        assertTrue(negativeManager.registerWorkload(negativeWorkload).getSuccess());
+        assertTrue(negativeManager.runWorkloadSync("wl-negative").getSuccess());
+        assertTrue(negativeManager.awaitTermination(5000L).getData());
+    }
+
+    // ADMISSION — an escape between registration and dispatch rolls the
+    // active-run slot back: counters stay clean, no consumer notification
+    // fires, and with MAX_WORKLOADS=1 a subsequent legitimate run succeeds
+    @Test
+    public void testScheduleEscapeRollsBackActiveRunSlot() throws Exception {
+        ExecutionModule executionModule = newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 1);
+        ModuleManager.setExecutionModule(executionModule);
+
+        WorkerPoolInt workerPool = new ExecutionWorkerPoolModule(executionModule);
+        CREATED_POOLS.add(workerPool);
+
+        ExecutionSchedulerInt realScheduler = newScheduler(workerPool);
+        ExecutionSchedulerInt scheduler = new EscapingScheduler(realScheduler);
+        CycleControllerInt cycleController = new CycleControllerModule(new ArrayList<LxDataStrategyInt>());
+        ConfigurationResolverInt resolver = new ExecutionProfileResolverModule();
+
+        ExecutionManagerModule manager = new ExecutionManagerModule(workerPool, scheduler, cycleController, resolver);
+        FakeWorkload workload = new FakeWorkload("wl-escape", new FakeTask("escape-task"));
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-escape", listener).getSuccess());
+
+        long startNanos = System.nanoTime();
+        ProcessingResult<String> escaped = manager.runWorkloadSync("wl-escape");
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+
+        assertFalse(escaped.getSuccess(), "the escaping scheduler must surface an error, not a dispatched run");
+        assertTrue(elapsedMillis < 15000L, "runWorkloadSync must return within its bounded wait, not hang [" + elapsedMillis + " ms]");
+        assertEquals(0, manager.getActiveRunCount(), "the escaped run must be rolled out of activeRuns");
+        assertEquals(0, listener.workloadFinishedCount.get(), "the rollback must not fire consumer notifications");
+        assertTrue(manager.awaitTermination(5000L).getData());
+
+        // the leaked-slot regression: with MAX_WORKLOADS=1 the slot must
+        // have been released, so a legitimate run is still admitted
+        assertTrue(manager.runWorkloadSync("wl-escape").getSuccess(), "a subsequent run must be admitted after the rollback");
+        assertTrue(manager.awaitTermination(5000L).getData());
+        assertEquals(1, listener.workloadFinishedCount.get(), "only the legitimate run notifies consumers");
+        assertEquals(0, manager.getActiveRunCount());
+    }
+
     // HELPERS — private
     private static ExecutionManagerModule newCycleCapableManager() {
         ExecutionModule executionModule = newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal());
@@ -788,6 +981,114 @@ public class ExecutionManagerModuleTest {
             Object data
         ) {
             return ProcessingResult.success(data != null);
+        }
+    }
+
+    // blocks inside processTask until the test releases the latch so
+    // concurrent admissions overlap deterministically
+    private static class BlockingTask implements LxTaskInt, LxTaskProcessorInt {
+
+        private final String taskId;
+        private final CountDownLatch releaseLatch;
+        private final AtomicInteger processCalls;
+
+        public BlockingTask(
+            String taskId,
+            CountDownLatch releaseLatch
+        ) {
+            this.taskId = taskId;
+            this.releaseLatch = releaseLatch;
+            this.processCalls = new AtomicInteger(0);
+        }
+
+        @Override
+        public String getTaskId() { return this.taskId; }
+        @Override
+        public LxTaskConfigurationInt getConfiguration() { return null; }
+        @Override
+        public ProcessingResult<Boolean> validate() {
+            return ProcessingResult.success(true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> processTask(
+            LxExecutionContextInt context
+        ) {
+            this.processCalls.incrementAndGet();
+
+            try {
+                if (!this.releaseLatch.await(20L, TimeUnit.SECONDS))
+                    return ProcessingResult.error(LogStatus.WARNING, "release latch timed out.");
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return ProcessingResult.error(LogStatus.WARNING, "interrupted while blocked.");
+            }
+
+            return ProcessingResult.success(true);
+        }
+    }
+
+    // delegates to a real scheduler but throws once from
+    // scheduleWorkload to force the post-registration escape the
+    // admission rollback must absorb
+    private static class EscapingScheduler implements ExecutionSchedulerInt {
+
+        private final ExecutionSchedulerInt delegate;
+        private final AtomicBoolean escapeArmed;
+
+        public EscapingScheduler(
+            ExecutionSchedulerInt delegate
+        ) {
+            this.delegate = delegate;
+            this.escapeArmed = new AtomicBoolean(true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> scheduleWorkload(
+            WorkloadRun run,
+            LxWorkloadContextInt workloadContext
+        ) {
+            if (this.escapeArmed.compareAndSet(true, false))
+                throw new RuntimeException("schedule escape on purpose.");
+
+            return this.delegate.scheduleWorkload(run, workloadContext);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> markTaskRunRunning(
+            String taskRunId
+        ) {
+            return this.delegate.markTaskRunRunning(taskRunId);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> markTaskRunFinished(
+            String taskRunId,
+            TaskRunOutcome outcome
+        ) {
+            return this.delegate.markTaskRunFinished(taskRunId, outcome);
+        }
+
+        @Override
+        public ProcessingResult<TaskRunState> fetchTaskRunState(
+            String taskRunId
+        ) {
+            return this.delegate.fetchTaskRunState(taskRunId);
+        }
+
+        @Override
+        public ProcessingResult<Map<String, TaskRunState>> fetchWorkloadStates(
+            String workloadRunId
+        ) {
+            return this.delegate.fetchWorkloadStates(workloadRunId);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> releaseWorkload(
+            String workloadRunId
+        ) {
+            return this.delegate.releaseWorkload(workloadRunId);
         }
     }
 }
