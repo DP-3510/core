@@ -13,10 +13,16 @@ public class TerminalProgressLineBuilder {
 
     // VARIABLES
     public static final int DEFAULT_TERMINAL_WIDTH = 80;
-    public static final int MAX_WIDTH_DIVISOR = 3;
-    public static final int FIXED_VISIBLE_OVERHEAD = 10;
+    public static final int PROGRESS_NAME_MAX_LENGTH = 24;
+    public static final int PROGRESS_DESCRIPTION_MAX_LENGTH = 48;
+    public static final int PROGRESS_PERCENT_WIDTH = 13;
+    public static final int PROGRESS_ETA_WIDTH = 9;
+    public static final int FIXED_COLUMNS_OVERHEAD = 53;
+    public static final int MIN_BAR_WIDTH = 10;
+    public static final int MIN_DESCRIPTION_WIDTH = 8;
+    public static final int MIN_LINE_WIDTH = 71;
+    public static final int MAX_LINE_WIDTH = 120;
     public static final int WRAP_SAFETY_MARGIN = 1;
-    public static final int MIN_BAR_WIDTH = 3;
     public static final int MIN_TERMINAL_WIDTH = 13;
 
     // CONSTRUCTORS
@@ -167,12 +173,11 @@ public class TerminalProgressLineBuilder {
             if (!validateInputArgs(state, terminalWidth))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            int maxLineWidth = Math.max(1, terminalWidth / MAX_WIDTH_DIVISOR);
-            int effectiveWidth = Math.max(MIN_TERMINAL_WIDTH, Math.min(terminalWidth, maxLineWidth));
+            int effectiveWidth = Math.min(Math.max(terminalWidth - WRAP_SAFETY_MARGIN, MIN_LINE_WIDTH), MAX_LINE_WIDTH);
             BigDecimal percentValue = resolvePercentValue(state);
-            String etaSuffix = buildEtaSuffix(state, percentValue);
+            int descriptionWidth = resolveDescriptionWidth(effectiveWidth);
+            int barWidth = effectiveWidth - FIXED_COLUMNS_OVERHEAD - descriptionWidth;
 
-            int barWidth = Math.max(MIN_BAR_WIDTH, effectiveWidth - FIXED_VISIBLE_OVERHEAD - WRAP_SAFETY_MARGIN);
             int filledCells = percentValue.multiply(BigDecimal.valueOf(barWidth)).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue();
             int emptyCells = barWidth - filledCells;
 
@@ -183,18 +188,16 @@ public class TerminalProgressLineBuilder {
 
             String filledText = AnsiText.repeatChars('#', filledCells + (frontierCellActive ? 1 : 0));
             String emptyText = AnsiText.repeatChars('.', emptyCells - (frontierCellActive ? 1 : 0));
-            String percentText = formatPercentText(state);
-            String plainText = "[" + filledText + emptyText + "] " + percentText + " %";
-            String coloredText = buildColoredText(state, filledText, emptyText, percentText);
+            String percentDigits = formatPercentDigits(percentValue);
+            String percentText = percentDigits + "%";
+            String etaText = buildEtaField(state, percentValue);
+            String nameText = buildNameText(state);
+            String descriptionText = buildDescriptionText(state, descriptionWidth);
 
-            // the ETA suffix never shrinks the bar; it is appended only when the
-            // whole line still fits the terminal width
-            if (plainText.length() + etaSuffix.length() <= terminalWidth) {
-                plainText = plainText + etaSuffix;
-                coloredText = coloredText + etaSuffix;
-            }
+            String plainText = nameText + " [" + filledText + emptyText + "] " + percentText + " " + etaText + " " + descriptionText;
+            String coloredText = buildColoredText(state, nameText, filledText, emptyText, percentDigits, etaText, descriptionText);
 
-            int lineWidth = Math.max(plainText.length(), Math.min(effectiveWidth, terminalWidth));
+            int lineWidth = Math.max(plainText.length(), effectiveWidth);
             plainText = AnsiText.padRight(plainText, lineWidth);
             coloredText = AnsiText.padRight(coloredText, lineWidth);
 
@@ -211,11 +214,23 @@ public class TerminalProgressLineBuilder {
         TerminalProgressState state
     ) {
         try {
-            return resolvePercentValue(state).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+            return formatPercentDigits(resolvePercentValue(state)) + "%";
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while formatting terminal progress percent text.", e);
-            return "0";
+            return AnsiText.padLeft("0", PROGRESS_PERCENT_WIDTH) + "%";
+        }
+    }
+
+    static String formatPercentDigits(
+        BigDecimal percentValue
+    ) {
+        try {
+            return AnsiText.padLeft(percentValue.setScale(9, RoundingMode.HALF_UP).toPlainString(), PROGRESS_PERCENT_WIDTH);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while formatting terminal progress percent digits.", e);
+            return AnsiText.padLeft("0", PROGRESS_PERCENT_WIDTH);
         }
     }
 
@@ -225,7 +240,7 @@ public class TerminalProgressLineBuilder {
         try {
             if (state.getMode() == TerminalProgressMode.STEPS && state.getTotalSteps() > 0) {
                 BigDecimal resolvedSteps = BigDecimal.valueOf(state.getCompletedSteps() + state.getSkippedSteps());
-                return resolvedSteps.multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(state.getTotalSteps()), 4, RoundingMode.DOWN);
+                return resolvedSteps.multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(state.getTotalSteps()), 9, RoundingMode.DOWN);
             }
 
             return BigDecimal.valueOf(state.getPercent());
@@ -236,11 +251,55 @@ public class TerminalProgressLineBuilder {
         }
     }
 
+    private int resolveDescriptionWidth(
+        int effectiveWidth
+    ) {
+        int descriptionWidth = Math.min(PROGRESS_DESCRIPTION_MAX_LENGTH, effectiveWidth - FIXED_COLUMNS_OVERHEAD - MIN_BAR_WIDTH);
+
+        if (descriptionWidth < MIN_DESCRIPTION_WIDTH)
+            descriptionWidth = MIN_DESCRIPTION_WIDTH;
+
+        return descriptionWidth;
+    }
+
+    private String buildNameText(
+        TerminalProgressState state
+    ) {
+        try {
+            return AnsiText.padRight(AnsiText.truncate(state.getProgressName(), PROGRESS_NAME_MAX_LENGTH, '~'), PROGRESS_NAME_MAX_LENGTH);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress name text.", e);
+            return AnsiText.padRight("", PROGRESS_NAME_MAX_LENGTH);
+        }
+    }
+
+    private String buildDescriptionText(
+        TerminalProgressState state,
+        int descriptionWidth
+    ) {
+        try {
+            String progressDescription = state.getProgressDescription();
+
+            if (progressDescription == null)
+                progressDescription = "";
+
+            return AnsiText.padRight(AnsiText.truncate(progressDescription, descriptionWidth, '~'), descriptionWidth);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress description text.", e);
+            return AnsiText.padRight("", descriptionWidth);
+        }
+    }
+
     private String buildColoredText(
         TerminalProgressState state,
+        String nameText,
         String filledText,
         String emptyText,
-        String percentText
+        String percentDigits,
+        String etaText,
+        String descriptionText
     ) {
         boolean unsuccessfulColor = state.getInterrupted() ||
             state.getStatus() == TerminalProgressStatus.INTERRUPTED ||
@@ -250,35 +309,39 @@ public class TerminalProgressLineBuilder {
             (state.getStatus() == TerminalProgressStatus.COMPLETED ? AnsiText.GREEN : AnsiText.YELLOW);
 
         StringBuilder coloredTextBuilder = new StringBuilder();
-        coloredTextBuilder.append("[");
+        coloredTextBuilder.append(nameText);
+        coloredTextBuilder.append(" [");
 
         if (!filledText.isEmpty())
             coloredTextBuilder.append(lineColor).append(filledText).append(AnsiText.RESET);
 
         coloredTextBuilder.append(emptyText);
         coloredTextBuilder.append("] ");
-        coloredTextBuilder.append(lineColor).append(percentText).append(AnsiText.RESET);
-        coloredTextBuilder.append(" %");
+        coloredTextBuilder.append(lineColor).append(percentDigits).append(AnsiText.RESET);
+        coloredTextBuilder.append("% ");
+        coloredTextBuilder.append(etaText);
+        coloredTextBuilder.append(" ");
+        coloredTextBuilder.append(descriptionText);
 
         return coloredTextBuilder.toString();
     }
 
-    private String buildEtaSuffix(
+    private String buildEtaField(
         TerminalProgressState state,
         BigDecimal percentValue
     ) {
         try {
             if (state.getStatus() != TerminalProgressStatus.RUNNING)
-                return "";
+                return "~--:--:--";
 
             if (state.getInterrupted())
-                return "";
+                return "~--:--:--";
 
             if (percentValue.compareTo(BigDecimal.ZERO) <= 0)
-                return "";
+                return "~--:--:--";
 
             if (percentValue.compareTo(BigDecimal.valueOf(100)) >= 0)
-                return "";
+                return "~--:--:--";
 
             double percentNow = percentValue.doubleValue();
             double velocityRemainingNanos = -1;
@@ -305,17 +368,17 @@ public class TerminalProgressLineBuilder {
             // ETA must never be smaller than the since-start average projection
             double remainingNanos = Math.max(velocityRemainingNanos, averageRemainingNanos);
             if (remainingNanos < 0)
-                return "";
+                return "~--:--:--";
 
             long remainingSeconds = (long) (remainingNanos / 1000000000.0);
             if (remainingSeconds < 1)
-                return "";
+                return "~--:--:--";
 
-            return " · ~" + formatEtaDuration(remainingSeconds) + " left";
+            return "~" + formatEtaDuration(remainingSeconds);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress ETA suffix.", e);
-            return "";
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress ETA field.", e);
+            return "~--:--:--";
         }
     }
 
@@ -324,6 +387,10 @@ public class TerminalProgressLineBuilder {
     ) {
         try {
             long hours = totalSeconds / 3600;
+
+            if (hours > 99)
+                return "99:59:59";
+
             long minutes = (totalSeconds % 3600) / 60;
             long seconds = totalSeconds % 60;
 

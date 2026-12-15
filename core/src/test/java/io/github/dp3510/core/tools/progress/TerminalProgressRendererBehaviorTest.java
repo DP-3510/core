@@ -79,62 +79,6 @@ public class TerminalProgressRendererBehaviorTest {
     }
 
     @Test
-    public void testInteractiveRendererDelegatesCaptionToConsoleController() {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]));
-
-        InteractiveTerminalProgressRenderer renderer = new InteractiveTerminalProgressRenderer(consoleController);
-
-        String captionText = "loading market data";
-        TerminalFooterLine captionLine = new TerminalFooterLine(captionText, captionText, captionText.length(), consoleController.fetchTerminalWidth());
-
-        ProcessingResult<Boolean> captionRenderResult = renderer.renderCaption(captionLine);
-        assertTrue(captionRenderResult.getSuccess());
-        assertTrue(consoleController.fetchCaptionLineActive());
-        assertEquals(captionText, consoleController.fetchCaptionLineColoredText());
-
-        // the final commit releases the caption lease together with the footer lease
-        TerminalFooterLine footerLine = buildPercentLine(100, TerminalProgressStatus.COMPLETED, false);
-        assertTrue(renderer.commitFinal(footerLine).getSuccess());
-        assertFalse(consoleController.fetchCaptionLineActive());
-        assertNull(consoleController.fetchCaptionLineColoredText());
-    }
-
-    @Test
-    public void testInteractiveRendererClearCaptionReleasesCaptionLease() {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]));
-
-        InteractiveTerminalProgressRenderer renderer = new InteractiveTerminalProgressRenderer(consoleController);
-
-        String captionText = "loading market data";
-        TerminalFooterLine captionLine = new TerminalFooterLine(captionText, captionText, captionText.length(), consoleController.fetchTerminalWidth());
-
-        assertTrue(renderer.renderCaption(captionLine).getSuccess());
-        assertTrue(consoleController.fetchCaptionLineActive());
-
-        ProcessingResult<Boolean> clearResult = renderer.clearCaption();
-        assertTrue(clearResult.getSuccess());
-        assertFalse(consoleController.fetchCaptionLineActive());
-        assertNull(consoleController.fetchCaptionLineColoredText());
-    }
-
-    @Test
-    public void testInteractiveRendererRejectsInvalidCaption() {
-        InteractiveTerminalProgressRenderer renderer = new InteractiveTerminalProgressRenderer(null);
-
-        String captionText = "loading market data";
-        TerminalFooterLine captionLine = new TerminalFooterLine(captionText, captionText, captionText.length(), 80);
-
-        assertFalse(renderer.renderCaption(captionLine).getSuccess());
-        assertFalse(renderer.renderCaption(null).getSuccess());
-    }
-
-    @Test
     public void testInteractiveRendererRejectsNullConsoleController() {
         InteractiveTerminalProgressRenderer renderer = new InteractiveTerminalProgressRenderer(null);
 

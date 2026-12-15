@@ -1,7 +1,6 @@
 package io.github.dp3510.core.tools.progress;
 // java
 import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 // mvn
 // own
@@ -200,51 +199,6 @@ public class PreTerminalProgressRenderer implements LxTerminalProgressBlockRende
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress commit.", e);
-        }
-    }
-
-    @Override
-    public ProcessingResult<Boolean> renderCaption(
-        TerminalFooterLine captionLine
-    ) {
-        try {
-            if (!validateInputArgs(captionLine))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-
-            if (!this.consoleAttached || this.liveOutputClosed)
-                return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress live rendering is not active.", false);
-
-            if (this.TARGET_STREAM == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot render pre-terminal progress caption because variable [targetStream] is null.");
-
-            if (this.FOOTER_CONTROLLER == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot render pre-terminal progress caption because the transient progress footer controller is null.");
-
-            // the caption is emitted once as a permanent scrollback line above the
-            // transient footer through the same footer-aware write protocol; a
-            // mid-line application output is never interrupted by the caption
-            if (!this.FOOTER_CONTROLLER.fetchCursorAtLineStart())
-                return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress caption was skipped because application output is mid-line.", false);
-
-            byte[] captionBytes = (captionLine.getColoredText() + "\n").getBytes(StandardCharsets.UTF_8);
-            this.FOOTER_CONTROLLER.writeAppChunk(this.TARGET_STREAM, captionBytes, 0, captionBytes.length);
-
-            return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress caption line was emitted.", true);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress caption rendering.", e);
-        }
-    }
-
-    @Override
-    public ProcessingResult<Boolean> clearCaption() {
-        try {
-            // the caption was emitted as a permanent scrollback line, so there is
-            // no live caption row to deactivate
-            return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress caption has no live row to clear.", false);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing pre-terminal progress caption clearing.", e);
         }
     }
 }

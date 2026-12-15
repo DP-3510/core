@@ -108,8 +108,8 @@ public class TransientProgressFooterControllerTest {
         TransientProgressFooterController controller = new TransientProgressFooterController(consoleStream);
 
         TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false);
-        assertEquals(26, footerLine.getAllocatedVisibleWidth());
-        assertEquals(26, footerLine.getPlainText().length());
+        assertEquals(79, footerLine.getAllocatedVisibleWidth());
+        assertEquals(79, footerLine.getPlainText().length());
 
         assertTrue(controller.render(footerLine).getSuccess());
 

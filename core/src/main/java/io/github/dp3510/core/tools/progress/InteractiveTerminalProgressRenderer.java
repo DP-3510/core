@@ -160,11 +160,6 @@ public class InteractiveTerminalProgressRenderer implements LxTerminalProgressBl
         TerminalFooterLine footerLine
     ) {
         try {
-            // the caption row shares the footer session lifecycle: it is released
-            // before the final commit so no caption row can outlive the session
-            if (this.CONSOLE_CONTROLLER != null)
-                this.CONSOLE_CONTROLLER.releaseCaptionLease(this.FOOTER_OWNER);
-
             if (!validateInputArgs(footerLine)) {
                 // a final commit without a usable line must still release the console
                 // footer lease so the live frame is never left owned forever
@@ -183,34 +178,6 @@ public class InteractiveTerminalProgressRenderer implements LxTerminalProgressBl
             // once the final commit path ran, this session can never own the
             // footer lease legitimately again; a lease it still holds is stale
             this.footerSessionAlive = false;
-        }
-    }
-
-    @Override
-    public ProcessingResult<Boolean> renderCaption(
-        TerminalFooterLine captionLine
-    ) {
-        try {
-            if (!validateInputArgs(captionLine))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-
-            return CONSOLE_CONTROLLER.renderCaptionLine(captionLine, this.FOOTER_OWNER);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering interactive terminal progress caption.", e);
-        }
-    }
-
-    @Override
-    public ProcessingResult<Boolean> clearCaption() {
-        try {
-            if (this.CONSOLE_CONTROLLER == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Variable [consoleController] is null.");
-
-            return CONSOLE_CONTROLLER.releaseCaptionLease(this.FOOTER_OWNER);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing interactive terminal progress caption.", e);
         }
     }
 }

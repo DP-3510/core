@@ -68,15 +68,16 @@ public class PreTerminalProgressRendererTest {
     }
 
     @Test
-    public void testLiveRenderAcceptsCappedWidthLine() {
+    public void testLiveRenderAcceptsFullWidthLine() {
         ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
         PrintStream targetStream = new PrintStream(capturedBytes);
 
         PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
 
-        // the progress line is capped at one third of the renderer width
+        // the strict progress line spans the full allocated width minus the
+        // wrap safety margin
         TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
-        assertEquals(26, footerLine.getAllocatedVisibleWidth());
+        assertEquals(79, footerLine.getAllocatedVisibleWidth());
 
         ProcessingResult<Boolean> renderResult = renderer.render(footerLine);
         assertTrue(renderResult.getSuccess());
@@ -84,7 +85,7 @@ public class PreTerminalProgressRendererTest {
 
         String frame = new String(capturedBytes.toByteArray());
         assertEquals("\r" + footerLine.getColoredText() + "\r", frame);
-        assertEquals(26, io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()).length());
+        assertEquals(79, io.github.dp3510.core.TestSupport.stripAnsiSequences(footerLine.getColoredText()).length());
     }
 
     @Test
@@ -188,54 +189,6 @@ public class PreTerminalProgressRendererTest {
 
         assertFalse(renderer.render(null).getSuccess());
         assertFalse(renderer.commitFinal(null).getSuccess());
-        assertEquals(0, capturedBytes.toByteArray().length);
-    }
-
-    @Test
-    public void testLiveCaptionIsEmittedAsPermanentScrollbackLine() {
-        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
-        PrintStream targetStream = new PrintStream(capturedBytes);
-
-        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, true, 80);
-
-        String captionText = "loading market data";
-        TerminalFooterLine captionLine = new TerminalFooterLine(captionText, captionText, captionText.length(), 80);
-
-        ProcessingResult<Boolean> captionResult = renderer.renderCaption(captionLine);
-        assertTrue(captionResult.getSuccess());
-        assertTrue(captionResult.getData());
-
-        // the caption becomes a permanent scrollback line above the transient footer
-        String emitted = new String(capturedBytes.toByteArray());
-        assertEquals(captionText + "\n", emitted);
-
-        // the transient footer still renders below the caption
-        TerminalFooterLine footerLine = buildPercentLine(38, TerminalProgressStatus.RUNNING, false, 80);
-        assertTrue(renderer.render(footerLine).getSuccess());
-
-        String frame = new String(capturedBytes.toByteArray());
-        assertTrue(frame.contains(captionText + "\n"));
-        assertTrue(frame.contains(footerLine.getColoredText()));
-
-        // the caption has no live row to clear
-        ProcessingResult<Boolean> clearResult = renderer.clearCaption();
-        assertTrue(clearResult.getSuccess());
-        assertFalse(clearResult.getData());
-    }
-
-    @Test
-    public void testDetachedConsoleCaptionWritesNothing() {
-        ByteArrayOutputStream capturedBytes = new ByteArrayOutputStream();
-        PrintStream targetStream = new PrintStream(capturedBytes);
-
-        PreTerminalProgressRenderer renderer = new PreTerminalProgressRenderer(targetStream, false, 80);
-
-        String captionText = "loading market data";
-        TerminalFooterLine captionLine = new TerminalFooterLine(captionText, captionText, captionText.length(), 80);
-
-        ProcessingResult<Boolean> captionResult = renderer.renderCaption(captionLine);
-        assertTrue(captionResult.getSuccess());
-        assertFalse(captionResult.getData());
         assertEquals(0, capturedBytes.toByteArray().length);
     }
 

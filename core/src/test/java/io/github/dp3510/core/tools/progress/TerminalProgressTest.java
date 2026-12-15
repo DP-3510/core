@@ -211,7 +211,7 @@ public class TerminalProgressTest {
         assertTrue(finalState.isFinal());
 
         assertEquals(1, renderer.fetchCommitInvocationCount());
-        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().contains("] 100 %"));
+        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().contains("100.000000000%"));
     }
 
     @Test
@@ -377,8 +377,8 @@ public class TerminalProgressTest {
             assertTrue(barLine.contains(GREEN));
             assertTrue(barLine.contains("100"));
             assertFalse(barLine.contains("\r"));
-            assertEquals(80 / TerminalProgressLineBuilder.MAX_WIDTH_DIVISOR, TestSupport.stripAnsiSequences(barLine).length());
-            assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdoutText), "] 100 %"));
+            assertEquals(80 - TerminalProgressLineBuilder.WRAP_SAFETY_MARGIN, TestSupport.stripAnsiSequences(barLine).length());
+            assertEquals(1, TestSupport.countOccurrences(TestSupport.stripAnsiSequences(stdoutText), "100.000000000%"));
         }
         finally {
             System.setOut(previousOut);
@@ -418,7 +418,7 @@ public class TerminalProgressTest {
 
             String stdoutText = new String(stdoutCapture.toByteArray(), StandardCharsets.UTF_8);
             assertTrue(stdoutText.contains(RED));
-            assertTrue(TestSupport.stripAnsiSequences(stdoutText).contains("] 38 %"));
+            assertTrue(TestSupport.stripAnsiSequences(stdoutText).contains("38.000000000%"));
         }
         finally {
             System.setOut(previousOut);
@@ -617,18 +617,6 @@ public class TerminalProgressTest {
             }
 
             @Override
-            public ProcessingResult<Boolean> renderCaption(
-                TerminalFooterLine captionLine
-            ) {
-                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking test renderer captured a caption.", true);
-            }
-
-            @Override
-            public ProcessingResult<Boolean> clearCaption() {
-                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking test renderer cleared the caption.", true);
-            }
-
-            @Override
             public boolean isLive() { return true; }
 
             @Override
@@ -696,18 +684,6 @@ public class TerminalProgressTest {
             }
 
             @Override
-            public ProcessingResult<Boolean> renderCaption(
-                TerminalFooterLine captionLine
-            ) {
-                return null;
-            }
-
-            @Override
-            public ProcessingResult<Boolean> clearCaption() {
-                return null;
-            }
-
-            @Override
             public boolean isLive() { return true; }
 
             @Override
@@ -744,18 +720,6 @@ public class TerminalProgressTest {
                 TerminalFooterLine footerLine
             ) {
                 throw new Error("Intentional renderer failure.");
-            }
-
-            @Override
-            public ProcessingResult<Boolean> renderCaption(
-                TerminalFooterLine captionLine
-            ) {
-                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Throwing test renderer captured a caption.", true);
-            }
-
-            @Override
-            public ProcessingResult<Boolean> clearCaption() {
-                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Throwing test renderer cleared the caption.", true);
             }
 
             @Override
@@ -856,7 +820,7 @@ public class TerminalProgressTest {
         assertFalse(message.contains(">"));
 
         String stdoutText = new String(stdoutCapture.toByteArray(), StandardCharsets.UTF_8);
-        assertTrue(TestSupport.stripAnsiSequences(stdoutText).matches("(?s).*\\[\\.+\\] 100 %.*"), "emergency final line must be well formed: " + stdoutText);
+        assertTrue(TestSupport.stripAnsiSequences(stdoutText).matches("(?s).{24} \\[#[.#]*\\] +100\\.000000000% ~[\\d:-]{8} .{16}.*"), "emergency final line must be well formed: " + stdoutText);
         assertFalse(stdoutText.contains("<"));
         assertFalse(stdoutText.contains(">"));
 
@@ -890,18 +854,6 @@ public class TerminalProgressTest {
                 }
 
                 return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking commit test renderer captured a commit.", true);
-            }
-
-            @Override
-            public ProcessingResult<Boolean> renderCaption(
-                TerminalFooterLine captionLine
-            ) {
-                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking commit test renderer captured a caption.", true);
-            }
-
-            @Override
-            public ProcessingResult<Boolean> clearCaption() {
-                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Blocking commit test renderer cleared the caption.", true);
             }
 
             @Override
@@ -940,80 +892,71 @@ public class TerminalProgressTest {
     }
 
     @Test
-    public void testDescriptionRendersCaptionRowOnceAndClearsItOnCompletion() {
+    public void testDescriptionRendersInsideProgressLineAndFinalLine() {
         RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
         TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), "loading market data");
 
         assertTrue(progress.updatePercent(38).getSuccess());
         assertTrue(progress.updatePercent(76).getSuccess());
 
-        // the caption is rendered exactly once even across many bar frames
-        assertEquals(1, renderer.fetchRenderCaptionInvocationCount());
-        assertEquals(1, renderer.fetchRenderedCaptionLines().size());
-
-        TerminalFooterLine captionLine = renderer.fetchRenderedCaptionLines().get(0);
-        assertEquals("loading market data", captionLine.getPlainText());
-        assertEquals(captionLine.getPlainText(), captionLine.getColoredText());
-        assertEquals("loading market data".length(), captionLine.getVisibleWidth());
-        assertEquals(80, captionLine.getAllocatedVisibleWidth());
-
-        // the bar line never carries the description
-        for (int i = 0; i < renderer.fetchRenderedLines().size(); i++)
-            assertFalse(renderer.fetchRenderedLines().get(i).getPlainText().contains("loading market data"));
-
-        assertEquals(0, renderer.fetchClearCaptionInvocationCount());
+        // the description lives inside the strict line's description column of
+        // every live frame; it is truncated to the column width
+        ArrayList<TerminalFooterLine> renderedLines = renderer.fetchRenderedLines();
+        assertFalse(renderedLines.isEmpty());
+        for (int i = 0; i < renderedLines.size(); i++)
+            assertTrue(renderedLines.get(i).getPlainText().contains("loading market"));
 
         assertTrue(progress.complete().getSuccess());
 
-        assertEquals(1, renderer.fetchClearCaptionInvocationCount());
-        assertEquals(1, renderer.fetchCommitInvocationCount());
+        // the committed final line carries the same description column
+        assertFalse(renderer.fetchCommittedLines().isEmpty());
+        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().contains("loading market"));
     }
 
     @Test
-    public void testMissingDescriptionRendersNoCaptionButStillClearsOnFinal() {
+    public void testMissingDescriptionLeavesDescriptionColumnEmpty() {
         RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
         TerminalProgress progress = buildPercentProgress(renderer);
 
         assertTrue(progress.updatePercent(38).getSuccess());
         assertTrue(progress.complete().getSuccess());
 
-        assertEquals(0, renderer.fetchRenderCaptionInvocationCount());
-        assertEquals(0, renderer.fetchRenderedCaptionLines().size());
-        // the caption clear is still invoked on the final path; the renderer
-        // treats it as a no-op when no caption was ever rendered
-        assertEquals(1, renderer.fetchClearCaptionInvocationCount());
+        // without a description the description column stays blank
+        assertFalse(renderer.fetchCommittedLines().isEmpty());
+        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().endsWith(TestSupport.repeatChars(' ', 16)));
     }
 
     @Test
-    public void testCaptionLineIsTruncatedToTerminalWidth() {
+    public void testDescriptionColumnIsTruncatedToDescriptionWidth() {
         RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(40);
         String oversizedDescription = io.github.dp3510.core.TestSupport.repeatChars('d', 100);
         TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), oversizedDescription);
 
         assertTrue(progress.updatePercent(38).getSuccess());
 
-        assertEquals(1, renderer.fetchRenderedCaptionLines().size());
+        assertFalse(renderer.fetchRenderedLines().isEmpty());
 
-        TerminalFooterLine captionLine = renderer.fetchRenderedCaptionLines().get(0);
-        assertEquals(40, captionLine.getPlainText().length());
-        assertEquals(40, captionLine.getVisibleWidth());
-        assertEquals(40, captionLine.getAllocatedVisibleWidth());
+        TerminalFooterLine barLine = renderer.fetchRenderedLines().get(renderer.fetchRenderedLines().size() - 1);
+
+        // a 40-column terminal still renders the minimal 71-column line; the
+        // description column is 8 cells wide at that width
+        assertEquals(71, barLine.getPlainText().length());
+        assertTrue(barLine.getPlainText().endsWith("ddddddd~"));
 
         assertTrue(progress.complete().getSuccess());
     }
 
     @Test
-    public void testDirectCompletionWithoutUpdatesNeverRendersCaption() {
+    public void testDirectCompletionWithoutUpdatesStillEmitsFinalLine() {
         RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
         TerminalProgress progress = new TerminalProgress("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 0, renderer, new TerminalProgressLineBuilder(), "loading market data");
 
-        // a session that goes straight to final never shows the caption row
+        // a session that goes straight to final emits only the committed line
         assertTrue(progress.complete().getSuccess());
 
-        assertEquals(0, renderer.fetchRenderCaptionInvocationCount());
-        assertEquals(0, renderer.fetchRenderedCaptionLines().size());
-        assertEquals(1, renderer.fetchClearCaptionInvocationCount());
+        assertEquals(0, renderer.fetchRenderInvocationCount());
         assertEquals(1, renderer.fetchCommitInvocationCount());
+        assertTrue(renderer.fetchCommittedLines().get(0).getPlainText().contains("loading market"));
     }
 
     @Test
@@ -1029,11 +972,11 @@ public class TerminalProgressTest {
         assertEquals(TerminalProgressStatus.INTERRUPTED, finalResult.getData().getStatus());
         assertEquals(1, renderer.fetchCommitInvocationCount());
 
-        // the committed scrollback line keeps a steady '#' frontier cell: 5
-        // filled cells plus the frontier make 6 '#' cells on a 15-cell bar
+        // the committed scrollback line keeps a steady '#' frontier cell: 3
+        // filled cells plus the frontier make 4 '#' cells on a 10-cell bar
         TerminalFooterLine committedLine = renderer.fetchCommittedLines().get(0);
-        assertTrue(committedLine.getPlainText().contains("[" + TestSupport.repeatChars('#', 6)));
-        assertTrue(committedLine.getColoredText().contains(RED + TestSupport.repeatChars('#', 6)));
+        assertTrue(committedLine.getPlainText().contains("[" + TestSupport.repeatChars('#', 4)));
+        assertTrue(committedLine.getColoredText().contains(RED + TestSupport.repeatChars('#', 4)));
     }
 
     @Test

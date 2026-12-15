@@ -132,29 +132,4 @@ public class SimpleTerminalProgressRenderer implements LxTerminalProgressBlockRe
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing simple terminal progress commit.", e);
         }
     }
-
-    @Override
-    public ProcessingResult<Boolean> renderCaption(
-        TerminalFooterLine captionLine
-    ) {
-        try {
-            if (!validateInputArgs(captionLine))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-
-            return ProcessingResult.success(LogStatus.INFO, "Simple terminal progress rendering has no live caption row.", false);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing simple terminal progress caption rendering.", e);
-        }
-    }
-
-    @Override
-    public ProcessingResult<Boolean> clearCaption() {
-        try {
-            return ProcessingResult.success(LogStatus.INFO, "Simple terminal progress rendering has no live caption row to clear.", false);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing simple terminal progress caption clearing.", e);
-        }
-    }
 }

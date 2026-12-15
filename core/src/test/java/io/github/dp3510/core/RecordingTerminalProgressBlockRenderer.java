@@ -18,12 +18,9 @@ public class RecordingTerminalProgressBlockRenderer implements LxTerminalProgres
 
     private final ArrayList<TerminalFooterBlock> renderedBlocks;
     private final ArrayList<TerminalFooterLine> committedLines;
-    private final ArrayList<TerminalFooterLine> renderedCaptionLines;
 
     private int renderBlockInvocationCount;
     private int commitInvocationCount;
-    private int renderCaptionInvocationCount;
-    private int clearCaptionInvocationCount;
     private int clearBlockInvocationCount;
     private boolean live;
 
@@ -36,12 +33,9 @@ public class RecordingTerminalProgressBlockRenderer implements LxTerminalProgres
 
         this.renderedBlocks = new ArrayList<>();
         this.committedLines = new ArrayList<>();
-        this.renderedCaptionLines = new ArrayList<>();
 
         this.renderBlockInvocationCount = 0;
         this.commitInvocationCount = 0;
-        this.renderCaptionInvocationCount = 0;
-        this.clearCaptionInvocationCount = 0;
         this.clearBlockInvocationCount = 0;
         this.live = true;
     }
@@ -72,18 +66,6 @@ public class RecordingTerminalProgressBlockRenderer implements LxTerminalProgres
         }
     }
 
-    public int fetchRenderCaptionInvocationCount() {
-        synchronized (RECORD_LOCK) {
-            return this.renderCaptionInvocationCount;
-        }
-    }
-
-    public int fetchClearCaptionInvocationCount() {
-        synchronized (RECORD_LOCK) {
-            return this.clearCaptionInvocationCount;
-        }
-    }
-
     public int fetchClearBlockInvocationCount() {
         synchronized (RECORD_LOCK) {
             return this.clearBlockInvocationCount;
@@ -108,12 +90,6 @@ public class RecordingTerminalProgressBlockRenderer implements LxTerminalProgres
     public ArrayList<TerminalFooterLine> fetchCommittedLines() {
         synchronized (RECORD_LOCK) {
             return new ArrayList<>(this.committedLines);
-        }
-    }
-
-    public ArrayList<TerminalFooterLine> fetchRenderedCaptionLines() {
-        synchronized (RECORD_LOCK) {
-            return new ArrayList<>(this.renderedCaptionLines);
         }
     }
 
@@ -172,26 +148,5 @@ public class RecordingTerminalProgressBlockRenderer implements LxTerminalProgres
         }
 
         return ProcessingResult.success(LogStatus.INFO, "Recording block renderer captured a final commit.", true);
-    }
-
-    @Override
-    public ProcessingResult<Boolean> renderCaption(
-        TerminalFooterLine captionLine
-    ) {
-        synchronized (RECORD_LOCK) {
-            this.renderCaptionInvocationCount++;
-            this.renderedCaptionLines.add(captionLine);
-        }
-
-        return ProcessingResult.success(LogStatus.INFO, "Recording block renderer captured a caption.", true);
-    }
-
-    @Override
-    public ProcessingResult<Boolean> clearCaption() {
-        synchronized (RECORD_LOCK) {
-            this.clearCaptionInvocationCount++;
-        }
-
-        return ProcessingResult.success(LogStatus.INFO, "Recording block renderer cleared the caption.", true);
     }
 }

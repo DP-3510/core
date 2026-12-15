@@ -174,8 +174,8 @@ public class TerminalProgressNestingTest {
             TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
             assertEquals(2, lastBlock.getLines().size());
-            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 42 %"));
-            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("] 50 %"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("42.000000000%"));
+            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("50.000000000%"));
         }
         finally {
             finalizeSessionSafely(childProgress);
@@ -208,14 +208,14 @@ public class TerminalProgressNestingTest {
 
             ArrayList<String> blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 42 %"));
+            assertTrue(blockTexts.get(0).contains("42.000000000%"));
 
             // the surviving parent keeps rendering its own row
             assertTrue(parentProgress.updatePercent(55).getSuccess());
 
             blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 55 %"));
+            assertTrue(blockTexts.get(0).contains("55.000000000%"));
 
             List<TerminalProgressState> activeStates = controller.fetchActiveStates();
             assertEquals(1, activeStates.size());
@@ -263,14 +263,14 @@ public class TerminalProgressNestingTest {
 
             ArrayList<String> blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 25 %"));
+            assertTrue(blockTexts.get(0).contains("25.000000000%"));
 
             // the orphan keeps rendering and finalizing independently
             assertTrue(childProgress.advanceSteps(1).getSuccess());
 
             blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 50 %"));
+            assertTrue(blockTexts.get(0).contains("50.000000000%"));
             assertFalse(childProgress.fetchState().getInterrupted());
 
             assertTrue(childProgress.complete().getSuccess());
@@ -310,7 +310,7 @@ public class TerminalProgressNestingTest {
 
             ArrayList<String> blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 25 %"));
+            assertTrue(blockTexts.get(0).contains("25.000000000%"));
 
             assertTrue(childProgress.complete().getSuccess());
             assertEquals(TerminalProgressStatus.COMPLETED, childProgress.fetchState().getStatus());
@@ -403,9 +403,9 @@ public class TerminalProgressNestingTest {
             TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
             assertEquals(3, lastBlock.getLines().size());
-            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 10 %"));
-            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("] 25 %"));
-            assertTrue(lastBlock.getLines().get(2).getPlainText().contains("] 70 %"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("10.000000000%"));
+            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("25.000000000%"));
+            assertTrue(lastBlock.getLines().get(2).getPlainText().contains("70.000000000%"));
 
             // completing one sibling removes only its row; the other sibling
             // keeps its position under the parent
@@ -414,8 +414,8 @@ public class TerminalProgressNestingTest {
             lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
             assertEquals(2, lastBlock.getLines().size());
-            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 10 %"));
-            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("] 70 %"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("10.000000000%"));
+            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("70.000000000%"));
             assertEquals(0, blockRenderer.fetchCommitInvocationCount());
 
             assertTrue(secondChildProgress.complete().getSuccess());
@@ -586,7 +586,7 @@ public class TerminalProgressNestingTest {
         // frame protocol at all
         String capturedOutput = TestSupport.stripAnsiSequences(new String(capturedBytes.toByteArray(), StandardCharsets.UTF_8));
         assertFalse(capturedOutput.contains("\r"));
-        assertEquals(2, TestSupport.countOccurrences(capturedOutput, "] 100 %"));
+        assertEquals(2, TestSupport.countOccurrences(capturedOutput, "100.000000000%"));
     }
 
     @Test
@@ -642,20 +642,21 @@ public class TerminalProgressNestingTest {
 
         assertEquals(1, TestSupport.countOccurrences(plainOutput, "nest-e2e-app-marker"));
 
-        // the descriptions appear both as start-log text and as caption
-        // scrollback lines, so presence is asserted instead of an exact count
+        // the descriptions appear inside the strict line description column of
+        // the live frames and the committed final lines, so presence is
+        // asserted instead of an exact count
         assertTrue(plainOutput.contains("parent-caption"));
         assertTrue(plainOutput.contains("child-caption"));
 
         // the two-row block was live, the app line was written once and every
         // session produced its final line
-        assertTrue(plainOutput.contains("] 42 %"));
-        assertTrue(plainOutput.contains("] 25 %"));
-        assertTrue(plainOutput.contains("] 100 %"));
+        assertTrue(plainOutput.contains("42.000000000%"));
+        assertTrue(plainOutput.contains("25.000000000%"));
+        assertTrue(plainOutput.contains("100.000000000%"));
 
         // the child final line landed in scrollback and the surviving parent
         // row was repainted after it
-        assertTrue(plainOutput.lastIndexOf("] 42 %") > plainOutput.lastIndexOf("] 25 %"));
+        assertTrue(plainOutput.lastIndexOf("42.000000000%") > plainOutput.lastIndexOf("25.000000000%"));
 
         // the app write erased the whole two-row footer before printing
         assertTrue(rawOutput.contains("\u001B[1A\u001B[J"));
@@ -721,9 +722,9 @@ public class TerminalProgressNestingTest {
         // application bytes, sanitized live frames and the final lines all
         // reached the session file exactly through the capture paths
         assertEquals(1, TestSupport.countOccurrences(sessionContent, "nested-capture-app-line"));
-        assertTrue(sessionContent.contains("] 42 %"));
-        assertTrue(sessionContent.contains("] 25 %"));
-        assertTrue(sessionContent.contains("] 100 %"));
+        assertTrue(sessionContent.contains("42.000000000%"));
+        assertTrue(sessionContent.contains("25.000000000%"));
+        assertTrue(sessionContent.contains("100.000000000%"));
         assertTrue(sessionContent.contains("capture-parent-caption"));
         assertTrue(sessionContent.contains("capture-child-caption"));
         assertFalse(sessionContent.contains("\u001B"));
@@ -829,10 +830,14 @@ public class TerminalProgressNestingTest {
             TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
             assertEquals(TerminalProgressDisplayController.MAX_VISIBLE_PROGRESS_ROWS, lastBlock.getLines().size());
-            assertEquals("… +3 more", lastBlock.getLines().get(0).getPlainText());
+            // the collapsed ancestors render as a strict zero-percent progress
+            // row named "… +N more"
+            assertTrue(lastBlock.getLines().get(0).getPlainText().startsWith("… +3 more"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("0.000000000%"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("~--:--:--"));
 
             // leaf-most rows always stay visible behind the summary row
-            assertTrue(lastBlock.getLines().get(lastBlock.getLines().size() - 1).getPlainText().contains("] 0 %"));
+            assertTrue(lastBlock.getLines().get(lastBlock.getLines().size() - 1).getPlainText().contains("0.000000000%"));
 
             // every session still finalizes independently and the backend
             // footer commits exactly once when the last one ends

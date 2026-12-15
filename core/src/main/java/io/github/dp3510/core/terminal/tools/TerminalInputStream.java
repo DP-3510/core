@@ -34,7 +34,6 @@ public class TerminalInputStream extends InputStream {
     private int progressRowsDrawn;
     private TerminalFooterBlock footerBlock;
     private boolean metricsLineDrawn;
-    private boolean captionLineDrawn;
     private boolean cursorAtLineStart;
     private boolean skipNextLineFeed;
     private int pushedBackByte;
@@ -61,7 +60,6 @@ public class TerminalInputStream extends InputStream {
         this.progressRowsDrawn = 0;
         this.footerBlock = null;
         this.metricsLineDrawn = false;
-        this.captionLineDrawn = false;
         this.cursorAtLineStart = true;
         this.skipNextLineFeed = false;
         this.pushedBackByte = -1;
@@ -132,7 +130,7 @@ public class TerminalInputStream extends InputStream {
 
     public boolean fetchFooterBlockDrawn() {
         synchronized (CONSOLE_CONTROLLER) {
-            return this.inputLineDrawn || this.progressRowsDrawn > 0 || this.metricsLineDrawn || this.captionLineDrawn;
+            return this.inputLineDrawn || this.progressRowsDrawn > 0 || this.metricsLineDrawn;
         }
     }
 
@@ -571,7 +569,7 @@ public class TerminalInputStream extends InputStream {
     }
 
     private boolean hasDrawnFooterRowUnsafe() {
-        return this.progressRowsDrawn > 0 || this.metricsLineDrawn || this.captionLineDrawn;
+        return this.progressRowsDrawn > 0 || this.metricsLineDrawn;
     }
 
     private void eraseFooterUnsafe() {
@@ -588,11 +586,9 @@ public class TerminalInputStream extends InputStream {
     private void appendEraseSequenceUnsafe(
         StringBuilder eraseSequence
     ) {
-        // metrics, caption and progress rows sit above the input row
+        // metrics and progress rows sit above the input row
         int drawnFooterRowCount = 0;
         if (this.metricsLineDrawn)
-            drawnFooterRowCount++;
-        if (this.captionLineDrawn)
             drawnFooterRowCount++;
         drawnFooterRowCount = drawnFooterRowCount + this.progressRowsDrawn;
 
@@ -617,7 +613,6 @@ public class TerminalInputStream extends InputStream {
         this.inputLineDrawn = false;
         this.progressRowsDrawn = 0;
         this.metricsLineDrawn = false;
-        this.captionLineDrawn = false;
         this.cursorAtLineStart = true;
     }
 
@@ -650,16 +645,6 @@ public class TerminalInputStream extends InputStream {
             this.cursorAtLineStart = false;
         }
 
-        // the caption row renders directly above the progress bar row
-        if (CONSOLE_CONTROLLER.fetchCaptionLineActive() && CONSOLE_CONTROLLER.fetchCaptionLineColoredText() != null) {
-            if (this.metricsLineDrawn)
-                redrawSequence.append("\n");
-
-            redrawSequence.append(CONSOLE_CONTROLLER.fetchCaptionLineColoredText());
-            this.captionLineDrawn = true;
-            this.cursorAtLineStart = false;
-        }
-
         appendProgressRowsUnsafe(redrawSequence);
 
         if (this.lineActive) {
@@ -679,7 +664,7 @@ public class TerminalInputStream extends InputStream {
         TerminalFooterBlock block = this.footerBlock;
 
         if (block != null && !block.getLines().isEmpty()) {
-            boolean lineBreakNeeded = this.metricsLineDrawn || this.captionLineDrawn;
+            boolean lineBreakNeeded = this.metricsLineDrawn;
             int progressRowCount = 0;
 
             for (int i = 0; i < block.getLines().size(); i++) {
@@ -701,7 +686,7 @@ public class TerminalInputStream extends InputStream {
         }
 
         if (CONSOLE_CONTROLLER.fetchFooterLineActive() && CONSOLE_CONTROLLER.fetchFooterLineColoredText() != null) {
-            if (this.metricsLineDrawn || this.captionLineDrawn)
+            if (this.metricsLineDrawn)
                 redrawSequence.append("\n");
 
             redrawSequence.append(CONSOLE_CONTROLLER.fetchFooterLineColoredText());

@@ -9,6 +9,7 @@ import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
+import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureController;
@@ -30,12 +31,6 @@ public class ConsoleController {
     private static final Object UNSCOPED_METRICS_OWNER = new Object();
     private static Object ACTIVE_METRICS_OWNER = null;
 
-    // the caption row sits between the metrics row and the progress bar and is
-    // leased exactly like the footer row: the same progress session owns both,
-    // and a dead owner leaves a reclaimable stale lease
-    private static final Object UNSCOPED_CAPTION_OWNER = new Object();
-    private static Object ACTIVE_CAPTION_OWNER = null;
-
     private final PrintStream ORIGINAL_OUT;
     private final PrintStream ORIGINAL_ERR;
     private final InputStream ORIGINAL_IN;
@@ -56,9 +51,6 @@ public class ConsoleController {
 
     private String metricsLineColoredText;
     private boolean metricsLineActive;
-
-    private String captionLineColoredText;
-    private boolean captionLineActive;
 
     // CONSTRUCTORS
     @SuppressWarnings("this-escape")
@@ -97,9 +89,6 @@ public class ConsoleController {
 
         this.metricsLineColoredText = null;
         this.metricsLineActive = false;
-
-        this.captionLineColoredText = null;
-        this.captionLineActive = false;
     }
 
     public ConsoleController(
@@ -120,9 +109,6 @@ public class ConsoleController {
 
     public synchronized boolean fetchMetricsLineActive() { return this.metricsLineActive; }
     public synchronized String fetchMetricsLineColoredText() { return this.metricsLineColoredText; }
-
-    public synchronized boolean fetchCaptionLineActive() { return this.captionLineActive; }
-    public synchronized String fetchCaptionLineColoredText() { return this.captionLineColoredText; }
 
     // VALIDATORS
     private boolean validateInputArgs(
@@ -241,13 +227,9 @@ public class ConsoleController {
                 this.metricsLineColoredText = null;
                 this.metricsLineActive = false;
 
-                this.captionLineColoredText = null;
-                this.captionLineActive = false;
-
                 synchronized (FOOTER_LEASE_LOCK) {
                     ACTIVE_FOOTER_OWNER = null;
                     ACTIVE_METRICS_OWNER = null;
-                    ACTIVE_CAPTION_OWNER = null;
                 }
 
                 this.consoleStreamsInstalled = false;
@@ -303,7 +285,11 @@ public class ConsoleController {
         }
 
         if (caughtException != null)
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing application output into console stream.", caughtException);
+            // direct console warning without ProcessingResult/LogOutput:
+            // this runs inside a stream write call whose callers may hold the
+            // console controller lock, the footer WRITE_LOCK or OUTPUT_LOCK
+            // itself (ABBA deadlock)
+            LogOutput.printStreamFailure("Exception while writing application output into console stream: " + caughtException.getClass().getSimpleName() + ": " + caughtException.getMessage());
     }
 
     public ProcessingResult<Boolean> renderFooterLine(
@@ -706,201 +692,6 @@ public class ConsoleController {
         }
     }
 
-    public ProcessingResult<Boolean> renderCaptionLine(
-        TerminalFooterLine captionLine
-    ) {
-        return renderCaptionLine(captionLine, UNSCOPED_CAPTION_OWNER);
-    }
-
-    public ProcessingResult<Boolean> renderCaptionLine(
-        TerminalFooterLine captionLine,
-        Object captionOwner
-    ) {
-        try {
-            if (!validateInputArgs(captionLine))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-
-            Object resolvedCaptionOwner = resolveCaptionOwner(captionOwner);
-            Exception caughtException = null;
-            boolean frameWasRendered = false;
-            boolean captionIsOwnedByAnotherSession = false;
-            Object staleCaptionOwner = null;
-
-            synchronized (this) {
-                synchronized (FOOTER_LEASE_LOCK) {
-                    try {
-                        if (ACTIVE_CAPTION_OWNER != null && ACTIVE_CAPTION_OWNER != resolvedCaptionOwner && fetchLeaseOwnerAlive(ACTIVE_CAPTION_OWNER)) {
-                            captionIsOwnedByAnotherSession = true;
-                        }
-                        else {
-                            // a recorded owner that is already dead can never release
-                            // its lease; the stale lease is reclaimed so the console
-                            // caption row cannot stay wedged for the process lifetime
-                            if (ACTIVE_CAPTION_OWNER != null && ACTIVE_CAPTION_OWNER != resolvedCaptionOwner) {
-                                staleCaptionOwner = ACTIVE_CAPTION_OWNER;
-                                ACTIVE_CAPTION_OWNER = null;
-
-                                this.captionLineColoredText = null;
-                                this.captionLineActive = false;
-                            }
-
-                            ACTIVE_CAPTION_OWNER = resolvedCaptionOwner;
-
-                            this.captionLineColoredText = captionLine.getColoredText();
-                            this.captionLineActive = true;
-
-                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
-                                TERMINAL_INPUT_STREAM.repaintFooterUnderLock();
-                                frameWasRendered = true;
-                            }
-                            else if (TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
-                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
-                                frameWasRendered = true;
-                            }
-                        }
-                    }
-                    catch (Exception e) {
-                        caughtException = e;
-                    }
-                }
-            }
-
-            if (caughtException != null)
-                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal caption line.", caughtException);
-
-            if (captionIsOwnedByAnotherSession)
-                return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal caption line because the live caption is owned by another progress session.");
-
-            if (staleCaptionOwner != null)
-                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal caption lease owned by [" + fetchLeaseOwnerName(staleCaptionOwner) + "].");
-
-            if (frameWasRendered)
-                return ProcessingResult.success(LogStatus.INFO, "Terminal caption line was rendered.", true);
-
-            return ProcessingResult.success(LogStatus.INFO, "Terminal caption line was stored until the current output line is completed.", false);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal caption line rendering.", e);
-        }
-    }
-
-    public ProcessingResult<Boolean> commitCaptionLine(
-        TerminalFooterLine captionLine
-    ) {
-        return commitCaptionLine(captionLine, UNSCOPED_CAPTION_OWNER);
-    }
-
-    public ProcessingResult<Boolean> commitCaptionLine(
-        TerminalFooterLine captionLine,
-        Object captionOwner
-    ) {
-        try {
-            Object resolvedCaptionOwner = resolveCaptionOwner(captionOwner);
-
-            if (!validateInputArgs(captionLine)) {
-                // a final commit without a usable line must still deactivate the live frame
-                // and release the lease so the console caption row is never wedged
-                releaseCaptionLease(resolvedCaptionOwner);
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-            }
-
-            Exception caughtException = null;
-            boolean captionWasDeactivated = false;
-            boolean captionIsOwnedByAnotherSession = false;
-            Object staleCaptionOwner = null;
-
-            synchronized (this) {
-                synchronized (FOOTER_LEASE_LOCK) {
-                    try {
-                        if (ACTIVE_CAPTION_OWNER != null && ACTIVE_CAPTION_OWNER != resolvedCaptionOwner && fetchLeaseOwnerAlive(ACTIVE_CAPTION_OWNER)) {
-                            captionIsOwnedByAnotherSession = true;
-                        }
-                        else {
-                            // a recorded owner that is already dead can never release
-                            // its lease; the stale lease is reclaimed so the console
-                            // caption row cannot stay wedged for the process lifetime
-                            if (ACTIVE_CAPTION_OWNER != null && ACTIVE_CAPTION_OWNER != resolvedCaptionOwner) {
-                                staleCaptionOwner = ACTIVE_CAPTION_OWNER;
-                                ACTIVE_CAPTION_OWNER = null;
-                            }
-
-                            captionWasDeactivated = this.captionLineActive;
-
-                            if (TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn()) {
-                                TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
-                                captionWasDeactivated = true;
-                            }
-                            else if (!TERMINAL_INPUT_STREAM.fetchCursorAtLineStart()) {
-                                writeRawString("\n");
-                                TERMINAL_INPUT_STREAM.markCursorAtLineStart(true);
-                            }
-
-                            this.captionLineColoredText = null;
-                            this.captionLineActive = false;
-
-                            if (ACTIVE_CAPTION_OWNER == resolvedCaptionOwner)
-                                ACTIVE_CAPTION_OWNER = null;
-
-                            if (TERMINAL_INPUT_STREAM.isInputLineActive())
-                                TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
-                        }
-                    }
-                    catch (Exception e) {
-                        caughtException = e;
-                    }
-                }
-            }
-
-            if (caughtException != null)
-                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing terminal caption line.", caughtException);
-
-            if (captionIsOwnedByAnotherSession)
-                return ProcessingResult.error(LogStatus.WARNING, "Cannot commit terminal caption line because the live caption is owned by another progress session.");
-
-            if (staleCaptionOwner != null)
-                ProcessingResult.error(LogStatus.WARNING, "Cleared a stale terminal caption lease owned by [" + fetchLeaseOwnerName(staleCaptionOwner) + "].");
-
-            return ProcessingResult.success(LogStatus.INFO, "Terminal caption line was deactivated.", captionWasDeactivated);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal caption line commit.", e);
-        }
-    }
-
-    public ProcessingResult<Boolean> releaseCaptionLease(
-        Object captionOwner
-    ) {
-        try {
-            Object resolvedCaptionOwner = resolveCaptionOwner(captionOwner);
-            boolean leaseWasReleased = false;
-
-            synchronized (this) {
-                synchronized (FOOTER_LEASE_LOCK) {
-                    if (ACTIVE_CAPTION_OWNER == resolvedCaptionOwner) {
-                        ACTIVE_CAPTION_OWNER = null;
-                        leaseWasReleased = true;
-
-                        TERMINAL_INPUT_STREAM.eraseFooterUnderLock();
-
-                        this.captionLineColoredText = null;
-                        this.captionLineActive = false;
-
-                        if (TERMINAL_INPUT_STREAM.isInputLineActive())
-                            TERMINAL_INPUT_STREAM.redrawFooterUnderLock();
-                    }
-                }
-            }
-
-            if (leaseWasReleased)
-                return ProcessingResult.success(LogStatus.INFO, "Terminal caption lease was released.", true);
-
-            return ProcessingResult.success(LogStatus.INFO, "Terminal caption lease is not owned by the requested session.", false);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while releasing terminal caption lease.", e);
-        }
-    }
-
     public ProcessingResult<Boolean> clearConsole() {
         Exception caughtException = null;
 
@@ -931,7 +722,10 @@ public class ConsoleController {
         ORIGINAL_OUT.print(rawString);
         ORIGINAL_OUT.flush();
 
-        TerminalSessionCaptureController.captureDirectWrite(ORIGINAL_OUT, rawString, false);
+        // the quiet variant returns the write outcome without constructing a
+        // ProcessingResult: this runs under the console controller lock and
+        // result construction would re-enter OUTPUT_LOCK (ABBA deadlock)
+        TerminalSessionCaptureController.captureDirectWriteQuietly(ORIGINAL_OUT, rawString, false);
     }
 
     // TOOLS
@@ -947,7 +741,11 @@ public class ConsoleController {
             return true;
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking terminal lease owner liveness.", e);
+            // direct console warning without ProcessingResult/LogOutput:
+            // callers hold the console controller lock and FOOTER_LEASE_LOCK,
+            // which are reachable from the output path, and result construction
+            // would re-enter OUTPUT_LOCK (ABBA deadlock)
+            LogOutput.printStreamFailure("Exception while checking terminal lease owner liveness: " + e.getClass().getSimpleName() + ": " + e.getMessage());
             return true;
         }
     }
@@ -977,15 +775,6 @@ public class ConsoleController {
             return UNSCOPED_METRICS_OWNER;
 
         return metricsOwner;
-    }
-
-    private Object resolveCaptionOwner(
-        Object captionOwner
-    ) {
-        if (captionOwner == null)
-            return UNSCOPED_CAPTION_OWNER;
-
-        return captionOwner;
     }
 
     private TerminalFooterBlock toFooterBlock(

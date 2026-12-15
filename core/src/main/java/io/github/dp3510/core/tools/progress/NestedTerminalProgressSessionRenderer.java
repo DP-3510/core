@@ -120,38 +120,4 @@ public class NestedTerminalProgressSessionRenderer implements LxTerminalProgress
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing nested terminal progress session final frame.", e);
         }
     }
-
-    @Override
-    public ProcessingResult<Boolean> renderCaption(
-        TerminalFooterLine captionLine
-    ) {
-        try {
-            if (this.DISPLAY_CONTROLLER == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot render nested terminal progress session caption because the display controller is null.");
-
-            if (this.SESSION_ID == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot render nested terminal progress session caption because the session id is null.");
-
-            return this.DISPLAY_CONTROLLER.renderSessionCaption(this.SESSION_ID, captionLine);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering nested terminal progress session caption.", e);
-        }
-    }
-
-    @Override
-    public ProcessingResult<Boolean> clearCaption() {
-        try {
-            if (this.DISPLAY_CONTROLLER == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot clear nested terminal progress session caption because the display controller is null.");
-
-            if (this.SESSION_ID == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot clear nested terminal progress session caption because the session id is null.");
-
-            return this.DISPLAY_CONTROLLER.clearSessionCaption(this.SESSION_ID);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing nested terminal progress session caption.", e);
-        }
-    }
 }

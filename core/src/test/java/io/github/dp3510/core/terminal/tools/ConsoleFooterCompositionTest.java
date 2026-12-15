@@ -32,8 +32,6 @@ public class ConsoleFooterCompositionTest {
     private Object scopedFooterOwnerAlternate;
     private Object scopedMetricsOwner;
     private Object scopedMetricsOwnerAlternate;
-    private Object scopedCaptionOwner;
-    private Object scopedCaptionOwnerAlternate;
 
     // counts explicit flush calls: every writeRawString ends in one flush, so
     // the counter observes how many writes a repaint was batched into
@@ -93,20 +91,6 @@ public class ConsoleFooterCompositionTest {
             cleanupController.releaseMetricsLease(this.scopedMetricsOwnerAlternate);
             this.scopedMetricsOwnerAlternate = null;
         }
-
-        // the caption lease is static too; release the unscoped owner and any
-        // scoped owners a test may have leaked
-        cleanupController.releaseCaptionLease(null);
-
-        if (this.scopedCaptionOwner != null) {
-            cleanupController.releaseCaptionLease(this.scopedCaptionOwner);
-            this.scopedCaptionOwner = null;
-        }
-
-        if (this.scopedCaptionOwnerAlternate != null) {
-            cleanupController.releaseCaptionLease(this.scopedCaptionOwnerAlternate);
-            this.scopedCaptionOwnerAlternate = null;
-        }
     }
 
     // SUPPORT
@@ -118,12 +102,6 @@ public class ConsoleFooterCompositionTest {
         ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(state, 80);
         assertTrue(lineResult.getSuccess());
         return lineResult.getData();
-    }
-
-    private TerminalFooterLine buildCaptionLine(
-        String captionText
-    ) {
-        return new TerminalFooterLine(captionText, captionText, captionText.length(), 80);
     }
 
     private TerminalFooterLine buildMetricsLine(
@@ -199,15 +177,16 @@ public class ConsoleFooterCompositionTest {
     }
 
     @Test
-    public void testCappedFooterLineIsAcceptedAndDrawn() {
+    public void testFullWidthFooterLineIsAcceptedAndDrawn() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
 
         ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
 
-        // the progress line is capped at one third of the console width
+        // the strict progress line spans the full console width minus the wrap
+        // safety margin
         TerminalFooterLine footerLine = buildFooterLine(38);
-        assertEquals(26, footerLine.getAllocatedVisibleWidth());
+        assertEquals(79, footerLine.getAllocatedVisibleWidth());
 
         ProcessingResult<Boolean> renderResult = consoleController.renderFooterLine(footerLine);
 
@@ -217,7 +196,7 @@ public class ConsoleFooterCompositionTest {
 
         String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
         assertEquals(footerLine.getColoredText(), output);
-        assertEquals(26, TestSupport.stripAnsiSequences(output).length());
+        assertEquals(79, TestSupport.stripAnsiSequences(output).length());
     }
 
     @Test
@@ -1009,234 +988,6 @@ public class ConsoleFooterCompositionTest {
             Object footerOwner = new Object();
             this.scopedFooterOwner = footerOwner;
             assertTrue(consoleController.renderFooterLine(buildFooterLine(38), footerOwner).getSuccess());
-        }
-        finally {
-            LogOutput.resetSink();
-        }
-    }
-
-    @Test
-    public void testCaptionLineDrawsDirectlyAboveProgressFooter() {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
-
-        Object captionOwner = new Object();
-        Object footerOwner = new Object();
-        this.scopedCaptionOwner = captionOwner;
-        this.scopedFooterOwner = footerOwner;
-
-        TerminalFooterLine captionLine = buildCaptionLine("loading market data");
-        assertTrue(consoleController.renderCaptionLine(captionLine, captionOwner).getSuccess());
-        assertTrue(consoleController.fetchCaptionLineActive());
-        assertFalse(consoleController.fetchFooterLineActive());
-
-        TerminalFooterLine footerLine = buildFooterLine(38);
-        assertTrue(consoleController.renderFooterLine(footerLine, footerOwner).getSuccess());
-
-        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
-
-        // every composite redraw puts the caption row directly above the progress bar row
-        assertTrue(output.endsWith(captionLine.getColoredText() + "\n" + footerLine.getColoredText()));
-        assertEquals(2, TestSupport.countOccurrences(output, captionLine.getColoredText()));
-        assertEquals(1, TestSupport.countOccurrences(output, footerLine.getColoredText()));
-    }
-
-    @Test
-    public void testCaptionAndFooterWithoutInputEraseMovesOneRowUp() {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
-
-        Object captionOwner = new Object();
-        Object footerOwner = new Object();
-        this.scopedCaptionOwner = captionOwner;
-        this.scopedFooterOwner = footerOwner;
-
-        TerminalFooterLine captionLine = buildCaptionLine("loading market data");
-        TerminalFooterLine footerLine = buildFooterLine(38);
-        consoleController.renderCaptionLine(captionLine, captionOwner);
-        consoleController.renderFooterLine(footerLine, footerOwner);
-
-        writeChunkString(consoleController, "log line\n", originalOut);
-
-        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
-
-        // the cursor rests on the last footer row, so two drawn rows erase one row up
-        assertTrue(output.contains("\r" + "\u001B[" + "1A" + "\u001B[" + "J" + "log line\n" + captionLine.getColoredText() + "\n" + footerLine.getColoredText()));
-    }
-
-    @Test
-    public void testCaptionFooterAndInputEraseMovesTwoRowsUp() throws Exception {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture, true, "UTF-8");
-
-        PipedInputStream pipedInput = new PipedInputStream();
-        PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), pipedInput, 80);
-
-        Object captionOwner = new Object();
-        Object footerOwner = new Object();
-        this.scopedCaptionOwner = captionOwner;
-        this.scopedFooterOwner = footerOwner;
-
-        TerminalFooterLine captionLine = buildCaptionLine("loading market data");
-        TerminalFooterLine footerLine = buildFooterLine(38);
-        consoleController.renderCaptionLine(captionLine, captionOwner);
-        consoleController.renderFooterLine(footerLine, footerOwner);
-
-        final TerminalInputStream terminalInputStream = consoleController.fetchTerminalInputStream();
-
-        Thread readerThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    terminalInputStream.read();
-                }
-                catch (Exception e) {
-
-                }
-            }
-        });
-
-        readerThread.start();
-
-        // the composite footer stacks caption above progress above the input row
-        assertTrue(awaitOutput(outputCapture, captionLine.getColoredText() + "\n" + footerLine.getColoredText() + "\n> ", 2000));
-
-        pipedOutput.write("\n".getBytes(StandardCharsets.UTF_8));
-        pipedOutput.flush();
-
-        assertTrue(awaitOutput(outputCapture, "> \n", 2000));
-        readerThread.join(2000);
-
-        String output;
-        synchronized (outputCapture) {
-            output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
-        }
-
-        // submitting from the input row erases the two footer rows above it
-        assertTrue(output.contains("\r" + "\u001B[" + "2A" + "\u001B[" + "J"));
-
-        pipedOutput.close();
-        pipedInput.close();
-    }
-
-    @Test
-    public void testCaptionLeaseRejectsForeignOwnerAndReleasesIndependently() {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
-
-        Object captionOwner = new Object();
-        Object foreignCaptionOwner = new Object();
-        Object footerOwner = new Object();
-        this.scopedCaptionOwner = captionOwner;
-        this.scopedCaptionOwnerAlternate = foreignCaptionOwner;
-        this.scopedFooterOwner = footerOwner;
-
-        TerminalFooterLine captionLine = buildCaptionLine("loading market data");
-        assertTrue(consoleController.renderCaptionLine(captionLine, captionOwner).getSuccess());
-        assertTrue(consoleController.fetchCaptionLineActive());
-
-        // a foreign caption owner cannot steal the caption slot
-        assertFalse(consoleController.renderCaptionLine(buildCaptionLine("other caption"), foreignCaptionOwner).getSuccess());
-        assertEquals(captionLine.getColoredText(), consoleController.fetchCaptionLineColoredText());
-
-        // the progress footer lease stays independent from the caption lease
-        TerminalFooterLine footerLine = buildFooterLine(38);
-        assertTrue(consoleController.renderFooterLine(footerLine, footerOwner).getSuccess());
-        assertTrue(consoleController.fetchFooterLineActive());
-
-        // releasing the caption lease clears only the caption row
-        ProcessingResult<Boolean> releaseResult = consoleController.releaseCaptionLease(captionOwner);
-        assertTrue(releaseResult.getSuccess());
-        assertTrue(releaseResult.getData());
-        assertFalse(consoleController.fetchCaptionLineActive());
-        assertNull(consoleController.fetchCaptionLineColoredText());
-        this.scopedCaptionOwner = null;
-
-        assertTrue(consoleController.fetchFooterLineActive());
-        assertEquals(footerLine.getColoredText(), consoleController.fetchFooterLineColoredText());
-
-        assertTrue(consoleController.commitFooterLine(footerLine, footerOwner).getSuccess());
-        this.scopedFooterOwner = null;
-    }
-
-    @Test
-    public void testCommitCaptionLineDeactivatesOnlyTheCaptionRow() {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
-
-        Object captionOwner = new Object();
-        Object footerOwner = new Object();
-        this.scopedCaptionOwner = captionOwner;
-        this.scopedFooterOwner = footerOwner;
-
-        TerminalFooterLine captionLine = buildCaptionLine("loading market data");
-        TerminalFooterLine footerLine = buildFooterLine(38);
-        consoleController.renderCaptionLine(captionLine, captionOwner);
-        consoleController.renderFooterLine(footerLine, footerOwner);
-
-        ProcessingResult<Boolean> commitResult = consoleController.commitCaptionLine(captionLine, captionOwner);
-
-        assertTrue(commitResult.getSuccess());
-        assertFalse(consoleController.fetchCaptionLineActive());
-        assertNull(consoleController.fetchCaptionLineColoredText());
-        this.scopedCaptionOwner = null;
-
-        // the footer row survives the caption commit and is redrawn without the caption
-        assertTrue(consoleController.fetchFooterLineActive());
-
-        writeChunkString(consoleController, "log line\n", originalOut);
-
-        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
-        assertTrue(output.endsWith("log line\n" + footerLine.getColoredText()));
-        assertFalse(output.endsWith(captionLine.getColoredText() + "\n" + footerLine.getColoredText()));
-
-        assertTrue(consoleController.commitFooterLine(footerLine, footerOwner).getSuccess());
-        this.scopedFooterOwner = null;
-    }
-
-    @Test
-    public void testStaleCaptionLeaseIsReclaimedAfterOwnerSessionEnds() {
-        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        PrintStream originalOut = new PrintStream(outputCapture);
-
-        ConsoleController consoleController = new ConsoleController(originalOut, new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]), 80);
-
-        StringBuilder logCapture = new StringBuilder();
-        TestSupport.installCaptureSink(logCapture);
-
-        try {
-            InteractiveTerminalProgressRenderer staleRenderer = new InteractiveTerminalProgressRenderer(consoleController);
-            Object foreignCaptionOwner = new Object();
-            this.scopedCaptionOwner = staleRenderer;
-            this.scopedCaptionOwnerAlternate = foreignCaptionOwner;
-
-            TerminalFooterLine captionLine = buildCaptionLine("loading market data");
-            assertTrue(staleRenderer.renderCaption(captionLine).getSuccess());
-            assertTrue(consoleController.fetchCaptionLineActive());
-
-            // a live lease owner still rejects a foreign render
-            assertFalse(consoleController.renderCaptionLine(buildCaptionLine("other caption"), foreignCaptionOwner).getSuccess());
-            assertEquals(captionLine.getColoredText(), consoleController.fetchCaptionLineColoredText());
-
-            // the owner session ends without committing the caption lease
-            TestSupport.terminateInteractiveRendererSession(staleRenderer);
-
-            ProcessingResult<Boolean> reclaimRenderResult = consoleController.renderCaptionLine(buildCaptionLine("next caption"), foreignCaptionOwner);
-
-            assertTrue(reclaimRenderResult.getSuccess());
-            assertTrue(consoleController.fetchCaptionLineActive());
-            assertTrue(TestSupport.fetchCapturedText(logCapture).contains("stale terminal caption lease"));
-            this.scopedCaptionOwner = null;
         }
         finally {
             LogOutput.resetSink();

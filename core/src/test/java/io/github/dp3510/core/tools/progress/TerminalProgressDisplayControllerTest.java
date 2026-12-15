@@ -152,7 +152,12 @@ public class TerminalProgressDisplayControllerTest {
         assertEquals(TerminalProgressDisplayController.MAX_VISIBLE_PROGRESS_ROWS, renderedBlock.getLines().size());
 
         List<TerminalFooterLine> blockLines = renderedBlock.getLines();
-        assertEquals("… +3 more", blockLines.get(0).getPlainText());
+
+        // the collapsed ancestors render as a strict zero-percent progress row
+        // named "… +N more"
+        assertTrue(blockLines.get(0).getPlainText().startsWith("… +3 more"));
+        assertTrue(blockLines.get(0).getPlainText().contains("0.000000000%"));
+        assertTrue(blockLines.get(0).getPlainText().contains("~--:--:--"));
         assertEquals("row-4", blockLines.get(1).getPlainText());
         assertEquals("row-10", blockLines.get(blockLines.size() - 1).getPlainText());
 
@@ -176,68 +181,14 @@ public class TerminalProgressDisplayControllerTest {
     }
 
     @Test
-    public void testLatestSessionCaptionOwnsCaptionRow() {
-        RecordingTerminalProgressBlockRenderer backendRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressDisplayController displayController = newDisplayController(backendRenderer);
-
-        TerminalFooterLine rootCaption = buildLine("root-caption");
-        TerminalFooterLine leafCaption = buildLine("leaf-caption");
-
-        displayController.renderSessionFrame("root", buildLine("root-row"));
-        displayController.renderSessionCaption("root", rootCaption);
-        displayController.renderSessionFrame("leaf", buildLine("leaf-row"));
-        displayController.renderSessionCaption("leaf", leafCaption);
-
-        // both captions reached the backend in render order; the leaf caption
-        // is the one that owns the live caption row
-        assertEquals(2, backendRenderer.fetchRenderCaptionInvocationCount());
-        assertSame(rootCaption, backendRenderer.fetchRenderedCaptionLines().get(0));
-        assertSame(leafCaption, backendRenderer.fetchRenderedCaptionLines().get(1));
-    }
-
-    @Test
-    public void testClearingCaptionOnlyAffectsItsOwner() {
+    public void testCommitOfLineSessionWithFramelessSiblingClearsFooterBlock() {
         RecordingTerminalProgressBlockRenderer backendRenderer = new RecordingTerminalProgressBlockRenderer(80);
         TerminalProgressDisplayController displayController = newDisplayController(backendRenderer);
 
         displayController.renderSessionFrame("root", buildLine("root-row"));
-        displayController.renderSessionCaption("root", buildLine("root-caption"));
-        displayController.renderSessionFrame("leaf", buildLine("leaf-row"));
-        displayController.renderSessionCaption("leaf", buildLine("leaf-caption"));
-
-        // the root caption is suppressed, so clearing it must not touch the backend
-        ProcessingResult<Boolean> rootClearResult = displayController.clearSessionCaption("root");
-        assertTrue(rootClearResult.getSuccess());
-        assertEquals(0, backendRenderer.fetchClearCaptionInvocationCount());
-
-        ProcessingResult<Boolean> leafClearResult = displayController.clearSessionCaption("leaf");
-        assertTrue(leafClearResult.getSuccess());
-        assertEquals(1, backendRenderer.fetchClearCaptionInvocationCount());
-    }
-
-    @Test
-    public void testCaptionOwnerFinalClearsBackendCaption() {
-        RecordingTerminalProgressBlockRenderer backendRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressDisplayController displayController = newDisplayController(backendRenderer);
-
-        displayController.renderSessionFrame("root", buildLine("root-row"));
-        displayController.renderSessionFrame("leaf", buildLine("leaf-row"));
-        displayController.renderSessionCaption("leaf", buildLine("leaf-caption"));
-
-        displayController.commitSessionFinal("leaf", buildLine("leaf-final"));
-
-        assertEquals(1, backendRenderer.fetchClearCaptionInvocationCount());
-        assertEquals(0, backendRenderer.fetchCommitInvocationCount());
-    }
-
-    @Test
-    public void testCommitOfLineSessionWithCaptionOnlySiblingClearsFooterBlock() {
-        RecordingTerminalProgressBlockRenderer backendRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressDisplayController displayController = newDisplayController(backendRenderer);
-
-        displayController.renderSessionFrame("root", buildLine("root-row"));
-        // the leaf session rendered only a caption so far: it owns no live row
-        displayController.renderSessionCaption("leaf", buildLine("leaf-caption"));
+        // the leaf session is registered but rendered no frame yet: it owns no
+        // live row
+        displayController.registerSession("leaf");
 
         displayController.commitSessionFinal("root", buildLine("root-final"));
 
@@ -312,8 +263,6 @@ public class TerminalProgressDisplayControllerTest {
         assertFalse(displayController.renderSessionFrame(null, buildLine("row")).getSuccess());
         assertFalse(displayController.renderSessionFrame("", buildLine("row")).getSuccess());
         assertFalse(displayController.renderSessionFrame("session", null).getSuccess());
-        assertFalse(displayController.renderSessionCaption(null, buildLine("caption")).getSuccess());
-        assertFalse(displayController.clearSessionCaption(null).getSuccess());
         assertFalse(displayController.commitSessionFinal(null, buildLine("final")).getSuccess());
         assertFalse(displayController.unregisterSession(null).getSuccess());
         assertFalse(displayController.registerSession(null).getSuccess());

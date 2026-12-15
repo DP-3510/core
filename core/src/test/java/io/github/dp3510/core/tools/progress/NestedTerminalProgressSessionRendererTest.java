@@ -79,23 +79,6 @@ public class NestedTerminalProgressSessionRendererTest {
     }
 
     @Test
-    public void testFacadeCaptionRoutesToDisplayOwner() {
-        RecordingTerminalProgressBlockRenderer backendRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(backendRenderer);
-
-        NestedTerminalProgressSessionRenderer sessionRenderer = new NestedTerminalProgressSessionRenderer(displayController, "session-1");
-
-        TerminalFooterLine captionLine = buildLine("session-caption");
-
-        assertTrue(sessionRenderer.renderCaption(captionLine).getSuccess());
-        assertEquals(1, backendRenderer.fetchRenderCaptionInvocationCount());
-        assertSame(captionLine, backendRenderer.fetchRenderedCaptionLines().get(0));
-
-        assertTrue(sessionRenderer.clearCaption().getSuccess());
-        assertEquals(1, backendRenderer.fetchClearCaptionInvocationCount());
-    }
-
-    @Test
     public void testResolverReturnsDistinctSessionFacadesForOneDisplay() {
         RecordingTerminalProgressBlockRenderer backendRenderer = new RecordingTerminalProgressBlockRenderer(80);
         TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(backendRenderer);
@@ -163,7 +146,6 @@ public class NestedTerminalProgressSessionRendererTest {
         finally {
             // the footer lease is static, so every test must leave it free
             consoleController.releaseFooterLease(interactiveRenderer);
-            consoleController.releaseCaptionLease(interactiveRenderer);
         }
     }
 

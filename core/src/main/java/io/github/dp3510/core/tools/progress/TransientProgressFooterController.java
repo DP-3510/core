@@ -9,6 +9,7 @@ import java.util.List;
 import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureController;
@@ -175,13 +176,20 @@ public class TransientProgressFooterController {
 
             Exception caughtException = null;
             boolean frameWasRendered = false;
+            boolean sessionCommittedInsideLock = false;
+            boolean frameSkippedMidLine = false;
 
             synchronized (WRITE_LOCK) {
                 try {
                     // a commit that landed while the frame was queued must win:
-                    // no footer may be drawn after the session is deactivated
+                    // no footer may be drawn after the session is deactivated;
+                    // the outcome is computed under WRITE_LOCK but every
+                    // ProcessingResult is constructed only after the lock is
+                    // released: result construction prints through
+                    // LogOutput/OUTPUT_LOCK and WRITE_LOCK is reachable from
+                    // the output path (FooterAwareOutputStream -> writeAppChunk)
                     if (this.sessionCommitted)
-                        return ProcessingResult.success(LogStatus.INFO, "Transient progress footer session is already committed.", false);
+                        sessionCommittedInsideLock = true;
 
                     // a frame is never drawn in the middle of an application
                     // output line: an injected newline plus frame would strand
@@ -189,43 +197,45 @@ public class TransientProgressFooterController {
                     // the frame is skipped instead, the last footer body is
                     // kept intact and is repainted by the application newline
                     // write that completes the line
-                    if (!this.cursorAtLineStart)
-                        return ProcessingResult.success(LogStatus.INFO, "Transient progress footer frame was skipped because application output is mid-line.", false);
+                    else if (!this.cursorAtLineStart)
+                        frameSkippedMidLine = true;
+                    else {
 
-                    int newRowCount = footerBlock.getLines().size();
-                    int newBlockWidth = footerBlock.getVisibleWidth();
+                        int newRowCount = footerBlock.getLines().size();
+                        int newBlockWidth = footerBlock.getVisibleWidth();
 
-                    // a frame that changes the footer height or width cannot be
-                    // painted in place: stale rows or columns would stay on the
-                    // screen, so the old footer is erased first and the cursor
-                    // lands on the first footer row for the new frame
-                    boolean footerGeometryChanged = this.footerVisible
-                        && (this.footerRowCount != newRowCount || this.footerWidth != newBlockWidth);
+                        // a frame that changes the footer height or width cannot be
+                        // painted in place: stale rows or columns would stay on the
+                        // screen, so the old footer is erased first and the cursor
+                        // lands on the first footer row for the new frame
+                        boolean footerGeometryChanged = this.footerVisible
+                            && (this.footerRowCount != newRowCount || this.footerWidth != newBlockWidth);
 
-                    if (footerGeometryChanged) {
-                        writeRaw(this.ORIGINAL_STREAM, fetchFooterEraseSequence());
-                        this.footerVisible = false;
+                        if (footerGeometryChanged) {
+                            writeRaw(this.ORIGINAL_STREAM, fetchFooterEraseSequence());
+                            this.footerVisible = false;
+                        }
+
+                        String footerBody = buildFooterBodyUnsafe(footerBlock);
+
+                        // after a multi-row frame the cursor rests on the last
+                        // footer row, so a same-geometry repaint must climb back to
+                        // the first row before the body is painted; without the
+                        // climb the first row would overwrite the last row and the
+                        // block would visually shift on every frame
+                        String framePrefix = "\r";
+                        if (this.footerVisible && newRowCount > 1)
+                            framePrefix = framePrefix + String.format("\u001B[%dA", newRowCount - 1);
+
+                        writeRaw(this.ORIGINAL_STREAM, framePrefix + footerBody + "\r");
+
+                        this.footerBody = footerBody;
+                        this.footerRowCount = newRowCount;
+                        this.footerWidth = newBlockWidth;
+                        this.footerVisible = true;
+                        this.cursorAtLineStart = true;
+                        frameWasRendered = true;
                     }
-
-                    String footerBody = buildFooterBodyUnsafe(footerBlock);
-
-                    // after a multi-row frame the cursor rests on the last
-                    // footer row, so a same-geometry repaint must climb back to
-                    // the first row before the body is painted; without the
-                    // climb the first row would overwrite the last row and the
-                    // block would visually shift on every frame
-                    String framePrefix = "\r";
-                    if (this.footerVisible && newRowCount > 1)
-                        framePrefix = framePrefix + String.format("\u001B[%dA", newRowCount - 1);
-
-                    writeRaw(this.ORIGINAL_STREAM, framePrefix + footerBody + "\r");
-
-                    this.footerBody = footerBody;
-                    this.footerRowCount = newRowCount;
-                    this.footerWidth = newBlockWidth;
-                    this.footerVisible = true;
-                    this.cursorAtLineStart = true;
-                    frameWasRendered = true;
                 }
                 catch (Exception e) {
                     caughtException = e;
@@ -234,6 +244,12 @@ public class TransientProgressFooterController {
 
             if (caughtException != null)
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering transient progress footer.", caughtException);
+
+            if (sessionCommittedInsideLock)
+                return ProcessingResult.success(LogStatus.INFO, "Transient progress footer session is already committed.", false);
+
+            if (frameSkippedMidLine)
+                return ProcessingResult.success(LogStatus.INFO, "Transient progress footer frame was skipped because application output is mid-line.", false);
 
             if (frameWasRendered)
                 return ProcessingResult.success(LogStatus.INFO, "Transient progress footer frame was rendered.", true);
@@ -356,23 +372,33 @@ public class TransientProgressFooterController {
             boolean wrapsConsoleErr = this.originalErrStream == System.err;
 
             // the footer owner is process-wide: while one session holds the console
-            // output wrapper, no second footer controller may install at all
+            // output wrapper, no second footer controller may install at all; the
+            // rejection outcome is computed under INSTALL_LOCK but the
+            // ProcessingResult is constructed only after the lock is released:
+            // result construction prints through LogOutput/OUTPUT_LOCK and
+            // INSTALL_LOCK is reachable from the output path through the
+            // wrapper install/restore sequence (ABBA deadlock)
+            boolean installRejectedByPeer = false;
             synchronized (INSTALL_LOCK) {
                 if (INSTALLED_WRAPPER != null)
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot install transient progress footer because the console output stream is already wrapped by another footer session.");
+                    installRejectedByPeer = true;
+                else {
+                    this.wrappedStream = new PrintStream(new FooterAwareOutputStream(this.ORIGINAL_STREAM), true);
+                    this.wrappedErrStream = new PrintStream(new FooterAwareOutputStream(this.originalErrStream), true);
 
-                this.wrappedStream = new PrintStream(new FooterAwareOutputStream(this.ORIGINAL_STREAM), true);
-                this.wrappedErrStream = new PrintStream(new FooterAwareOutputStream(this.originalErrStream), true);
+                    if (wrapsConsoleOut) {
+                        System.setOut(this.wrappedStream);
 
-                if (wrapsConsoleOut) {
-                    System.setOut(this.wrappedStream);
+                        if (wrapsConsoleErr)
+                            System.setErr(this.wrappedErrStream);
 
-                    if (wrapsConsoleErr)
-                        System.setErr(this.wrappedErrStream);
-
-                    INSTALLED_WRAPPER = this.wrappedStream;
+                        INSTALLED_WRAPPER = this.wrappedStream;
+                    }
                 }
             }
+
+            if (installRejectedByPeer)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot install transient progress footer because the console output stream is already wrapped by another footer session.");
 
             this.wrapperInstalled = true;
             this.cursorAtLineStart = true;
@@ -445,7 +471,11 @@ public class TransientProgressFooterController {
         }
 
         if (caughtException != null)
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing application output into transient progress footer stream.", caughtException);
+            // direct console warning without ProcessingResult/LogOutput:
+            // this runs inside a stream write call whose callers may hold
+            // WRITE_LOCK, the console controller lock or OUTPUT_LOCK itself
+            // (ABBA deadlock)
+            LogOutput.printStreamFailure("Exception while writing application output into transient progress footer stream: " + caughtException.getClass().getSimpleName() + ": " + caughtException.getMessage());
     }
 
     void flushAppStream(
@@ -456,7 +486,9 @@ public class TransientProgressFooterController {
                 targetStream.flush();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while flushing transient progress footer stream.", e);
+            // direct console warning without ProcessingResult/LogOutput for
+            // the same lock-ordering reason as writeAppChunk
+            LogOutput.printStreamFailure("Exception while flushing transient progress footer stream: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
 
@@ -531,7 +563,10 @@ public class TransientProgressFooterController {
         targetStream.print(rawString);
         targetStream.flush();
 
-        TerminalSessionCaptureController.captureDirectWrite(targetStream, rawString, false);
+        // the quiet variant returns the write outcome without constructing a
+        // ProcessingResult: this runs under WRITE_LOCK and result construction
+        // would re-enter OUTPUT_LOCK (ABBA deadlock)
+        TerminalSessionCaptureController.captureDirectWriteQuietly(targetStream, rawString, false);
     }
 
     private void writeRawBytes(

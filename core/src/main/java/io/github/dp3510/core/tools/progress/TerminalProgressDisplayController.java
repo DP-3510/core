@@ -18,7 +18,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // composite display owner for nested terminal progress sessions: every
 // per-session renderer facade routes its frames here, the controller keeps
-// the ordered sessionId -> latest line/caption map and rebuilds one
+// the ordered sessionId -> latest line map and rebuilds one
 // TerminalFooterBlock (root->leaf, capped to MAX_VISIBLE_PROGRESS_ROWS)
 // pushed through the single resolved backend renderer, so the console lease
 // and the pre-terminal output wrapper stay single-owner as before
@@ -41,10 +41,6 @@ public class TerminalProgressDisplayController {
     // insertion order is the session stack order: root session first, leaf last
     private final LinkedHashMap<String, SessionFrame> SESSIONS;
     private final Set<String> FINALIZED_SESSION_IDS;
-
-    // only the innermost caption owns the caption row; ancestor captions are
-    // suppressed while a descendant caption is live and are never resurrected
-    private String captionOwnerSessionId;
 
     // CONSTRUCTORS
     public TerminalProgressDisplayController(
@@ -71,7 +67,6 @@ public class TerminalProgressDisplayController {
 
         this.SESSIONS = new LinkedHashMap<>();
         this.FINALIZED_SESSION_IDS = new HashSet<>();
-        this.captionOwnerSessionId = null;
     }
 
     // GETTERS
@@ -152,17 +147,12 @@ public class TerminalProgressDisplayController {
             if (!validateSessionId(sessionId))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            boolean wasCaptionOwner = false;
             LxTerminalProgressBlockRendererInt backendRenderer = null;
             ProcessingResult<Boolean> teardownResult = null;
 
             synchronized (DISPLAY_LOCK) {
                 this.SESSIONS.remove(sessionId);
                 this.FINALIZED_SESSION_IDS.add(sessionId);
-
-                wasCaptionOwner = sessionId.equals(this.captionOwnerSessionId);
-                if (wasCaptionOwner)
-                    this.captionOwnerSessionId = null;
 
                 backendRenderer = fetchBackendRendererUnsafe();
 
@@ -181,12 +171,6 @@ public class TerminalProgressDisplayController {
 
             if (teardownResult != null)
                 return teardownResult;
-
-            if (wasCaptionOwner) {
-                ProcessingResult<Boolean> clearCaptionResult = backendRenderer.clearCaption();
-                if (!clearCaptionResult.getSuccess())
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot unregister terminal progress session [" + sessionId + "] because the caption could not be cleared.");
-            }
 
             return rebuildAndPushBlock();
         }
@@ -231,17 +215,12 @@ public class TerminalProgressDisplayController {
 
             // the final line may be null: the deactivation path commits without
             // a payload exactly like the single-session renderer contract
-            boolean wasCaptionOwner = false;
             LxTerminalProgressBlockRendererInt backendRenderer = null;
             ProcessingResult<Boolean> teardownResult = null;
 
             synchronized (DISPLAY_LOCK) {
                 this.SESSIONS.remove(sessionId);
                 this.FINALIZED_SESSION_IDS.add(sessionId);
-
-                wasCaptionOwner = sessionId.equals(this.captionOwnerSessionId);
-                if (wasCaptionOwner)
-                    this.captionOwnerSessionId = null;
 
                 backendRenderer = fetchBackendRendererUnsafe();
 
@@ -261,84 +240,10 @@ public class TerminalProgressDisplayController {
             if (teardownResult != null)
                 return teardownResult;
 
-            if (wasCaptionOwner) {
-                ProcessingResult<Boolean> clearCaptionResult = backendRenderer.clearCaption();
-                if (!clearCaptionResult.getSuccess())
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot commit terminal progress session [" + sessionId + "] final frame because the caption could not be cleared.");
-            }
-
             return rebuildAndPushBlock();
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing terminal progress display session final frame.", e);
-        }
-    }
-
-    public ProcessingResult<Boolean> renderSessionCaption(
-        String sessionId,
-        TerminalFooterLine captionLine
-    ) {
-        try {
-            if (!validateSessionId(sessionId))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-
-            if (!validateFooterLineInputArg(captionLine))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-
-            LxTerminalProgressBlockRendererInt backendRenderer = null;
-
-            synchronized (DISPLAY_LOCK) {
-                if (this.FINALIZED_SESSION_IDS.contains(sessionId))
-                    return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal progress session [" + sessionId + "] caption because it is already finalized.");
-
-                SessionFrame sessionFrame = fetchOrCreateSessionUnsafe(sessionId);
-                sessionFrame.captionLine = captionLine;
-
-                // the caption of the session that most recently rendered one
-                // owns the single caption row; ancestor captions stay
-                // suppressed and are never re-emitted
-                this.captionOwnerSessionId = sessionId;
-
-                backendRenderer = fetchBackendRendererUnsafe();
-            }
-
-            return backendRenderer.renderCaption(captionLine);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal progress display session caption.", e);
-        }
-    }
-
-    public ProcessingResult<Boolean> clearSessionCaption(
-        String sessionId
-    ) {
-        try {
-            if (!validateSessionId(sessionId))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-
-            LxTerminalProgressBlockRendererInt backendRenderer = null;
-            boolean wasCaptionOwner = false;
-
-            synchronized (DISPLAY_LOCK) {
-                SessionFrame sessionFrame = this.SESSIONS.get(sessionId);
-                if (sessionFrame != null)
-                    sessionFrame.captionLine = null;
-
-                wasCaptionOwner = sessionId.equals(this.captionOwnerSessionId);
-                if (wasCaptionOwner)
-                    this.captionOwnerSessionId = null;
-
-                if (wasCaptionOwner)
-                    backendRenderer = fetchBackendRendererUnsafe();
-            }
-
-            if (!wasCaptionOwner)
-                return ProcessingResult.success(LogStatus.INFO, "Terminal progress session [" + sessionId + "] owns no display caption.", false);
-
-            return backendRenderer.clearCaption();
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing terminal progress display session caption.", e);
         }
     }
 
@@ -417,7 +322,31 @@ public class TerminalProgressDisplayController {
             if (allocatedWidth < 1)
                 allocatedWidth = TerminalProgressLineBuilder.DEFAULT_TERMINAL_WIDTH;
 
-            return new TerminalFooterLine(summaryText, summaryText, summaryText.length(), allocatedWidth);
+            // the summary row is a synthetic zero-percent session frame so it
+            // follows the same strict progress line grammar as every other row
+            TerminalProgressState summaryState = new TerminalProgressState(
+                "collapsed-progress-rows",
+                summaryText,
+                TerminalProgressMode.PERCENT,
+                0,
+                0,
+                0,
+                0,
+                TerminalProgressStatus.RUNNING,
+                false,
+                0,
+                System.nanoTime(),
+                null,
+                -1,
+                0,
+                System.nanoTime()
+            );
+
+            ProcessingResult<TerminalFooterLine> lineResult = new TerminalProgressLineBuilder().processing(summaryState, allocatedWidth);
+            if (!lineResult.getSuccess() || lineResult.getData() == null)
+                return null;
+
+            return lineResult.getData();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the terminal progress display collapsed rows summary line.", e);
@@ -468,14 +397,12 @@ public class TerminalProgressDisplayController {
 
         // VARIABLES
         private TerminalFooterLine liveLine;
-        private TerminalFooterLine captionLine;
 
         // CONSTRUCTORS
         private SessionFrame(
 
         ) {
             this.liveLine = null;
-            this.captionLine = null;
         }
     }
 }
