@@ -1,0 +1,48 @@
+# PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS
+
+## Name
+
+`PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS`
+
+## Type
+
+**Long** — missing or empty values fall back to the default.
+
+## Category
+
+Performance tuning configuration (`PerformanceTuningModule`, env prefix `PERF_`).
+
+## Required when
+
+Optional. Must be greater than `0`.
+
+## Default
+
+`5000`
+
+## Purpose
+
+Memory-pressure sampling cadence in milliseconds, independent of the terminal display refresh. Must be greater than `0`.
+
+## Example
+
+```bash
+export PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS=5000
+```
+
+## Used by
+
+| Class | Method |
+|-------|--------|
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+
+## Stored in
+
+`PerformanceTuningModule.PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS`
+
+## Related variables
+
+- [PERF_HEAP_WARNING_PERCENT.md](PERF_HEAP_WARNING_PERCENT.md)
+- [PERF_HEAP_CRITICAL_PERCENT.md](PERF_HEAP_CRITICAL_PERCENT.md)
+- [PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md](PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md)
+- [PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md](PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md)

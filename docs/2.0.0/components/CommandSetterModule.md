@@ -1,0 +1,22 @@
+# CommandSetterModule
+
+`io.github.dp3510.core.setters.CommandSetterModule` — registers the built-in terminal commands. It
+implements `LxExecutableInt`: `execute()` resolves `ModuleManager.getTerminal()` and delegates to
+`setBuildInCommands(LxTerminalInt)` (the `TerminalModule` constructor calls it automatically).
+
+`setBuildInCommands` places the commands in three internal groups:
+
+| Group | Commands |
+|-------|----------|
+| main | `$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate` |
+| status | `$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ allsec-stats`, `$ prf-stats`, `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ exe-stats`, `$ exe-status` |
+| modules & secrets management | `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ rb-modules`, `$ ld-ntw-sec`, `$ rm-sec` |
+
+`$ help` prints the same grouping. Layers above core replace `$ help` / `$ all-stats` and add
+their own commands through the `TerminalModule` API — see [terminal](../terminal/).
+
+The legacy `Command_Setter` spelling was removed in `2.0.0` — use `CommandSetterModule` (see
+[migration](../migration.md)).
+
+Command names, scope codes, and the full registry of every `$` command are owned by
+[conventions/command-naming.md](../conventions/command-naming.md).
