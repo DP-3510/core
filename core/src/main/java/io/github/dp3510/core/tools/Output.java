@@ -20,7 +20,7 @@ import io.github.dp3510.core.tools.security.Sensitive;
 // mvn
 // own
 import io.github.dp3510.core.terminal.tools.AnsiText;
-import io.github.dp3510.core.tools.debugging.LogOutput;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -80,7 +80,7 @@ public class Output {
         Object value
     ) {
         try {
-            LogOutput.printCommandOutput(format(variableName, value) + "\n");
+            LogOutputModule.getInstance().printCommandOutput(format(variableName, value) + "\n");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing variable output.", e);
@@ -92,7 +92,7 @@ public class Output {
         Object value
     ) {
         try {
-            LogOutput.printCommandOutput(formatSection(sectionName, value));
+            LogOutputModule.getInstance().printCommandOutput(formatSection(sectionName, value));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing section output.", e);
@@ -114,7 +114,7 @@ public class Output {
         boolean redactSensitiveCells
     ) {
         try {
-            LogOutput.printCommandOutput(formatTable(title, headers, rows, redactSensitiveCells));
+            LogOutputModule.getInstance().printCommandOutput(formatTable(title, headers, rows, redactSensitiveCells));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing table output.", e);

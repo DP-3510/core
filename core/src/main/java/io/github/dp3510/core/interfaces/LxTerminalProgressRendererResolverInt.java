@@ -3,7 +3,7 @@ package io.github.dp3510.core.interfaces;
 // mvn
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.progress.TerminalProgressDisplayController;
+import io.github.dp3510.core.tools.progress.TerminalProgressDisplayControllerModule;
 
 public interface LxTerminalProgressRendererResolverInt {
 
@@ -12,7 +12,7 @@ public interface LxTerminalProgressRendererResolverInt {
     // displayController-aware overload; implementations that do not support
     // nested sessions keep compiling by inheriting this delegation
     public default ProcessingResult<LxTerminalProgressRendererInt> processing(
-        TerminalProgressDisplayController displayController
+        TerminalProgressDisplayControllerModule displayController
     ) {
         return processing();
     }

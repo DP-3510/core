@@ -1,0 +1,59 @@
+package io.github.dp3510.core.loaders.env.secrets;
+// java
+// mvn
+// own
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.LxExecutableInt;
+import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.core.ModuleManager;
+
+public class VaultSecretsEnvLoaderModule implements LxExecutableInt {
+
+    private final LxEnvironmentInt environment;
+
+    public VaultSecretsEnvLoaderModule() {
+        this.environment = ModuleManager.getEnvironment();
+    }
+
+    public VaultSecretsEnvLoaderModule(
+        LxEnvironmentInt environment
+    ) {
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
+    }
+
+    public LxEnvironmentInt getEnvironment() { return this.environment; }
+
+    private ProcessingResult<Boolean> tryToLoad() {
+
+        LxSecretStoreInt secretsManager = ModuleManager.getSecretManager();
+
+        ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("NTW_VAULT_SECRET_PATH");
+        ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("NTW_VAULT_SECRET_TOKEN");
+
+        if (!vaultNtwSecretPathResult.getSuccess() || !vaultNtwSecretTokenResult.getSuccess())
+            return ProcessingResult.error(LogStatus.ERROR, "Failed to load NTW_VAULT_SECRETS.");
+
+        secretsManager.put("NTW_VAULT_SECRET_PATH", vaultNtwSecretPathResult.getData());
+        secretsManager.put("NTW_VAULT_SECRET_TOKEN", vaultNtwSecretTokenResult.getData());
+
+        return ProcessingResult.success(LogStatus.INFO, "Vault network secret coordinates were loaded successfully.", true);
+    }
+
+    @Override
+    public ProcessingResult<Boolean> execute() {
+        try {
+            if (ModuleManager.getVaultModule() == null || !ModuleManager.getVaultModule().VAULT_USE)
+                return ProcessingResult.success(LogStatus.INFO, "Loading Vault secrets was skipped because Vault is disabled.", true);
+
+            if (ModuleManager.getNetworkModule() == null || !ModuleManager.getNetworkModule().SSL_ENABLED)
+                return ProcessingResult.success(LogStatus.INFO, "Loading Vault network secrets was skipped because SSL is disabled.", true);
+
+            return tryToLoad();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading VAULT_SECRETS.", e);
+        }
+    }
+}

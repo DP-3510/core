@@ -3,6 +3,78 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
+## [2.0.0-beta-01] - Unreleased
+
+### Breaking
+
+- Version bumped to `2.0.0-beta-01-SNAPSHOT`; the `1.5.x` line is superseded and no backward
+  compatibility is provided.
+- The `configs` concept is renamed to `modules` end to end: the `io.github.dp3510.core.configs`
+  package is now `io.github.dp3510.core.modules`, the seven `*Configurations` configuration objects
+  are now `*Module` (`MainModule`, `DebuggingModule`, `FileLoggingModule`, `NetworkModule`,
+  `VaultModule`, `ClientsModule`, `PerformanceModule`), builders live under
+  `builders/env/modules/`, the secrets-management package is `modules_secrets_management`, and the
+  rebuild command is `$ rb-modules` (was `$ rb-config`). Environment variables gained module
+  prefixes where the mapping required it (for example `DEBUGGING_MODULE_*`,
+  `MAIN_MODULE_*`, `PERFORMANCE_MODULE_STATS_LOG_*`); see `docs/2.0.0/migration.md`.
+- Module orientation: every core class now implements role-based contracts (`Lx...Int` interfaces
+  in `interfaces/`), concrete implementations carry the `Module` suffix, composition-root classes
+  moved to the new `io.github.dp3510.core.core` package, and builders/modules are registered in
+  `BuilderRegistry`/`ModuleFactoryRegistry` for reconstruction. Deprecated `ModuleManager`
+  plural additional-module APIs, the deprecated `CoreStarter.processing()` overload, and the old
+  no-arg builder entry points were removed.
+- File logging uses a two-level session tree `<base>/<app-session>/current-run → yyyy.MM.dd-NN`
+  for every application; the previous flat layout is no longer produced. Per-task log files live
+  under `tasks/` inside the session directory and are gated by `FILE_LOGGING_TASK_LOGS_ENABLED`.
+- The log audit surface is split into two commands: `$ log-sessions` lists auditable sessions and
+  `$ log-audit` runs the audit on a selected session (the old single-command behavior is gone).
+- The universal network adapter moved from `tools/other/HttpRequestSender` to
+  `tools/network/NetworkRequestSenderModule`, reports stage-tagged classified errors built from
+  specific network exception types, and is registered as the fixed-root `network-request-sender`
+  module.
+- `LxDataLoadControllerInt` methods now return `ProcessingResult<Boolean>`; loaders implement
+  `LxExecutableInt.execute()`. `LxModuleBuilderControllerInt` build methods return
+  `ProcessingResult<Boolean>`.
+
+### Added
+
+- Universal execution management framework (`io.github.dp3510.core.execution`): workload/task/
+  subtask contracts, cycle and task processors, four data strategies, sequential and parallel task
+  schedulers, batch-distribution and partitioning strategies, hierarchical configuration
+  resolution, cooperative cancellation tokens, lifecycle states including `STOP_REQUESTED`,
+  `STOPPING` and `STOPPED`, run listeners, and the `ExecutionManagerModule` composition root
+  exposed through `LxExecutionManagerInt` and `$ exe-stats`/`$ exe-status` commands.
+- Performance module (`modules/perf`, `PerformanceTuningModule`): app-level and per-workload
+  performance configuration, `PerfCoordinatorModule` umbrella, live performance constraints,
+  memory manager with pressure machine/scope registry/temp resources, GC monitoring and
+  explicit-GC policy, adaptive policy engine, headless metrics registry with per-workload series,
+  metric persistence including per-task `perf.log` records, and `$ prf-stats`/`$ gc` extensions.
+- Per-task logging: `TaskLogSessionControllerModule` writes `<slug>.log` and `<slug>.perf.log`
+  under `tasks/`, driven by the execution engine's observability emission contract.
+- `LogSessionDirectoryNaming` shared naming rules, `LogAuditSessionInfo` session model, and the
+  `$ log-sessions` session listing command.
+- Network failure taxonomy: `NetworkRequestStage`, typed exception classification, and detailed
+  stage/attempt/target/scope error reporting through `ProcessingResult`.
+- Module factory and builder registries, fixed-root module keys, and the
+  `io.github.dp3510.core.core` composition root (`ModuleManagerModule`, `CoreStarterModule`,
+  `CoreBootstrapModule`, `TerminalModule`, `TerminalCommandControllerModule`,
+  `ConsoleControllerModule`, `LogOutputModule`, `TerminalInputStreamModule`).
+- Documentation under `docs/2.0.0/`: execution, performance, logging, network, conventions
+  (command naming, module orientation, progress-vs-MESSAGE reporting), migration guide, and
+  per-argument reference pages.
+
+### Changed
+
+- Progress reporting convention: progress-style output renders as nested progress bars;
+  `LogStatus.MESSAGE` is reserved for genuine milestones. Documented in
+  `docs/2.0.0/usage/progress-and-messages.md`.
+- `NetworkRequestSenderModule` retry notices now log at `WARNING` instead of `MESSAGE`.
+- `ModuleManager` is a thin static facade over `ModuleManagerModule`; module accessors use the
+  `getXModule`/`setXModule`/`initXModule` naming.
+- `CommandSetter` is now `CommandSetterModule` with grouped command registration; new commands
+  include `$ exe-stats`, `$ exe-status`, `$ log-sessions` and the interactive `$ log-audit`.
+- Repository re-licensed from Apache License 2.0 to the MIT License.
+
 ## [1.5.1] - Unreleased
 
 ### Added

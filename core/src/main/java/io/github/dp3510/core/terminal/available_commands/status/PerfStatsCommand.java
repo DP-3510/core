@@ -1,19 +1,38 @@
 package io.github.dp3510.core.terminal.available_commands.status;
 // java
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 // mvn
 // own
+import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
 import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.Terminal;
-import io.github.dp3510.core.terminal.tools.ConsoleController;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
+import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
+import io.github.dp3510.core.modules.perf.models.BufferPoolSample;
+import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
+import io.github.dp3510.core.modules.perf.models.MemoryPoolSample;
+import io.github.dp3510.core.modules.perf.models.MemorySample;
+import io.github.dp3510.core.modules.perf.models.PerfSample;
+import io.github.dp3510.core.modules.perf.models.WorkloadMetricSnapshot;
+import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.performance.PerformanceMetrics;
 
 public class PerfStatsCommand implements LxNonInteractiveCommandInt {
+
+    // VARIABLES
+    private static final int MAX_WORKLOAD_TABLE_ROWS = 25;
+    private static final int MAX_DIRECTIVE_ROWS = 10;
 
     @Override
     public void processing() {
@@ -32,7 +51,7 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
             }
 
             if (!performanceMonitor.isActive()) {
-                ProcessingResult<LxPerformanceMonitorInt> startResult = performanceMonitor.processing();
+                ProcessingResult<Boolean> startResult = performanceMonitor.start();
                 if (!startResult.getSuccess()) {
                     ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to start the performance monitor.");
                     return;
@@ -66,6 +85,8 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
             memoryRows.put("HEAP_USED_PERCENT", metrics.HEAP_USED_PERCENT);
             memoryRows.put("NON_HEAP_USED_BYTES", metrics.NON_HEAP_USED_BYTES);
             memoryRows.put("NON_HEAP_COMMITTED_BYTES", metrics.NON_HEAP_COMMITTED_BYTES);
+            memoryRows.put("DIRECT_BUFFER_USED_BYTES", metrics.DIRECT_BUFFER_USED_BYTES);
+            memoryRows.put("ALLOCATION_RATE_BYTES_PER_SEC", metrics.ALLOCATION_RATE_BYTES_PER_SEC);
 
             LinkedHashMap<String, Object> garbageCollectionRows = new LinkedHashMap<>();
             garbageCollectionRows.put("GC_COLLECTION_COUNT", metrics.GC_COLLECTION_COUNT);
@@ -95,20 +116,344 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
             outputRows.put("System", systemRows);
 
             Output.printSection("Performance", outputRows);
+
+            // PERF-09 — perf-module display: registry snapshot, sibling
+            // engine readings and the per-workload metric table; every
+            // lookup degrades to MISSING/INACTIVE rows when an engine is
+            // not assembled, so the section works headless and with the
+            // perf plane absent
+            printPerfModuleSection();
+            printWorkloadMetricsTable();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the performance stats section.", e);
         }
     }
 
+    // PERF-09 — "Perf module" section: metrics-registry state + latest
+    // PerfSample rows, live GC snapshot and active adaptive directives
+    private void printPerfModuleSection() {
+        try {
+            LinkedHashMap<String, Object> perfModuleRows = new LinkedHashMap<>();
+
+            perfModuleRows.put("Metrics registry", buildMetricsRegistryRows());
+            perfModuleRows.put("Gc monitoring", buildGcMonitoringRows());
+            perfModuleRows.put("Adaptive policy", buildAdaptivePolicyRows());
+
+            Output.printSection("Perf module", perfModuleRows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the perf module stats section.", e);
+        }
+    }
+
+    // the snapshot query API is module-class public on
+    // PerfMetricsRegistryModule (PERF-07), not part of the frozen
+    // LxPerfMetricsInt contract — resolves the registered engine or null
+    private PerfMetricsRegistryModule resolveMetricsRegistry() {
+        try {
+            LxPerfMetricsInt perfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
+
+            if (!(perfMetrics instanceof PerfMetricsRegistryModule))
+                return null;
+
+            return (PerfMetricsRegistryModule) perfMetrics;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the perf metrics registry module.", e);
+            return null;
+        }
+    }
+
+    private LinkedHashMap<String, Object> buildMetricsRegistryRows() {
+        LinkedHashMap<String, Object> registryRows = new LinkedHashMap<>();
+
+        LxPerfMetricsInt perfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
+        PerfMetricsRegistryModule metricsRegistry = resolveMetricsRegistry();
+
+        if (perfMetrics == null) {
+            registryRows.put("REGISTRY", "MISSING");
+            return registryRows;
+        }
+
+        registryRows.put("REGISTRY", perfMetrics.isActive() ? "ACTIVE" : "INACTIVE");
+
+        if (!perfMetrics.isActive())
+            return registryRows;
+
+        if (metricsRegistry == null) {
+            registryRows.put("LATEST_SAMPLE", "UNSUPPORTED");
+            return registryRows;
+        }
+
+        ProcessingResult<PerfSample> sampleResult = metricsRegistry.fetchLatestSample();
+        PerfSample sample = sampleResult != null && sampleResult.getSuccess() ? sampleResult.getData() : null;
+
+        if (sample == null) {
+            registryRows.put("LATEST_SAMPLE", "NONE");
+            return registryRows;
+        }
+
+        registryRows.put("SAMPLE_AGE_MS", Math.max(0L, System.currentTimeMillis() - sample.getCapturedAtEpochMilli()));
+
+        registryRows.put("MEMORY_PRESSURE_STATE",
+            sample.getMemoryPressureState() == null ? "n/a" : sample.getMemoryPressureState().name());
+
+        MemorySample memorySample = sample.getMemorySample();
+
+        if (memorySample == null) {
+            registryRows.put("MEMORY_SAMPLE", "MISSING");
+        }
+        else {
+            registryRows.put("DIRECT_BUFFER_USED", formatBytesText(memorySample.getDirectBufferUsedBytes()));
+            registryRows.put("DIRECT_BUFFER_CAPACITY", formatBytesText(memorySample.getDirectBufferTotalCapacityBytes()));
+            registryRows.put("DIRECT_BUFFER_COUNT", memorySample.getDirectBufferCount());
+            registryRows.put("ALLOCATION_RATE", formatRateText(memorySample.getAllocationRateBytesPerSec()));
+            registryRows.put("ALLOCATED_TOTAL", formatBytesText(memorySample.getAllocatedTotalBytes()));
+            registryRows.put("MEMORY_POOLS", buildMemoryPoolRows(memorySample));
+            registryRows.put("BUFFER_POOLS", buildBufferPoolRows(memorySample));
+        }
+
+        registryRows.put("GC_COLLECTIONS_TOTAL", sample.getGcCollectionCount());
+        registryRows.put("GC_TIME_TOTAL_MS", sample.getGcCollectionTimeMillis());
+        registryRows.put("GC_WINDOW_COLLECTIONS", sample.getGcCollectionCountDelta());
+        registryRows.put("GC_WINDOW_TIME_MS", sample.getGcCollectionTimeMillisDelta());
+        registryRows.put("GC_AVERAGE_PAUSE_MS", sample.getGcAveragePauseMillis());
+        registryRows.put("GC_MAX_PAUSE_MS", sample.getGcMaxPauseMillis());
+        registryRows.put("GC_RECENT_EVENTS", sample.getGcRecentEventCount());
+        registryRows.put("ACTIVE_ADAPTIVE_DIRECTIVES", sample.getActiveAdaptiveDirectiveCount());
+
+        ProcessingResult<List<PerfSample>> historyResult = metricsRegistry.fetchSampleHistory();
+        registryRows.put("HISTORY_SAMPLES",
+            historyResult != null && historyResult.getSuccess() && historyResult.getData() != null ?
+                historyResult.getData().size() : "n/a");
+
+        return registryRows;
+    }
+
+    private LinkedHashMap<String, Object> buildGcMonitoringRows() {
+        LinkedHashMap<String, Object> gcRows = new LinkedHashMap<>();
+
+        LxGcMonitoringInt gcMonitoring = ModuleManager.getModule(LxGcMonitoringInt.class);
+
+        if (gcMonitoring == null) {
+            gcRows.put("STATE", "MISSING");
+            return gcRows;
+        }
+
+        gcRows.put("STATE", gcMonitoring.isActive() ? "ACTIVE" : "INACTIVE");
+
+        if (!gcMonitoring.isActive())
+            return gcRows;
+
+        ProcessingResult<GcStatsSnapshot> snapshotResult = gcMonitoring.fetchGcStatsSnapshot();
+        GcStatsSnapshot snapshot = snapshotResult != null && snapshotResult.getSuccess() ? snapshotResult.getData() : null;
+
+        if (snapshot == null) {
+            gcRows.put("SNAPSHOT", "UNAVAILABLE");
+            return gcRows;
+        }
+
+        gcRows.put("TOTAL_COLLECTIONS", snapshot.getTotalCollections());
+        gcRows.put("TOTAL_COLLECTION_TIME_MS", snapshot.getTotalCollectionTimeMillis());
+        gcRows.put("COLLECTIONS_PER_MINUTE", snapshot.getCollectionsPerMinute());
+        gcRows.put("AVERAGE_PAUSE_MS", snapshot.getAveragePauseMillis());
+        gcRows.put("MAX_PAUSE_MS", snapshot.getMaxPauseMillis());
+        gcRows.put("RECLAIMED_BYTES_ESTIMATE", formatBytesText(snapshot.getReclaimedBytesEstimate()));
+        gcRows.put("GC_TIME_SHARE", snapshot.getGcTimeShare());
+        gcRows.put("RECENT_EVENTS", snapshot.getRecentEvents().size());
+        gcRows.put("COLLECTIONS_BY_COLLECTOR", new LinkedHashMap<>(snapshot.getCollectionsByCollector()));
+        gcRows.put("TIME_BY_COLLECTOR_MS", new LinkedHashMap<>(snapshot.getCollectionTimeMillisByCollector()));
+
+        return gcRows;
+    }
+
+    private LinkedHashMap<String, Object> buildAdaptivePolicyRows() {
+        LinkedHashMap<String, Object> adaptiveRows = new LinkedHashMap<>();
+
+        LxAdaptivePolicyInt adaptivePolicy = ModuleManager.getModule(LxAdaptivePolicyInt.class);
+
+        if (adaptivePolicy == null) {
+            adaptiveRows.put("STATE", "MISSING");
+            return adaptiveRows;
+        }
+
+        adaptiveRows.put("STATE", adaptivePolicy.isActive() ? "ACTIVE" : "INACTIVE");
+
+        if (!adaptivePolicy.isActive())
+            return adaptiveRows;
+
+        // null scopeId selects global-scope directives per the contract
+        ProcessingResult<List<AdaptiveDirective>> directivesResult =
+            adaptivePolicy.fetchActiveDirectives(null);
+        List<AdaptiveDirective> directives =
+            directivesResult != null && directivesResult.getSuccess() && directivesResult.getData() != null ?
+                directivesResult.getData() : null;
+
+        if (directives == null) {
+            adaptiveRows.put("DIRECTIVES", "UNAVAILABLE");
+            return adaptiveRows;
+        }
+
+        adaptiveRows.put("DIRECTIVE_COUNT", directives.size());
+
+        int directiveRows = Math.min(directives.size(), MAX_DIRECTIVE_ROWS);
+        for (int i = 0; i < directiveRows; i++) {
+            AdaptiveDirective directive = directives.get(i);
+
+            adaptiveRows.put("DIRECTIVE_" + (i + 1),
+                "target [" + directive.getTarget() + "], scope [" + directive.getScopeId() +
+                "], value [" + directive.getSuggestedValue() + "], priority [" + directive.getPriority() +
+                "], reason [" + directive.getReason() + "]");
+        }
+
+        if (directives.size() > directiveRows)
+            adaptiveRows.put("DIRECTIVES_MORE", directives.size() - directiveRows);
+
+        return adaptiveRows;
+    }
+
+    // PERF-09 — per-workload metric table from the registry's snapshot query
+    // API; a missing/inactive registry or an empty series store degrades to
+    // a one-row section instead of an empty table
+    private void printWorkloadMetricsTable() {
+        try {
+            LxPerfMetricsInt perfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
+            PerfMetricsRegistryModule metricsRegistry = resolveMetricsRegistry();
+
+            if (perfMetrics == null || !perfMetrics.isActive() || metricsRegistry == null) {
+                LinkedHashMap<String, Object> unavailableRows = new LinkedHashMap<>();
+                unavailableRows.put("SERIES", "UNAVAILABLE");
+                Output.printSection("Workload metrics", unavailableRows);
+                return;
+            }
+
+            ProcessingResult<List<WorkloadMetricSnapshot>> snapshotsResult = metricsRegistry.fetchAllSeriesSnapshots();
+            List<WorkloadMetricSnapshot> snapshots =
+                snapshotsResult != null && snapshotsResult.getSuccess() && snapshotsResult.getData() != null ?
+                    snapshotsResult.getData() : null;
+
+            if (snapshots == null || snapshots.isEmpty()) {
+                LinkedHashMap<String, Object> emptyRows = new LinkedHashMap<>();
+                emptyRows.put("SERIES", "NONE");
+                Output.printSection("Workload metrics", emptyRows);
+                return;
+            }
+
+            ArrayList<String> headers = new ArrayList<>();
+            headers.add("SCOPE");
+            headers.add("TASK");
+            headers.add("ELEMENTS");
+            headers.add("IN_FLIGHT");
+            headers.add("WORKERS");
+            headers.add("TASKS_DONE");
+            headers.add("AVG_TASK_MS");
+            headers.add("LAST_TASK_MS");
+            headers.add("ELEM_PER_SEC");
+            headers.add("TASKS_PER_MIN");
+            headers.add("GC_PAUSES");
+            headers.add("STATE");
+
+            ArrayList<ArrayList<String>> rows = new ArrayList<>();
+            int rowCount = Math.min(snapshots.size(), MAX_WORKLOAD_TABLE_ROWS);
+
+            for (int i = 0; i < rowCount; i++)
+                rows.add(buildWorkloadRow(snapshots.get(i)));
+
+            if (snapshots.size() > rowCount) {
+                ArrayList<String> truncatedRow = new ArrayList<>();
+                truncatedRow.add("...");
+                for (int i = 1; i < headers.size(); i++)
+                    truncatedRow.add("");
+                truncatedRow.set(headers.size() - 1, "+" + (snapshots.size() - rowCount) + " more");
+                rows.add(truncatedRow);
+            }
+
+            Output.printTable("Workload metrics", headers, rows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the workload metrics table.", e);
+        }
+    }
+
+    private ArrayList<String> buildWorkloadRow(
+        WorkloadMetricSnapshot snapshot
+    ) {
+        ArrayList<String> row = new ArrayList<>();
+
+        row.add(snapshot.getScopeKey());
+        row.add(snapshot.getTaskId() == null || snapshot.getTaskId().trim().isEmpty() ? "-" : snapshot.getTaskId());
+        row.add(String.valueOf(snapshot.getElementsProcessed()));
+        row.add(String.valueOf(snapshot.getInFlightTasks()));
+        row.add(snapshot.getActiveWorkers() + "/" + snapshot.getAllocatedWorkers());
+        row.add(String.valueOf(fetchTasksDoneCount(snapshot)));
+        row.add(formatNanosAsMillisText(snapshot.getTaskDurationEwmaNanos(), snapshot.getTaskDurationCount() > 0));
+        row.add(formatNanosAsMillisText(snapshot.getLastTaskDurationNanos(), snapshot.getLastTaskDurationNanos() >= 0L));
+        row.add(formatRateText(snapshot.getLastWindowElementsPerSecond()));
+        row.add(formatTasksPerMinuteText(snapshot.getLastWindowTasksPerMinute()));
+        row.add(String.valueOf(snapshot.getGcCorrelatedPauseCount()));
+        row.add(snapshot.isClosed() ? "CLOSED" : "OPEN");
+
+        return row;
+    }
+
+    // terminal outcomes live in the outcome-keyed counter map; their values
+    // sum to the completed/failed/interrupted task total
+    private long fetchTasksDoneCount(
+        WorkloadMetricSnapshot snapshot
+    ) {
+        long tasksDone = 0L;
+        Map<String, Long> outcomeCounts = snapshot.getOutcomeCounts();
+        List<String> outcomeKeys = new ArrayList<>(outcomeCounts.keySet());
+
+        for (int i = 0; i < outcomeKeys.size(); i++) {
+            Long outcomeCount = outcomeCounts.get(outcomeKeys.get(i));
+
+            if (outcomeCount != null)
+                tasksDone += outcomeCount;
+        }
+
+        return tasksDone;
+    }
+
+    private LinkedHashMap<String, Object> buildMemoryPoolRows(
+        MemorySample memorySample
+    ) {
+        LinkedHashMap<String, Object> poolRows = new LinkedHashMap<>();
+        List<MemoryPoolSample> memoryPools = memorySample.getMemoryPools();
+
+        for (int i = 0; i < memoryPools.size(); i++) {
+            MemoryPoolSample pool = memoryPools.get(i);
+            poolRows.put(pool.getName() + " [" + pool.getType() + "]",
+                formatBytesText(pool.getUsedBytes()) + " / " + formatBytesText(pool.getMaxBytes()));
+        }
+
+        return poolRows;
+    }
+
+    private LinkedHashMap<String, Object> buildBufferPoolRows(
+        MemorySample memorySample
+    ) {
+        LinkedHashMap<String, Object> bufferPoolRows = new LinkedHashMap<>();
+
+        for (int i = 0; i < memorySample.getBufferPools().size(); i++) {
+            BufferPoolSample pool = memorySample.getBufferPools().get(i);
+            bufferPoolRows.put(pool.getName(),
+                "count [" + pool.getCount() + "], used [" + formatBytesText(pool.getMemoryUsedBytes()) +
+                "], capacity [" + formatBytesText(pool.getTotalCapacityBytes()) + "]");
+        }
+
+        return bufferPoolRows;
+    }
+
     // TOOLS
     private boolean checkInteractiveConsoleInstalled() {
         try {
-            Terminal terminal = ModuleManager.fetchTerminal();
+            TerminalModule terminal = ModuleManager.fetchTerminal();
             if (terminal == null)
                 return false;
 
-            ConsoleController consoleController = terminal.fetchConsoleController();
+            ConsoleControllerModule consoleController = terminal.fetchConsoleController();
             if (consoleController == null)
                 return false;
 
@@ -118,5 +463,60 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the interactive console availability.", e);
             return false;
         }
+    }
+
+    private String formatBytesText(
+        long bytes
+    ) {
+        if (bytes < 0)
+            return "n/a";
+
+        if (bytes >= 1073741824L)
+            return String.format(Locale.ROOT, "%.1fG", bytes / 1073741824.0);
+
+        if (bytes >= 1048576L)
+            return bytes / 1048576L + "M";
+
+        if (bytes >= 1024L)
+            return bytes / 1024L + "K";
+
+        return bytes + "B";
+    }
+
+    private String formatRateText(
+        double bytesPerSecond
+    ) {
+        if (bytesPerSecond < 0.0 || Double.isNaN(bytesPerSecond))
+            return "n/a";
+
+        if (bytesPerSecond >= 1073741824.0)
+            return String.format(Locale.ROOT, "%.1fG/s", bytesPerSecond / 1073741824.0);
+
+        if (bytesPerSecond >= 1048576.0)
+            return String.format(Locale.ROOT, "%.1fM/s", bytesPerSecond / 1048576.0);
+
+        if (bytesPerSecond >= 1024.0)
+            return String.format(Locale.ROOT, "%.1fK/s", bytesPerSecond / 1024.0);
+
+        return String.format(Locale.ROOT, "%.0fB/s", bytesPerSecond);
+    }
+
+    private String formatNanosAsMillisText(
+        double nanos,
+        boolean available
+    ) {
+        if (!available || nanos < 0.0 || Double.isNaN(nanos))
+            return "n/a";
+
+        return String.format(Locale.ROOT, "%.1f", nanos / 1000000.0);
+    }
+
+    private String formatTasksPerMinuteText(
+        double tasksPerMinute
+    ) {
+        if (tasksPerMinute < 0.0 || Double.isNaN(tasksPerMinute))
+            return "n/a";
+
+        return String.format(Locale.ROOT, "%.1f", tasksPerMinute);
     }
 }

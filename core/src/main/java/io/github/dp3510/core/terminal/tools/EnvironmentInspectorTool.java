@@ -3,8 +3,8 @@ package io.github.dp3510.core.terminal.tools;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.Output.OutputStatus;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -36,7 +36,7 @@ public class EnvironmentInspectorTool {
             if (!validateVariableName(variableName))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            Environment environment = ModuleManager.getEnvironment();
+            LxEnvironmentInt environment = ModuleManager.getEnvironment();
             if (environment == null) {
                 ProcessingResult.error(LogStatus.ERROR, "The ENVIRONMENT module is not registered.");
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot inspect environment variable [" + variableName + "].");

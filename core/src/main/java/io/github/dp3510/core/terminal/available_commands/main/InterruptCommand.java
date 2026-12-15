@@ -3,18 +3,18 @@ package io.github.dp3510.core.terminal.available_commands.main;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.interfaces.LxTerminalInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class InterruptCommand implements LxNonInteractiveCommandInt {
 
     // VARIABLES
-    private final Terminal terminal;
+    private final LxTerminalInt terminal;
 
     // CONSTRUCTORS
     public InterruptCommand(
-        Terminal terminal
+        LxTerminalInt terminal
     ) {
         this.terminal = terminal;
     }

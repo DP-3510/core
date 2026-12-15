@@ -1,0 +1,320 @@
+package io.github.dp3510.core.terminal.available_commands.status;
+// java
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+// mvn
+// own
+import io.github.dp3510.core.execution.ExecutionMetricsRegistryModule;
+import io.github.dp3510.core.execution.models.ExecutionMetricsSnapshot;
+import io.github.dp3510.core.execution.models.ExecutionTimerSnapshot;
+import io.github.dp3510.core.execution.spi.WorkerPoolInt;
+import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.Output;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+// `$ exe-stats` (EXE-18, NMT-01 registry) — point-in-time SNAPSHOT of the
+// execution metrics registry: per-scope series table plus engine-wide
+// totals. Reads ExecutionMetricsRegistryModule through the quiet
+// ModuleManager.getModule lookup (never the lazy getter — a stats command
+// must not construct the engine just to print). Degrades to MISSING/NONE
+// rows when the registry or the worker pool is absent, so it renders
+// correctly before the first workload ever ran
+public class ExecutionStatsCommand implements LxNonInteractiveCommandInt {
+
+    // VARIABLES
+    private static final int MAX_SCOPE_TABLE_ROWS = 25;
+
+    @Override
+    public void processing() {
+        printStatsSection();
+    }
+
+    public void printStatsSection() {
+        try {
+            printExecutionSection();
+            printMetricsSeriesTable();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution stats section.", e);
+        }
+    }
+
+    // "Execution" section: registry state + worker-pool readings + the
+    // deduplicated engine totals aggregated across all metric scopes
+    private void printExecutionSection() {
+        try {
+            LinkedHashMap<String, Object> executionRows = new LinkedHashMap<>();
+            List<ExecutionMetricsSnapshot> snapshots = fetchMetricsSnapshots();
+
+            executionRows.put("Registry", buildRegistryRows(snapshots.size()));
+            executionRows.put("Worker pool", buildWorkerPoolRows());
+            executionRows.put("Totals", buildTotalsRows(snapshots));
+
+            Output.printSection("Execution", executionRows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution stats section.", e);
+        }
+    }
+
+    // the snapshot query API is module-class public on
+    // ExecutionMetricsRegistryModule (EXE-12), not part of the frozen
+    // LxExecutionMetricsInt contract — resolves the registered engine or
+    // an empty list when absent
+    private List<ExecutionMetricsSnapshot> fetchMetricsSnapshots() {
+        try {
+            LxExecutionMetricsInt executionMetrics = ModuleManager.getModule(LxExecutionMetricsInt.class);
+
+            if (!(executionMetrics instanceof ExecutionMetricsRegistryModule))
+                return new ArrayList<>();
+
+            ProcessingResult<List<ExecutionMetricsSnapshot>> snapshotsResult =
+                ((ExecutionMetricsRegistryModule) executionMetrics).fetchAllMetricsSnapshots();
+
+            if (snapshotsResult == null || !snapshotsResult.getSuccess() || snapshotsResult.getData() == null)
+                return new ArrayList<>();
+
+            return snapshotsResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching execution metrics snapshots.", e);
+            return new ArrayList<>();
+        }
+    }
+
+    private LinkedHashMap<String, Object> buildRegistryRows(
+        int trackedScopes
+    ) {
+        LinkedHashMap<String, Object> registryRows = new LinkedHashMap<>();
+
+        LxExecutionMetricsInt executionMetrics = ModuleManager.getModule(LxExecutionMetricsInt.class);
+
+        if (!(executionMetrics instanceof ExecutionMetricsRegistryModule)) {
+            registryRows.put("REGISTRY", "MISSING");
+            return registryRows;
+        }
+
+        ExecutionMetricsRegistryModule metricsRegistry = (ExecutionMetricsRegistryModule) executionMetrics;
+
+        registryRows.put("REGISTRY", metricsRegistry.isMetricsEnabled() ? "ACTIVE" : "INACTIVE");
+        registryRows.put("METRICS_ENABLED", metricsRegistry.isMetricsEnabled());
+        registryRows.put("METRICS_LOG_INTERVAL_MS", metricsRegistry.getMetricsLogIntervalMs());
+        registryRows.put("TRACKED_SCOPES", trackedScopes);
+
+        return registryRows;
+    }
+
+    private LinkedHashMap<String, Object> buildWorkerPoolRows() {
+        LinkedHashMap<String, Object> poolRows = new LinkedHashMap<>();
+
+        WorkerPoolInt workerPool = ModuleManager.getModule(WorkerPoolInt.class);
+
+        if (workerPool == null) {
+            poolRows.put("STATE", "MISSING");
+            return poolRows;
+        }
+
+        ProcessingResult<Boolean> shutdownResult = workerPool.isShutdown();
+        boolean shutdown = shutdownResult != null && shutdownResult.getSuccess() && Boolean.TRUE.equals(shutdownResult.getData());
+
+        poolRows.put("STATE", shutdown ? "SHUTDOWN" : "ACTIVE");
+
+        ProcessingResult<Integer> activeWorkersResult = workerPool.getActiveWorkerCount();
+        poolRows.put("ACTIVE_WORKERS",
+            activeWorkersResult != null && activeWorkersResult.getSuccess() && activeWorkersResult.getData() != null ?
+                activeWorkersResult.getData() : "n/a");
+
+        ProcessingResult<Integer> queuedResult = workerPool.getQueuedCount();
+        poolRows.put("QUEUED_TASKS",
+            queuedResult != null && queuedResult.getSuccess() && queuedResult.getData() != null ?
+                queuedResult.getData() : "n/a");
+
+        return poolRows;
+    }
+
+    // engine-wide totals — task counters/timers are recorded on BOTH task
+    // scope and workload scope (see recordTaskCompletion), so task-side
+    // figures are summed over task scopes only (scope key contains the
+    // "/" task separator) and workload-side figures over the remaining
+    // scopes; this mirrors the dedup rule of the registry file line
+    private LinkedHashMap<String, Object> buildTotalsRows(
+        List<ExecutionMetricsSnapshot> snapshots
+    ) {
+        LinkedHashMap<String, Object> totalsRows = new LinkedHashMap<>();
+
+        if (snapshots == null || snapshots.isEmpty()) {
+            totalsRows.put("RUNS", "NONE");
+            return totalsRows;
+        }
+
+        long tasksTotal = 0;
+        long tasksCompleted = 0;
+        long tasksFailed = 0;
+        long tasksCancelled = 0;
+        long tasksTerminated = 0;
+        long workloadsTotal = 0;
+        long workloadsCompleted = 0;
+        long workloadsFailed = 0;
+        long workloadsCancelled = 0;
+        long workloadsTerminated = 0;
+        long itemsProcessed = 0;
+        long taskDurationNanos = 0;
+        long workloadDurationNanos = 0;
+
+        for (int i = 0; i < snapshots.size(); i++) {
+            ExecutionMetricsSnapshot snapshot = snapshots.get(i);
+
+            if (snapshot == null || snapshot.getScopeKey() == null)
+                continue;
+
+            Map<String, Long> counters = snapshot.getCounters();
+            Map<String, ExecutionTimerSnapshot> timers = snapshot.getTimers();
+            boolean isTaskScope = snapshot.getScopeKey().indexOf('/') >= 0;
+
+            if (isTaskScope) {
+                tasksTotal += fetchCounterValue(counters, ExecutionMetricsRegistryModule.METRIC_TASKS_TOTAL);
+                tasksCompleted += fetchCounterValue(counters, "tasks.completed");
+                tasksFailed += fetchCounterValue(counters, "tasks.failed");
+                tasksCancelled += fetchCounterValue(counters, "tasks.cancelled");
+                tasksTerminated += fetchCounterValue(counters, "tasks.terminated");
+                itemsProcessed += fetchCounterValue(counters, ExecutionMetricsRegistryModule.METRIC_ITEMS_PROCESSED);
+                taskDurationNanos += fetchTimerTotalNanos(timers, ExecutionMetricsRegistryModule.METRIC_TASK_DURATION_NANOS);
+            }
+            else {
+                workloadsTotal += fetchCounterValue(counters, ExecutionMetricsRegistryModule.METRIC_WORKLOADS_TOTAL);
+                workloadsCompleted += fetchCounterValue(counters, "workloads.completed");
+                workloadsFailed += fetchCounterValue(counters, "workloads.failed");
+                workloadsCancelled += fetchCounterValue(counters, "workloads.cancelled");
+                workloadsTerminated += fetchCounterValue(counters, "workloads.terminated");
+                workloadDurationNanos += fetchTimerTotalNanos(timers, ExecutionMetricsRegistryModule.METRIC_WORKLOAD_DURATION_NANOS);
+            }
+        }
+
+        totalsRows.put("TASKS_TOTAL", tasksTotal);
+        totalsRows.put("TASKS_COMPLETED", tasksCompleted);
+        totalsRows.put("TASKS_FAILED", tasksFailed);
+        totalsRows.put("TASKS_CANCELLED", tasksCancelled);
+        totalsRows.put("TASKS_TERMINATED", tasksTerminated);
+        totalsRows.put("WORKLOADS_TOTAL", workloadsTotal);
+        totalsRows.put("WORKLOADS_COMPLETED", workloadsCompleted);
+        totalsRows.put("WORKLOADS_FAILED", workloadsFailed);
+        totalsRows.put("WORKLOADS_CANCELLED", workloadsCancelled);
+        totalsRows.put("WORKLOADS_TERMINATED", workloadsTerminated);
+        totalsRows.put("ITEMS_PROCESSED", itemsProcessed);
+        totalsRows.put("TASK_DURATION_TOTAL_MS", nanosToMillisText(taskDurationNanos));
+        totalsRows.put("WORKLOAD_DURATION_TOTAL_MS", nanosToMillisText(workloadDurationNanos));
+
+        double throughput = taskDurationNanos > 0 ? itemsProcessed * 1_000_000_000.0 / taskDurationNanos : 0.0;
+        totalsRows.put("THROUGHPUT_ITEMS_PER_SECOND", String.format(Locale.ROOT, "%.2f", throughput));
+
+        return totalsRows;
+    }
+
+    // per-scope metrics series table; a missing/empty registry degrades to
+    // a one-row section instead of an empty table
+    private void printMetricsSeriesTable() {
+        try {
+            LxExecutionMetricsInt executionMetrics = ModuleManager.getModule(LxExecutionMetricsInt.class);
+            List<ExecutionMetricsSnapshot> snapshots = fetchMetricsSnapshots();
+
+            if (!(executionMetrics instanceof ExecutionMetricsRegistryModule) || snapshots.isEmpty()) {
+                LinkedHashMap<String, Object> unavailableRows = new LinkedHashMap<>();
+                unavailableRows.put("SERIES", "NONE");
+                Output.printSection("Metrics series", unavailableRows);
+                return;
+            }
+
+            ArrayList<String> headers = new ArrayList<>();
+            headers.add("SCOPE");
+            headers.add("RUNS");
+            headers.add("ITEMS");
+            headers.add("TOTAL_DURATION_MS");
+            headers.add("ITEMS_PER_SEC");
+            headers.add("TASKS");
+            headers.add("WORKLOADS");
+            headers.add("TIMERS");
+            headers.add("GAUGES");
+
+            ArrayList<ArrayList<String>> rows = new ArrayList<>();
+            int rowCount = Math.min(snapshots.size(), MAX_SCOPE_TABLE_ROWS);
+
+            for (int i = 0; i < rowCount; i++)
+                rows.add(buildScopeRow(snapshots.get(i)));
+
+            if (snapshots.size() > rowCount) {
+                ArrayList<String> truncatedRow = new ArrayList<>();
+                truncatedRow.add("...");
+                for (int i = 1; i < headers.size(); i++)
+                    truncatedRow.add("");
+                truncatedRow.set(headers.size() - 1, "+" + (snapshots.size() - rowCount) + " more");
+                rows.add(truncatedRow);
+            }
+
+            Output.printTable("Metrics series", headers, rows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution metrics series table.", e);
+        }
+    }
+
+    private ArrayList<String> buildScopeRow(
+        ExecutionMetricsSnapshot snapshot
+    ) {
+        ArrayList<String> row = new ArrayList<>();
+
+        if (snapshot == null) {
+            for (int i = 0; i < 9; i++)
+                row.add("-");
+            return row;
+        }
+
+        row.add(snapshot.getScopeKey());
+        row.add(String.valueOf(snapshot.getRunsRecorded()));
+        row.add(String.valueOf(snapshot.getItemsProcessedTotal()));
+        row.add(nanosToMillisText(snapshot.getTotalDurationNanos()));
+        row.add(String.format(Locale.ROOT, "%.2f", snapshot.getThroughputItemsPerSecond()));
+        row.add(String.valueOf(fetchCounterValue(snapshot.getCounters(), ExecutionMetricsRegistryModule.METRIC_TASKS_TOTAL)));
+        row.add(String.valueOf(fetchCounterValue(snapshot.getCounters(), ExecutionMetricsRegistryModule.METRIC_WORKLOADS_TOTAL)));
+        row.add(String.valueOf(snapshot.getTimers().size()));
+        row.add(String.valueOf(snapshot.getGauges().size()));
+
+        return row;
+    }
+
+    // TOOLS — null-safe snapshot lookups; absent metric = 0 / no timer
+    private static long fetchCounterValue(
+        Map<String, Long> counters,
+        String metricName
+    ) {
+        if (counters == null)
+            return 0;
+
+        Long value = counters.get(metricName);
+
+        return value == null ? 0 : value;
+    }
+
+    private static long fetchTimerTotalNanos(
+        Map<String, ExecutionTimerSnapshot> timers,
+        String metricName
+    ) {
+        if (timers == null)
+            return 0;
+
+        ExecutionTimerSnapshot timer = timers.get(metricName);
+
+        return timer == null ? 0 : timer.getTotalNanos();
+    }
+
+    private static String nanosToMillisText(
+        long nanos
+    ) {
+        return String.valueOf(Math.max(0L, nanos) / 1_000_000L);
+    }
+}

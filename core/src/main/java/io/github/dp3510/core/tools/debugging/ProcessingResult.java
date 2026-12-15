@@ -4,9 +4,9 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 // mvn
 // own
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.configs.FileLoggingConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.Output;
 
 public class ProcessingResult<T> {
@@ -230,32 +230,32 @@ public class ProcessingResult<T> {
     }
 
     private String logBuilder() {
-        DebuggingConfigurations debuggingConfigurations = fetchDebuggingConfigurations();
-        String date = createdAt.minusHours(debuggingConfigurations.TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
-        String time = createdAt.minusHours(debuggingConfigurations.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
+        DebuggingModule debuggingModule = fetchDebuggingModule();
+        String date = createdAt.minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
+        String time = createdAt.minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
 
         return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
     }
 
     private boolean isOutPutEnabled() {
-        DebuggingConfigurations debuggingConfigurations = fetchDebuggingConfigurations();
+        DebuggingModule debuggingModule = fetchDebuggingModule();
         switch (logStatus) {
-            case INFO:      return debuggingConfigurations.INFO_OUT_PUT;
-            case MESSAGE:   return debuggingConfigurations.MESSAGE_OUT_PUT;
-            case SECURITY:  return debuggingConfigurations.SECURITY_OUT_PUT;
-            case WARNING:   return debuggingConfigurations.WARNING_OUT_PUT;
-            case ERROR:     return debuggingConfigurations.ERROR_OUT_PUT;
-            case EXCEPTION: return debuggingConfigurations.EXCEPTION_OUT_PUT;
+            case INFO:      return debuggingModule.INFO_OUT_PUT;
+            case MESSAGE:   return debuggingModule.MESSAGE_OUT_PUT;
+            case SECURITY:  return debuggingModule.SECURITY_OUT_PUT;
+            case WARNING:   return debuggingModule.WARNING_OUT_PUT;
+            case ERROR:     return debuggingModule.ERROR_OUT_PUT;
+            case EXCEPTION: return debuggingModule.EXCEPTION_OUT_PUT;
             default:        return false;
         }
     }
 
-    private DebuggingConfigurations fetchDebuggingConfigurations() {
-        DebuggingConfigurations debuggingConfigurations = ModuleManager.getDebuggingConfigurations();
-        if (debuggingConfigurations == null)
-            return new DebuggingConfigurations();
+    private DebuggingModule fetchDebuggingModule() {
+        DebuggingModule debuggingModule = ModuleManager.getDebuggingModule();
+        if (debuggingModule == null)
+            return new DebuggingModule();
 
-        return debuggingConfigurations;
+        return debuggingModule;
     }
 
     private void tryOutPut() {
@@ -277,17 +277,17 @@ public class ProcessingResult<T> {
     }
 
     private boolean isFileOutPutEnabled() {
-        FileLoggingConfigurations fileLoggingConfigurations = ModuleManager.getFileLoggingConfigurations();
-        if (fileLoggingConfigurations == null || !fileLoggingConfigurations.FILE_LOGGING_ENABLED)
+        FileLoggingModule fileLoggingModule = ModuleManager.getFileLoggingModule();
+        if (fileLoggingModule == null || !fileLoggingModule.FILE_LOGGING_ENABLED)
             return false;
 
         switch (logStatus) {
-            case INFO:      return fileLoggingConfigurations.FILE_LOGGING_INFO_OUT_PUT;
-            case MESSAGE:   return fileLoggingConfigurations.FILE_LOGGING_MESSAGE_OUT_PUT;
-            case SECURITY:  return fileLoggingConfigurations.FILE_LOGGING_SECURITY_OUT_PUT;
-            case WARNING:   return fileLoggingConfigurations.FILE_LOGGING_WARNING_OUT_PUT;
-            case ERROR:     return fileLoggingConfigurations.FILE_LOGGING_ERROR_OUT_PUT;
-            case EXCEPTION: return fileLoggingConfigurations.FILE_LOGGING_EXCEPTION_OUT_PUT;
+            case INFO:      return fileLoggingModule.FILE_LOGGING_INFO_OUT_PUT;
+            case MESSAGE:   return fileLoggingModule.FILE_LOGGING_MESSAGE_OUT_PUT;
+            case SECURITY:  return fileLoggingModule.FILE_LOGGING_SECURITY_OUT_PUT;
+            case WARNING:   return fileLoggingModule.FILE_LOGGING_WARNING_OUT_PUT;
+            case ERROR:     return fileLoggingModule.FILE_LOGGING_ERROR_OUT_PUT;
+            case EXCEPTION: return fileLoggingModule.FILE_LOGGING_EXCEPTION_OUT_PUT;
             default:        return false;
         }
     }
@@ -306,6 +306,6 @@ public class ProcessingResult<T> {
             outputBuilder.append("\n\t").append(formattedData.replace("\n", "\n\t"));
         }
 
-        LogOutput.print(outputBuilder.toString(), logStatus == LogStatus.ERROR || logStatus == LogStatus.EXCEPTION || logStatus == LogStatus.SECURITY, logStatus, isOutPutEnabled());
+        LogOutputModule.getInstance().print(outputBuilder.toString(), logStatus == LogStatus.ERROR || logStatus == LogStatus.EXCEPTION || logStatus == LogStatus.SECURITY, logStatus, isOutPutEnabled());
     }
 }

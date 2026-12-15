@@ -3,6 +3,5 @@ package io.github.dp3510.core.interfaces;
 // mvn
 // own
 
-public interface Processing {
-    public void processing();
+public interface Processing extends LxProcessingInt {
 }

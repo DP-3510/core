@@ -1,0 +1,167 @@
+package io.github.dp3510.core.builders.env.modules;
+// java
+import java.util.Locale;
+// mvn
+// own
+import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
+import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxBuildableInt;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
+
+    private final LxEnvironmentInt environment;
+
+    public ExecutionModuleBuilder() {
+        this.environment = ModuleManager.getEnvironment();
+    }
+
+    public ExecutionModuleBuilder(
+        LxEnvironmentInt environment
+    ) {
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
+    }
+
+    private boolean validateInputArgs(
+        int executionModuleMaxConcurrency,
+        int executionModuleMaxWorkloads,
+        int executionModuleQueueCapacity,
+        long executionModuleShutdownDrainMs,
+        long executionModuleActivityWatchIntervalMs,
+        int executionModuleFailurePolicyOrdinal,
+        long executionModuleMetricsLogIntervalMs
+    ) {
+        if (executionModuleMaxConcurrency < 1) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_MAX_CONCURRENCY] must be greater than or equal to [1].");
+            return false;
+        }
+
+        if (executionModuleMaxWorkloads < 1) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_MAX_WORKLOADS] must be greater than or equal to [1].");
+            return false;
+        }
+
+        if (executionModuleQueueCapacity < 1) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_QUEUE_CAPACITY] must be greater than or equal to [1].");
+            return false;
+        }
+
+        if (executionModuleShutdownDrainMs < 0) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_SHUTDOWN_DRAIN_MS] must be greater than or equal to [0].");
+            return false;
+        }
+
+        if (executionModuleActivityWatchIntervalMs < 50) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS] must be greater than or equal to [50].");
+            return false;
+        }
+
+        if (executionModuleFailurePolicyOrdinal < 0 ||
+            executionModuleFailurePolicyOrdinal >= ExecutionFailurePolicy.values().length
+        ) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_FAILURE_POLICY] must be one of [FAIL_FAST], [CONTINUE_INDEPENDENT] or [RETRY_ONCE].");
+            return false;
+        }
+
+        if (executionModuleMetricsLogIntervalMs < 0) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS] must be greater than or equal to [0].");
+            return false;
+        }
+
+        return true;
+    }
+
+    private int resolveFailurePolicyOrdinal(
+        String failurePolicy
+    ) {
+        if (failurePolicy == null)
+            return -1;
+
+        try {
+            return ExecutionFailurePolicy.valueOf(failurePolicy.trim().toUpperCase(Locale.ROOT)).ordinal();
+        }
+        catch (IllegalArgumentException e) {
+            return -1;
+        }
+    }
+
+    private ExecutionModule tryToBuild() {
+        // safety ceilings
+        ProcessingResult<Boolean> executionModuleEnabledResult = environment.parseBoolean("EXECUTION_MODULE_ENABLED", true);
+        ProcessingResult<Integer> executionModuleMaxConcurrencyResult = environment.parseInt("EXECUTION_MODULE_MAX_CONCURRENCY", Runtime.getRuntime().availableProcessors());
+        ProcessingResult<Integer> executionModuleMaxWorkloadsResult = environment.parseInt("EXECUTION_MODULE_MAX_WORKLOADS", 8);
+        ProcessingResult<Integer> executionModuleMaxParallelTasksPerWorkloadResult = environment.parseInt("EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD", 4);
+        ProcessingResult<Long> executionModuleMaxCyclesResult = environment.parseLong("EXECUTION_MODULE_MAX_CYCLES", -1);
+        ProcessingResult<Integer> executionModuleQueueCapacityResult = environment.parseInt("EXECUTION_MODULE_QUEUE_CAPACITY", 1024);
+        ProcessingResult<Long> executionModuleShutdownDrainMsResult = environment.parseLong("EXECUTION_MODULE_SHUTDOWN_DRAIN_MS", 5000);
+        ProcessingResult<String> executionModuleFailurePolicyResult = environment.parseString("EXECUTION_MODULE_FAILURE_POLICY", ExecutionFailurePolicy.FAIL_FAST.name());
+
+        // behavior toggles
+        ProcessingResult<Boolean> executionModuleCancellationEnabledResult = environment.parseBoolean("EXECUTION_MODULE_CANCELLATION_ENABLED", true);
+        ProcessingResult<Long> executionModuleActivityWatchIntervalMsResult = environment.parseLong("EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS", 250);
+        ProcessingResult<Boolean> executionModuleMetricsEnabledResult = environment.parseBoolean("EXECUTION_MODULE_METRICS_ENABLED", true);
+        ProcessingResult<Long> executionModuleMetricsLogIntervalMsResult = environment.parseLong("EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS", 60000);
+
+        if (!executionModuleEnabledResult.getSuccess() ||
+            !executionModuleMaxConcurrencyResult.getSuccess() ||
+            !executionModuleMaxWorkloadsResult.getSuccess() ||
+            !executionModuleMaxParallelTasksPerWorkloadResult.getSuccess() ||
+            !executionModuleMaxCyclesResult.getSuccess() ||
+            !executionModuleQueueCapacityResult.getSuccess() ||
+            !executionModuleShutdownDrainMsResult.getSuccess() ||
+            !executionModuleFailurePolicyResult.getSuccess() ||
+
+            !executionModuleCancellationEnabledResult.getSuccess() ||
+            !executionModuleActivityWatchIntervalMsResult.getSuccess() ||
+            !executionModuleMetricsEnabledResult.getSuccess() ||
+            !executionModuleMetricsLogIntervalMsResult.getSuccess()
+        )
+            return null;
+
+        int executionModuleFailurePolicyOrdinal = resolveFailurePolicyOrdinal(executionModuleFailurePolicyResult.getData());
+
+        if (!validateInputArgs(
+            executionModuleMaxConcurrencyResult.getData(),
+            executionModuleMaxWorkloadsResult.getData(),
+            executionModuleQueueCapacityResult.getData(),
+            executionModuleShutdownDrainMsResult.getData(),
+            executionModuleActivityWatchIntervalMsResult.getData(),
+            executionModuleFailurePolicyOrdinal,
+            executionModuleMetricsLogIntervalMsResult.getData()
+        ))
+            return null;
+
+        return new ExecutionModule(
+            executionModuleEnabledResult.getData(),
+            executionModuleMaxConcurrencyResult.getData(),
+            executionModuleMaxWorkloadsResult.getData(),
+            executionModuleMaxParallelTasksPerWorkloadResult.getData(),
+            executionModuleMaxCyclesResult.getData(),
+            executionModuleQueueCapacityResult.getData(),
+            executionModuleShutdownDrainMsResult.getData(),
+            executionModuleFailurePolicyOrdinal,
+
+            executionModuleCancellationEnabledResult.getData(),
+            executionModuleActivityWatchIntervalMsResult.getData(),
+            executionModuleMetricsEnabledResult.getData(),
+            executionModuleMetricsLogIntervalMsResult.getData()
+        );
+    }
+
+    @Override
+    public ProcessingResult<ExecutionModule> build() {
+        try {
+            ExecutionModule EXECUTION_MODULE = tryToBuild();
+            if (EXECUTION_MODULE == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the execution module.");
+
+            return ProcessingResult.success(LogStatus.INFO, "The execution module was built successfully.", EXECUTION_MODULE);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the execution module.", e);
+        }
+    }
+}

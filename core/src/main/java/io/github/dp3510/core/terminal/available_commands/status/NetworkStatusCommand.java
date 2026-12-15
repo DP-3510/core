@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.configs.NetworkConfigurations;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -14,37 +14,37 @@ public class NetworkStatusCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {
-            NetworkConfigurations networkConfigurations = ModuleManager.getNetworkConfigurations();
+            NetworkModule networkModule = ModuleManager.getNetworkModule();
 
-            if (networkConfigurations == null) {
+            if (networkModule == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
-                missingRows.put("NETWORK_CONFIGURATIONS", Output.OutputStatus.MISSING);
-                Output.printSection("Network configurations", missingRows);
+                missingRows.put("NETWORK_MODULE", Output.OutputStatus.MISSING);
+                Output.printSection("Network modules", missingRows);
                 return;
             }
 
             LinkedHashMap<String, Object> applicationRows = new LinkedHashMap<>();
-            applicationRows.put("APP_PORT", networkConfigurations.APP_PORT);
+            applicationRows.put("MAIN_MODULE_APP_PORT", networkModule.APP_PORT);
 
             LinkedHashMap<String, Object> sslRows = new LinkedHashMap<>();
-            sslRows.put("SSL_ENABLED", networkConfigurations.SSL_ENABLED);
-            sslRows.put("SSL_CONTEXT_NAME", networkConfigurations.SSL_CONTEXT_NAME);
-            sslRows.put("TLS_VERSION", networkConfigurations.TLS_VERSION);
-            sslRows.put("mTLS_ENABLED", networkConfigurations.mTLS_ENABLED);
+            sslRows.put("SSL_ENABLED", networkModule.SSL_ENABLED);
+            sslRows.put("SSL_CONTEXT_NAME", networkModule.SSL_CONTEXT_NAME);
+            sslRows.put("TLS_VERSION", networkModule.TLS_VERSION);
+            sslRows.put("mTLS_ENABLED", networkModule.mTLS_ENABLED);
 
             LinkedHashMap<String, Object> keyStoreRows = new LinkedHashMap<>();
-            keyStoreRows.put("KEY_STORE_PATH", networkConfigurations.KEY_STORE_PATH);
-            keyStoreRows.put("KEY_STORE_TYPE", networkConfigurations.KEY_STORE_TYPE);
-            keyStoreRows.put("KEY_STORE_ALIAS", networkConfigurations.KEY_STORE_ALIAS);
+            keyStoreRows.put("KEY_STORE_PATH", networkModule.KEY_STORE_PATH);
+            keyStoreRows.put("KEY_STORE_TYPE", networkModule.KEY_STORE_TYPE);
+            keyStoreRows.put("KEY_STORE_ALIAS", networkModule.KEY_STORE_ALIAS);
 
             LinkedHashMap<String, Object> trustStoreRows = new LinkedHashMap<>();
-            trustStoreRows.put("TRUST_STORE_PATH", networkConfigurations.TRUST_STORE_PATH);
-            trustStoreRows.put("TRUST_STORE_TYPE", networkConfigurations.TRUST_STORE_TYPE);
+            trustStoreRows.put("TRUST_STORE_PATH", networkModule.TRUST_STORE_PATH);
+            trustStoreRows.put("TRUST_STORE_TYPE", networkModule.TRUST_STORE_TYPE);
 
             LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
-            moduleIntegrationRows.put("NETWORK_CONFIGURATIONS", Output.OutputStatus.LOADED);
-            moduleIntegrationRows.put("SSL", networkConfigurations.SSL_ENABLED ? Output.OutputStatus.ACTIVE : Output.OutputStatus.DISABLED);
-            moduleIntegrationRows.put("mTLS", networkConfigurations.mTLS_ENABLED ? Output.OutputStatus.ACTIVE : Output.OutputStatus.DISABLED);
+            moduleIntegrationRows.put("NETWORK_MODULE", Output.OutputStatus.LOADED);
+            moduleIntegrationRows.put("SSL", networkModule.SSL_ENABLED ? Output.OutputStatus.ACTIVE : Output.OutputStatus.DISABLED);
+            moduleIntegrationRows.put("mTLS", networkModule.mTLS_ENABLED ? Output.OutputStatus.ACTIVE : Output.OutputStatus.DISABLED);
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("Module integration", moduleIntegrationRows);
@@ -53,7 +53,7 @@ public class NetworkStatusCommand implements LxNonInteractiveCommandInt {
             outputRows.put("Key store", keyStoreRows);
             outputRows.put("Trust store", trustStoreRows);
 
-            Output.printSection("Network configurations", outputRows);
+            Output.printSection("Network modules", outputRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [NetworkStatusCommand].", e);

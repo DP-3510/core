@@ -1,0 +1,87 @@
+package io.github.dp3510.core.modules;
+// java
+// mvn
+// own
+import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
+import io.github.dp3510.core.interfaces.LxConfigurableInt;
+
+// global execution constraints config POJO (section 06 §6.2) — process-wide
+// safety ceilings and behavior toggles built once at bootstrap from the
+// EXECUTION_MODULE_* env vars. Per-workload/task configuration wishes are
+// clamped against these values by the configuration resolver and can never
+// override them upward. Ceiling semantics: MAX_*/QUEUE_CAPACITY/
+// SHUTDOWN_DRAIN_MS are hard clamps; ENABLED=false and
+// CANCELLATION_ENABLED=false are unconditional overrides (global safety can
+// never be weakened by config — CANCELLATION_ENABLED=false disables local
+// cancellation requests only, NOT global IS_APP_ACTIVE shutdown);
+// METRICS_*/ACTIVITY_WATCH_INTERVAL_MS/FAILURE_POLICY are pure behavior knobs.
+public final class ExecutionModule implements LxConfigurableInt {
+
+    // SAFETY CEILINGS — cannot be overridden upward by workloads
+    public final boolean EXECUTION_MODULE_ENABLED;                     // master switch, default true
+    public final int EXECUTION_MODULE_MAX_CONCURRENCY;                 // global worker/permit ceiling, default = availableProcessors
+    public final int EXECUTION_MODULE_MAX_WORKLOADS;                   // max simultaneously RUNNING workloads, default 8
+    public final int EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD; // ceiling for ConcurrencyConfiguration, default 4
+    public final long EXECUTION_MODULE_MAX_CYCLES;                     // global cycle cap, -1 = unlimited, default -1
+    public final int EXECUTION_MODULE_QUEUE_CAPACITY;                  // worker-pool queue bound, default 1024
+    public final long EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;              // drain budget on shutdown, default 5000
+    public final int EXECUTION_MODULE_FAILURE_POLICY;                  // ordinal of ExecutionFailurePolicy, default FAIL_FAST
+
+    // BEHAVIOR TOGGLES
+    public final boolean EXECUTION_MODULE_CANCELLATION_ENABLED;        // global kill-switch for local cancel, default true
+    public final long EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS;     // IS_APP_ACTIVE watchdog poll, default 250
+    public final boolean EXECUTION_MODULE_METRICS_ENABLED;             // metrics registry on/off, default true
+    public final long EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS;        // throttled metrics file line, default 60000 (0=off)
+
+    public final boolean ARE_SET;
+
+    public ExecutionModule() {
+        this.EXECUTION_MODULE_ENABLED = true;
+        this.EXECUTION_MODULE_MAX_CONCURRENCY = Runtime.getRuntime().availableProcessors();
+        this.EXECUTION_MODULE_MAX_WORKLOADS = 8;
+        this.EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD = 4;
+        this.EXECUTION_MODULE_MAX_CYCLES = -1;
+        this.EXECUTION_MODULE_QUEUE_CAPACITY = 1024;
+        this.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS = 5000;
+        this.EXECUTION_MODULE_FAILURE_POLICY = ExecutionFailurePolicy.FAIL_FAST.ordinal();
+
+        this.EXECUTION_MODULE_CANCELLATION_ENABLED = true;
+        this.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS = 250;
+        this.EXECUTION_MODULE_METRICS_ENABLED = true;
+        this.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS = 60000;
+
+        this.ARE_SET = false;
+    }
+
+    public ExecutionModule(
+        boolean EXECUTION_MODULE_ENABLED,
+        int EXECUTION_MODULE_MAX_CONCURRENCY,
+        int EXECUTION_MODULE_MAX_WORKLOADS,
+        int EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD,
+        long EXECUTION_MODULE_MAX_CYCLES,
+        int EXECUTION_MODULE_QUEUE_CAPACITY,
+        long EXECUTION_MODULE_SHUTDOWN_DRAIN_MS,
+        int EXECUTION_MODULE_FAILURE_POLICY,
+
+        boolean EXECUTION_MODULE_CANCELLATION_ENABLED,
+        long EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS,
+        boolean EXECUTION_MODULE_METRICS_ENABLED,
+        long EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS
+    ) {
+        this.EXECUTION_MODULE_ENABLED = EXECUTION_MODULE_ENABLED;
+        this.EXECUTION_MODULE_MAX_CONCURRENCY = EXECUTION_MODULE_MAX_CONCURRENCY;
+        this.EXECUTION_MODULE_MAX_WORKLOADS = EXECUTION_MODULE_MAX_WORKLOADS;
+        this.EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD = EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD;
+        this.EXECUTION_MODULE_MAX_CYCLES = EXECUTION_MODULE_MAX_CYCLES;
+        this.EXECUTION_MODULE_QUEUE_CAPACITY = EXECUTION_MODULE_QUEUE_CAPACITY;
+        this.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS = EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;
+        this.EXECUTION_MODULE_FAILURE_POLICY = EXECUTION_MODULE_FAILURE_POLICY;
+
+        this.EXECUTION_MODULE_CANCELLATION_ENABLED = EXECUTION_MODULE_CANCELLATION_ENABLED;
+        this.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS = EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS;
+        this.EXECUTION_MODULE_METRICS_ENABLED = EXECUTION_MODULE_METRICS_ENABLED;
+        this.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS = EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS;
+
+        this.ARE_SET = true;
+    }
+}

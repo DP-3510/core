@@ -1,0 +1,159 @@
+package io.github.dp3510.core.builders.env.modules;
+// java
+import java.util.Locale;
+// mvn
+// own
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxBuildableInt;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModule> {
+
+    private final LxEnvironmentInt environment;
+
+    public FileLoggingModuleBuilder() {
+        this.environment = ModuleManager.getEnvironment();
+    }
+
+    public FileLoggingModuleBuilder(
+        LxEnvironmentInt environment
+    ) {
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
+    }
+
+    private boolean validateInputArgs(
+        boolean enabled,
+        String baseDirectory,
+        String mode,
+        String allInOneFileName,
+        String sessionFileName,
+        String tasksDirectoryName
+    ) {
+        if (enabled && (baseDirectory == null || baseDirectory.isEmpty() || baseDirectory.equals("not-set"))) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_BASE_DIRECTORY] must be explicitly configured when file logging is enabled.");
+            return false;
+        }
+
+        if (!FileLoggingModule.MODE_ALL_IN_ONE.equals(mode) &&
+            !FileLoggingModule.MODE_PER_TYPE.equals(mode) &&
+            !FileLoggingModule.MODE_MIXED.equals(mode)
+        ) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_MODE] must be [ALL_IN_ONE], [PER_TYPE] or [MIXED].");
+            return false;
+        }
+
+        if (!isValidFileName(allInOneFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_ALL_IN_ONE_FILE_NAME] is not a valid file name.");
+            return false;
+        }
+
+        if (!isValidFileName(sessionFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME] is not a valid file name.");
+            return false;
+        }
+
+        if (sessionFileName.equals(allInOneFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME] must differ from [FILE_LOGGING_ALL_IN_ONE_FILE_NAME].");
+            return false;
+        }
+
+        if (!isValidFileName(tasksDirectoryName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TASKS_DIRECTORY_NAME] is not a valid directory name.");
+            return false;
+        }
+
+        return true;
+    }
+
+    private boolean isValidFileName(
+        String fileName
+    ) {
+        if (fileName == null ||
+            fileName.isEmpty() ||
+            fileName.contains("/") ||
+            fileName.contains("\\") ||
+            fileName.equals(".") ||
+            fileName.equals("..")
+        )
+            return false;
+
+        return true;
+    }
+
+    private FileLoggingModule tryToBuild() {
+        ProcessingResult<Boolean> enabledResult = environment.parseBoolean("FILE_LOGGING_ENABLED", false);
+        ProcessingResult<String> baseDirectoryResult = environment.parseString("FILE_LOGGING_BASE_DIRECTORY", "not-set");
+        ProcessingResult<String> modeResult = environment.parseString("FILE_LOGGING_MODE", FileLoggingModule.MODE_ALL_IN_ONE);
+        ProcessingResult<String> allInOneFileNameResult = environment.parseString("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "core.log");
+        ProcessingResult<Boolean> terminalCaptureResult = environment.parseBoolean("FILE_LOGGING_TERMINAL_CAPTURE", true);
+        ProcessingResult<String> sessionFileNameResult = environment.parseString("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "terminal-session.log");
+        ProcessingResult<String> tasksDirectoryNameResult = environment.parseString("FILE_LOGGING_TASKS_DIRECTORY_NAME", "tasks");
+        ProcessingResult<Boolean> taskLogsEnabledResult = environment.parseBoolean("FILE_LOGGING_TASK_LOGS_ENABLED", true);
+
+        ProcessingResult<Boolean> infoOutPutResult = environment.parseBoolean("FILE_LOGGING_INFO_OUT_PUT", false);
+        ProcessingResult<Boolean> messageOutPutResult = environment.parseBoolean("FILE_LOGGING_MESSAGE_OUT_PUT", true);
+        ProcessingResult<Boolean> securityOutPutResult = environment.parseBoolean("FILE_LOGGING_SECURITY_OUT_PUT", true);
+        ProcessingResult<Boolean> warningOutPutResult = environment.parseBoolean("FILE_LOGGING_WARNING_OUT_PUT", true);
+        ProcessingResult<Boolean> errorOutPutResult = environment.parseBoolean("FILE_LOGGING_ERROR_OUT_PUT", true);
+        ProcessingResult<Boolean> exceptionOutPutResult = environment.parseBoolean("FILE_LOGGING_EXCEPTION_OUT_PUT", true);
+
+        if (enabledResult.getSuccess() &&
+            baseDirectoryResult.getSuccess() &&
+            modeResult.getSuccess() &&
+            allInOneFileNameResult.getSuccess() &&
+            terminalCaptureResult.getSuccess() &&
+            sessionFileNameResult.getSuccess() &&
+            tasksDirectoryNameResult.getSuccess() &&
+            taskLogsEnabledResult.getSuccess() &&
+            infoOutPutResult.getSuccess() &&
+            messageOutPutResult.getSuccess() &&
+            securityOutPutResult.getSuccess() &&
+            warningOutPutResult.getSuccess() &&
+            errorOutPutResult.getSuccess() &&
+            exceptionOutPutResult.getSuccess() &&
+            validateInputArgs(
+                enabledResult.getData(),
+                baseDirectoryResult.getData(),
+                modeResult.getData().toUpperCase(Locale.ROOT),
+                allInOneFileNameResult.getData(),
+                sessionFileNameResult.getData(),
+                tasksDirectoryNameResult.getData()
+            )
+        ) {
+            return new FileLoggingModule(
+                enabledResult.getData(),
+                baseDirectoryResult.getData(),
+                modeResult.getData().toUpperCase(Locale.ROOT),
+                allInOneFileNameResult.getData(),
+                infoOutPutResult.getData(),
+                messageOutPutResult.getData(),
+                securityOutPutResult.getData(),
+                warningOutPutResult.getData(),
+                errorOutPutResult.getData(),
+                exceptionOutPutResult.getData(),
+                terminalCaptureResult.getData(),
+                sessionFileNameResult.getData(),
+                tasksDirectoryNameResult.getData(),
+                taskLogsEnabledResult.getData()
+            );
+        }
+        return null;
+    }
+
+    @Override
+    public ProcessingResult<FileLoggingModule> build() {
+        try {
+            FileLoggingModule FILE_LOGGING_MODULE = tryToBuild();
+            if (FILE_LOGGING_MODULE == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the FILE_LOGGING_MODULE module.");
+
+            return ProcessingResult.success(LogStatus.INFO, "The FILE_LOGGING_MODULE module was built successfully.", FILE_LOGGING_MODULE);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the FILE_LOGGING_MODULE module.", e);
+        }
+    }
+}

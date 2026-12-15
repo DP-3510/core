@@ -1,0 +1,1628 @@
+package io.github.dp3510.core.execution;
+// java
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+// mvn
+// own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.execution.models.ActiveWorkloadRun;
+import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
+import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
+import io.github.dp3510.core.execution.models.RegisteredWorkload;
+import io.github.dp3510.core.execution.models.TaskRun;
+import io.github.dp3510.core.execution.models.TaskRunOutcome;
+import io.github.dp3510.core.execution.models.TaskRunResult;
+import io.github.dp3510.core.execution.models.WorkloadOutcome;
+import io.github.dp3510.core.execution.models.WorkloadRun;
+import io.github.dp3510.core.execution.models.WorkloadRunResult;
+import io.github.dp3510.core.execution.models.WorkloadStateSnapshot;
+import io.github.dp3510.core.execution.spi.ConfigurationResolverInt;
+import io.github.dp3510.core.execution.spi.CycleControllerInt;
+import io.github.dp3510.core.execution.spi.ExecutionSchedulerInt;
+import io.github.dp3510.core.execution.spi.LifecycleControllerInt;
+import io.github.dp3510.core.execution.spi.WorkerPoolInt;
+import io.github.dp3510.core.interfaces.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.LxAppActivityListenerInt;
+import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.LxCycleProcessorInt;
+import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.LxTaskInt;
+import io.github.dp3510.core.interfaces.LxTaskProcessorInt;
+import io.github.dp3510.core.interfaces.LxWorkloadInt;
+import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+// workload-run orchestrator (sections/05 §5.7) — the only
+// LxExecutionManagerInt implementation and the composition root of the
+// execution engine. Owns workload registration, per-run orchestration
+// (lifecycle -> token -> validate -> fetchTasks -> resolve profiles ->
+// contexts -> scheduler dispatch), outcome aggregation through an internal
+// LxExecutionListenerInt (terminal latch + lifecycle transition + metrics +
+// exactly-once finalization), the global failure-policy matrix, cooperative
+// cancellation, global drain shutdown and run-state snapshots.
+// Deps are ctor-injected engine SPIs (worker pool, scheduler, cycle
+// controller, resolver) so tests can substitute fakes; metrics/token/
+// progress/app-activity modules are fetched per run via ModuleManager quiet
+// getters — the resolver purity contract is preserved (it never reads
+// ModuleManager; perf ceilings arrive as an explicit argument).
+// Deviation notes vs §5.7 text: LxPerformanceConstraintsInt is fetched via
+// the quiet ModuleManager.getPerformanceConstraints() (null == the
+// documented unconstrained sentinel inside the resolver) instead of a
+// per-run requireModule error log; there is no isAutoUnregister() contract
+// on LxWorkloadInt, so registrations persist until explicit
+// unregisterWorkload; cycle-loop TERMINATED folds into the task CANCELLED
+// bucket (see ExecutionTaskProcessorAdapter doc); a task may satisfy the
+// processor role through EITHER LxTaskProcessorInt OR LxCycleProcessorInt
+// (the adapter routes the latter into the Core-owned cycle loop).
+public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActivityListenerInt {
+
+    // CONSTANTS
+    private static final long AWAIT_POLL_SLICE_MILLIS = 50L;
+    private static final long SHUTDOWN_ESCALATION_WAIT_MILLIS = 1000L;
+    private static final int MAX_LIFECYCLE_HOPS = 8;
+
+    // VARIABLES
+    private final WorkerPoolInt workerPool;
+    private final ExecutionSchedulerInt scheduler;
+    private final CycleControllerInt cycleController;
+    private final ConfigurationResolverInt configurationResolver;
+    private final ConcurrentHashMap<String, RegisteredWorkload> registeredWorkloads;
+    private final ConcurrentHashMap<String, ActiveWorkloadRun> activeRuns;
+    private final AtomicLong runSequence;
+    private final AtomicInteger inFlightRuns;
+    private final AtomicBoolean shutdownInitiated;
+    private final AtomicBoolean appActivitySubscribed;
+    private final AtomicBoolean shutdownHookRegistered;
+
+    // CONSTRUCTORS
+    public ExecutionManagerModule(
+        WorkerPoolInt workerPool,
+        ExecutionSchedulerInt scheduler,
+        CycleControllerInt cycleController,
+        ConfigurationResolverInt configurationResolver
+    ) {
+        this.workerPool = workerPool;
+        this.scheduler = scheduler;
+        this.cycleController = cycleController;
+        this.configurationResolver = configurationResolver;
+        this.registeredWorkloads = new ConcurrentHashMap<>();
+        this.activeRuns = new ConcurrentHashMap<>();
+        this.runSequence = new AtomicLong(0L);
+        this.inFlightRuns = new AtomicInteger(0);
+        this.shutdownInitiated = new AtomicBoolean(false);
+        this.appActivitySubscribed = new AtomicBoolean(false);
+        this.shutdownHookRegistered = new AtomicBoolean(false);
+    }
+
+    // GETTERS & SETTERS — diagnostic surface only, not part of the SPI
+    public int getRegisteredWorkloadCount() { return this.registeredWorkloads.size(); }
+    public int getActiveRunCount() { return this.activeRuns.size(); }
+    public boolean isShutdownHookRegistered() { return this.shutdownHookRegistered.get(); }
+
+    // VALIDATORS
+    private boolean validateWorkloadId(
+        String workloadId
+    ) {
+        try {
+            if (workloadId == null || workloadId.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [workloadId] is null or empty.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating workload id.", e);
+            return false;
+        }
+    }
+
+    private boolean validateRunId(
+        String workloadRunId
+    ) {
+        try {
+            if (workloadRunId == null || workloadRunId.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [workloadRunId] is null or empty.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating workload run id.", e);
+            return false;
+        }
+    }
+
+    private boolean validateListener(
+        LxExecutionListenerInt listener
+    ) {
+        try {
+            if (listener == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [listener] is null.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating run listener.", e);
+            return false;
+        }
+    }
+
+    // LxExecutionManagerInt — registration
+    @Override
+    public ProcessingResult<String> registerWorkload(
+        LxWorkloadInt workload
+    ) {
+        try {
+            if (workload == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [workload] is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+            }
+
+            String workloadId = workload.getWorkloadId();
+
+            if (!validateWorkloadId(workloadId))
+                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+
+            if (this.shutdownInitiated.get())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot register workload [" + workloadId + "], global shutdown was already requested.");
+
+            if (this.registeredWorkloads.containsKey(workloadId))
+                return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is already registered.");
+
+            ProcessingResult<Boolean> workloadValidation = workload.validate();
+
+            if (!workloadValidation.getSuccess() || !Boolean.TRUE.equals(workloadValidation.getData()))
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot register workload [" + workloadId + "], validation failed: " + workloadValidation.getMessage());
+
+            RegisteredWorkload registered = new RegisteredWorkload(workload);
+
+            if (this.registeredWorkloads.putIfAbsent(workloadId, registered) != null)
+                return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is already registered.");
+
+            return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] registered for execution.", workloadId);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering workload.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> unregisterWorkload(
+        String workloadId
+    ) {
+        try {
+            if (!validateWorkloadId(workloadId))
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot unregister workload, validations are not passed.");
+
+            for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                if (workloadId.equals(activeRun.getWorkloadId())) {
+                    ProcessingResult.error(LogStatus.WARNING, "Cannot unregister workload [" + workloadId + "], run [" + activeRun.getRun().getRunId() + "] is still active.");
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot unregister workload, a run is still active.");
+                }
+            }
+
+            RegisteredWorkload removed = this.registeredWorkloads.remove(workloadId);
+
+            if (removed == null)
+                return ProcessingResult.error(LogStatus.WARNING, "Workload [" + workloadId + "] is not registered.");
+
+            return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] unregistered.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while unregistering workload.", e);
+        }
+    }
+
+    // LxExecutionManagerInt — run orchestration
+    @Override
+    public ProcessingResult<String> runWorkload(
+        String workloadId
+    ) {
+        try {
+            if (!validateWorkloadId(workloadId))
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload, validations are not passed.");
+
+            ExecutionModule executionModule = fetchExecutionModule();
+
+            if (!executionModule.EXECUTION_MODULE_ENABLED)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], the execution module is disabled.");
+
+            if (this.shutdownInitiated.get())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], global shutdown was already requested.");
+
+            RegisteredWorkload registered = this.registeredWorkloads.get(workloadId);
+
+            if (registered == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is not registered.");
+
+            if (this.inFlightRuns.get() >= executionModule.EXECUTION_MODULE_MAX_WORKLOADS)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], the max concurrent workloads ceiling [" + executionModule.EXECUTION_MODULE_MAX_WORKLOADS + "] is reached.");
+
+            ensureAppActivitySubscription();
+            ensureExecutionShutdownHook();
+
+            LxWorkloadInt workload = registered.getWorkload();
+            String runId = "wrun-" + workloadId + "-" + this.runSequence.incrementAndGet();
+            WorkloadRun run = new WorkloadRun(runId, workload);
+
+            LifecycleControllerModule lifecycle = new LifecycleControllerModule(runId);
+            lifecycle.transition(ExecutionLifecycleState.READY, "run-accepted");
+            lifecycle.transition(ExecutionLifecycleState.RUNNING, "run-dispatching");
+
+            // cancellation token — workload scope, direct child of the global root
+            ExecutionCancellationTokenModule tokenModule = fetchTokenModule();
+
+            if (tokenModule == null) {
+                driveLifecycleToTerminal(lifecycle, ExecutionLifecycleState.FAILED, "cancellation-token-unavailable");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], the execution cancellation token module is not available.");
+            }
+
+            ProcessingResult<ExecutionCancellationToken> tokenResult = tokenModule.createToken(runId);
+
+            if (!tokenResult.getSuccess() || tokenResult.getData() == null) {
+                driveLifecycleToTerminal(lifecycle, ExecutionLifecycleState.FAILED, "cancellation-token-create-failed");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], failed to create the workload cancellation token.");
+            }
+
+            ExecutionCancellationToken workloadToken = tokenResult.getData();
+            run.setCancellationToken(workloadToken);
+
+            // LOG-06 — workload-scope perf lifecycle marker; paired by
+            // emitWorkloadFinished on every terminal notification path
+            ExecutionTaskLogSupport.emitWorkloadStarted(runId);
+
+            // workload-level validation + task fetch — once per run
+            ProcessingResult<Boolean> workloadValidation = workload.validate();
+
+            if (!workloadValidation.getSuccess() || !Boolean.TRUE.equals(workloadValidation.getData())) {
+                attachRegisteredListeners(run, registered);
+                ProcessingResult<Boolean> ignored = failRunBeforeDispatch(run, lifecycle, workloadToken, "workload-validation-failed: " + workloadValidation.getMessage());
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], validation failed: " + workloadValidation.getMessage());
+            }
+
+            ProcessingResult<List<LxTaskInt>> tasksResult = workload.fetchTasks();
+
+            if (!tasksResult.getSuccess() || tasksResult.getData() == null) {
+                attachRegisteredListeners(run, registered);
+                ProcessingResult<Boolean> ignored = failRunBeforeDispatch(run, lifecycle, workloadToken, "fetch-tasks-failed: " + tasksResult.getMessage());
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], fetchTasks failed: " + tasksResult.getMessage());
+            }
+
+            List<LxTaskInt> tasks = tasksResult.getData();
+
+            // progress + metrics handles — quiet fetches, null-safe per contract
+            LxProgressSessionInt workloadProgress = startWorkloadProgress(runId, workload, tasks.size());
+            ExecutionMetricsRegistryModule metricsRegistry = fetchMetricsRegistry();
+            LxExecutionMetricsInt workloadMetrics = createWorkloadMetricsHandle(metricsRegistry, runId);
+
+            // perf ceilings — fetched ONCE per run, passed explicitly to the
+            // pure resolver (null == unconstrained sentinel per its contract)
+            LxPerformanceConstraintsInt perfConstraints = ModuleManager.getPerformanceConstraints();
+
+            // build phase — every task gets a TaskRun + context + adapter even
+            // when an earlier task failed validation/resolution, so the
+            // orphan-failure path below can report uniform per-task events
+            String buildError = null;
+            ExecutionFailurePolicy failurePolicy = resolveFailurePolicy(executionModule);
+            Map<String, LifecycleControllerInt> taskLifecycles = new HashMap<>();
+
+            for (int i = 0; i < tasks.size(); i++) {
+                LxTaskInt task = tasks.get(i);
+                String taskRunId = runId + "-task-" + i;
+
+                TaskPreparation preparation = prepareTaskProfile(workload, task, executionModule, perfConstraints, i);
+
+                if (preparation.getErrorMessage() != null && buildError == null)
+                    buildError = preparation.getErrorMessage();
+
+                ExecutionCancellationTokenModule tokenModuleRef = tokenModule;
+                ProcessingResult<ExecutionCancellationToken> taskTokenResult = tokenModuleRef.createChildToken(workloadToken, taskRunId);
+
+                ExecutionCancellationToken taskToken = taskTokenResult.getSuccess() ? taskTokenResult.getData() : null;
+
+                if (taskToken == null && buildError == null)
+                    buildError = "task-token-create-failed at index [" + i + "]";
+
+                LifecycleControllerModule taskLifecycle = new LifecycleControllerModule(taskRunId);
+                taskLifecycle.transition(ExecutionLifecycleState.READY, "task-accepted");
+                taskLifecycles.put(taskRunId, taskLifecycle);
+
+                LxExecutionMetricsInt taskMetrics = createTaskMetricsHandle(metricsRegistry, runId, taskRunId);
+                LxProgressSessionInt taskProgress = startTaskProgress(taskRunId, workloadProgress);
+
+                ExecutionTaskContext taskContext = new ExecutionTaskContext(
+                    workloadId,
+                    runId,
+                    task == null ? "task-" + i : task.getTaskId(),
+                    workloadToken,
+                    taskToken,
+                    taskMetrics,
+                    workloadProgress,
+                    taskProgress,
+                    preparation.getProfile(),
+                    workload.getConfiguration(),
+                    this
+                );
+
+                ExecutionTaskProcessorAdapter adapter = new ExecutionTaskProcessorAdapter(task, this.cycleController, failurePolicy);
+                TaskRun taskRun = new TaskRun(taskRunId, i, adapter, run);
+                taskRun.setProfile(preparation.getProfile());
+                taskRun.setContext(taskContext);
+                taskRun.setCancellationToken(taskToken);
+                adapter.bindTaskRun(taskRun);
+
+                run.addTaskRun(taskRun);
+
+                // LOG-06 — per-task log/perf start bracket at the same
+                // point the nested task progress bar is created; every
+                // built task reaches exactly one terminal emitTaskFinished
+                ExecutionTaskLogSupport.emitTaskStarted(taskRun);
+            }
+
+            // shared workload context + run state record
+            ExecutionWorkloadContext workloadContext = new ExecutionWorkloadContext(
+                workloadId,
+                runId,
+                workloadToken,
+                workloadMetrics,
+                workloadProgress,
+                workload.getConfiguration(),
+                this
+            );
+
+            run.setContext(workloadContext);
+
+            ActiveWorkloadRun activeRun = new ActiveWorkloadRun(workloadId, run, lifecycle, workloadToken, workloadContext);
+
+            // register per-task lifecycle/progress handles for the listener
+            List<TaskRun> builtTaskRuns = run.getTaskRuns();
+
+            for (int i = 0; i < builtTaskRuns.size(); i++) {
+                TaskRun taskRun = builtTaskRuns.get(i);
+                LxProgressSessionInt taskProgress = taskRun.getContext() instanceof ExecutionTaskContext
+                    ? ((ExecutionTaskContext) taskRun.getContext()).getTaskProgress()
+                    : null;
+
+                activeRun.registerTaskRun(taskRun, taskLifecycles.get(taskRun.getTaskRunId()), taskProgress);
+            }
+
+            attachRegisteredListeners(run, registered);
+            run.addListener(new RunAggregationListener(activeRun, metricsRegistry, failurePolicy, executionModule));
+
+            this.activeRuns.put(runId, activeRun);
+            this.inFlightRuns.incrementAndGet();
+
+            if (this.workerPool instanceof ExecutionWorkerPoolModule)
+                ((ExecutionWorkerPoolModule) this.workerPool).registerOwnerToken(runId, workloadToken);
+
+            // pre-dispatch build failure — fail every slot synchronously so
+            // per-task + workload-finished events still fire exactly once
+            if (buildError != null) {
+                ProcessingResult<Boolean> ignored = failAllTaskRuns(run, builtTaskRuns, buildError);
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], run [" + runId + "] failed during preparation: " + buildError);
+            }
+
+            // empty workload — the scheduler accepts but never fires events;
+            // synthesize the terminal notification on this thread
+            if (run.getTaskRuns().isEmpty()) {
+                ProcessingResult<Boolean> ignored = completeEmptyRun(activeRun);
+                return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] run [" + runId + "] completed with no task runs.", runId);
+            }
+
+            ProcessingResult<Boolean> scheduleResult = this.scheduler.scheduleWorkload(run, workloadContext);
+
+            if (!scheduleResult.getSuccess()) {
+                if (activeRun.getTerminalTaskCount().get() == 0) {
+                    // nothing was dispatched — fail every slot so the run
+                    // still reaches a terminal outcome exactly once
+                    ProcessingResult<Boolean> ignored = failAllTaskRuns(run, builtTaskRuns, "schedule-failed: " + scheduleResult.getMessage());
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], run [" + runId + "] could not be dispatched: " + scheduleResult.getMessage());
+                }
+
+                // partial dispatch already entered — the run aggregates
+                // normally through the listener path
+                ProcessingResult.error(LogStatus.WARNING, "Workload run [" + runId + "] schedule returned an error after partial dispatch; the run will finalize through listener events.");
+            }
+
+            return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] run [" + runId + "] dispatched for execution.", runId);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running workload.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<String> runWorkloadSync(
+        String workloadId
+    ) {
+        try {
+            ProcessingResult<String> runResult = runWorkload(workloadId);
+
+            if (!runResult.getSuccess())
+                return runResult;
+
+            String runId = runResult.getData();
+
+            if (runId == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Run workload returned no run id.");
+
+            ActiveWorkloadRun activeRun = this.activeRuns.get(runId);
+
+            if (activeRun == null)
+                return ProcessingResult.success(LogStatus.INFO, "Workload run [" + runId + "] already reached a terminal state.", runId);
+
+            ExecutionModule executionModule = fetchExecutionModule();
+            long budgetMillis = executionModule.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;
+
+            boolean completed = awaitLatch(activeRun.getCompletionLatch(), budgetMillis);
+
+            if (!completed)
+                ProcessingResult.error(LogStatus.WARNING, "runWorkloadSync timed out after [" + budgetMillis + "] ms for run [" + runId + "]; the run is still tracked.");
+
+            return ProcessingResult.success(LogStatus.INFO, "Workload run [" + runId + "] sync wait finished.", runId);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running workload synchronously.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> requestWorkloadCancellation(
+        String workloadRunId,
+        String reason
+    ) {
+        try {
+            if (!validateRunId(workloadRunId))
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot cancel workload, validations are not passed.");
+
+            if (reason == null || reason.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [reason] is null or empty.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot cancel workload, validations are not passed.");
+            }
+
+            ExecutionModule executionModule = fetchExecutionModule();
+
+            if (!executionModule.EXECUTION_MODULE_CANCELLATION_ENABLED)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot cancel workload [" + workloadRunId + "], cancellation is disabled by the execution module.");
+
+            ActiveWorkloadRun activeRun = fetchActiveRun(workloadRunId);
+
+            if (activeRun == null)
+                return ProcessingResult.error(LogStatus.WARNING, "No active workload run matches [" + workloadRunId + "].");
+
+            // lifecycle first (best-effort — may already be terminal or
+            // stop-requested), then the cooperative token cancel
+            activeRun.getLifecycle().transition(ExecutionLifecycleState.STOP_REQUESTED, "cancel-requested: " + reason);
+
+            ProcessingResult<Boolean> cancelResult = activeRun.getWorkloadToken().requestCancellation(reason, false);
+
+            if (!cancelResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot cancel workload [" + workloadRunId + "], token cancellation failed.");
+
+            return ProcessingResult.success(LogStatus.INFO, "Cancellation requested for workload run [" + workloadRunId + "].", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting workload cancellation.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> requestGlobalShutdown(
+        long drainTimeoutMillis
+    ) {
+        try {
+            ExecutionModule executionModule = fetchExecutionModule();
+            long drainMillis = drainTimeoutMillis > 0 ? drainTimeoutMillis : executionModule.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;
+
+            this.shutdownInitiated.set(true);
+
+            List<ActiveWorkloadRun> runs = new ArrayList<>(this.activeRuns.values());
+
+            for (int i = 0; i < runs.size(); i++) {
+                ActiveWorkloadRun activeRun = runs.get(i);
+
+                activeRun.getLifecycle().transition(ExecutionLifecycleState.STOP_REQUESTED, "global-shutdown");
+                activeRun.getWorkloadToken().requestCancellation("global-shutdown", false);
+            }
+
+            // cooperative drain within the budget
+            awaitTermination(drainMillis);
+
+            // escalate interruptThreads=true for stragglers, short grace, then
+            // pool shutdown — shutdown must never hang past the budget
+            List<ActiveWorkloadRun> stragglers = new ArrayList<>(this.activeRuns.values());
+
+            if (!stragglers.isEmpty()) {
+                for (int i = 0; i < stragglers.size(); i++) {
+                    ActiveWorkloadRun activeRun = stragglers.get(i);
+
+                    activeRun.getWorkloadToken().requestCancellation("global-shutdown-escalation", true);
+                }
+
+                awaitTermination(Math.min(drainMillis, SHUTDOWN_ESCALATION_WAIT_MILLIS));
+            }
+
+            if (this.workerPool != null)
+                this.workerPool.shutdown(drainMillis);
+
+            // force-finalize anything still tracked — daemon threads cannot
+            // pin JVM exit and their slots are released best-effort
+            List<ActiveWorkloadRun> remaining = new ArrayList<>(this.activeRuns.values());
+
+            for (int i = 0; i < remaining.size(); i++)
+                forceFinalizeRun(remaining.get(i));
+
+            return ProcessingResult.success(LogStatus.INFO, "Global execution shutdown completed with drain budget [" + drainMillis + "] ms.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting global shutdown.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<List<WorkloadStateSnapshot>> fetchWorkloadStates() {
+        try {
+            List<WorkloadStateSnapshot> snapshots = new ArrayList<>();
+
+            for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                ProcessingResult<WorkloadStateSnapshot> snapshotResult = activeRun.getLifecycle().fetchSnapshot();
+
+                if (snapshotResult.getSuccess() && snapshotResult.getData() != null)
+                    snapshots.add(snapshotResult.getData());
+            }
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Fetched [" + snapshots.size() + "] workload run states.", snapshots);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching workload states.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> awaitTermination(
+        long timeoutMillis
+    ) {
+        try {
+            long deadlineNanos = timeoutMillis > 0
+                ? System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+                : System.nanoTime();
+
+            while (true) {
+                boolean allDone = true;
+
+                for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                    if (activeRun.getCompletionLatch().getCount() > 0) {
+                        allDone = false;
+                        break;
+                    }
+                }
+
+                if (allDone)
+                    return ProcessingResult.successWithoutOutput(LogStatus.INFO, "All active workload runs reached a terminal state.", true);
+
+                long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+
+                if (remainingMillis <= 0)
+                    return ProcessingResult.successWithoutOutput(LogStatus.INFO, "awaitTermination timed out with [" + this.activeRuns.size() + "] runs still active.", false);
+
+                try {
+                    Thread.sleep(Math.min(AWAIT_POLL_SLICE_MILLIS, remainingMillis));
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "awaitTermination was interrupted.", false);
+                }
+            }
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while awaiting termination.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<String> addRunListener(
+        String workloadRunId,
+        LxExecutionListenerInt listener
+    ) {
+        try {
+            if (!validateRunId(workloadRunId))
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot add run listener, validations are not passed.");
+
+            if (!validateListener(listener))
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot add run listener, validations are not passed.");
+
+            ActiveWorkloadRun activeRun = this.activeRuns.get(workloadRunId);
+
+            if (activeRun != null) {
+                activeRun.getRun().addListener(listener);
+                return ProcessingResult.success(LogStatus.INFO, "Run listener added to active workload run [" + workloadRunId + "].", workloadRunId);
+            }
+
+            RegisteredWorkload registered = this.registeredWorkloads.get(workloadRunId);
+
+            if (registered != null) {
+                registered.addListener(listener);
+                return ProcessingResult.success(LogStatus.INFO, "Run listener added to registered workload [" + workloadRunId + "].", workloadRunId);
+            }
+
+            return ProcessingResult.error(LogStatus.WARNING, "No active run or registered workload matches [" + workloadRunId + "].");
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while adding run listener.", e);
+        }
+    }
+
+    // LxAppActivityListenerInt — deactivation fans out as a cooperative
+    // workload-token cancel on every active run; never blocks
+    @Override
+    public void onAppActivityChanged(
+        boolean active,
+        String reason
+    ) {
+        try {
+            if (active)
+                return;
+
+            String cancelReason = "app-deactivated" + (reason == null || reason.isEmpty() ? "" : ": " + reason);
+
+            for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                try {
+                    activeRun.getLifecycle().transition(ExecutionLifecycleState.STOP_REQUESTED, cancelReason);
+                    activeRun.getWorkloadToken().requestCancellation(cancelReason, false);
+                }
+                catch (Exception e) {
+                    ProcessingResult.error(LogStatus.EXCEPTION, "Exception while propagating app deactivation to run [" + activeRun.getRun().getRunId() + "].", e);
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while handling app activity change.", e);
+        }
+    }
+
+    // OTHER — run-build helpers
+    // validates the task + its configs and resolves the profile ONCE;
+    // returns a holder carrying either the resolved profile or the first
+    // build error (resolution is pure, so a single resolve per task per
+    // run satisfies the §5.7 contract)
+    private TaskPreparation prepareTaskProfile(
+        LxWorkloadInt workload,
+        LxTaskInt task,
+        ExecutionModule executionModule,
+        LxPerformanceConstraintsInt perfConstraints,
+        int taskIndex
+    ) {
+        try {
+            if (task == null)
+                return TaskPreparation.error("task at index [" + taskIndex + "] is null");
+
+            ProcessingResult<Boolean> taskValidation = task.validate();
+
+            if (!taskValidation.getSuccess() || !Boolean.TRUE.equals(taskValidation.getData()))
+                return TaskPreparation.error("task [" + task.getTaskId() + "] validation failed: " + taskValidation.getMessage());
+
+            boolean hasProcessorRole = task instanceof LxTaskProcessorInt || task instanceof LxCycleProcessorInt;
+
+            if (!hasProcessorRole)
+                return TaskPreparation.error("task [" + task.getTaskId() + "] implements neither LxTaskProcessorInt nor LxCycleProcessorInt");
+
+            if (task.getConfiguration() != null) {
+                ProcessingResult<Boolean> configValidation = task.getConfiguration().validate();
+
+                if (!configValidation.getSuccess() || !Boolean.TRUE.equals(configValidation.getData()))
+                    return TaskPreparation.error("task [" + task.getTaskId() + "] configuration validation failed: " + configValidation.getMessage());
+            }
+
+            if (workload.getConfiguration() != null) {
+                ProcessingResult<Boolean> workloadConfigValidation = workload.getConfiguration().validate();
+
+                if (!workloadConfigValidation.getSuccess() || !Boolean.TRUE.equals(workloadConfigValidation.getData()))
+                    return TaskPreparation.error("workload configuration validation failed: " + workloadConfigValidation.getMessage());
+            }
+
+            if (this.configurationResolver == null)
+                return TaskPreparation.error("configuration resolver is not available");
+
+            ProcessingResult<LxExecutionProfileInt> resolveResult = this.configurationResolver.resolve(workload, task, executionModule, perfConstraints);
+
+            if (!resolveResult.getSuccess() || resolveResult.getData() == null)
+                return TaskPreparation.error("profile resolution failed for task [" + task.getTaskId() + "]: " + resolveResult.getMessage());
+
+            return TaskPreparation.success(resolveResult.getData());
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating/resolving task at index [" + taskIndex + "].", e);
+            return TaskPreparation.error("exception while preparing task at index [" + taskIndex + "]");
+        }
+    }
+
+    private void attachRegisteredListeners(
+        WorkloadRun run,
+        RegisteredWorkload registered
+    ) {
+        try {
+            List<LxExecutionListenerInt> listeners = registered.getListeners();
+
+            for (int i = 0; i < listeners.size(); i++)
+                run.addListener(listeners.get(i));
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while attaching registered listeners.", e);
+        }
+    }
+
+    private ProcessingResult<Boolean> failRunBeforeDispatch(
+        WorkloadRun run,
+        LifecycleControllerInt lifecycle,
+        LxCancellationTokenInt workloadToken,
+        String reason
+    ) {
+        try {
+            if (workloadToken != null)
+                workloadToken.requestCancellation(reason, false);
+
+            driveLifecycleToTerminal(lifecycle, ExecutionLifecycleState.FAILED, reason);
+
+            // synthesized terminal notification so consumer listeners still
+            // observe exactly one onWorkloadFinished for the failed run
+            WorkloadRunResult result = aggregateWorkloadResult(run, WorkloadOutcome.FAILED, reason);
+
+            ExecutionTaskLogSupport.emitWorkloadFinished(result);
+            notifyWorkloadFinishedListeners(run, result);
+
+            recordWorkloadMetricsQuietly(result);
+            releaseSharedDataQuietly(run);
+            releaseSchedulerBookkeepingQuietly(run.getRunId());
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Pre-dispatch failure finalized for run [" + run.getRunId() + "].", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while failing run before dispatch.", e);
+        }
+    }
+
+    private ProcessingResult<Boolean> failAllTaskRuns(
+        WorkloadRun run,
+        List<TaskRun> taskRuns,
+        String reason
+    ) {
+        try {
+            AtomicInteger remaining = new AtomicInteger(taskRuns.size());
+
+            for (int i = 0; i < taskRuns.size(); i++)
+                TaskRunExecutionSupport.failTaskRunDispatch(taskRuns.get(i), remaining, reason);
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "All [" + taskRuns.size() + "] task runs of [" + run.getRunId() + "] failed before dispatch.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while failing all task runs.", e);
+        }
+    }
+
+    private ProcessingResult<Boolean> completeEmptyRun(
+        ActiveWorkloadRun activeRun
+    ) {
+        try {
+            WorkloadRun run = activeRun.getRun();
+            long finishedAtNanos = System.nanoTime();
+
+            run.setOutcome(WorkloadOutcome.COMPLETED);
+            run.setFinishedAtNanos(finishedAtNanos);
+            run.setState(ExecutionLifecycleState.COMPLETED);
+
+            WorkloadRunResult result = new WorkloadRunResult(
+                run.getRunId(),
+                run.getWorkload() == null ? null : run.getWorkload().getWorkloadId(),
+                WorkloadOutcome.COMPLETED,
+                finishedAtNanos - run.getStartedAtNanos(),
+                0, 0, 0, 0, 0L, null
+            );
+
+            activeRun.setWorkloadResult(result);
+            // no emitWorkloadFinished here — notifyWorkloadFinishedListeners
+            // reaches RunAggregationListener.onWorkloadFinished, which owns
+            // the exactly-once finalized claim and emits the facade finish
+            notifyWorkloadFinishedListeners(run, result);
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Empty workload run [" + run.getRunId() + "] completed.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while completing empty run.", e);
+        }
+    }
+
+    private void forceFinalizeRun(
+        ActiveWorkloadRun activeRun
+    ) {
+        try {
+            if (!activeRun.getFinalized().compareAndSet(false, true))
+                return;
+
+            WorkloadRun run = activeRun.getRun();
+
+            // claim the once-only consumer notification WITHOUT firing
+            // it — force-finalize is the terminal decision for this run
+            // (consumer listeners are deliberately not notified on the
+            // shutdown path, EXE-11 review finding 2), and stragglers
+            // that drain later must not emit a second onWorkloadFinished
+            run.tryClaimFinishedNotification();
+
+            WorkloadRunResult result = aggregateWorkloadResult(run, WorkloadOutcome.FAILED, "shutdown-drain-exceeded");
+
+            ExecutionTaskLogSupport.emitWorkloadFinished(result);
+            driveLifecycleToTerminal(activeRun.getLifecycle(), ExecutionLifecycleState.FAILED, "shutdown-drain-exceeded");
+            recordWorkloadMetricsQuietly(result);
+            completeWorkloadProgressQuietly(activeRun, result.getOutcome());
+            finalizeStragglerTaskProgressQuietly(activeRun);
+            releaseSharedDataQuietly(run);
+            releaseSchedulerBookkeepingQuietly(run.getRunId());
+            unregisterPoolOwnerQuietly(run.getRunId());
+
+            this.activeRuns.remove(run.getRunId(), activeRun);
+            this.inFlightRuns.decrementAndGet();
+            activeRun.getCompletionLatch().countDown();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while force-finalizing run [" + (activeRun == null ? "null" : activeRun.getRun().getRunId()) + "].", e);
+
+            try {
+                if (activeRun != null)
+                    activeRun.getCompletionLatch().countDown();
+            }
+            catch (Exception inner) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while counting down forced-finalize latch.", inner);
+            }
+        }
+    }
+
+    // aggregation mirror of TaskRunExecutionSupport.fireWorkloadFinished —
+    // used only for runs that never reached the dispatch counter (pre-dispatch
+    // failures and shutdown stragglers); forcedOutcome overrides the natural
+    // aggregation when non-null
+    private WorkloadRunResult aggregateWorkloadResult(
+        WorkloadRun run,
+        WorkloadOutcome forcedOutcome,
+        String forcedErrorMessage
+    ) {
+        try {
+            int totalTasks = 0;
+            int completedTasks = 0;
+            int failedTasks = 0;
+            int cancelledTasks = 0;
+            long itemsProcessed = 0L;
+            String errorMessage = null;
+
+            List<TaskRun> taskRuns = run.getTaskRuns();
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+                TaskRunOutcome outcome = taskRun.getOutcome();
+
+                totalTasks++;
+                itemsProcessed += taskRun.getItemsProcessed();
+
+                if (outcome == null || outcome == TaskRunOutcome.FAILED) {
+                    failedTasks++;
+
+                    if (errorMessage == null)
+                        errorMessage = taskRun.getErrorMessage();
+                }
+                else if (outcome == TaskRunOutcome.COMPLETED) {
+                    completedTasks++;
+                }
+                else {
+                    cancelledTasks++;
+                }
+            }
+
+            WorkloadOutcome outcome = forcedOutcome;
+
+            if (outcome == null) {
+                if (failedTasks > 0)
+                    outcome = WorkloadOutcome.FAILED;
+                else if (cancelledTasks > 0)
+                    outcome = WorkloadOutcome.CANCELLED;
+                else
+                    outcome = WorkloadOutcome.COMPLETED;
+            }
+
+            long finishedAtNanos = System.nanoTime();
+
+            run.setOutcome(outcome);
+            run.setFinishedAtNanos(finishedAtNanos);
+            run.setState(outcome == WorkloadOutcome.COMPLETED ? ExecutionLifecycleState.COMPLETED : outcome == WorkloadOutcome.FAILED ? ExecutionLifecycleState.FAILED : ExecutionLifecycleState.STOPPED);
+
+            if (errorMessage == null)
+                errorMessage = forcedErrorMessage;
+
+            return new WorkloadRunResult(
+                run.getRunId(),
+                run.getWorkload() == null ? null : run.getWorkload().getWorkloadId(),
+                outcome,
+                finishedAtNanos - run.getStartedAtNanos(),
+                totalTasks,
+                completedTasks,
+                failedTasks,
+                cancelledTasks,
+                itemsProcessed,
+                errorMessage
+            );
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while aggregating workload result.", e);
+            return new WorkloadRunResult(run.getRunId(), null, WorkloadOutcome.FAILED, 0L, 0, 0, 0, 0, 0L, "aggregation-failed");
+        }
+    }
+
+    private void notifyWorkloadFinishedListeners(
+        WorkloadRun run,
+        WorkloadRunResult result
+    ) {
+        try {
+            // exactly-once across ALL terminal paths — shares the
+            // WorkloadRun claim with TaskRunExecutionSupport's
+            // remaining-counter path so a synthesized manager result and
+            // a late scheduler notification can never both reach
+            // consumer listeners (EXE-11 review finding 1, EXE-13)
+            if (run == null || !run.tryClaimFinishedNotification()) {
+                if (run != null)
+                    ProcessingResult.error(LogStatus.WARNING, "Duplicate workload finished notification suppressed for run [" + run.getRunId() + "].");
+
+                return;
+            }
+
+            List<LxExecutionListenerInt> listeners = run.getListeners();
+
+            for (int i = 0; i < listeners.size(); i++) {
+                try {
+                    listeners.get(i).onWorkloadFinished(result);
+                }
+                catch (Exception e) {
+                    ProcessingResult.error(LogStatus.EXCEPTION, "Execution listener threw on workload finished.", e);
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while notifying workload finished listeners.", e);
+        }
+    }
+
+    // TOOLS — ModuleManager quiet fetches (never requireModule on run paths)
+    private ExecutionModule fetchExecutionModule() {
+        try {
+            ExecutionModule executionModule = ModuleManager.getExecutionModule();
+
+            return executionModule == null ? new ExecutionModule() : executionModule;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching execution module, using defaults.", e);
+            return new ExecutionModule();
+        }
+    }
+
+    private ExecutionCancellationTokenModule fetchTokenModule() {
+        try {
+            ExecutionCancellationTokenModule tokenModule = ModuleManager.getModule(ExecutionCancellationTokenModule.class);
+
+            if (tokenModule == null) {
+                ModuleManager.initExecutionCancellationToken();
+                tokenModule = ModuleManager.getModule(ExecutionCancellationTokenModule.class);
+            }
+
+            return tokenModule;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching cancellation token module.", e);
+            return null;
+        }
+    }
+
+    private ExecutionMetricsRegistryModule fetchMetricsRegistry() {
+        try {
+            LxExecutionMetricsInt metrics = ModuleManager.getExecutionMetrics();
+
+            return metrics instanceof ExecutionMetricsRegistryModule ? (ExecutionMetricsRegistryModule) metrics : null;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching execution metrics registry.", e);
+            return null;
+        }
+    }
+
+    private LxExecutionMetricsInt createWorkloadMetricsHandle(
+        ExecutionMetricsRegistryModule metricsRegistry,
+        String runId
+    ) {
+        try {
+            if (metricsRegistry == null)
+                return null;
+
+            ProcessingResult<LxExecutionMetricsInt> handleResult = metricsRegistry.createWorkloadMetricsHandle(runId);
+
+            if (!handleResult.getSuccess())
+                return null;
+
+            return handleResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while creating workload metrics handle.", e);
+            return null;
+        }
+    }
+
+    private LxExecutionMetricsInt createTaskMetricsHandle(
+        ExecutionMetricsRegistryModule metricsRegistry,
+        String runId,
+        String taskRunId
+    ) {
+        try {
+            if (metricsRegistry == null)
+                return null;
+
+            ProcessingResult<LxExecutionMetricsInt> handleResult = metricsRegistry.createTaskMetricsHandle(runId, taskRunId);
+
+            if (!handleResult.getSuccess())
+                return null;
+
+            return handleResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while creating task metrics handle.", e);
+            return null;
+        }
+    }
+
+    private LxProgressSessionInt startWorkloadProgress(
+        String runId,
+        LxWorkloadInt workload,
+        int taskCount
+    ) {
+        try {
+            ModuleManager.initTerminalProgressController();
+            LxProgressControllerInt progressController = ModuleManager.getTerminalProgressController();
+
+            if (progressController == null)
+                return null;
+
+            ProcessingResult<LxProgressSessionInt> progressResult = progressController.startStepProgress(
+                "workload-" + runId,
+                Math.max(1L, taskCount),
+                "Workload [" + (workload == null ? runId : workload.getWorkloadName()) + "] run [" + runId + "];",
+                null
+            );
+
+            if (!progressResult.getSuccess())
+                return null;
+
+            return progressResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting workload progress session.", e);
+            return null;
+        }
+    }
+
+    private LxProgressSessionInt startTaskProgress(
+        String taskRunId,
+        LxProgressSessionInt workloadProgress
+    ) {
+        try {
+            ModuleManager.initTerminalProgressController();
+            LxProgressControllerInt progressController = ModuleManager.getTerminalProgressController();
+
+            if (progressController == null)
+                return null;
+
+            // explicit parent = the workload progress session (§4.7 nested bars)
+            ProcessingResult<LxProgressSessionInt> progressResult = progressController.startStepProgress(
+                "task-" + taskRunId,
+                1L,
+                "Task run [" + taskRunId + "];",
+                workloadProgress
+            );
+
+            if (!progressResult.getSuccess())
+                return null;
+
+            return progressResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting task progress session.", e);
+            return null;
+        }
+    }
+
+    private void ensureAppActivitySubscription() {
+        try {
+            if (this.appActivitySubscribed.get())
+                return;
+
+            LxAppActivityInt appActivity = ModuleManager.getAppActivity();
+
+            if (appActivity == null)
+                return;
+
+            if (this.appActivitySubscribed.compareAndSet(false, true)) {
+                ProcessingResult<String> subscribeResult = appActivity.subscribe(this);
+
+                if (!subscribeResult.getSuccess())
+                    this.appActivitySubscribed.set(false);
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while subscribing to app activity.", e);
+        }
+    }
+
+    // §5.8 — best-effort JVM shutdown hook registered lazily on the
+    // first runWorkload so an abrupt JVM exit still drains active runs
+    // through requestGlobalShutdown (JVM hook ordering vs
+    // FileLoggingController's hook is unspecified, hence "best-effort").
+    // Mirrors FileLoggingControllerModule.ensureShutdownHook; the hook
+    // thread is a daemon named "execution-shutdown-hook" per §5.9.
+    // addShutdownHook throws IllegalStateException once the JVM is
+    // already stopping down — the flag resets so a later run can retry,
+    // and the orderly path remains ShutdownController.shutdown.
+    private void ensureExecutionShutdownHook() {
+        try {
+            if (this.shutdownHookRegistered.get())
+                return;
+
+            if (!this.shutdownHookRegistered.compareAndSet(false, true))
+                return;
+
+            Thread shutdownHook = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        // 0 -> the configured EXECUTION_MODULE_SHUTDOWN_DRAIN_MS
+                        ExecutionManagerModule.this.requestGlobalShutdown(0L);
+                    }
+                    catch (Exception e) {
+                        // best-effort during JVM exit — never propagate
+                    }
+                }
+            }, "execution-shutdown-hook");
+            shutdownHook.setDaemon(true);
+
+            Runtime.getRuntime().addShutdownHook(shutdownHook);
+        }
+        catch (Exception e) {
+            this.shutdownHookRegistered.set(false);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the execution shutdown hook.", e);
+        }
+    }
+
+    private ActiveWorkloadRun fetchActiveRun(
+        String id
+    ) {
+        try {
+            ActiveWorkloadRun direct = this.activeRuns.get(id);
+
+            if (direct != null)
+                return direct;
+
+            // accept a workload id as an alias — resolves to its active run
+            for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                if (id.equals(activeRun.getWorkloadId()))
+                    return activeRun;
+            }
+
+            return null;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching active run.", e);
+            return null;
+        }
+    }
+
+    private ExecutionFailurePolicy resolveFailurePolicy(
+        ExecutionModule executionModule
+    ) {
+        try {
+            int ordinal = executionModule == null ? ExecutionFailurePolicy.FAIL_FAST.ordinal() : executionModule.EXECUTION_MODULE_FAILURE_POLICY;
+            ExecutionFailurePolicy[] policies = ExecutionFailurePolicy.values();
+
+            if (ordinal < 0 || ordinal >= policies.length)
+                return ExecutionFailurePolicy.FAIL_FAST;
+
+            return policies[ordinal];
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving failure policy, defaulting to FAIL_FAST.", e);
+            return ExecutionFailurePolicy.FAIL_FAST;
+        }
+    }
+
+    private void recordWorkloadMetricsQuietly(
+        WorkloadRunResult result
+    ) {
+        try {
+            ExecutionMetricsRegistryModule metricsRegistry = fetchMetricsRegistry();
+
+            if (metricsRegistry == null || result == null)
+                return;
+
+            metricsRegistry.recordWorkloadCompletion(result);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording workload completion metrics.", e);
+        }
+    }
+
+    private void releaseSharedDataQuietly(
+        WorkloadRun run
+    ) {
+        try {
+            if (this.cycleController != null)
+                this.cycleController.releaseWorkloadData(run);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while releasing shared workload data.", e);
+        }
+    }
+
+    private void releaseSchedulerBookkeepingQuietly(
+        String runId
+    ) {
+        try {
+            if (this.scheduler != null)
+                this.scheduler.releaseWorkload(runId);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while releasing scheduler bookkeeping.", e);
+        }
+    }
+
+    private void unregisterPoolOwnerQuietly(
+        String runId
+    ) {
+        try {
+            if (this.workerPool instanceof ExecutionWorkerPoolModule)
+                ((ExecutionWorkerPoolModule) this.workerPool).unregisterOwnerToken(runId);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while unregistering pool owner token.", e);
+        }
+    }
+
+    // closes the per-task progress sessions of task runs that never
+    // reached a terminal listener event — completing only the workload
+    // bar would leak one nested bar per unfinished task (EXE-13
+    // progress-finalization audit). Task runs that already finished
+    // had their session finalized by RunAggregationListener.
+    private void finalizeStragglerTaskProgressQuietly(
+        ActiveWorkloadRun activeRun
+    ) {
+        try {
+            List<TaskRun> taskRuns = activeRun.getRun().getTaskRuns();
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+
+                if (taskRun.getOutcome() != null)
+                    continue;
+
+                try {
+                    LxProgressSessionInt taskProgress = activeRun.fetchTaskProgress(taskRun.getTaskRunId());
+
+                    // LOG-06 — close the task log/perf bracket as
+                    // INTERRUPTED so shutdown stragglers never leave an
+                    // abandoned UNFINISHED marker or an open perf scope
+                    long startedAtNanos = taskRun.getStartedAtNanos() > 0L ? taskRun.getStartedAtNanos() : taskRun.getCreatedAtNanos();
+                    ExecutionTaskLogSupport.emitTaskFinished(taskRun, null, System.nanoTime() - startedAtNanos, taskRun.getItemsProcessed(), "shutdown-drain-exceeded");
+
+                    if (taskProgress != null)
+                        taskProgress.completeInterrupted();
+                }
+                catch (Exception e) {
+                    ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing straggler task progress [" + taskRun.getTaskRunId() + "].", e);
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing straggler task progress sessions.", e);
+        }
+    }
+
+    private void completeWorkloadProgressQuietly(
+        ActiveWorkloadRun activeRun,
+        WorkloadOutcome outcome
+    ) {
+        try {
+            LxProgressSessionInt workloadProgress = activeRun.getContext() == null ? null : activeRun.getContext().getWorkloadProgress();
+
+            if (workloadProgress == null)
+                return;
+
+            if (outcome == WorkloadOutcome.COMPLETED)
+                workloadProgress.complete();
+            else if (outcome == WorkloadOutcome.FAILED)
+                workloadProgress.completeFailed();
+            else
+                workloadProgress.completeInterrupted();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while completing workload progress session.", e);
+        }
+    }
+
+    private boolean awaitLatch(
+        CountDownLatch latch,
+        long timeoutMillis
+    ) {
+        try {
+            return latch.await(Math.max(0L, timeoutMillis), TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    // lifecycle walker — drives a controller to a legal terminal state
+    // along the allowed-transition table; best-effort, every hop is an
+    // isolated transition call
+    private void driveLifecycleToTerminal(
+        LifecycleControllerInt lifecycle,
+        ExecutionLifecycleState desiredTerminal,
+        String reason
+    ) {
+        try {
+            if (lifecycle == null || lifecycle.isTerminal())
+                return;
+
+            for (int hop = 0; hop < MAX_LIFECYCLE_HOPS; hop++) {
+                ExecutionLifecycleState current = lifecycle.getState();
+
+                if (current == null || lifecycle.isTerminal())
+                    return;
+
+                ExecutionLifecycleState next;
+
+                if (current == ExecutionLifecycleState.REGISTERED)
+                    next = ExecutionLifecycleState.READY;
+                else if (current == ExecutionLifecycleState.READY)
+                    next = ExecutionLifecycleState.RUNNING;
+                else if (current == ExecutionLifecycleState.RUNNING) {
+                    if (desiredTerminal == ExecutionLifecycleState.COMPLETED || desiredTerminal == ExecutionLifecycleState.FAILED)
+                        next = desiredTerminal;
+                    else
+                        next = ExecutionLifecycleState.STOP_REQUESTED;
+                }
+                else if (current == ExecutionLifecycleState.STOP_REQUESTED)
+                    next = desiredTerminal == ExecutionLifecycleState.FAILED ? ExecutionLifecycleState.FAILED : ExecutionLifecycleState.STOPPING;
+                else if (current == ExecutionLifecycleState.STOPPING)
+                    next = desiredTerminal == ExecutionLifecycleState.FAILED ? ExecutionLifecycleState.FAILED : ExecutionLifecycleState.STOPPED;
+                else
+                    return;
+
+                ProcessingResult<ExecutionLifecycleState> transitionResult = lifecycle.transition(next, reason);
+
+                if (!transitionResult.getSuccess()) {
+                    // defensive: try the desired terminal directly once —
+                    // covers states the walker did not anticipate
+                    lifecycle.transition(desiredTerminal, reason);
+                    return;
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while driving lifecycle to terminal.", e);
+        }
+    }
+
+    private static ExecutionLifecycleState toTaskTerminalState(
+        TaskRunOutcome outcome
+    ) {
+        try {
+            if (outcome == TaskRunOutcome.COMPLETED)
+                return ExecutionLifecycleState.COMPLETED;
+
+            if (outcome == TaskRunOutcome.FAILED)
+                return ExecutionLifecycleState.FAILED;
+
+            return ExecutionLifecycleState.STOPPED;
+        }
+        catch (Exception e) {
+            return ExecutionLifecycleState.FAILED;
+        }
+    }
+
+    private static ExecutionLifecycleState toWorkloadTerminalState(
+        WorkloadRunResult result
+    ) {
+        try {
+            WorkloadOutcome outcome = result == null ? WorkloadOutcome.FAILED : result.getOutcome();
+
+            if (outcome == WorkloadOutcome.COMPLETED)
+                return ExecutionLifecycleState.COMPLETED;
+
+            if (outcome == WorkloadOutcome.FAILED)
+                return ExecutionLifecycleState.FAILED;
+
+            return ExecutionLifecycleState.STOPPED;
+        }
+        catch (Exception e) {
+            return ExecutionLifecycleState.FAILED;
+        }
+    }
+
+    // INNER — per-task preparation holder (profile or first build error)
+    private static final class TaskPreparation {
+
+        // VARIABLES
+        private final String errorMessage;
+        private final LxExecutionProfileInt profile;
+
+        // CONSTRUCTORS
+        private TaskPreparation(
+            String errorMessage,
+            LxExecutionProfileInt profile
+        ) {
+            this.errorMessage = errorMessage;
+            this.profile = profile;
+        }
+
+        // GETTERS & SETTERS
+        public String getErrorMessage() { return this.errorMessage; }
+        public LxExecutionProfileInt getProfile() { return this.profile; }
+
+        // OTHER
+        public static TaskPreparation error(
+            String errorMessage
+        ) {
+            return new TaskPreparation(errorMessage, null);
+        }
+
+        public static TaskPreparation success(
+            LxExecutionProfileInt profile
+        ) {
+            return new TaskPreparation(null, profile);
+        }
+    }
+
+    // INNER — per-run aggregation listener; registered on the WorkloadRun
+    // before dispatch so every terminal event flows through here exactly
+    // once (listener contract §4.6). All work is exception-isolated and the
+    // completion latch counts down in a finally so runWorkloadSync can
+    // never hang on a listener-internal failure.
+    private final class RunAggregationListener implements LxExecutionListenerInt {
+
+        // VARIABLES
+        private final ActiveWorkloadRun activeRun;
+        private final ExecutionMetricsRegistryModule metricsRegistry;
+        private final ExecutionFailurePolicy failurePolicy;
+        private final ExecutionModule executionModule;
+
+        // CONSTRUCTORS
+        public RunAggregationListener(
+            ActiveWorkloadRun activeRun,
+            ExecutionMetricsRegistryModule metricsRegistry,
+            ExecutionFailurePolicy failurePolicy,
+            ExecutionModule executionModule
+        ) {
+            this.activeRun = activeRun;
+            this.metricsRegistry = metricsRegistry;
+            this.failurePolicy = failurePolicy;
+            this.executionModule = executionModule;
+        }
+
+        // LxExecutionListenerInt
+        @Override
+        public void onTaskRunFinished(
+            TaskRunResult result
+        ) {
+            try {
+                this.activeRun.getTerminalTaskCount().incrementAndGet();
+
+                if (result == null)
+                    return;
+
+                TaskRun taskRun = this.activeRun.fetchTaskRun(result.getTaskRunId());
+
+                // metrics — quiet registry path, null-safe
+                if (this.metricsRegistry != null && taskRun != null)
+                    this.metricsRegistry.recordTaskCompletion(taskRun, result.getOutcome(), result.getDurationNanos(), result.getItemsProcessed());
+
+                // LOG-06 — per-task log/perf finish bracket + facade hooks;
+                // this listener is the single terminal funnel so every
+                // outcome (completed/failed/cancelled/pre-dispatch) emits
+                // exactly once; quiet no-op when logging/perf are absent
+                if (taskRun != null)
+                    ExecutionTaskLogSupport.emitTaskFinished(taskRun, result.getOutcome(), result.getDurationNanos(), result.getItemsProcessed(), result.getErrorMessage());
+
+                // task progress finalize + task lifecycle terminal transition
+                LxProgressSessionInt taskProgress = this.activeRun.fetchTaskProgress(result.getTaskRunId());
+
+                if (taskProgress != null) {
+                    if (result.getOutcome() == TaskRunOutcome.COMPLETED)
+                        taskProgress.complete();
+                    else if (result.getOutcome() == TaskRunOutcome.FAILED)
+                        taskProgress.completeFailed();
+                    else
+                        taskProgress.completeInterrupted();
+                }
+
+                LifecycleControllerInt taskLifecycle = this.activeRun.fetchTaskLifecycle(result.getTaskRunId());
+
+                if (taskLifecycle != null)
+                    driveLifecycleToTerminal(taskLifecycle, toTaskTerminalState(result.getOutcome()), "task-" + result.getOutcome().name().toLowerCase());
+
+                // workload progress — one step per terminal task run
+                LxProgressSessionInt workloadProgress = this.activeRun.getContext() == null ? null : this.activeRun.getContext().getWorkloadProgress();
+
+                if (workloadProgress != null)
+                    workloadProgress.advanceStep();
+
+                // FAIL_FAST — first task failure cancels siblings through the
+                // workload token (cooperative, interruptThreads=false); the
+                // CANCELLATION_ENABLED master switch gates every local cancel
+                if (this.failurePolicy == ExecutionFailurePolicy.FAIL_FAST
+                    && result.getOutcome() == TaskRunOutcome.FAILED
+                    && this.executionModule != null
+                    && this.executionModule.EXECUTION_MODULE_CANCELLATION_ENABLED)
+                    this.activeRun.getWorkloadToken().requestCancellation("fail-fast: task [" + result.getTaskRunId() + "] failed.", false);
+            }
+            catch (Exception e) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while aggregating task run finished event.", e);
+            }
+        }
+
+        @Override
+        public void onWorkloadFinished(
+            WorkloadRunResult result
+        ) {
+            try {
+                this.activeRun.setWorkloadResult(result);
+
+                if (!this.activeRun.getFinalized().compareAndSet(false, true))
+                    return;
+
+                WorkloadRun run = this.activeRun.getRun();
+                WorkloadOutcome outcome = result == null ? WorkloadOutcome.FAILED : result.getOutcome();
+
+                driveLifecycleToTerminal(this.activeRun.getLifecycle(), toWorkloadTerminalState(result), "workload-" + outcome.name().toLowerCase());
+
+                if (this.metricsRegistry != null && result != null)
+                    this.metricsRegistry.recordWorkloadCompletion(result);
+
+                ExecutionTaskLogSupport.emitWorkloadFinished(result);
+                completeWorkloadProgressQuietly(this.activeRun, outcome);
+                releaseSharedDataQuietly(run);
+                releaseSchedulerBookkeepingQuietly(run.getRunId());
+                unregisterPoolOwnerQuietly(run.getRunId());
+
+                ExecutionManagerModule.this.activeRuns.remove(run.getRunId(), this.activeRun);
+                ExecutionManagerModule.this.inFlightRuns.decrementAndGet();
+            }
+            catch (Exception e) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing workload run.", e);
+            }
+            finally {
+                // the latch MUST count down even on internal failure —
+                // runWorkloadSync/awaitTermination depend on it
+                this.activeRun.getCompletionLatch().countDown();
+            }
+        }
+    }
+}

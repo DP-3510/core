@@ -5,8 +5,8 @@ import java.util.Set;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.secrets.SecretManager;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxSecretStoreInt;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -15,7 +15,7 @@ public class AllSecretsStatusCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {
-            SecretManager secretManager = ModuleManager.getSecretManager();
+            LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
 
             if (secretManager == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();

@@ -5,7 +5,7 @@ import java.util.ArrayList;
 // own
 import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.tools.Output;
-import io.github.dp3510.core.tools.debugging.LogOutput;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -31,26 +31,29 @@ public class HelpCommand implements LxNonInteractiveCommandInt {
 
             // status
             ArrayList<ArrayList<String>> statusRows = new ArrayList<>();
-            statusRows.add(helpRow("[$ all-stats]", "outputs all configurations."));
-            statusRows.add(helpRow("[$ main-stats]", "outputs main configurations."));
+            statusRows.add(helpRow("[$ all-stats]", "outputs all modules."));
+            statusRows.add(helpRow("[$ main-stats]", "outputs main modules."));
             statusRows.add(helpRow("[$ rtm-stats]", "outputs live core runtime status."));
-            statusRows.add(helpRow("[$ dbg-stats]", "outputs debugging configurations."));
-            statusRows.add(helpRow("[$ ntw-stats]", "outputs network configurations."));
-            statusRows.add(helpRow("[$ vlt-stats]", "outputs vault configurations."));
-            statusRows.add(helpRow("[$ cli-stats]", "outputs clients configurations."));
+            statusRows.add(helpRow("[$ dbg-stats]", "outputs debugging modules."));
+            statusRows.add(helpRow("[$ ntw-stats]", "outputs network modules."));
+            statusRows.add(helpRow("[$ vlt-stats]", "outputs vault modules."));
+            statusRows.add(helpRow("[$ cli-stats]", "outputs clients modules."));
             statusRows.add(helpRow("[$ sec-stats]", "outputs secrets status."));
             statusRows.add(helpRow("[$ allsec-stats]", "outputs all loaded secrets."));
             statusRows.add(helpRow("[$ prf-stats]", "toggles the live performance metrics row."));
             statusRows.add(helpRow("[$ mod-stats]", "shows all keys in the additional modules map."));
-            statusRows.add(helpRow("[$ log-audit]", "audits the core log files of the current or latest run."));
+            statusRows.add(helpRow("[$ exe-stats]", "outputs execution metrics stats."));
+            statusRows.add(helpRow("[$ exe-status]", "outputs live execution workload states."));
+            statusRows.add(helpRow("[$ log-sessions]", "lists auditable root log-session directories."));
+            statusRows.add(helpRow("[$ log-audit]", "interactively picks a log session and audits its log files."));
 
-            // configurations & secrets management
+            // modules & secrets management
             ArrayList<ArrayList<String>> managementRows = new ArrayList<>();
             managementRows.add(helpRow("[$ env]", "lists environment variables visible to core."));
             managementRows.add(helpRow("[$ env-var]", "inspects one environment variable in detail."));
             managementRows.add(helpRow("[$ env-edit]", "edits a runtime environment variable value."));
             managementRows.add(helpRow("[$ rb-tools]", "rebuilds tools used by core and the application."));
-            managementRows.add(helpRow("[$ rb-config]", "rebuilds core configuration modules from environment."));
+            managementRows.add(helpRow("[$ rb-modules]", "rebuilds core modules from environment."));
             managementRows.add(helpRow("[$ ld-ntw-sec]", "loads network secrets from environment or Vault."));
             managementRows.add(helpRow("[$ rm-sec]", "removes secrets from the secret manager."));
 
@@ -58,7 +61,7 @@ public class HelpCommand implements LxNonInteractiveCommandInt {
             sb.append("\n=== CORE commands ===\n\n");
             sb.append(Output.formatTable("Main", headers, mainRows));
             sb.append(Output.formatTable("Status", headers, statusRows));
-            sb.append(Output.formatTable("Configurations & secrets management", headers, managementRows));
+            sb.append(Output.formatTable("Modules & secrets management", headers, managementRows));
 
             commandText = sb.toString();
         }
@@ -69,7 +72,7 @@ public class HelpCommand implements LxNonInteractiveCommandInt {
 
     @Override
     public void processing() {
-        LogOutput.printCommandOutput(commandText);
+        LogOutputModule.getInstance().printCommandOutput(commandText);
     }
 
     public String fetchCommandText() {

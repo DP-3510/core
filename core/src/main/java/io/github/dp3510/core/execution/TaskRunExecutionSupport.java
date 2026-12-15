@@ -1,0 +1,428 @@
+package io.github.dp3510.core.execution;
+// java
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+// mvn
+// own
+import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
+import io.github.dp3510.core.execution.models.TaskRun;
+import io.github.dp3510.core.execution.models.TaskRunOutcome;
+import io.github.dp3510.core.execution.models.TaskRunResult;
+import io.github.dp3510.core.execution.models.WorkloadOutcome;
+import io.github.dp3510.core.execution.models.WorkloadRun;
+import io.github.dp3510.core.execution.models.WorkloadRunResult;
+import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.LxTaskInt;
+import io.github.dp3510.core.interfaces.LxTaskProcessorInt;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+// shared dispatch machinery for the built-in task schedulers and execution
+// strategy modules (sections/04 §4.6): runs one TaskRun to a terminal state,
+// builds the immutable TaskRunResult snapshot, notifies the WorkloadRun
+// listeners exactly once per task run and — when the last task run of the
+// run finishes — aggregates the WorkloadRunResult and fires
+// onWorkloadFinished exactly once. All listener calls are isolated
+// per-listener (a throwing listener is logged via ProcessingResult.error and
+// never propagated into the worker thread or masks the run outcome)
+public final class TaskRunExecutionSupport {
+
+    // CONSTRUCTORS
+    private TaskRunExecutionSupport(
+
+    ) {
+    }
+
+    // OTHER
+    // runs one task run end-to-end on the calling (worker) thread and reports
+    // completion through the workload listeners; never throws — the whole
+    // body is exception-isolated so the pool thread always survives and the
+    // remaining-task counter is decremented exactly once (finally)
+    public static void runTaskRunAndNotify(
+        TaskRun taskRun,
+        AtomicInteger remainingTaskRuns
+    ) {
+        try {
+            if (taskRun == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [taskRun] is null.");
+                return;
+            }
+
+            // slot already reached a terminal outcome through a
+            // manager-side failure path (e.g. failAllTaskRuns after a
+            // scheduleWorkload error) — consume the counter exactly once
+            // via the finally block without re-executing or re-notifying
+            if (taskRun.getOutcome() != null)
+                return;
+
+            TaskRunResult result = executeTaskRun(taskRun);
+
+            // exactly-once consumer notification — a concurrent
+            // failTaskRunDispatch may have claimed this slot while the
+            // task was in flight
+            if (taskRun.tryClaimTerminalNotification())
+                notifyTaskRunFinished(taskRun.getWorkloadRun(), result);
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running task run.", t);
+        }
+        finally {
+            completeTaskRunSlot(taskRun == null ? null : taskRun.getWorkloadRun(), remainingTaskRuns);
+        }
+    }
+
+    // decrements the remaining-task counter exactly once per scheduled slot
+    // and fires the workload-finished notification when the last slot
+    // completes; used directly for slots that carry no TaskRun (null entries
+    // rejected upstream still consume a counter slot so the workload
+    // completion event cannot be lost)
+    public static void completeTaskRunSlot(
+        WorkloadRun run,
+        AtomicInteger remainingTaskRuns
+    ) {
+        try {
+            if (remainingTaskRuns != null && remainingTaskRuns.decrementAndGet() == 0)
+                fireWorkloadFinished(run);
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while completing task run slot.", t);
+        }
+    }
+
+    // terminates a task run whose dispatch was rejected by the worker pool
+    // (or otherwise never reached a worker): synthesizes a FAILED
+    // TaskRunResult, notifies onTaskRunFinished and consumes the counter
+    // slot — every scheduled slot must reach a terminal notification exactly
+    // once or the workload-finished latch can never complete. A null
+    // taskRun carries no ids for a snapshot, so only the counter slot is
+    // consumed
+    public static void failTaskRunDispatch(
+        TaskRun taskRun,
+        AtomicInteger remainingTaskRuns
+    ) {
+        failTaskRunDispatch(taskRun, remainingTaskRuns, "Worker pool rejected the task run dispatch.");
+    }
+
+    // same contract with a caller-supplied reason — used by the execution
+    // manager for slots that never reached the pool at all (pre-dispatch
+    // validation/resolution/schedule failures) so the recorded error names
+    // the actual cause instead of the pool-rejection default
+    public static void failTaskRunDispatch(
+        TaskRun taskRun,
+        AtomicInteger remainingTaskRuns,
+        String errorMessage
+    ) {
+        WorkloadRun run = null;
+
+        try {
+            if (taskRun == null)
+                return;
+
+            run = taskRun.getWorkloadRun();
+
+            // slot already terminal through its own dispatch path — the
+            // counter slot is still consumed by the finally block, but
+            // the real outcome and its single notification are kept
+            if (taskRun.getOutcome() != null)
+                return;
+
+            String dispatchError = (errorMessage == null || errorMessage.isEmpty())
+                ? "Worker pool rejected the task run dispatch."
+                : errorMessage;
+
+            long finishedAtNanos = System.nanoTime();
+            long startedAtNanos = taskRun.getStartedAtNanos() > 0L ? taskRun.getStartedAtNanos() : taskRun.getCreatedAtNanos();
+
+            taskRun.setOutcome(TaskRunOutcome.FAILED);
+            taskRun.setState(ExecutionLifecycleState.FAILED);
+            taskRun.setFinishedAtNanos(finishedAtNanos);
+            taskRun.setErrorMessage(dispatchError);
+
+            LxTaskInt task = taskRun.getTask();
+
+            TaskRunResult result = new TaskRunResult(
+                run == null ? null : run.getRunId(),
+                run == null || run.getWorkload() == null ? null : run.getWorkload().getWorkloadId(),
+                taskRun.getTaskRunId(),
+                task == null ? null : task.getTaskId(),
+                taskRun.getTaskIndex(),
+                TaskRunOutcome.FAILED,
+                finishedAtNanos - startedAtNanos,
+                taskRun.getItemsProcessed(),
+                dispatchError,
+                dispatchError
+            );
+
+            if (taskRun.tryClaimTerminalNotification())
+                notifyTaskRunFinished(run, result);
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while failing rejected task run dispatch.", t);
+        }
+        finally {
+            completeTaskRunSlot(run, remainingTaskRuns);
+        }
+    }
+
+    // executes the task run to a terminal state and builds the result
+    // snapshot; outcome mapping — processor success + no cancellation ->
+    // COMPLETED, cancellation requested (self check before start, token
+    // check after finish, or cancelled process result) -> CANCELLED,
+    // processor failure/exception/missing processor role -> FAILED
+    private static TaskRunResult executeTaskRun(
+        TaskRun taskRun
+    ) {
+        try {
+            long startedAtNanos = System.nanoTime();
+
+            taskRun.setStartedAtNanos(startedAtNanos);
+            taskRun.setState(ExecutionLifecycleState.RUNNING);
+
+            TaskRunOutcome outcome = TaskRunOutcome.FAILED;
+            String errorMessage = null;
+            String failureResultSummary = null;
+
+            LxTaskInt task = taskRun.getTask();
+            LxExecutionContextInt context = taskRun.getContext();
+            LxCancellationTokenInt token = taskRun.getCancellationToken();
+
+            if (token != null)
+                token.checkpoint("before-task-run");
+
+            if (isCancelled(token)) {
+                outcome = TaskRunOutcome.CANCELLED;
+                errorMessage = "Task run was cancelled before start.";
+            }
+            else if (task == null) {
+                errorMessage = "Task is null.";
+            }
+            else if (!(task instanceof LxTaskProcessorInt)) {
+                errorMessage = "Task [" + task.getTaskId() + "] does not implement LxTaskProcessorInt.";
+            }
+            else if (context == null) {
+                errorMessage = "Task run [" + taskRun.getTaskRunId() + "] has no execution context.";
+            }
+            else {
+                ProcessingResult<Boolean> processResult = ((LxTaskProcessorInt) task).processTask(context);
+
+                if (!processResult.getSuccess()) {
+                    errorMessage = processResult.getMessage();
+                    failureResultSummary = processResult.getMessage();
+
+                    if (isCancelled(token))
+                        outcome = TaskRunOutcome.CANCELLED;
+                }
+                else if (isCancelled(token)) {
+                    outcome = TaskRunOutcome.CANCELLED;
+                    errorMessage = "Task run was cancelled during execution.";
+                }
+                else {
+                    outcome = TaskRunOutcome.COMPLETED;
+                }
+            }
+
+            if (token != null)
+                token.checkpoint("after-task-run");
+
+            long finishedAtNanos = System.nanoTime();
+
+            taskRun.setFinishedAtNanos(finishedAtNanos);
+            taskRun.setOutcome(outcome);
+            taskRun.setState(toLifecycleState(outcome));
+
+            return new TaskRunResult(
+                taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
+                taskRun.getWorkloadRun() == null || taskRun.getWorkloadRun().getWorkload() == null ? null : taskRun.getWorkloadRun().getWorkload().getWorkloadId(),
+                taskRun.getTaskRunId(),
+                task == null ? null : task.getTaskId(),
+                taskRun.getTaskIndex(),
+                outcome,
+                finishedAtNanos - startedAtNanos,
+                taskRun.getItemsProcessed(),
+                errorMessage,
+                failureResultSummary
+            );
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing task run [" + taskRun.getTaskRunId() + "].", t);
+
+            try {
+                taskRun.setOutcome(TaskRunOutcome.FAILED);
+                taskRun.setState(ExecutionLifecycleState.FAILED);
+                taskRun.setFinishedAtNanos(System.nanoTime());
+                taskRun.setErrorMessage("Exception while executing task run.");
+            }
+            catch (Exception inner) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing failed task run.", inner);
+            }
+
+            return new TaskRunResult(
+                taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
+                taskRun.getWorkloadRun() == null || taskRun.getWorkloadRun().getWorkload() == null ? null : taskRun.getWorkloadRun().getWorkload().getWorkloadId(),
+                taskRun.getTaskRunId(),
+                taskRun.getTask() == null ? null : taskRun.getTask().getTaskId(),
+                taskRun.getTaskIndex(),
+                TaskRunOutcome.FAILED,
+                0L,
+                taskRun.getItemsProcessed(),
+                "Exception while executing task run.",
+                t.getClass().getSimpleName()
+            );
+        }
+    }
+
+    // fires onTaskRunFinished on every registered listener; per-listener
+    // try/catch — a throwing listener is logged and never propagated
+    private static void notifyTaskRunFinished(
+        WorkloadRun run,
+        TaskRunResult result
+    ) {
+        try {
+            if (run == null)
+                return;
+
+            List<LxExecutionListenerInt> listeners = run.getListeners();
+
+            for (int i = 0; i < listeners.size(); i++) {
+                try {
+                    listeners.get(i).onTaskRunFinished(result);
+                }
+                catch (Exception e) {
+                    ProcessingResult.error(LogStatus.EXCEPTION, "Execution listener threw on task run finished.", e);
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while notifying task run finished.", e);
+        }
+    }
+
+    // fires onWorkloadFinished exactly once — reached only when the
+    // remaining-task counter hits zero; aggregates terminal task outcomes
+    // into the WorkloadRunResult (FAILED dominates, then TERMINATED, then
+    // CANCELLED; TERMINATED task outcomes fold into the cancelledTasks count
+    // because WorkloadRunResult carries no terminatedTasks field)
+    private static void fireWorkloadFinished(
+        WorkloadRun run
+    ) {
+        try {
+            if (run == null)
+                return;
+
+            // exactly-once consumer notification across every terminal
+            // path — a manager-side synthesized result or a shutdown
+            // force-finalize may have claimed the slot already; the
+            // remaining-counter reaching zero a second time (e.g. stragglers
+            // draining after a scheduleWorkload error) must not re-notify
+            if (!run.tryClaimFinishedNotification()) {
+                ProcessingResult.error(LogStatus.WARNING, "Duplicate workload finished notification suppressed for run [" + run.getRunId() + "].");
+                return;
+            }
+
+            int totalTasks = 0;
+            int completedTasks = 0;
+            int failedTasks = 0;
+            int cancelledTasks = 0;
+            long itemsProcessed = 0L;
+            String errorMessage = null;
+
+            List<TaskRun> taskRuns = run.getTaskRuns();
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+                TaskRunOutcome outcome = taskRun.getOutcome();
+
+                totalTasks++;
+                itemsProcessed += taskRun.getItemsProcessed();
+
+                if (outcome == null || outcome == TaskRunOutcome.FAILED) {
+                    failedTasks++;
+
+                    if (errorMessage == null)
+                        errorMessage = taskRun.getErrorMessage();
+                }
+                else if (outcome == TaskRunOutcome.COMPLETED) {
+                    completedTasks++;
+                }
+                else {
+                    cancelledTasks++;
+                }
+            }
+
+            WorkloadOutcome outcome;
+
+            if (failedTasks > 0)
+                outcome = WorkloadOutcome.FAILED;
+            else if (cancelledTasks > 0)
+                outcome = WorkloadOutcome.CANCELLED;
+            else
+                outcome = WorkloadOutcome.COMPLETED;
+
+            long finishedAtNanos = System.nanoTime();
+
+            run.setOutcome(outcome);
+            run.setFinishedAtNanos(finishedAtNanos);
+            run.setState(outcome == WorkloadOutcome.COMPLETED ? ExecutionLifecycleState.COMPLETED : outcome == WorkloadOutcome.FAILED ? ExecutionLifecycleState.FAILED : ExecutionLifecycleState.STOPPED);
+
+            WorkloadRunResult result = new WorkloadRunResult(
+                run.getRunId(),
+                run.getWorkload() == null ? null : run.getWorkload().getWorkloadId(),
+                outcome,
+                finishedAtNanos - run.getStartedAtNanos(),
+                totalTasks,
+                completedTasks,
+                failedTasks,
+                cancelledTasks,
+                itemsProcessed,
+                errorMessage
+            );
+
+            List<LxExecutionListenerInt> listeners = run.getListeners();
+
+            for (int i = 0; i < listeners.size(); i++) {
+                try {
+                    listeners.get(i).onWorkloadFinished(result);
+                }
+                catch (Exception e) {
+                    ProcessingResult.error(LogStatus.EXCEPTION, "Execution listener threw on workload finished.", e);
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while firing workload finished.", e);
+        }
+    }
+
+    // TOOLS
+    private static boolean isCancelled(
+        LxCancellationTokenInt token
+    ) {
+        try {
+            return token != null && token.isCancellationRequested();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking cancellation.", e);
+            return false;
+        }
+    }
+
+    private static ExecutionLifecycleState toLifecycleState(
+        TaskRunOutcome outcome
+    ) {
+        try {
+            if (outcome == TaskRunOutcome.COMPLETED)
+                return ExecutionLifecycleState.COMPLETED;
+
+            if (outcome == TaskRunOutcome.FAILED)
+                return ExecutionLifecycleState.FAILED;
+
+            return ExecutionLifecycleState.STOPPED;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while mapping task outcome to lifecycle state.", e);
+            return ExecutionLifecycleState.FAILED;
+        }
+    }
+}
