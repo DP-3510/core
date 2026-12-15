@@ -12,7 +12,7 @@ import io.github.dp3510.core.interfaces.LxSecretStoreInt;
 
 @Configuration
 public class SslSetterModule implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
-    
+
     @Override
     public void customize(TomcatServletWebServerFactory factory) {
         NetworkModule networkModule = ModuleManager.getNetworkModule();
@@ -25,7 +25,7 @@ public class SslSetterModule implements WebServerFactoryCustomizer<TomcatServlet
         ssl.setEnabled(networkModule.SSL_ENABLED);
 
         if (networkModule.SSL_ENABLED) {
-            
+
             ssl.setKeyStore(networkModule.KEY_STORE_PATH);
             ssl.setTrustStore(networkModule.TRUST_STORE_PATH);
 
@@ -54,8 +54,7 @@ public class SslSetterModule implements WebServerFactoryCustomizer<TomcatServlet
 
             factory.setSsl(ssl);
         }
-        
-        factory.setPort(networkModule.APP_PORT);
-    }    
-}
 
+        factory.setPort(networkModule.APP_PORT);
+    }
+}
