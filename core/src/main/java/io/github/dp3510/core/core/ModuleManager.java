@@ -464,8 +464,9 @@ public class ModuleManager {
     public static void setTerminalProgressController(
         LxProgressControllerInt terminalProgressController
     ) {
-        storeModule(LxProgressControllerInt.class, terminalProgressController);
-        registry().storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
+        // LxProgressControllerInt is a fixed-root type: the typed and keyed
+        // entries must be written atomically through the 3-arg fixed-root store
+        registry().storeFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
 
         ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was set.");
     }
@@ -478,8 +479,7 @@ public class ModuleManager {
         synchronized (ModuleManager.class) {
             if (getModule(LxProgressControllerInt.class) == null) {
                 TerminalProgressControllerModule terminalProgressController = new TerminalProgressControllerModule();
-                storeModule(LxProgressControllerInt.class, terminalProgressController);
-                registry().storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
+                registry().storeFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
                 wasInitialized = true;
             }
         }

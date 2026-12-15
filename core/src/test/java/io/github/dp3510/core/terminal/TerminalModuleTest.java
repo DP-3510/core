@@ -2,6 +2,7 @@ package io.github.dp3510.core.terminal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.interfaces.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
@@ -420,7 +421,7 @@ public class TerminalModuleTest {
         TerminalModule originalTerminal = ModuleManager.fetchTerminal();
 
         try {
-            ModuleManager.setTerminal(null);
+            TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
             assertNull(ModuleManager.fetchTerminal());
             assertFalse(ModuleManager.existAdditionalModules(ModuleManagerModule.TERMINAL_KEY));
 
@@ -441,7 +442,10 @@ public class TerminalModuleTest {
             assertSame(terminal, ModuleManager.getAdditionalModules(ModuleManagerModule.TERMINAL_KEY));
         }
         finally {
-            ModuleManager.setTerminal(originalTerminal);
+            if (originalTerminal != null)
+                ModuleManager.setTerminal(originalTerminal);
+            else
+                TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
         }
     }
 

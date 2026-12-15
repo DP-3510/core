@@ -10,7 +10,9 @@ import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.interfaces.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -46,7 +48,7 @@ public class LogsAuditCommandTest {
         if (this.originalProgressController != null)
             ModuleManager.setTerminalProgressController(this.originalProgressController);
         else
-            ModuleManager.removeModule(LxProgressControllerInt.class);
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
     }
 
     @Test

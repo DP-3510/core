@@ -25,6 +25,7 @@ import io.github.dp3510.core.interfaces.LxProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.interfaces.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
@@ -82,7 +83,10 @@ public class CoreStarterModuleProgressTest {
 
         LogOutputModule.getInstance().resetSink();
 
-        ModuleManager.setTerminalProgressController(originalProgressController);
+        if (originalProgressController != null)
+            ModuleManager.setTerminalProgressController(originalProgressController);
+        else
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
         ModuleManager.setEnvironment(originalEnvironment);
         ModuleManager.setAppVersion(originalAppVersion);
         ModuleManager.setMainModule(originalMainModule);

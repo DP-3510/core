@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.core.CoreRuntimeStatus;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.LxSecretStoreInt;
 import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -94,6 +97,29 @@ public class ModuleManagerRuntimeTest {
         }
 
         assertSame(defaultSecretManager, ModuleManager.getSecretManager());
+    }
+
+    @Test
+    public void testSetTerminalProgressControllerWritesTypedAndKeyedEntries() {
+        ModuleManager.initTerminalProgressController();
+        LxProgressControllerInt original = ModuleManager.getTerminalProgressController();
+        assertNotNull(original);
+
+        TerminalProgressControllerModule replacement = new TerminalProgressControllerModule();
+
+        try {
+            ModuleManager.setTerminalProgressController(replacement);
+
+            assertSame(replacement, ModuleManager.getTerminalProgressController());
+            assertSame(replacement, ModuleManager.getModule(LxProgressControllerInt.class));
+            assertSame(replacement, ModuleManager.getAdditionalModules(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
+        }
+        finally {
+            ModuleManager.setTerminalProgressController(original);
+        }
+
+        assertSame(original, ModuleManager.getTerminalProgressController());
+        assertSame(original, ModuleManager.getAdditionalModules(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
     }
 
     @Test

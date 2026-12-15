@@ -41,7 +41,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // own
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.interfaces.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.LxProgressSessionInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -61,7 +63,7 @@ public class NetworkRequestFailureClassificationTest {
         if (this.originalProgressController != null)
             ModuleManager.setTerminalProgressController(this.originalProgressController);
         else
-            ModuleManager.removeModule(LxProgressControllerInt.class);
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
     }
 
     // TESTS

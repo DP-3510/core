@@ -1,9 +1,12 @@
 package io.github.dp3510.core;
 // java
 import java.lang.reflect.Field;
+import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
@@ -139,6 +142,33 @@ public final class TestSupport {
         }
         catch (Exception e) {
             throw new IllegalStateException("Cannot terminate interactive renderer session.", e);
+        }
+    }
+
+    // fixed roots cannot be cleared through the public registry API since
+    // fix-11 (D7 option a); tests that must observe the absent state remove
+    // both registry entries reflectively — restore via the public setters
+    // when the captured original was not null, or repeat this call when the
+    // original state was absent
+    public static void uninstallFixedRootModule(
+        Class<?> type,
+        String key
+    ) {
+        try {
+            ModuleManagerModule registry = ModuleManager.getModule(ModuleManagerModule.class);
+            if (registry == null)
+                return;
+
+            Field typedModulesField = ModuleManagerModule.class.getDeclaredField("TYPED_MODULES");
+            typedModulesField.setAccessible(true);
+            ((Map<?, ?>) typedModulesField.get(registry)).remove(type);
+
+            Field additionalModulesField = ModuleManagerModule.class.getDeclaredField("ADDITIONAL_MODULES");
+            additionalModulesField.setAccessible(true);
+            ((Map<?, ?>) additionalModulesField.get(registry)).remove(key);
+        }
+        catch (Exception e) {
+            throw new IllegalStateException("Cannot uninstall fixed root module [" + key + "].", e);
         }
     }
 

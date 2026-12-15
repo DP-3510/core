@@ -3,6 +3,8 @@ package io.github.dp3510.core.core;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxModuleRegistryInt;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -95,5 +97,58 @@ public class ModuleManagerModuleTest {
 
         assertTrue(ModuleManager.removeAdditionalModule(key));
         assertFalse(ModuleManager.removeAdditionalModule(key));
+    }
+
+    @Test
+    public void testStoreFixedRootModuleRejectsNonFixedRootArgs() {
+        ModuleManagerModule registry = (ModuleManagerModule) ModuleManager.getModuleRegistry();
+
+        // non-fixed type + non-fixed key: nothing may be stored
+        registry.storeFixedRootModule(String.class, "fix11-bypass-key", "value");
+        assertNull(registry.getModule("fix11-bypass-key"));
+        assertNull(ModuleManager.getModule(String.class));
+
+        // non-fixed type + fixed key: the reserved keyed slot must stay untouched
+        registry.storeFixedRootModule(String.class, ModuleManagerModule.TERMINAL_KEY, "value");
+        assertNotEquals("value", registry.getModule(ModuleManagerModule.TERMINAL_KEY));
+
+        // fixed type + non-fixed key: the typed slot must stay untouched
+        registry.storeFixedRootModule(ModuleManagerModule.class, "fix11-bypass-key-2", registry);
+        assertNull(registry.getModule("fix11-bypass-key-2"));
+        assertSame(registry, ModuleManager.getModule(ModuleManagerModule.class));
+    }
+
+    @Test
+    public void testStoreFixedRootModuleRejectsNullClearing() {
+        ModuleManagerModule registry = (ModuleManagerModule) ModuleManager.getModuleRegistry();
+
+        // 3-arg null clear of a fixed root pair is rejected, not a clear
+        registry.storeFixedRootModule(ModuleManagerModule.class, ModuleManagerModule.MODULE_REGISTRY_KEY, null);
+        assertSame(registry, ModuleManager.getModule(ModuleManagerModule.class));
+        assertSame(registry, registry.getModule(ModuleManagerModule.MODULE_REGISTRY_KEY));
+
+        // 2-arg null clear of a fixed root key is rejected as well
+        Object keyedBefore = registry.getModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
+        registry.storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, null);
+        assertSame(keyedBefore, registry.getModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
+    }
+
+    @Test
+    public void testProgressControllerFixedRootRejectsTypedMutation() {
+        ModuleManagerModule registry = (ModuleManagerModule) ModuleManager.getModuleRegistry();
+
+        ModuleManager.initTerminalProgressController();
+        LxProgressControllerInt installed = ModuleManager.getTerminalProgressController();
+        assertNotNull(installed);
+
+        TerminalProgressControllerModule replacement = new TerminalProgressControllerModule();
+
+        assertFalse(ModuleManager.replaceModule(LxProgressControllerInt.class, replacement));
+        assertFalse(ModuleManager.removeModule(LxProgressControllerInt.class));
+        assertFalse(registry.replaceModule(LxProgressControllerInt.class, replacement));
+        assertFalse(registry.removeModule(LxProgressControllerInt.class));
+
+        assertSame(installed, ModuleManager.getTerminalProgressController());
+        assertSame(installed, registry.getModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
     }
 }

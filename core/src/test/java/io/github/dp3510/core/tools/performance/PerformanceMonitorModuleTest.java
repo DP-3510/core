@@ -22,6 +22,7 @@ import io.github.dp3510.core.modules.PerformanceModule;
 import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
 import io.github.dp3510.core.modules.perf.models.MemoryPressureState;
 import io.github.dp3510.core.modules.perf.models.MemorySample;
@@ -71,7 +72,10 @@ public class PerformanceMonitorModuleTest {
             this.startedFileLoggingControllerModule = null;
         }
 
-        ModuleManager.setTerminal(this.originalTerminal);
+        if (this.originalTerminal != null)
+            ModuleManager.setTerminal(this.originalTerminal);
+        else
+            TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
         ModuleManager.setPerformanceModule(this.originalPerformanceModule);
         ModuleManager.setFileLoggingModule(this.originalFileLoggingModule);
         ModuleManager.setFileLoggingControllerModule(this.originalFileLoggingControllerModule);
@@ -339,7 +343,7 @@ public class PerformanceMonitorModuleTest {
     // TESTS
     @Test
     public void testProcessingFailsWithWarningWhenNoTerminalIsInstalled() {
-        ModuleManager.setTerminal(null);
+        TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
 
         PerformanceMonitorModule monitor = new PerformanceMonitorModule();
         ProcessingResult<Boolean> startResult = monitor.start();

@@ -13,7 +13,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // core
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.execution.models.DataStrategyType;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
@@ -93,7 +95,10 @@ public class ExecutionEngineIntegrationTest {
     public void restoreRuntimeState() {
         shutdownEngineQuietly();
         ModuleManager.setExecutionModule(this.originalExecutionModule);
-        ModuleManager.setTerminalProgressController(this.originalProgressController);
+        if (this.originalProgressController != null)
+            ModuleManager.setTerminalProgressController(this.originalProgressController);
+        else
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
     }
 
     // TESTS

@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import io.github.dp3510.core.interfaces.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.LxModuleRegistryInt;
 import io.github.dp3510.core.interfaces.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.LxSecretStoreInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
@@ -85,7 +86,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         Class<?> type
     ) {
         try {
-            return type == ModuleManagerModule.class || type == TerminalModule.class || type == LxNetworkClientInt.class;
+            return type == ModuleManagerModule.class || type == TerminalModule.class || type == LxNetworkClientInt.class || type == LxProgressControllerInt.class;
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking fixed root type.", e);
@@ -372,7 +373,8 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
 
     // FIXED ROOT REGISTRATION (composition root only)
     // bypasses the fixed-root guards so the bootstrap can populate the reserved
-    // typed class and keyed entry exactly once; a null module clears both entries
+    // typed class and keyed entry atomically; only fixed-root type/key pairs are
+    // accepted and a null module is rejected instead of clearing the entries
     public <T> void storeFixedRootModule(
         Class<T> type,
         String key,
@@ -382,9 +384,13 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (type == null || key == null)
                 return;
 
+            if (!isFixedRootType(type) || !isFixedRootKey(key)) {
+                ProcessingResult.error(LogStatus.WARNING, "The fixed root module [" + key + "] with type [" + type.getName() + "] cannot be stored.");
+                return;
+            }
+
             if (module == null) {
-                this.TYPED_MODULES.remove(type);
-                this.ADDITIONAL_MODULES.remove(key);
+                ProcessingResult.error(LogStatus.WARNING, "The fixed root module [" + key + "] cannot be cleared.");
                 return;
             }
 
@@ -398,7 +404,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
 
     // FIXED-ROOT WIRING (composition root only; bypasses the keyed mutation
     // guards so the reserved fixed-root keys can be populated by the owning
-    // orientation step; null removes the entry, mirroring storeModule)
+    // orientation step; a null module is rejected, fixed roots cannot be cleared)
     public void storeFixedRootModule(
         String key,
         Object module
@@ -409,10 +415,12 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return;
             }
 
-            if (module == null)
-                this.ADDITIONAL_MODULES.remove(key);
-            else
-                this.ADDITIONAL_MODULES.put(key, module);
+            if (module == null) {
+                ProcessingResult.error(LogStatus.WARNING, "The fixed root module key [" + key + "] cannot be cleared.");
+                return;
+            }
+
+            this.ADDITIONAL_MODULES.put(key, module);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing fixed root module [" + key + "].", e);

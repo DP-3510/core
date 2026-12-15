@@ -8,8 +8,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // own
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRendererModule;
@@ -23,7 +25,10 @@ public class TerminalProgressRendererResolverLifecycleTest {
 
     @AfterEach
     public void restoreTerminalModule() {
-        ModuleManager.setTerminal(this.originalTerminal);
+        if (this.originalTerminal != null)
+            ModuleManager.setTerminal(this.originalTerminal);
+        else
+            TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
     }
 
     // SUPPORT

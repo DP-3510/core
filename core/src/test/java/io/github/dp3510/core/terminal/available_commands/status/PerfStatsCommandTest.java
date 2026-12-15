@@ -22,6 +22,7 @@ import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
 import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirectiveTarget;
@@ -74,7 +75,10 @@ public class PerfStatsCommandTest {
         }
 
         ModuleManager.setPerformanceMonitor(this.originalPerformanceMonitor);
-        ModuleManager.setTerminal(this.originalTerminal);
+        if (this.originalTerminal != null)
+            ModuleManager.setTerminal(this.originalTerminal);
+        else
+            TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
         restoreTyped(LxPerfMetricsInt.class, this.originalPerfMetrics);
         restoreTyped(LxMemoryManagementInt.class, this.originalMemoryManagement);
         restoreTyped(LxGcMonitoringInt.class, this.originalGcMonitoring);
@@ -129,7 +133,7 @@ public class PerfStatsCommandTest {
 
     @Test
     public void testProcessingFallsBackToOneShotSectionWithoutTerminal() {
-        ModuleManager.setTerminal(null);
+        TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
         ModuleManager.setPerformanceMonitor(null);
 
         String output = runWithCapturedOutput(new Runnable() {
