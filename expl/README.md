@@ -121,8 +121,8 @@ comments.
 
 Copy/adapt it only after choosing a writable base directory owned by one application instance. Adapt
 `FILE_LOGGING_BASE_DIRECTORY`, `FILE_LOGGING_MODE`, the combined filename, and per-status output toggles. Read
-the [platform-support guide](../docs/1.5.0/platform-support.md) before relying on the literal `<run>` folder,
-date-index archive names, Windows limitations, container volume permissions, or multi-instance behavior.
+the [platform-support guide](../docs/1.5.0/platform-support.md) before relying on the `current-run` folder,
+date-index archive names, platform limitations, container volume permissions, or multi-instance behavior.
 
 ### `environment/vault-mtls.env.example`
 

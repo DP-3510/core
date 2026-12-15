@@ -35,7 +35,7 @@ export BUILD_DEFAULT_HTTP_CLIENT=true
 | Class | Method |
 |-------|--------|
 | `ClientsConfigurationsBuilder` | `processing()` — via `Parse` |
-| `ClientsStatusCommand` | displays in `$ clients-stats` |
+| `ClientsStatusCommand` | displays in `$ cli-stats` |
 
 ## Stored in
 

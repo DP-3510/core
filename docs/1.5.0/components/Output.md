@@ -18,6 +18,9 @@ related modes:
 | `formatSection(sectionName, value, maxDepth, maxItems, maxTextLength)` | Format a strict section with custom safety limits |
 | `print(value)` / `print(name, value)` | Print a formatted value through the synchronized console boundary |
 | `printSection(sectionName, value)` | Print a strict terminal section through the synchronized console boundary |
+| `formatTable(title, headers, rows)` | Format a strict bordered table with aligned fixed-width columns |
+| `formatTable(title, headers, rows, redactSensitiveCells)` | Format a strict table with caller-controlled cell redaction |
+| `printTable(title, headers, rows)` / `printTable(title, headers, rows, redactSensitiveCells)` | Print a strict table through the synchronized console boundary |
 
 `format(...)` returns the tree without a trailing newline. `formatSection(...)` returns a leading
 newline, a fixed-width `=== section ===` topic line, the formatted content, and a trailing newline.
@@ -52,6 +55,18 @@ protect the terminal from very large output.
 Terminal commands should pass ordered `LinkedHashMap` rows to `Output.printSection(...)` instead of
 manually concatenating section text. This keeps alignment, indentation, redaction, safety limits,
 and block structure centralized in core.
+
+## Strict tables
+
+Since 1.5.1, `formatTable(...)`/`printTable(...)` render a titled `=== title ===` block containing a
+bordered table — a header row, a `-` separator row, and the data rows — where every rendered row
+has an identical visible width. Each column is as wide as its longest cell (capped at 60
+characters), and longer cells are truncated with a trailing `~`. `printTable` writes through the
+same synchronized console boundary as `printSection`, so a table is emitted atomically. By default
+cells that look secret-like are redacted; pass `redactSensitiveCells = false` when a column
+legitimately holds sensitive-looking names — for example the `NAME` column of the `$ env`
+environment table — and redact values per-variable instead. `$ help`, `$ env`, `$ env-var`, and
+`$ log-audit` render their output through these methods.
 
 ## Module status summaries
 
@@ -126,7 +141,7 @@ The detailed data tree uses `Output.format(...)`, not the strict section mode.
 section name looks secret-like. It also always redacts fields annotated with `@Sensitive`.
 
 Recognized terms include password, pwd, token, secret, credential, private key, API key, and access
-key. Human-readable command descriptions such as `[$ secrets-stats]` and section/group labels such
+key. Human-readable command descriptions such as `[$ sec-stats]` and section/group labels such
 as `Configurations & secrets management` are not hidden merely because they contain plural
 descriptive words. Metadata counters ending in `COUNT`, for example `SECRET_COUNT`, remain visible.
 

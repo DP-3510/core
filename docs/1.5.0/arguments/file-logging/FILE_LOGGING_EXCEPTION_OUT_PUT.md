@@ -28,7 +28,7 @@ run log files. Every status has its own file toggle, independent from the consol
 console, and console output does not activate file output on its own.
 
 An invalid non-empty value fails the file-logging configuration build. Output-toggle-only changes
-applied through `$ rebuild-config` take effect in the active sink without restarting the run
+applied through `$ rb-config` take effect in the active sink without restarting the run
 folder.
 
 ## Example

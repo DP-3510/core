@@ -21,10 +21,20 @@ environment or from the immutable `Environment` injected into startup. The proce
 is immutable for a running JVM; terminal editing therefore updates core's runtime environment module,
 not the operating-system environment of the process.
 
-Interactive command:
+Read-only inspection commands:
 
 ```text
-$ edit-env-var
+$ env
+$ env-var
+```
+
+`$ env` lists every variable visible to core in a strict table; `$ env-var` prints the detailed
+state of one named variable, including whether it was overridden at runtime.
+
+Interactive edit command:
+
+```text
+$ env-edit
 ```
 
 The command asks for an existing variable name, prints the current value, and
@@ -33,7 +43,7 @@ redacted in the current-value output. Missing variables are not created by the c
 the variable does not exist.
 
 Core configuration builders and secret loaders consume the runtime environment by default. Use
-`$ rebuild-config` to rebuild L0 core configuration modules after an edit. Upper layers can consume the
+`$ rb-config` to rebuild L0 core configuration modules after an edit. Upper layers can consume the
 same source through `ModuleManager.getEnvironment()` when they reload their own modules or secrets.
 
 ---
@@ -92,7 +102,7 @@ Controls optional persistent file logging. File logging is disabled by default. 
 | `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | `terminal-session.log` | [file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md](file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
 
 See [../components/FileLogging.md](../components/FileLogging.md) for the run-folder lifecycle,
-crash-recovery format, and exact `$ rebuild-config` restart behavior.
+crash-recovery format, and exact `$ rb-config` restart behavior.
 
 **Loaded in:** Phase 1 (always)
 

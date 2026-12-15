@@ -66,8 +66,9 @@ not use the unsafe deprecated `Thread.stop()` operation.
 Since `1.5.1-beta-01-SNAPSHOT` core provides reusable terminal progress output. Its documented
 constraints:
 
-- only one live progress session may be active per progress controller; concurrent live starts are
-  rejected, so layers must sequence their sessions (core bootstrap finishes before terminal startup);
+- sessions nest as a stack rendered as stacked strict rows in one footer block; only the display
+  caps visible rows at 8 with a `… +N more` summary, while the model itself has no depth limit —
+  very deep stacks hide ancestor bars;
 - the enhanced-mode "bottom" position is a continuously recomposed footer block adjacent to the input
   row, not a permanently fixed scroll-region row;
 - pre-terminal bootstrap frames are best-effort transient output and can interleave with ordinary

@@ -24,7 +24,7 @@ can fail the file-logging configuration build even while file logging is disable
 
 ## Purpose
 
-Master switch for persistent file logging. When `true`, core creates a `<run>` folder below
+Master switch for persistent file logging. When `true`, core creates a `current-run` folder below
 `FILE_LOGGING_BASE_DIRECTORY` at bootstrap and writes enabled `ProcessingResult` entries into run
 log files. When `false`, file-logging startup is a successful no-op and no directory is created.
 

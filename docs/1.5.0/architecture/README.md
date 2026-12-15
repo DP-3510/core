@@ -112,7 +112,7 @@ module is missing or has the wrong type.
 
 `CoreRuntimeStatus.capture()` exposes a live operational snapshot of lifecycle, terminal/scanner/object
 mapper availability, HTTP clients, module registrations, and secret keys without exposing secret values.
-The `$ runtime-stats` terminal command prints the same operational view.
+The `$ rtm-stats` terminal command prints the same operational view.
 
 The process-wide model means one core context per JVM. Instance-isolated multi-context bootstraps in
 one JVM remain out of scope for this line.
@@ -127,7 +127,7 @@ than mutating their final fields. Builders parse values through `Parse` and read
 
 - `Environment.system()` reads process environment variables.
 - `ModuleManager.getEnvironment()` exposes the runtime source selected during bootstrap and editable
-  through `$ edit-env-var` since 1.5.0.
+  through `$ env-edit` since 1.5.0.
 - `Environment.of(map)` creates isolated test/application configuration.
 - `environment.with(key, value)` and `withAll(map)` create overlaid immutable copies.
 - `environment.parseBoolean/parseInt/parsePort/parseLong/parseString/parseCharArray` parse typed values

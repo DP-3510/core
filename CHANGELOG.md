@@ -12,23 +12,38 @@ and the project uses semantic versioning once published.
   pre-terminal, and simple renderers selected by environment, a process-wide
   `TerminalProgressController` registered in `ModuleManager`, `TerminalProgressRunner` for
   synchronous compositions, and `TerminalProgressCommandAdapter` for interruption-aware `$`
-  commands. Running progress cells are green with a yellow percent, completion is green, and
-  interrupted or failed states are red; the final state is emitted exactly once as a colored
+  commands. Running progress lines render yellow, completion green, and
+  interrupted or failed states red; the final state is emitted exactly once as a colored
   `ProcessingResult` line while file logs keep the plain-text form.
 - Terminal progress sessions gained an optional description and richer live/final output:
   `startProgress(name, description)` and `startStepProgress(name, totalSteps, description)`
   overloads on `LxTerminalProgressControllerInt` (the original signatures delegate with `null`,
-  so existing callers are unaffected), the description renders as a persistent caption row on
-  its own footer line directly above the bar (the bar keeps its full width and never contains
-  the description) and appears in the start and final log messages, an ETA suffix
-  ` · ~00:04:30 left` is appended while running in strict fixed-width `HH:MM:SS` form — computed from the velocity between the last two
+  so existing callers are unaffected), the description renders inside the `DESC` column of the
+  same strict progress line and appears in the start and final log messages, a fixed 9-character
+  ETA column shows `~HH:MM:SS` while running — computed from the velocity between the last two
   progress samples combined with the since-start average, taking the larger estimate so the ETA
-  never underestimates the long-run pace (hidden at 0% or 100%, on final or interrupted states,
-  when under a second remains, or when the line does not fit) — and final messages now report
+  never underestimates the long-run pace (`~--:--:--` at 0% or 100%, on final or interrupted
+  states, and when under a second remains) — and final messages now report
   the elapsed duration (`completed in ...`, `interrupted after ...`, `failed after ...`).
   `TerminalProgressRunner.processing(name, steps, description, task)` gained a matching
-  description overload, and `LxTerminalProgressRendererInt` gained `renderCaption`/`clearCaption`
-  for the caption row.
+  description overload.
+- Strict fixed-width terminal progress lines: every live and final progress row renders as one
+  `NAME(24) [BAR] PCT(13)% ETA(9) DESC(D)` line — the percent always shows exactly 9 decimals
+  (`0.000000000%` … `100.000000000%`), the ETA column is always reserved, names are capped at 24
+  characters and descriptions at 48 with a trailing `~` truncation marker, the effective line
+  width is clamped to `[71, 120]`, and nested sessions render as flat strict rows root→leaf with
+  the collapsed `… +N more` summary emitted as a valid strict line. The former caption row, the
+  ` · ~HH:MM:SS left` suffix, and the one-third-width bar cap were removed.
+- New terminal commands: `$ env` lists the environment variables visible to core as a strict
+  table (`EnvListCommand`), `$ env-var` inspects one variable in detail (`EnvVarInspectCommand`
+  plus `terminal/tools/EnvironmentInspectorTool`), `$ env-edit` edits an existing runtime
+  environment variable and then prints the same detail view
+  (`EditEnvironmentVariableCommand`), and `$ log-audit` audits the core log files of the current
+  or latest run (`LogsAuditCommand` plus `tools/debugging/audit/` — log line parser, streaming
+  file reader, per-file and aggregate audit statistics, and `LogAuditTargetResolver` for active
+  and archived run-folder selection). `$ env` and `$ log-audit` implement
+  `LxNonInteractiveCommandInt`; `$ env-var` and `$ env-edit` stay interactive `LxCommandInt`
+  implementations (`quit` cancels).
 - `CoreStarter` bootstrap progress through `CoreBootstrapProgressController`: a 13-unit
   `core-bootstrap` step-mode session with aggregate skipped-step accounting when
   `CORE_AUTO_START=false`, finalized exactly once without changing bootstrap results or terminal
@@ -43,8 +58,8 @@ and the project uses semantic versioning once published.
   uninstall. `ConsoleController` gained an independent metrics-line slot with its own
   owner lease, composed above the existing progress row and the editable input row; the
   monitor is exposed through `interfaces/LxPerformanceMonitorInt` and the typed
-  `ModuleManager` module `PERFORMANCE_MONITOR`. `$ perf-stats` toggles the live row
-  (hidden alias `$ prf-stats`), prints a one-shot `Output.printSection` summary in
+  `ModuleManager` module `PERFORMANCE_MONITOR`. `$ prf-stats` toggles the live row,
+  prints a one-shot `Output.printSection` summary in
   non-interactive mode, and is included in `$ all-stats` and `$ help`.
 - Periodic file-log persistence of the live performance stats line: while the monitor is
   active, `PerformanceMonitor` emits the trimmed plain-text metrics line once on activation
@@ -59,11 +74,24 @@ and the project uses semantic versioning once published.
   is absent. Entries are emitted as `LogStatus.INFO` file lines, so they follow file
   logging being enabled and the `FILE_LOGGING_INFO_OUT_PUT` toggle like any other `INFO`
   file entry.
-- `$ gc` terminal command (hidden alias `$ gc-collect`): invokes `System.gc()`, waits briefly
+- `$ gc` terminal command: invokes `System.gc()`, waits briefly
   for the collection to settle, and reports the before/after heap usage, the freed heap, and the
   cumulative garbage-collection counters as an `Output.printSection("Garbage collection", ...)`
   block followed by a `MESSAGE` summary. It implements `LxNonInteractiveCommandInt`, so it stays
   available while an interactive command is active.
+- Strict table rendering in `io.github.dp3510.core.tools.Output`: `formatTable(...)` and
+  `printTable(...)` (with a `redactSensitiveCells` overload) render aligned rows through the
+  shared output boundary, and `terminal/tools/AnsiText` gained `padLeft`, `padRight`, `truncate`,
+  and `repeatChars` helpers used by the progress line builder, the performance line builder, and
+  the help/env command tables.
+- Runtime-environment override tracking in `Environment`: `isOverridden(key)` reports whether a
+  variable was supplied through `with(...)`/`setEnvironmentVariable` rather than read from the
+  underlying source, and `fetchOverriddenKeys()` returns the overridden key set — used by `$ env`
+  and `$ env-var` to mark edited variables.
+- Quiet `ProcessingResult` factories `successWithoutOutput(...)` and
+  `errorWithoutOutput(...)`: the constructed result skips console/file emission entirely, for
+  callers that must report status without producing a log record (used per scanned line by the
+  `$ log-audit` engine).
 
 ### Changed
 
@@ -85,20 +113,32 @@ and the project uses semantic versioning once published.
   parameterized `buildHttpClient(HttpClientKind)` path, and the duplicated ANSI helpers (colors,
   padding, visible length, repeated characters) across the progress and performance line builders
   moved into the shared `terminal/tools/AnsiText` utility.
-- Terminal command names were normalized to the canonical `<verb>-<noun>` surface. New canonical
-  names: `$ rebuild-config` (replacing `$ rebuild-conf`), `$ modules-stats` (replacing
-  `$ add-modules-stats`), and `$ load-network-secrets` (replacing `$ load-ntw-secrets`).
-  `$ secrets-stats` and `$ edit-env-var` are now the canonical spellings where `$ all-secrets-stats`
-  and `$ edit-env` were previously shown. The replaced spellings remain registered as hidden
-  aliases for compatibility, and the ambiguous `$ stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`,
-  `$ clnts-stats`, and `$ clnt-stats` abbreviations also remain as hidden aliases; `$ help` and the
-  documentation list canonical names only. The misleading `$ run-stats` and `$ src-stats` names were
-  removed without aliases.
+- Terminal command names were normalized to the final canonical `<verb>-<noun>` surface and all
+  hidden aliases were removed. New canonical names: `$ rtm-stats` (was `$ runtime-stats`),
+  `$ dbg-stats` (was `$ debugging-stats`), `$ ntw-stats` (was `$ network-stats`), `$ vlt-stats`
+  (was `$ vault-stats`), `$ cli-stats` (was `$ clients-stats`, `$ clnts-stats`, `$ clnt-stats`),
+  `$ sec-stats` and `$ allsec-stats` (were `$ secrets-stats` and `$ all-secrets-stats`),
+  `$ prf-stats` (was `$ perf-stats`), `$ mod-stats` (was `$ modules-stats`, `$ add-modules-stats`),
+  `$ env`, `$ env-var`, `$ env-edit` (was `$ edit-env-var`, `$ edit-env`), `$ rb-tools` (was
+  `$ rebuild-tools`), `$ rb-config` (was `$ rebuild-config`, `$ rebuild-conf`), `$ ld-ntw-sec`
+  (was `$ load-network-secrets`, `$ load-ntw-secrets`), `$ rm-sec` (was `$ remove-secrets`), and
+  `$ log-audit` (new). Every spelling outside the canonical list — including the hidden aliases
+  `$ gc-collect`, `$ stats`, `$ clnts-stats`, `$ clnt-stats`, `$ edit-env`, `$ rebuild-conf`,
+  `$ add-modules-stats`, `$ load-ntw-secrets`, `$ all-secrets-stats`, and the earlier-removed
+  `$ run-stats`/`$ src-stats` — is no longer registered; no hidden aliases remain. `$ help` and
+  the documentation list canonical names only.
 - The coordinated development artifact advanced from `1.5.0-beta-01-SNAPSHOT` to
   `1.5.1-beta-01-SNAPSHOT` on the same unreleased 1.5.x line. The `docs/1.5.0` documentation tree
   continues to document the line, including the progress API.
-- The progress line format changed from `<[bar] NN%>` to `[bar] NN%`; final lines color only the
-  filled cells and the percent number (green on success, red on failure/interruption).
+- The progress line format changed from `<[bar] NN%>` to the strict
+  `NAME(24) [BAR] PCT(13)% ETA(9) DESC(D)` grammar described above; final lines keep the same
+  columns and color only the filled cells and the percent number (green on success, red on
+  failure/interruption).
+- The file-logging active run folder was renamed from the literal `<run>` to `current-run`
+  (collision variants `current-run-2`, `current-run-3`, ...). Startup recovery recognizes both the
+  new names and legacy `<run>`/`<run>-N` directories, migrating leftover interrupted runs to the
+  `!yyyy.MM.dd-NN` archive format; graceful-shutdown archive names are unchanged. The portable
+  name also removes the Windows reserved-character caveat for file logging.
 
 ### Fixed
 
@@ -121,6 +161,12 @@ and the project uses semantic versioning once published.
 - `HttpRequestSender` no longer dereferences a null request: the `request` null check runs before
   `request.uri()` is read, and the one-argument timeout overload returns an error result when the
   `CLIENTS_CONFIGURATIONS` module is absent instead of throwing a `NullPointerException`.
+- ABBA deadlock between the console/output write lock and the terminal-session capture lock is
+  fixed: stream-failure reporting now goes through `LogOutput.printStreamFailure(...)`, direct
+  capture writes use the non-blocking `captureDirectWriteQuietly(...)` path, and
+  `ProcessingResult` construction was moved outside the `WRITE_LOCK`/`INSTALL_LOCK` critical
+  sections in `TransientProgressFooterController`, eliminating the lock-ordering cycle that could
+  wedge footer repaints and session capture.
 
 ## [1.5.0] - Unreleased
 

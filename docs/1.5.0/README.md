@@ -118,7 +118,7 @@ Everything an application can customize on boot:
 | Terminal commands | `Terminal.placeCommand` / `replaceCommand` / `removeCommand` |
 | Interactive input for commands | `ModuleManager.getScanner()` |
 | Shared modules between layers | `ModuleManager.addModule(Class<T>, object)` or string-keyed additional modules |
-| Runtime state snapshot | `CoreRuntimeStatus.capture()` or `$ runtime-stats` |
+| Runtime state snapshot | `CoreRuntimeStatus.capture()` or `$ rtm-stats` |
 
 ## Version
 

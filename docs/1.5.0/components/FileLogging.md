@@ -61,18 +61,18 @@ capture is active its console bytes are still mirrored into `terminal-session.lo
 When file logging starts, core creates a folder below the configured base directory:
 
 ```text
-<run>
+current-run
 ```
 
-The angle brackets are part of the folder name. Quote or escape them in shell commands, for example:
+The name is a plain portable directory name — no quoting or escaping is needed:
 
 ```bash
-cd '<run>'
+cd current-run
 ```
 
 If that name already exists — as a directory or even as a regular file — core appends `-2`, `-3`,
 and so on to the complete candidate directory name until no such path exists, producing active
-folders such as `<run>-2` or `<run>-3`.
+folders such as `current-run-2` or `current-run-3`.
 
 During graceful shutdown the folder is renamed to the run start date plus a sequence index:
 
@@ -91,7 +91,7 @@ exists, or vice versa. Only canonically formatted archive names participate in t
 unrelated or non-canonical names in the base directory are never renamed or removed. A run that
 crosses midnight is archived under its start date.
 
-If the process crashes or is killed before the rename, a `<run>` folder or one of its numbered
+If the process crashes or is killed before the rename, a `current-run` folder or one of its numbered
 collision variants remains. On the next startup, before creating the new run folder, core renames
 every interrupted run folder to the same date/index format with a leading `!` applied to the whole
 name:
@@ -105,31 +105,35 @@ creation time is unavailable, core falls back to the folder's last-modified time
 current date. Core does not parse file content for this date, and folder names no longer contain an
 end time.
 
-Recovery recognizes exactly the names `<run>` and `<run>-N` where `N` is a digits-only integer of
+Recovery recognizes exactly the names `current-run` and `current-run-N` where `N` is a digits-only integer of
 value `2` or greater written without leading zeros and parseable as a Java signed `int`; digit
-strings exceeding `2147483647` overflow the integer parse and are not recognized. Names outside
-this canonical form — for example `<run>-1`, `<run>-02`, or the obsolete historical
+strings exceeding `2147483647` overflow the integer parse and are not recognized. For compatibility
+with runs started before the rename, the legacy literal names `<run>` and `<run>-N` under the same
+rules are recognized as interrupted runs as well and migrated to the `!yyyy.MM.dd-NN` archive
+format on the next startup. Names outside
+this canonical form — for example `current-run-1`, `current-run-02`, or the obsolete historical
 `running-<date>-<time>` folder format — are not treated as interrupted runs: they are neither
-renamed nor removed, and `<run>-1`/`<run>-02` are also never produced by the collision logic.
+renamed nor removed, and `current-run-1`/`current-run-02` are also never produced by the collision logic.
 Only directories are recovered; regular files are ignored by recovery and left in place. A regular
 file influences allocation only when its exact path is the candidate currently being probed:
-allocation probes the complete candidates in order — `<run>` first, then `<run>-2`, `<run>-3`,
+allocation probes the complete candidates in order — `current-run` first, then `current-run-2`, `current-run-3`,
 and so on — regardless of whether the occupying paths are files or directories, and the first
-free candidate becomes the active folder. A regular file named `<run>` therefore causes probing
-to continue at `<run>-2`, which becomes the active folder only when that exact candidate is free;
-when both `<run>` and `<run>-2` exist, the result is `<run>-3`, and so on, while a regular file
-named `<run>-2` matters only when `<run>` itself is also occupied.
+free candidate becomes the active folder. A regular file named `current-run` therefore causes probing
+to continue at `current-run-2`, which becomes the active folder only when that exact candidate is free;
+when both `current-run` and `current-run-2` exist, the result is `current-run-3`, and so on, while a regular file
+named `current-run-2` matters only when `current-run` itself is also occupied.
 
 A base directory must belong to one application instance; otherwise one instance can interpret
-another instance's active `<run>` folder as an interrupted run.
+another instance's active `current-run` folder as an interrupted run.
 
 The rename on graceful shutdown happens only when the active folder still exists and still carries
 its recognized active name; if the folder was moved or renamed externally, shutdown leaves it as it
 is. A JVM shutdown hook finishes the active controller when the process exits without an explicit
 stop, so a normal process exit still produces the date-index archive name.
 
-These literal names and rename semantics are platform-sensitive; file logging with the current `<run>`
-implementation is not claimed to work on Windows. See [platform support](../platform-support.md).
+The `current-run` name uses only portable characters, so the run-folder naming itself carries no
+platform-specific filename restrictions. Filesystem permissions and overall platform support are
+covered in [platform support](../platform-support.md).
 
 ## Output behavior
 
@@ -156,14 +160,14 @@ created — core bootstrap stops with a failure instead of continuing without pe
 When file logging is enabled and `FILE_LOGGING_TERMINAL_CAPTURE=true` (the default), core installs
 capture wrappers on `System.out` and `System.err` for the lifetime of the run folder and mirrors
 the console session into `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` (default
-`terminal-session.log`) inside the `<run>` directory. The session file is written independently of
+`terminal-session.log`) inside the `current-run` directory. The session file is written independently of
 the mode files and is closed before the run folder is renamed on shutdown or restart.
 
 Everything printed to standard output or standard error — `ProcessingResult` console output,
 application and command output such as `printCommandOutput`, interactive prompts, live progress
 frames, and the final progress bar — is appended to the session file after ANSI escape sequences
 and control characters are stripped. Carriage-return progress frames become their own lines, so
-transient frames appear as readable `[###...] NN %` lines.
+transient frames appear as readable strict `NAME [###...] PCT% ETA DESC` lines.
 
 Every user-submitted input line is recorded once as `[user-input:<kind>] <line>`, where `<kind>` is
 `command` for a `$`-command line, `command-answer` for an interactive command answer, or `invalid`
@@ -172,7 +176,7 @@ recorded unit.
 
 **Security note:** submitted input is captured verbatim, including secrets typed into interactive
 commands such as secret loaders and environment-variable editors. The session file lives in the
-same `<run>` directory and trust domain as the other log files, but operators who must not persist
+same `current-run` directory and trust domain as the other log files, but operators who must not persist
 terminal input should set `FILE_LOGGING_TERMINAL_CAPTURE=false`.
 
 `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` follows the same file-name rules as
@@ -181,12 +185,12 @@ differ from it, because the session writer and the mode-file writer are independ
 
 Capture is best-effort: a write failure is reported once on standard error and capture stops, but
 console output and file logging proper are unaffected. Both capture variables are lifecycle
-settings: changing either through `$ rebuild-config` stops and restarts file logging with a fresh run
+settings: changing either through `$ rb-config` stops and restarts file logging with a fresh run
 folder, exactly like the other lifecycle fields described below.
 
-## Rebuild behavior (`$ rebuild-config`)
+## Rebuild behavior (`$ rb-config`)
 
-The `$ rebuild-config` terminal command (`BuildConfigurationsModulesCommand`) rebuilds all
+The `$ rb-config` terminal command (`BuildConfigurationsModulesCommand`) rebuilds all
 configuration modules from the runtime environment. The exact ordering is:
 
 1. The command snapshots the previous file-logging configuration module.
@@ -227,7 +231,7 @@ does the command choose among the remaining branches:
   enablement, or a changed-settings rebuild whose in-place conditions are not met, including a
   missing or non-running controller. The command stops the active controller first, gracefully
   renaming its run folder to the date-index archive name when one is active. A replacement
-  controller is then started with the new settings, creating a fresh `<run>` folder (including
+  controller is then started with the new settings, creating a fresh `current-run` folder (including
   interrupted-run recovery) in the configured base directory.
 - **Disabling** — switching `FILE_LOGGING_ENABLED` to `false` follows the lifecycle restart path:
   the active run folder is gracefully archived when one exists, and because a disabled
@@ -237,7 +241,7 @@ does the command choose among the remaining branches:
   base directory is not writable), the command logs `Cannot restart file logging after configuration
   rebuild.` and does not install the replacement. `ModuleManager` keeps its previous reference —
   the stopped controller when one was active, or no controller at all — so file logging remains
-  inactive. Because identical settings are always a no-op, re-running `$ rebuild-config` with
+  inactive. Because identical settings are always a no-op, re-running `$ rb-config` with
   unchanged variables does not retry the start; reactivation requires a settings change or an
   application restart. The restart failure is reported through that error log entry only: the
   aggregate rebuild report is governed exclusively by the two configuration builders, so a failed

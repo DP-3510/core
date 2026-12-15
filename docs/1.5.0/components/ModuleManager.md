@@ -30,7 +30,7 @@ noisy when info output is enabled.
 Since 1.5.0 the registry owns the runtime `Environment` selected during bootstrap. It starts from the
 process environment unless an isolated environment is injected. `setEnvironmentVariable(name, value)`
 replaces the immutable environment with an overlaid copy, so readers always see a consistent snapshot.
-`$ edit-env-var` uses this API. Core builders and secret loaders consume `getEnvironment()` by default;
+`$ env-edit` uses this API. Core builders and secret loaders consume `getEnvironment()` by default;
 upper layers should use the same source when they reload environment-driven modules.
 
 ## String-keyed additional modules
@@ -97,7 +97,7 @@ contract.
 ## Runtime status
 
 `CoreRuntimeStatus.capture()` reads the registry and runtime tools into an immutable operational
-snapshot. `$ runtime-stats` prints the same information in the terminal. Secret keys may be shown, but
+snapshot. `$ rtm-stats` prints the same information in the terminal. Secret keys may be shown, but
 secret values are never included.
 
 ## App version
@@ -107,4 +107,4 @@ ModuleManager.setAppVersion("2.5.0");   // also done by CoreBootstrap/CoreStarte
 ModuleManager.getAppVersion();          // "not-set" until set
 ```
 
-Displayed by `$ main-stats` and `$ runtime-stats`.
+Displayed by `$ main-stats` and `$ rtm-stats`.

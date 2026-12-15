@@ -31,6 +31,12 @@ ProcessingResult.errorWithDataOutput(LogStatus.ERROR, "message", data);
 ProcessingResult.errorWithDataOutput(LogStatus.EXCEPTION, "message", throwable, data);
 ```
 
+Since 1.5.1 the quiet factories `successWithoutOutput(...)` and `errorWithoutOutput(...)` build a
+result that stores its payload and status **without emitting any log record** — `getData()` and
+`getLog()` keep working, but nothing reaches the console or file sinks. They exist for hot paths
+that must report status per item without flooding the logs (the `$ log-audit` engine uses them per
+scanned line); normal operational code should keep using the standard factories.
+
 ## Caller pattern
 
 ```java

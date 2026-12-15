@@ -31,7 +31,7 @@ Interrupts the active input-consuming/exclusive command thread and returns the t
 ## Programmatic invocation
 
 ```java
-terminal.invokeCommand("$ runtime-stats");
+terminal.invokeCommand("$ rtm-stats");
 terminal.interruptActiveCommand();
 ```
 
@@ -40,7 +40,7 @@ terminal.interruptActiveCommand();
 ## Progress output
 
 Core provides a reusable terminal progress module (`io.github.dp3510.core.tools.progress`) that renders a
-colored `[####....] 38.46 %`-style line capped at one third of the terminal width for long-running work. Two ready-made compositions cover the common
+strict fixed-width `NAME [bar] PCT% ETA DESC` line for long-running work. Two ready-made compositions cover the common
 cases:
 
 - `TerminalProgressRunner` (`tools.progress`) for synchronous compositions: it starts a step-based session
@@ -62,7 +62,7 @@ file logging is enabled the session mirror records console output and submitted 
 contract and the full progress contract, renderer selection, state model, and limitations. Legacy
 commands gain no progress automatically.
 
-The metrics row is toggled by `$ perf-stats` (hidden alias `$ prf-stats`): in enhanced mode the command
+The metrics row is toggled by `$ prf-stats`: in enhanced mode the command
 starts or stops a `PerformanceMonitor` that refreshes the row once per second, and in simple/non-TTY
 mode it prints a one-shot `Output.printSection` performance snapshot instead — see
 [../components/PerformanceMonitor.md](../components/PerformanceMonitor.md).

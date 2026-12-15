@@ -90,24 +90,28 @@ Commands are matched case-insensitively. Registered by `CommandSetter` in three 
 |---------|-------------|
 | `$ all-stats` | outputs all configurations |
 | `$ main-stats` | outputs main configurations |
-| `$ runtime-stats` | outputs live core runtime status, modules, clients, tools, and secret metadata |
-| `$ debugging-stats` | outputs debugging configurations |
-| `$ network-stats` | outputs network configurations |
-| `$ vault-stats` | outputs vault configurations |
-| `$ clients-stats` | outputs clients configurations |
-| `$ secrets-stats` | outputs secrets status |
-| `$ perf-stats` | toggles the live performance metrics row |
+| `$ rtm-stats` | outputs live core runtime status, modules, clients, tools, and secret metadata |
+| `$ dbg-stats` | outputs debugging configurations |
+| `$ ntw-stats` | outputs network configurations |
+| `$ vlt-stats` | outputs vault configurations |
+| `$ cli-stats` | outputs clients configurations |
+| `$ sec-stats` | outputs secrets status |
+| `$ allsec-stats` | outputs all loaded secrets |
+| `$ prf-stats` | toggles the live performance metrics row |
+| `$ mod-stats` | shows all keys in the additional modules map |
+| `$ log-audit` | audits the core log files of the current or latest run |
 
 **Configurations & secrets management**
 
 | Command | Description |
 |---------|-------------|
-| `$ edit-env-var` | edits an existing runtime environment variable value |
-| `$ rebuild-tools` | rebuilds tools used by core and the application |
-| `$ rebuild-config` | rebuilds core configuration modules from the runtime environment |
-| `$ modules-stats` | shows all keys in the additional modules map |
-| `$ load-network-secrets` | loads network secrets from environment or Vault, depending on configurations |
-| `$ remove-secrets` | removes secrets from the secret manager in the module manager |
+| `$ env` | lists environment variables visible to core |
+| `$ env-var` | inspects one environment variable in detail |
+| `$ env-edit` | edits an existing runtime environment variable value |
+| `$ rb-tools` | rebuilds tools used by core and the application |
+| `$ rb-config` | rebuilds core configuration modules from the runtime environment |
+| `$ ld-ntw-sec` | loads network secrets from environment or Vault, depending on configurations |
+| `$ rm-sec` | removes secrets from the secret manager in the module manager |
 
 Terminal input routing is exact:
 
@@ -126,7 +130,7 @@ The `$` prefix takes precedence even while another command is active. This is wh
 ### Structured command output
 
 Built-in informational commands render their rows through `io.github.dp3510.core.tools.Output` instead of manually
-concatenated `String.format` templates. `$ runtime-stats` uses `CoreRuntimeStatus.capture()` and includes
+concatenated `String.format` templates. `$ rtm-stats` uses `CoreRuntimeStatus.capture()` and includes
 lifecycle, application identity, runtime tools, HTTP client availability, string-keyed modules, typed modules,
 and secret key metadata without exposing secret values. Output is grouped, indented and aligned automatically:
 
@@ -204,21 +208,19 @@ bridge.
 
 Long-running commands and bootstrap steps can render a reusable progress line through the core progress
 module (`io.github.dp3510.core.tools.progress`, see
-[../components/TerminalProgress.md](../components/TerminalProgress.md)). The line looks like
-`[####........................................................] 38.46 %` with the bar capped at one
-third of the detected terminal width: step-driven sessions display the percent with up to two
-decimals resolved from the step counters. While running the `#` cells and the numeric percent are
-yellow; a successful completion renders all green; interrupted and failed states render red. While
-running, an optional session description renders as a caption row above the bar and a conservative
-ETA suffix (` · ~00:04:30 left`, strict `HH:MM:SS` fixed width) can follow the percent — the suffix
-never shrinks the bar and is shown only when the whole line still fits the terminal width; both are
-hidden when they do not fit or are not applicable. Final messages report the outcome with the
-elapsed duration (`completed in 00:08:12`, `interrupted after ...`, `failed after ...`).
+[../components/TerminalProgress.md](../components/TerminalProgress.md)). Since 1.5.1 every live and
+final line follows one strict fixed-width grammar — `NAME(24) [BAR] PCT(13)% ETA(9) DESC(D)` — so
+columns never shift between frames or between nested bars: the name column is capped at 24
+characters, the description column at 48, the percent always renders with exactly 9 decimals, and a
+fixed ETA column shows `~HH:MM:SS` or `~--:--:--`. Overlong names and descriptions are truncated with
+a trailing `~` marker. While running the `#` cells and the numeric percent are yellow; a successful
+completion renders all green; interrupted and failed states render red. Final messages report the
+outcome with the elapsed duration (`completed in 00:08:12`, `interrupted after ...`, `failed after ...`).
 
 In enhanced terminal mode the live progress row is composed into the same synchronized footer block as
 the `> ` input row — it is erased and redrawn atomically above the input line, so progress never breaks
 typed input. The same block can carry an optional performance metrics row above the progress row —
-`$ perf-stats` toggles it (see
+`$ prf-stats` toggles it (see
 [../components/PerformanceMonitor.md](../components/PerformanceMonitor.md)). It is a continuously
 recomposed footer adjacent to input, not a permanently fixed
 scroll-region row. Without an interactive TTY (simple mode, detached containers, CI) there are no live
@@ -236,8 +238,10 @@ For `$` commands, prefer `TerminalProgressCommandAdapter`
 the sticky interrupted state, and exactly one final progress result is emitted before command cleanup.
 Legacy commands do not gain progress automatically; a command that wants a progress bar must either
 compose its work through the adapter or drive an `LxTerminalProgressInt` session directly and finalize
-it exactly once (`complete()`, `completeInterrupted()`, or `completeFailed()`). Only one live progress
-session may be active per progress controller at a time.
+it exactly once (`complete()`, `completeInterrupted()`, or `completeFailed()`). Sessions may nest:
+a start while other sessions are live attaches to the innermost non-final session as a child, and
+the stack renders as flat strict rows root→leaf inside the same footer block (see
+[../components/TerminalProgress.md](../components/TerminalProgress.md#nested-sessions)).
 
 For programmatic invocation and a future REST/control plane, use the same boundary as the terminal.
 `invokeCommand(...)` is asynchronous: the result reports whether the command thread was accepted and

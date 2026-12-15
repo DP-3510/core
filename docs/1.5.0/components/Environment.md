@@ -15,7 +15,13 @@ Environment overlaid = isolated.with("CORE_AUTO_START", "false");
 - `isSet(key)` returns true when the value exists and is not empty;
 - `with(key, value)` returns an immutable overlaid copy;
 - `withAll(map)` returns an immutable copy with multiple overrides;
-- `asMap()` returns the immutable backing map.
+- `asMap()` returns the immutable backing map;
+- `isOverridden(key)` reports whether the value came from an overlay (`with`, `withAll`,
+  `ModuleManager.setEnvironmentVariable`) rather than the underlying source;
+- `fetchOverriddenKeys()` returns the set of overridden keys.
+
+Override tracking lets inspection commands such as `$ env` and `$ env-var` mark variables edited at
+runtime without comparing values.
 
 All environment configuration builders accept an `Environment`. `CoreStarter` and `CoreBootstrap`
 also accept one, so tests and upper layers do not need to mutate process environment variables.
@@ -27,7 +33,7 @@ During bootstrap the selected `Environment` is also passed through `DataLoadCont
 `NetworkSecretsEnvLoader` and `VaultSecretsEnvLoader`, so `KEY_STORE_PWD`, `TRUST_STORE_PWD`,
 `NTW_VAULT_SECRET_PATH`, and `NTW_VAULT_SECRET_TOKEN` can be supplied programmatically without
 process environment variables. No-argument runtime entry points read the runtime environment stored in
-`ModuleManager`; since 1.5.0 `$ edit-env-var` can update existing values in that module.
+`ModuleManager`; since 1.5.0 `$ env-edit` can update existing values in that module.
 
 ## Runtime environment module
 
@@ -35,7 +41,7 @@ Since 1.5.0, bootstrap stores the selected `Environment` in `ModuleManager`. The
 itself cannot be changed inside a running JVM, so terminal edits update this runtime module instead.
 `ModuleManager.setEnvironmentVariable(name, value)` overlays one value immutably, and
 `ModuleManager.getEnvironment()` exposes the current immutable runtime source. Core builders and
-loaders use this source by default so `$ rebuild-config` and secret reload operations observe edits.
+loaders use this source by default so `$ rb-config` and secret reload operations observe edits.
 Upper layers should do the same when they rebuild or reload their own environment-driven modules.
 
 ## Typed parsing API

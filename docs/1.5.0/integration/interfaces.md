@@ -76,8 +76,8 @@ if (terminal == null) {
 }
 
 terminal.replaceCommand("$ help", new L2HelpCommand());
-terminal.placeCommand("$ validate-integrity", new ValidateIntegrityCommand());
-terminal.placeCommand("$ load-binance-spot-market-data", new LoadBinanceMarketDataCommand("spot"));
+terminal.placeCommand("$ val-integrity", new ValidateIntegrityCommand());
+terminal.placeCommand("$ ld-bn-spot", new LoadBinanceMarketDataCommand("spot"));
 ```
 
 Command names are normalized case-insensitively in `1.4.5`.

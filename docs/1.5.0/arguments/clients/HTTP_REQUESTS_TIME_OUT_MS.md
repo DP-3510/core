@@ -39,7 +39,7 @@ export HTTP_REQUESTS_TIME_OUT_MS=30000
 |-------|--------|
 | `ClientsConfigurationsBuilder` | `processing()` — through `Environment.parseLong()` |
 | `HttpRequestSender` | `trySend(request, bodyHandler)` |
-| `ClientsStatusCommand` | displays in `$ clients-stats` |
+| `ClientsStatusCommand` | displays in `$ cli-stats` |
 
 ## Stored in
 

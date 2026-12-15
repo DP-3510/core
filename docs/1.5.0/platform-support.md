@@ -72,13 +72,14 @@ uses `sh`, `stty`, and `/dev/tty`. No Windows terminal parity claim is made.
 File logging is optional and disabled by default. The exact current run-folder behavior is part of
 the platform contract because it uses literal filenames rather than platform-neutral placeholders:
 
-- the active run directory is literally named `<run>` below the configured base directory;
-- the angle brackets are part of the name;
-- if `<run>` already exists as a file or directory, the implementation probes `<run>-2`, `<run>-3`,
-  and so on in order until a complete candidate path does not exist;
+- the active run directory is literally named `current-run` below the configured base directory;
+- if `current-run` already exists as a file or directory, the implementation probes `current-run-2`,
+  `current-run-3`, and so on in order until a complete candidate path does not exist;
 - during graceful shutdown the active directory is renamed to `yyyy.MM.dd-NN`, using the run start
   date and a sequence index;
-- interrupted runs recovered on the next startup are renamed to `!yyyy.MM.dd-NN`;
+- interrupted runs recovered on the next startup are renamed to `!yyyy.MM.dd-NN`; legacy `<run>`
+  and `<run>-N` directories left by versions before the rename are recognized under the same rule
+  and migrated to the `!` archive format;
 - the index has at least two digits: `01` through `09` are zero-padded, while `10`, `99`, `100`, and
   later values use their plain wider decimal representation;
 - normal and abnormal archive names share one date/index sequence;
@@ -89,10 +90,10 @@ The detailed behavior, rebuild semantics, and recovery constraints are documente
 [components/FileLogging.md](components/FileLogging.md). This platform page intentionally does not
 claim parity beyond those exact semantics.
 
-Because `<` and `>` are reserved characters in ordinary Windows filenames, file logging with the
-current literal `<run>` active-folder implementation is not claimed to work on Windows. Use of the
-rest of the library on Windows remains the basic-library caveat described above, not a verified
-support promise.
+The `current-run` name contains only portable characters, so it carries no platform-specific
+filename restrictions — the earlier `<run>` spelling relied on angle brackets that are reserved in
+ordinary Windows filenames, and the rename removed that caveat. Windows support remains governed by
+the general unverified-platform caveat described above, not by the run-folder name.
 
 Path permissions also matter on every platform: the process user must be able to create, write,
 rename, and scan entries below `FILE_LOGGING_BASE_DIRECTORY`. Container volume ownership can affect

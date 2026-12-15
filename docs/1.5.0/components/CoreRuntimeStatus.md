@@ -29,7 +29,7 @@ the snapshot is created, so later registry changes do not mutate the snapshot.
 The same runtime view is available through:
 
 ```text
-$ runtime-stats
+$ rtm-stats
 ```
 
 Since 1.5.0 the terminal view begins with a colored `[MODULE] => [STATUS]` integration summary for

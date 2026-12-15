@@ -24,15 +24,15 @@ logging is disabled, the value is optional and unused.
 
 ## Purpose
 
-Base directory below which core creates the active `<run>` folder and its date-index archive
+Base directory below which core creates the active `current-run` folder and its date-index archive
 folders. Core creates the directory hierarchy when missing. The process user must be able to
 create and write below this path.
 
 One base directory must belong to exactly one application instance. Otherwise one instance can
-interpret another instance's active `<run>` folder as an interrupted run and rename it during
+interpret another instance's active `current-run` folder as an interrupted run and rename it during
 startup recovery.
 
-Changing this variable through `$ rebuild-config` is a lifecycle change. When file logging is
+Changing this variable through `$ rb-config` is a lifecycle change. When file logging is
 enabled and the replacement controller starts successfully, file logging restarts in the new
 location; when file logging is disabled or the replacement startup fails, no new usable run folder
 results. See [../../components/FileLogging.md](../../components/FileLogging.md) for the exact

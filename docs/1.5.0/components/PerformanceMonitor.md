@@ -98,16 +98,16 @@ ModuleManager.setPerformanceMonitor(customMonitor);      // replaceable for test
 ## Terminal command
 
 ```text
-$ perf-stats
+$ prf-stats
 ```
 
 In enhanced terminal mode the command toggles the monitor: the first call starts it
 (`Performance monitor was enabled.`), the second stops it (`Performance monitor was
-disabled.`). `$ prf-stats` is a hidden alias. Without an installed interactive console
+disabled.`). Without an installed interactive console
 (simple/non-TTY mode, or no terminal at all) the command prints a one-shot
 `Output.printSection("Performance", ...)` snapshot grouped as Memory / Garbage collection /
 Threads / Runtime / System instead of toggling anything. `$ all-stats` includes the same
-one-shot section, and `$ help` lists `[$ perf-stats]` in the Status group.
+one-shot section, and `$ help` lists `[$ prf-stats]` in the Status group.
 
 ## Footer position
 

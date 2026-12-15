@@ -15,7 +15,7 @@ Core is the L0 runtime layer. It is a library, not an application server. It pro
 - compact root-cause exception diagnostics;
 - an interactive asynchronous terminal with replaceable command modules;
 - strict terminal output blocks and colored module-status summaries;
-- live JVM performance metrics rendered as a load-colored footer row, toggled by `$ perf-stats`;
+- live JVM performance metrics rendered as a load-colored footer row, toggled by `$ prf-stats`;
 - shared module registration through `ModuleManager`;
 - lifecycle state through `CoreLifecycleStatus` and runtime snapshots through `CoreRuntimeStatus`.
 
@@ -121,7 +121,7 @@ CoreBootstrap.builder()
     .start();
 ```
 
-At runtime, an existing variable can be edited through `$ edit-env-var`, after which `$ rebuild-config` rebuilds configuration modules that depend on it.
+At runtime, an existing variable can be edited through `$ env-edit`, after which `$ rb-config` rebuilds configuration modules that depend on it.
 
 ## 6. Add application modules correctly
 
@@ -233,23 +233,27 @@ Mixed mode writes each enabled status both to its per-type file and to the all-i
 FILE_LOGGING_MODE=MIXED
 ```
 
-Each run creates a folder named literally `<run>` (quote it in shells as `'<run>'`). Graceful shutdown renames it to `yyyy.MM.dd-NN`, using the run start date and a sequence index of at least two digits, zero-padded below 10. An interrupted run recovered on the next startup is renamed to `!yyyy.MM.dd-NN`.
+Each run creates a folder named `current-run` below the base directory (collision variants are `current-run-2`, `current-run-3`, and so on). Graceful shutdown renames it to `yyyy.MM.dd-NN`, using the run start date and a sequence index of at least two digits, zero-padded below 10. An interrupted run recovered on the next startup — including legacy `<run>` folders left by older versions — is renamed to `!yyyy.MM.dd-NN`.
 
 ## 10. Inspect the runtime
 
 Useful terminal commands:
 
 ```text
-$ runtime-stats       live runtime and module integration summary
-$ main-stats          core/application configuration
-$ debugging-stats     console and file-output configuration
-$ network-stats       TLS/network configuration
-$ clients-stats       HTTP-client configuration and module state
-$ vault-stats         Vault configuration
-$ perf-stats          toggles the live performance metrics row
-$ modules-stats   registered additional and typed modules
-$ all-stats           all status sections
-$ help                registered core commands
+$ rtm-stats       live runtime and module integration summary
+$ main-stats      core/application configuration
+$ dbg-stats       console and file-output configuration
+$ ntw-stats       TLS/network configuration
+$ cli-stats       HTTP-client configuration and module state
+$ vlt-stats       Vault configuration
+$ prf-stats       toggles the live performance metrics row
+$ mod-stats       registered additional and typed modules
+$ all-stats       all status sections
+$ log-audit       audits the core log files of the current or latest run
+$ env             lists environment variables visible to core
+$ env-var         inspects one environment variable in detail
+$ env-edit        edits an existing runtime environment variable value
+$ help            registered core commands
 ```
 
 Statuses use the reusable form `[MODULE] => [STATUS]`. Green means loaded/active, red means fallback/failed/missing, and yellow means disabled/inactive/skipped.

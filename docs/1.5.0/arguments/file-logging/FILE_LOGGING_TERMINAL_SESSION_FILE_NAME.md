@@ -35,7 +35,7 @@ file-logging configuration build fails. The value must also differ from
 `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`: the session writer and the combined-file writer are
 independent append streams, so equal names would interleave and corrupt one file.
 
-Changing this variable through `$ rebuild-config` is a lifecycle change: the capture
+Changing this variable through `$ rb-config` is a lifecycle change: the capture
 wrapper is lifecycle-bound, so it always takes the file-logging stop/start restart path.
 When file logging is enabled and the replacement controller starts successfully, file
 logging restarts in a new run folder; when file logging is disabled or the replacement

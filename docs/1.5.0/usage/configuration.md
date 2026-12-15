@@ -55,11 +55,11 @@ The snippets show mode selection only; store paths, store types, secrets, and Va
 ## Editing at runtime
 
 ```text
-$ edit-env-var
-$ rebuild-config
+$ env-edit
+$ rb-config
 ```
 
-`$ edit-env-var` updates the immutable runtime environment by replacing it with an overlaid instance. `$ rebuild-config` rebuilds configuration modules. File-logging output-toggle-only changes are applied without creating a new run folder; lifecycle changes restart file logging.
+`$ env-edit` updates the immutable runtime environment by replacing it with an overlaid instance. `$ rb-config` rebuilds configuration modules. File-logging output-toggle-only changes are applied without creating a new run folder; lifecycle changes restart file logging.
 
 ## Secrets
 

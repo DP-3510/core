@@ -41,7 +41,7 @@ exposure class — set `FILE_LOGGING_TERMINAL_CAPTURE=false` to opt out complete
 Capture is best-effort: a session-write failure prints one console warning and capture
 stops; terminal output and the status file logs are never affected.
 
-Changing this variable through `$ rebuild-config` is a lifecycle change: the capture
+Changing this variable through `$ rb-config` is a lifecycle change: the capture
 wrapper is lifecycle-bound, so it always takes the file-logging stop/start restart path.
 When file logging is enabled and the replacement controller starts successfully, file
 logging restarts in a new run folder; when file logging is disabled or the replacement

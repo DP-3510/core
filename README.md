@@ -56,10 +56,10 @@ of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
 - Required module access is available through `ModuleManager.requireModule` and
   `ModuleManager.requireAdditionalModule`. Status-returning string-keyed registration is available
   through `addAdditionalModule`, `replaceAdditionalModule`, and `removeAdditionalModule`.
-- Live operational snapshots are available through `CoreRuntimeStatus` and the `$ runtime-stats`
+- Live operational snapshots are available through `CoreRuntimeStatus` and the `$ rtm-stats`
   terminal command.
-- Reusable terminal progress output renders a colored `[####....] 38.46 %`-style line capped
-  at one third of the detected terminal width for bootstrap and long-running commands, composes with the interactive input
+- Reusable terminal progress output renders a strict fixed-width
+  `NAME [bar] PCT% ETA DESC` line for bootstrap and long-running commands, composes with the interactive input
   footer, turns red on interruption or failure, prints the final bar directly to standard output with a
   stats-only `ProcessingResult` message, and is driven through `TerminalProgressRunner` or
   `TerminalProgressCommandAdapter`.
@@ -74,8 +74,9 @@ of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
   supported.
 - Core lifecycle state is observable through `CoreLifecycleStatus`.
 - Process logging is synchronized and routed through replaceable `LogOutput`.
-- Optional file logging writes run-specific files using literal `<run>` active folders and date-index
-  archive names; platform limitations are documented in the
+- Optional file logging writes run-specific files using `current-run` active folders (with
+  `current-run-N` collision variants; legacy `<run>` folders are migrated on recovery) and
+  date-index archive names; platform limitations are documented in the
   [platform-support guide](docs/1.5.0/platform-support.md).
 - Environment variables have safe defaults; feature-specific values are required only when used.
 - Maven metadata, CI, tests, coverage, release artifacts, and open-source project files were added.
@@ -109,20 +110,21 @@ development line.
   movement and command history; commands run asynchronously through `TerminalCommandController`
   while the `> ` prompt stays responsive. `CommandSetter` registers built-ins in three groups —
   main (`$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`), status
-  (`$ all-stats`, `$ main-stats`, `$ runtime-stats`, `$ debugging-stats`, `$ network-stats`,
-  `$ vault-stats`, `$ clients-stats`, `$ secrets-stats`, `$ perf-stats`), and management
-  (`$ edit-env-var`, `$ rebuild-tools`, `$ rebuild-config`, `$ modules-stats`,
-  `$ load-network-secrets`, `$ remove-secrets`) — under canonical names plus hidden short aliases.
+  (`$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`,
+  `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ allsec-stats`, `$ prf-stats`,
+  `$ mod-stats`, `$ log-audit`), and management
+  (`$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ rb-config`,
+  `$ ld-ntw-sec`, `$ rm-sec`).
   `$ interrupt` requests cooperative interruption of the active command thread.
 - **Progress output** — the `tools/progress` module renders reusable step or percent sessions as a
-  `[####....] 38.46 %`-style line capped at one third of the terminal width through interactive, pre-terminal, and simple
+  strict fixed-width `NAME [bar] PCT% ETA DESC` line through interactive, pre-terminal, and simple
   renderers. In enhanced mode the row is composed into the footer above the input row, interrupted
   and failed states render red, and `TerminalProgressRunner` plus `TerminalProgressCommandAdapter`
   encode the synchronous and `$`-command compositions with exactly-once finalization.
 - **Live performance metrics** — `tools/performance` captures an immutable `PerformanceMetrics`
   snapshot from `java.lang.management` MXBeans (heap, non-heap, GC, threads, uptime, system load);
   `PerformanceMonitor` refreshes a load-colored metrics row once per second, composed above the
-  progress row in the same footer block. `$ perf-stats` toggles the row in interactive mode and
+  progress row in the same footer block. `$ prf-stats` toggles the row in interactive mode and
   prints a one-shot performance section in simple mode. While the monitor is active, the plain-text
   stats line is also persisted to the file log as a timestamped `INFO` entry at an env-configurable
   interval (`PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS`, default 60 s), following the
@@ -131,7 +133,7 @@ development line.
   `ExceptionDiagnostics` produces compact root-cause reports, and `Output.printSection` /
   `formatSection` renders aligned grouped sections. All output is routed through the synchronized,
   replaceable `LogOutput` boundary, isolated from the live footer rows.
-- **Logging** — optional file logging writes per-run files below a literal `<run>` folder renamed
+- **Logging** — optional file logging writes per-run files below a `current-run` folder renamed
   to `yyyy.MM.dd-NN` archives on graceful shutdown (`!`-prefixed when a previous run was
   interrupted); `TerminalSessionCaptureController` mirrors console output and submitted input into
   `terminal-session.log`; file logs are always ANSI-stripped plain text.

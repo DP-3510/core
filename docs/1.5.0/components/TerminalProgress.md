@@ -12,16 +12,30 @@ compose the public contracts.
 
 ## Visual contract
 
-A progress line looks like:
+Every live and final progress line is ONE strict fixed-width row with single-space-separated
+columns:
 
 ```text
-[####........................................................] 38.46 %
+NAME(24) [BAR(W)] PCT(13)% ETA(9) DESC(D)
 ```
 
-The whole line — brackets, `#`/`.` cells, padding, and the `NN.NN %` percent — is padded with
-spaces to occupy exactly the detected terminal width, clamped to safe minimums on narrow terminals.
-Step-driven sessions display the percent with up to two decimals resolved from the step counters
-(for example `38.46 %`); whole percentages keep their plain form. Colors:
+| Column | Width | Content |
+|--------|-------|---------|
+| `NAME` | 24 | the progress name, left-aligned and space-padded; truncated to 24 characters with the last character replaced by `~` when longer |
+| `BAR` | `W` | `[` + filled `#` cells + empty `.` cells + `]`; the width budget below fixes `W` per terminal width |
+| `PCT` | 13 + `%` | the percent with **exactly 9 decimals**, left-padded with spaces to 13 characters and followed by a literal `%` — for example `    0.000000000%`, `   99.123456789%`, `  100.000000000%`. `PERCENT`-mode sessions render their integer percent as `N.000000000%`; `STEPS`-mode sessions resolve the fraction from the step counters at 9-decimal precision |
+| `ETA` | 9 | `~HH:MM:SS` when a remaining-time estimate is computable, `~--:--:--` otherwise; hours are capped at 99 (`~99:59:59` maximum) so the column width never grows |
+| `DESC` | `D` | the optional progress description, left-aligned and space-padded; truncated to `D` characters with the last character replaced by `~` when longer |
+
+The whole line is padded with spaces to occupy the effective width — `min(max(terminalWidth - 1,
+71), 120)` — so columns never shift between frames, between sibling bars, or between nested bars.
+The description column gets up to `PROGRESS_DESCRIPTION_MAX_LENGTH = 48` characters; whatever width
+remains after the fixed 53-column overhead (`NAME` + separators + `PCT%` + `ETA`) and the
+`MIN_BAR_WIDTH = 10` bar budget goes to the bar. Overlong names and descriptions are truncated with
+a trailing `~` marker. There is no separate caption row: the description lives inside the `DESC`
+column of the same strict line.
+
+Colors:
 
 - while running, `#` cells and the numeric percent are **yellow**;
 - a successful `COMPLETED` final line renders the `#` cells and the numeric percent **green**;
@@ -129,15 +143,17 @@ while its children run; there is no suspend/resume and no depth cap in the model
   (= 8) progress rows. When the stack is deeper, the root-most (earliest) ancestors collapse into a
   leading `… +N more` summary row shown above the remaining leaf-most rows — the innermost bars
   always stay visible; the model still tracks every session — `fetchActiveStates()` returns the
-  full stack regardless of the cap.
+  full stack regardless of the cap. The collapsed summary row is itself a valid strict progress
+  line: the `… +N more` text occupies the `NAME` column, the bar is empty, the percent reads
+  `0.000000000%`, the ETA reads `~--:--:--`, and the description is empty — so it aligns with
+  every other row.
 - **Stack query**: `fetchActiveState()` returns the innermost session's state (the one whose bar
   is on top); the new `fetchActiveStates()` returns the full stack as `List<TerminalProgressState>`
   in root→leaf order, empty when nothing is live. `hasActiveProgress()` is true while *any*
   registered session is non-final.
-- **Caption policy**: only the latest-rendered (innermost/top) session's description occupies the
-  caption row; ancestor captions are suppressed while a descendant is live. Suppressed captions
-  are not re-emitted later — when the top session finalizes, the next ancestor's caption appears
-  only if that session renders again with its description. Blank descriptions render no caption.
+- **Caption policy**: there is no caption row anymore — every session's description renders inside
+  the `DESC` column of its own strict line, so ancestor and descendant bars each carry their own
+  description. Blank descriptions render an empty `DESC` column.
 - **No interruption cascade**: `markInterrupted()`/`completeInterrupted()` affect only the session
   they are called on; `$ interrupt` through `TerminalProgressCommandAdapter` marks its own session
   and does not propagate to ancestors or descendants. A child may also **outlive** its parent —
@@ -174,14 +190,14 @@ the one real backend renderer and assembles the stacked `TerminalFooterBlock`:
 
 | Renderer | Selected when | Live behavior |
 |----------|---------------|---------------|
-| `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress rows composed into the recomposed console footer **above** the editable input row (and below the optional `$ perf-stats` metrics row — see [PerformanceMonitor](PerformanceMonitor.md)); nested sessions stack one row each, root→leaf |
+| `InteractiveTerminalProgressRenderer` | enhanced console installed (TTY raw mode) and width is sufficient | progress rows composed into the recomposed console footer **above** the editable input row (and below the optional `$ prf-stats` metrics row — see [PerformanceMonitor](PerformanceMonitor.md)); nested sessions stack one row each, root→leaf |
 | `PreTerminalProgressRenderer` | a console is attached but the terminal has not started yet (core bootstrap) | transient footer lines glued to the bottom terminal row through `TransientProgressFooterController`, which wraps `System.out` and `System.err` for the session: app writes erase the footer first and newline-terminated writes redraw it, so bootstrap logs never corrupt the bars and the bars never corrupt logs; nested sessions draw as a multi-row frame |
 | `SimpleTerminalProgressRenderer` | no TTY, narrow terminal, detached/CI output, or simple terminal mode | no live frames at all; state is tracked silently |
 
 Important behavior details:
 
 - In enhanced terminal mode the "bottom" position is a **continuously recomposed footer block** —
-  progress row plus input row, with an optional performance metrics row (`$ perf-stats`, see
+  progress row plus input row, with an optional performance metrics row (`$ prf-stats`, see
   [PerformanceMonitor](PerformanceMonitor.md)) above the progress row, erased and redrawn atomically
   through `ConsoleController`. It is not a permanently fixed scroll-region row.
 - Pre-terminal bootstrap frames are coordinated through the `System.out`/`System.err`
@@ -193,26 +209,27 @@ Important behavior details:
   (see [File logging](FileLogging.md)). `commit()` restores the original `System.out` and
   `System.err` before the enhanced console installs.
 - Simple/non-interactive mode has **final output only** — no live frames.
-- While a session runs, an optional description renders as a persistent caption row on its own
-  footer line directly above the bar — the bar itself never contains the description and always
-  keeps its full width. The caption is emitted once per session, truncated to the terminal width,
-  and cleared on every final path. A blank description renders no caption. With nested sessions
-  only the innermost live session's caption is shown (see [Nested sessions](#nested-sessions)).
-- While a session runs, the line may carry an ETA suffix ` · ~00:04:30 left` computed from the
-  velocity between the last two progress samples, combined with the since-start average — the
-  larger of the two estimates wins, so the ETA never underestimates the long-run pace. The suffix
-  is shown only while `RUNNING` and not interrupted, only at percent `> 0` and `< 100`, only when
-  at least one second of work is estimated to remain, and only when the whole line still fits the
-  terminal width — the suffix never shrinks the bar. Durations always render in strict `HH:MM:SS`
-  form. Final lines never carry the suffix.
+- The optional description renders inside the `DESC` column of the same strict line — there is no
+  separate caption row, and the bar never contains the description text. The description is
+  truncated to the column width with a `~` marker when it does not fit. A blank description renders
+  an empty `DESC` column. With nested sessions every live session's own `DESC` column shows its own
+  description (see [Nested sessions](#nested-sessions)).
+- The `ETA` column is always reserved at 9 characters. While a session `RUNNING` and not
+  interrupted, it shows `~HH:MM:SS` computed from the velocity between the last two progress
+  samples combined with the since-start average — the larger of the two estimates wins, so the ETA
+  never underestimates the long-run pace. It reads `~--:--:--` at percent `<= 0` or `>= 100`, when
+  under a second of work is estimated to remain, and on every non-`RUNNING` or interrupted line —
+  including all final lines, which always emit `~--:--:--`.
 - Terminal width is read once at session creation; terminal resize during a session is unsupported.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
 
 ## Final output
 
 Finalization removes the transient live frame first, then prints the mandatory final bar line
-directly to standard output with `System.out.println` — a single full-width colored line
-(`[###...] NN.NN %` padded to the terminal width, completion/interruption/failure colors preserved).
+directly to standard output with `System.out.println` — a single full-width colored line in the
+same strict grammar as the live rows (`NAME(24) [BAR] PCT(13)% ETA(9) DESC(D)` padded to the
+effective width, percent fixed at 9 decimals, ETA always `~--:--:--`, completion/interruption/
+failure colors preserved).
 The same line is persisted to file output through `LogOutput.print`, which strips the color
 attributes, so file logs always contain the plain-text version even when terminal session capture
 is disabled. A companion log message then records the final comment —
@@ -294,7 +311,7 @@ never fails bootstrap, and `$ interrupt` cannot target it because the terminal s
   `… +N more` summary row, so very deep stacks hide ancestor bars (the sessions still run and
   `fetchActiveStates()` still reports them).
 - Enhanced-mode positioning is a recomposed footer adjacent to input, not a fixed scroll-region row;
-  the block can additionally carry the optional `$ perf-stats` metrics row above the progress row.
+  the block can additionally carry the optional `$ prf-stats` metrics row above the progress row.
 - Pre-terminal frames are best-effort transient; writes that bypass `System.out`/`System.err`
   entirely (for example direct file-descriptor output) are not coordinated with the footer.
 - Simple/non-interactive mode emits no live frames; only the final `ProcessingResult` line is visible.

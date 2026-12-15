@@ -230,10 +230,11 @@ must be a daemon.
 
 Long-running upper-layer work can reuse core's terminal progress output through
 `ModuleManager.getTerminalProgressController()`: `TerminalProgressRunner` for synchronous
-compositions and `TerminalProgressCommandAdapter` for interruption-aware `$` commands. Only one live
-progress session may be active per controller, so layer sessions must be sequential with the
-`core-bootstrap` session, which always completes before terminal startup. See
-[../components/TerminalProgress.md](../components/TerminalProgress.md).
+compositions and `TerminalProgressCommandAdapter` for interruption-aware `$` commands. Live sessions
+form a nestable stack — a start while other sessions are live attaches to the innermost non-final
+session as a child and the rows render root→leaf — so layer sessions may overlap, though the
+`core-bootstrap` session always completes before terminal startup and never nests under later work.
+See [../components/TerminalProgress.md](../components/TerminalProgress.md).
 
 ## 8. Observability and lifecycle
 
@@ -246,8 +247,8 @@ CoreRuntimeStatus runtimeStatus = CoreRuntimeStatus.capture();
 HTTP clients, module registrations, and secret keys. It does not expose secret values and can be used by
 upper layers when building remote service reports.
 
-Terminal commands `$ runtime-stats`, `$ main-stats`, `$ network-stats`, `$ vault-stats`,
-`$ clients-stats`, and `$ perf-stats` print runtime state and configuration. `ProcessingResult` and `Output` provide structured operational
+Terminal commands `$ rtm-stats`, `$ main-stats`, `$ ntw-stats`, `$ vlt-stats`,
+`$ cli-stats`, and `$ prf-stats` print runtime state and configuration. `ProcessingResult` and `Output` provide structured operational
 logging and readable variable output. Secret-like values are redacted by `Output` by default.
 
 ## 9. Shutdown integration
