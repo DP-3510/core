@@ -18,7 +18,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class FileLoggingController implements AutoCloseable {
 
-    private static final String RUN_FOLDER_NAME = "<run>";
+    private static final String RUN_FOLDER_NAME = "current-run";
+    private static final String LEGACY_RUN_FOLDER_NAME = "<run>";
     private static final DateTimeFormatter RUN_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy.MM.dd");
     private static final Object LIFECYCLE_LOCK = new Object();
 
@@ -178,12 +179,22 @@ public class FileLoggingController implements AutoCloseable {
     private boolean isActiveRunDirectoryName(
         String directoryName
     ) {
+        // legacy <run> and <run>-N directories are recognized as well so that
+        // pre-rename interrupted runs are recovered instead of orphaned
+        return isRunDirectoryName(directoryName, RUN_FOLDER_NAME)
+            || isRunDirectoryName(directoryName, LEGACY_RUN_FOLDER_NAME);
+    }
+
+    private boolean isRunDirectoryName(
+        String directoryName,
+        String folderName
+    ) {
         if (directoryName == null)
             return false;
-        if (RUN_FOLDER_NAME.equals(directoryName))
+        if (folderName.equals(directoryName))
             return true;
 
-        String collisionPrefix = RUN_FOLDER_NAME + "-";
+        String collisionPrefix = folderName + "-";
         if (!directoryName.startsWith(collisionPrefix))
             return false;
 
@@ -371,7 +382,7 @@ public class FileLoggingController implements AutoCloseable {
                     stopInternal();
             }
             catch (Exception e) {
-                System.err.println("File logging shutdown failure: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                LogOutput.printStreamFailure("File logging shutdown failure: " + e.getClass().getSimpleName() + ": " + e.getMessage());
             }
         }
     }
@@ -383,7 +394,7 @@ public class FileLoggingController implements AutoCloseable {
             ACTIVE_CONTROLLER = null;
 
         // capture must stop BEFORE the sink close and the run directory rename:
-        // the session writer has to be flushed and closed while <run> still exists
+        // the session writer has to be flushed and closed while current-run still exists
         if (terminalSessionCaptureController != null) {
             ProcessingResult<Boolean> captureStopResult = terminalSessionCaptureController.stop();
             if (!captureStopResult.getSuccess())

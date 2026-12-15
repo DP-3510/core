@@ -50,7 +50,7 @@ public class FileLoggingIntegrationTest {
 
         assertTrue(startResult.getSuccess());
         assertNotNull(controller.getRunDirectory());
-        assertEquals("<run>", controller.getRunDirectory().getFileName().toString());
+        assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
 
         ProcessingResult.success(LogStatus.MESSAGE, "File logging integration message.");
         ProcessingResult.success(LogStatus.INFO, "This info message must not be written.");
@@ -148,7 +148,7 @@ public class FileLoggingIntegrationTest {
     @Test
     public void testInterruptedRunFolderIsRecoveredWithCreationDateAndIndex() {
         try {
-            Path interruptedDirectory = tempDir.resolve("<run>");
+            Path interruptedDirectory = tempDir.resolve("current-run");
             Files.createDirectories(interruptedDirectory);
             Files.write(interruptedDirectory.resolve("preserved.log"), "preserved".getBytes(StandardCharsets.UTF_8));
             Files.setLastModifiedTime(interruptedDirectory, FileTime.from(Instant.parse("2020-01-02T03:04:05Z")));
@@ -179,7 +179,7 @@ public class FileLoggingIntegrationTest {
     @Test
     public void testInterruptedNumberedRunFolderIsRecovered() {
         try {
-            Path interruptedDirectory = tempDir.resolve("<run>-2");
+            Path interruptedDirectory = tempDir.resolve("current-run-2");
             Files.createDirectories(interruptedDirectory);
             String interruptedStartDate = fetchFolderStartDate(interruptedDirectory);
 
@@ -192,7 +192,62 @@ public class FileLoggingIntegrationTest {
 
             assertFalse(Files.exists(interruptedDirectory));
             assertTrue(Files.exists(tempDir.resolve("!" + interruptedStartDate + "-01")));
-            assertEquals("<run>", controller.getRunDirectory().getFileName().toString());
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
+
+            controller.stopWithResult();
+        }
+        catch (Exception e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testLegacyRunFolderIsRecoveredAsInterrupted() {
+        try {
+            Path legacyDirectory = tempDir.resolve("<run>");
+            Files.createDirectories(legacyDirectory);
+            Files.write(legacyDirectory.resolve("preserved.log"), "preserved".getBytes(StandardCharsets.UTF_8));
+            String legacyStartDate = fetchFolderStartDate(legacyDirectory);
+
+            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingConfigurations(configurations);
+
+            FileLoggingController controller = new FileLoggingController(configurations);
+            ProcessingResult<Boolean> startResult = controller.startWithResult();
+            ModuleManager.setFileLoggingController(controller);
+
+            assertTrue(startResult.getSuccess());
+            assertFalse(Files.exists(legacyDirectory));
+
+            Path recoveredDirectory = tempDir.resolve("!" + legacyStartDate + "-01");
+            assertTrue(Files.exists(recoveredDirectory));
+            assertTrue(Files.exists(recoveredDirectory.resolve("preserved.log")));
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
+
+            controller.stopWithResult();
+        }
+        catch (Exception e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testLegacyNumberedRunFolderIsRecoveredAsInterrupted() {
+        try {
+            Path legacyDirectory = tempDir.resolve("<run>-3");
+            Files.createDirectories(legacyDirectory);
+            String legacyStartDate = fetchFolderStartDate(legacyDirectory);
+
+            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingConfigurations(configurations);
+
+            FileLoggingController controller = new FileLoggingController(configurations);
+            controller.startWithResult();
+            ModuleManager.setFileLoggingController(controller);
+
+            assertFalse(Files.exists(legacyDirectory));
+            assertTrue(Files.exists(tempDir.resolve("!" + legacyStartDate + "-01")));
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
 
             controller.stopWithResult();
         }
@@ -253,7 +308,7 @@ public class FileLoggingIntegrationTest {
     @Test
     public void testActiveRunFolderCollisionUsesNumberedFallback() {
         try {
-            Path collisionFile = tempDir.resolve("<run>");
+            Path collisionFile = tempDir.resolve("current-run");
             Files.write(collisionFile, "collision".getBytes(StandardCharsets.UTF_8));
 
             FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
@@ -264,7 +319,7 @@ public class FileLoggingIntegrationTest {
             ModuleManager.setFileLoggingController(controller);
 
             assertTrue(startResult.getSuccess());
-            assertEquals("<run>-2", controller.getRunDirectory().getFileName().toString());
+            assertEquals("current-run-2", controller.getRunDirectory().getFileName().toString());
             assertTrue(Files.isRegularFile(collisionFile));
 
             controller.stopWithResult();
@@ -288,7 +343,7 @@ public class FileLoggingIntegrationTest {
             ModuleManager.setFileLoggingController(controller);
 
             assertTrue(Files.isDirectory(legacyDirectory));
-            assertEquals("<run>", controller.getRunDirectory().getFileName().toString());
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
 
             controller.stopWithResult();
 
