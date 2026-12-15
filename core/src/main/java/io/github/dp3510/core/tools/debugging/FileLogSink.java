@@ -18,7 +18,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class FileLogSink implements LogOutput.Sink, AutoCloseable {
 
-    private static final Pattern ANSI_COLOR_PATTERN = Pattern.compile("\u001B\\[[;\\d]*m");
+    public static final Pattern ANSI_COLOR_PATTERN = Pattern.compile("\u001B\\[[;\\d]*m");
     private static final int FLUSH_EVERY_LINES = 10;
 
     private final Path runDirectory;
@@ -28,6 +28,7 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
     private boolean closed;
     private boolean failureWasReported;
     private int unflushedWrites;
+    private Exception deferredFailureException;
 
     public FileLogSink(
         Path runDirectory,
@@ -38,6 +39,7 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
         this.writers = new HashMap<>();
         this.closed = false;
         this.failureWasReported = false;
+        this.deferredFailureException = null;
     }
 
 
@@ -49,20 +51,28 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
     }
 
     @Override
-    public synchronized void print(
+    public void print(
         String output,
         boolean errorStream
     ) {
-        write(output, null);
+        synchronized (this) {
+            write(output, null);
+        }
+
+        emitDeferredFailure();
     }
 
     @Override
-    public synchronized void print(
+    public void print(
         String output,
         boolean errorStream,
         LogStatus logStatus
     ) {
-        write(output, logStatus);
+        synchronized (this) {
+            write(output, logStatus);
+        }
+
+        emitDeferredFailure();
     }
 
     private void write(
@@ -208,31 +218,56 @@ public class FileLogSink implements LogOutput.Sink, AutoCloseable {
     private void reportFailure(
         Exception exception
     ) {
+        // caller holds the sink monitor; the console warning is deferred and
+        // emitted by emitDeferredFailure after the monitor is released because
+        // printing acquires the System.err stream lock and can transitively
+        // reach CAPTURE_LOCK or the console controller lock (ABBA deadlock)
         if (failureWasReported)
             return;
 
         failureWasReported = true;
-        System.err.println("File logging failure: " + exception.getClass().getSimpleName() + ": " + exception.getMessage());
+        deferredFailureException = exception;
+    }
+
+    private void emitDeferredFailure() {
+        Exception failureException = null;
+
+        synchronized (this) {
+            failureException = this.deferredFailureException;
+            this.deferredFailureException = null;
+        }
+
+        if (failureException == null)
+            return;
+
+        // the report is queued and printed by LogOutput's dedicated reporter
+        // thread: callers may still hold OUTPUT_LOCK or another reachable
+        // lock, and a direct console write could join a lock-ordering cycle
+        LogOutput.printStreamFailure("File logging failure: " + failureException.getClass().getSimpleName() + ": " + failureException.getMessage());
     }
 
     @Override
-    public synchronized void close() {
-        if (closed)
-            return;
+    public void close() {
+        synchronized (this) {
+            if (closed)
+                return;
 
-        closed = true;
+            closed = true;
 
-        Iterator<Map.Entry<String, BufferedWriter>> iterator = writers.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<String, BufferedWriter> entry = iterator.next();
-            try {
-                entry.getValue().close();
+            Iterator<Map.Entry<String, BufferedWriter>> iterator = writers.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<String, BufferedWriter> entry = iterator.next();
+                try {
+                    entry.getValue().close();
+                }
+                catch (IOException e) {
+                    reportFailure(e);
+                }
             }
-            catch (IOException e) {
-                reportFailure(e);
-            }
+
+            writers.clear();
         }
 
-        writers.clear();
+        emitDeferredFailure();
     }
 }

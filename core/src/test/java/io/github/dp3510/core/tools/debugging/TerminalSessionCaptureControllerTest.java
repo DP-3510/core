@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -319,6 +321,76 @@ public class TerminalSessionCaptureControllerTest {
         String downstreamContent = new String(downstreamBytes.toByteArray(), StandardCharsets.UTF_8);
         assertTrue(downstreamContent.contains("alpha-app-line"));
         assertTrue(downstreamContent.contains("beta-app-line"));
+    }
+
+    @Test
+    public void testStopDoesNotDeadlockAgainstConcurrentLoggingProducer() throws Exception {
+        ByteArrayOutputStream downstreamOutBytes = new ByteArrayOutputStream();
+        ByteArrayOutputStream downstreamErrBytes = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(downstreamOutBytes, true));
+        System.setErr(new PrintStream(downstreamErrBytes, true));
+
+        // the producer mimics a still-running command thread during shutdown:
+        // every LogOutput.print holds OUTPUT_LOCK and then blocks on
+        // CAPTURE_LOCK inside appendCapturedBytes while stop() holds it; stop()
+        // must release CAPTURE_LOCK before constructing its ProcessingResult,
+        // which re-enters OUTPUT_LOCK through LogOutput.print (the verified
+        // graceful-stop ABBA deadlock)
+        LogOutput.resetSink();
+
+        final AtomicBoolean producerRunning = new AtomicBoolean(true);
+        Thread producerThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (producerRunning.get())
+                    LogOutput.print("producer-heartbeat-line", false);
+            }
+        });
+        producerThread.setDaemon(true);
+        producerThread.start();
+
+        try {
+            for (int i = 0; i < 10; i++) {
+                final int cycleIndex = i;
+                final AtomicReference<ProcessingResult<Boolean>> startResultReference = new AtomicReference<>();
+                final AtomicReference<ProcessingResult<Boolean>> stopResultReference = new AtomicReference<>();
+
+                // the whole start/stop cycle runs on a bounded worker thread so a
+                // deadlock in either lock boundary fails the test instead of
+                // hanging the suite; the thread is daemon so a regression cannot
+                // block JVM shutdown either
+                Thread cycleThread = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        TerminalSessionCaptureController captureController = new TerminalSessionCaptureController();
+                        ProcessingResult<Boolean> cycleStartResult = captureController.start(tempDir, "deadlock-cycle-" + cycleIndex + ".log");
+                        startResultReference.set(cycleStartResult);
+
+                        if (cycleStartResult.getSuccess() && cycleStartResult.getData()) {
+                            TerminalSessionCaptureControllerTest.this.startedControllers.add(captureController);
+                            stopResultReference.set(captureController.stop());
+                        }
+                    }
+                });
+                cycleThread.setDaemon(true);
+                cycleThread.start();
+
+                cycleThread.join(10000);
+
+                assertFalse(cycleThread.isAlive(), "Terminal session capture start/stop deadlocked against a concurrent logging producer at cycle [" + cycleIndex + "].");
+                assertNotNull(startResultReference.get());
+                assertTrue(startResultReference.get().getSuccess());
+                assertTrue(startResultReference.get().getData());
+                assertNotNull(stopResultReference.get());
+                assertTrue(stopResultReference.get().getSuccess());
+                assertTrue(stopResultReference.get().getData());
+            }
+        }
+        finally {
+            producerRunning.set(false);
+            producerThread.join(5000);
+            LogOutput.resetSink();
+        }
     }
 
     // TOOLS

@@ -1,5 +1,6 @@
 package io.github.dp3510.core.tools.debugging;
 // java
+import java.util.concurrent.ConcurrentLinkedQueue;
 // mvn
 // own
 
@@ -21,6 +22,20 @@ public final class LogOutput {
     }
 
     private static final Object OUTPUT_LOCK = new Object();
+
+    // stream write paths (the session capture, footer and console wrappers)
+    // run under arbitrary caller locks and the stream's own monitor, so their
+    // failure reports must bypass ProcessingResult/LogOutput: result
+    // construction re-enters OUTPUT_LOCK and deadlocks against a concurrent
+    // logging producer holding OUTPUT_LOCK and waiting on the caller's lock.
+    // reports are queued and drained by a dedicated reporter thread that holds
+    // no application lock while writing, so a report can never be part of a
+    // lock-ordering cycle; the guard stops recursive reports when the
+    // reporter's own System.err write fails through a wrapped stream
+    private static final ThreadLocal<Boolean> STREAM_FAILURE_REPORT_GUARD = new ThreadLocal<>();
+    private static final ConcurrentLinkedQueue<String> STREAM_FAILURE_QUEUE = new ConcurrentLinkedQueue<>();
+    private static final Object FAILURE_REPORTER_LOCK = new Object();
+    private static volatile boolean failureReporterRunning = false;
 
     private volatile static Sink SINK = new ConsoleLogSink();
     private volatile static Sink FILE_SINK;
@@ -53,6 +68,77 @@ public final class LogOutput {
     ) {
         if (FILE_SINK == sink)
             FILE_SINK = null;
+    }
+
+    public static void printStreamFailure(
+        String message
+    ) {
+        try {
+            Boolean reportAlreadyActive = STREAM_FAILURE_REPORT_GUARD.get();
+            if (reportAlreadyActive != null && reportAlreadyActive)
+                return;
+
+            if (message == null || message.isEmpty())
+                return;
+
+            STREAM_FAILURE_QUEUE.add(message);
+            startFailureReporter();
+        }
+        catch (Exception ignored) {
+
+        }
+    }
+
+    private static void startFailureReporter() {
+        synchronized (FAILURE_REPORTER_LOCK) {
+            if (failureReporterRunning)
+                return;
+
+            failureReporterRunning = true;
+        }
+
+        Thread reporterThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                drainStreamFailureQueue();
+            }
+        }, "log-output-stream-failure-reporter");
+        reporterThread.setDaemon(true);
+        reporterThread.start();
+    }
+
+    private static void drainStreamFailureQueue() {
+        // the reporter marks its own thread so a failing wrapped System.err
+        // cannot enqueue recursive reports forever; it performs the console
+        // write without holding any application lock
+        STREAM_FAILURE_REPORT_GUARD.set(Boolean.TRUE);
+
+        try {
+            while (true) {
+                String message = STREAM_FAILURE_QUEUE.poll();
+
+                if (message == null) {
+                    synchronized (FAILURE_REPORTER_LOCK) {
+                        if (STREAM_FAILURE_QUEUE.isEmpty()) {
+                            failureReporterRunning = false;
+                            return;
+                        }
+                    }
+
+                    continue;
+                }
+
+                try {
+                    System.err.println(message);
+                }
+                catch (Exception ignored) {
+
+                }
+            }
+        }
+        finally {
+            STREAM_FAILURE_REPORT_GUARD.remove();
+        }
     }
 
     public static void printCommandOutput(
@@ -95,7 +181,7 @@ public final class LogOutput {
                 }
                 catch (Exception e) {
                     // no ProcessingResult logging here; it would recurse into the same failing sink
-                    System.err.println("File sink failed while writing the log line: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                    printStreamFailure("File sink failed while writing the log line: " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 }
             }
         }

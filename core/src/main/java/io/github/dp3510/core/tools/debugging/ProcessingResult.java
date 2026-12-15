@@ -40,6 +40,7 @@ public class ProcessingResult<T> {
     private final String stackTrace;
     private final T data;
     private final boolean dataOutput;
+    private final boolean outputSuppressed;
 
     private ProcessingResult(
         Boolean success,
@@ -59,6 +60,18 @@ public class ProcessingResult<T> {
         T data,
         boolean dataOutput
     ) {
+        this(success, logStatus, message, stackTrace, data, dataOutput, false);
+    }
+
+    private ProcessingResult(
+        Boolean success,
+        LogStatus logStatus,
+        String message,
+        String stackTrace,
+        T data,
+        boolean dataOutput,
+        boolean outputSuppressed
+    ) {
         this.success = success;
         this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
         this.createdAt = ZonedDateTime.now();
@@ -66,7 +79,11 @@ public class ProcessingResult<T> {
         this.stackTrace = stackTrace;
         this.data = data;
         this.dataOutput = dataOutput;
-        
+        this.outputSuppressed = outputSuppressed;
+
+        if (outputSuppressed)
+            return;
+
         tryOutPut();
         tryOutPutWithStackTrace();
     }
@@ -121,6 +138,17 @@ public class ProcessingResult<T> {
         return new ProcessingResult<>(true, logStatus, message, null, data, true);
     }
 
+    // QUIET FABRICS (bulk processors such as the log audit emit one result per
+    // scanned line; per-line console/file output would flood the sinks, so these
+    // variants carry the same payload but suppress the automatic log emission)
+    public static <T> ProcessingResult<T> successWithoutOutput(
+        LogStatus logStatus,
+        String message,
+        T data
+    ) {
+        return new ProcessingResult<>(true, logStatus, message, null, data, false, true);
+    }
+
     // ERROR FABRICS
     public static <T> ProcessingResult<T> error(String message) {
         return new ProcessingResult<>(false, LogStatus.ERROR, message, null, null);
@@ -168,6 +196,21 @@ public class ProcessingResult<T> {
         T data
     ) {
         return new ProcessingResult<>(false, logStatus, message, parseStackTrace(throwable), data, true);
+    }
+
+    public static <T> ProcessingResult<T> errorWithoutOutput(
+        LogStatus logStatus,
+        String message
+    ) {
+        return new ProcessingResult<>(false, logStatus, message, null, null, false, true);
+    }
+
+    public static <T> ProcessingResult<T> errorWithoutOutput(
+        LogStatus logStatus,
+        String message,
+        T data
+    ) {
+        return new ProcessingResult<>(false, logStatus, message, null, data, false, true);
     }
 
     // TOOLS

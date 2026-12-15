@@ -51,6 +51,7 @@ public class TerminalSessionCaptureController {
     private boolean captureActive;
     private boolean writerFailed;
     private boolean downstreamFailureWasReported;
+    private Exception deferredFailureException;
 
     // CONSTRUCTORS
     public TerminalSessionCaptureController() {
@@ -69,6 +70,7 @@ public class TerminalSessionCaptureController {
         this.captureActive = false;
         this.writerFailed = false;
         this.downstreamFailureWasReported = false;
+        this.deferredFailureException = null;
     }
 
     // GETTERS & SETTERS
@@ -174,47 +176,69 @@ public class TerminalSessionCaptureController {
             if (!validateStartInputArgs(runDirectory, sessionFileName))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
+            // the outcome is computed under CAPTURE_LOCK but every
+            // ProcessingResult is constructed only after the lock is released:
+            // result construction prints through LogOutput (OUTPUT_LOCK ->
+            // capture stream -> CAPTURE_LOCK) and holding CAPTURE_LOCK while
+            // acquiring OUTPUT_LOCK deadlocks against a concurrent logging
+            // producer that holds OUTPUT_LOCK and waits on CAPTURE_LOCK
+            boolean captureAlreadyActive = false;
+            Exception streamInstallException = null;
+            Path sessionFilePath = null;
+
             synchronized (CAPTURE_LOCK) {
-                if (this.captureActive)
-                    return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is already active.", true);
-
-                Path sessionFilePath = runDirectory.resolve(sessionFileName);
-                BufferedWriter newSessionWriter = Files.newBufferedWriter(sessionFilePath, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-
-                try {
-                    this.originalOutStream = System.out;
-                    this.originalErrStream = System.err;
-                    this.captureOutStream = new SessionCapturePrintStream(this.originalOutStream, false, this);
-                    this.captureErrStream = new SessionCapturePrintStream(this.originalErrStream, true, this);
-
-                    System.setOut(this.captureOutStream);
-                    System.setErr(this.captureErrStream);
+                if (this.captureActive) {
+                    captureAlreadyActive = true;
                 }
-                catch (Exception e) {
+                else {
+                    sessionFilePath = runDirectory.resolve(sessionFileName);
+                    BufferedWriter newSessionWriter = Files.newBufferedWriter(sessionFilePath, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+
                     try {
-                        newSessionWriter.close();
-                    }
-                    catch (Exception ignored) {
+                        this.originalOutStream = System.out;
+                        this.originalErrStream = System.err;
+                        this.captureOutStream = new SessionCapturePrintStream(this.originalOutStream, false, this);
+                        this.captureErrStream = new SessionCapturePrintStream(this.originalErrStream, true, this);
 
+                        System.setOut(this.captureOutStream);
+                        System.setErr(this.captureErrStream);
+                    }
+                    catch (Exception e) {
+                        try {
+                            newSessionWriter.close();
+                        }
+                        catch (Exception ignored) {
+
+                        }
+
+                        streamInstallException = e;
                     }
 
-                    return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while installing terminal session capture streams.", e);
+                    if (streamInstallException == null) {
+                        this.sessionWriter = newSessionWriter;
+                        this.outByteDecoder = new CaptureByteDecoder();
+                        this.errByteDecoder = new CaptureByteDecoder();
+
+                        this.runDirectory = runDirectory;
+                        this.sessionFileName = sessionFileName;
+                        this.captureActive = true;
+                        this.writerFailed = false;
+                        this.downstreamFailureWasReported = false;
+
+                        ACTIVE_CONTROLLER = this;
+                    }
                 }
-
-                this.sessionWriter = newSessionWriter;
-                this.outByteDecoder = new CaptureByteDecoder();
-                this.errByteDecoder = new CaptureByteDecoder();
-
-                this.runDirectory = runDirectory;
-                this.sessionFileName = sessionFileName;
-                this.captureActive = true;
-                this.writerFailed = false;
-                this.downstreamFailureWasReported = false;
-
-                ACTIVE_CONTROLLER = this;
-
-                return ProcessingResult.success(LogStatus.MESSAGE, "Terminal session capture was started in file [" + sessionFilePath.toString() + "].", true);
             }
+
+            emitDeferredFailure();
+
+            if (captureAlreadyActive)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is already active.", true);
+
+            if (streamInstallException != null)
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while installing terminal session capture streams.", streamInstallException);
+
+            return ProcessingResult.success(LogStatus.MESSAGE, "Terminal session capture was started in file [" + sessionFilePath.toString() + "].", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal session capture.", e);
@@ -223,51 +247,74 @@ public class TerminalSessionCaptureController {
 
     public ProcessingResult<Boolean> stop() {
         try {
+            // the outcome is computed under CAPTURE_LOCK but the
+            // ProcessingResult is constructed only after the lock is released:
+            // result construction prints through LogOutput (OUTPUT_LOCK ->
+            // capture stream -> CAPTURE_LOCK) and holding CAPTURE_LOCK while
+            // acquiring OUTPUT_LOCK deadlocks against a concurrent logging
+            // producer that holds OUTPUT_LOCK and waits on CAPTURE_LOCK in
+            // appendCapturedBytes
+            boolean captureWasActive = false;
+            Exception outDecodeException = null;
+            Exception errDecodeException = null;
+
             synchronized (CAPTURE_LOCK) {
-                if (!this.captureActive)
-                    return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+                if (this.captureActive) {
+                    captureWasActive = true;
 
-                // deactivation comes first: a leftover capture wrapper inside the
-                // stream chain keeps forwarding bytes downstream but appends nothing
-                if (this.captureOutStream != null)
-                    this.captureOutStream.deactivate();
-                if (this.captureErrStream != null)
-                    this.captureErrStream.deactivate();
+                    // deactivation comes first: a leftover capture wrapper inside the
+                    // stream chain keeps forwarding bytes downstream but appends nothing
+                    if (this.captureOutStream != null)
+                        this.captureOutStream.deactivate();
+                    if (this.captureErrStream != null)
+                        this.captureErrStream.deactivate();
 
-                // the original streams are restored only when the capture wrapper
-                // is still the installed System stream; an outer wrapper installed
-                // on top keeps the capture stream in the chain as an inert
-                // pass-through, mirroring the restore discipline of
-                // TransientProgressFooterController.restoreInstalledStreams
-                if (this.captureOutStream != null && this.originalOutStream != null && System.out == this.captureOutStream)
-                    System.setOut(this.originalOutStream);
+                    // the original streams are restored only when the capture wrapper
+                    // is still the installed System stream; an outer wrapper installed
+                    // on top keeps the capture stream in the chain as an inert
+                    // pass-through, mirroring the restore discipline of
+                    // TransientProgressFooterController.restoreInstalledStreams
+                    if (this.captureOutStream != null && this.originalOutStream != null && System.out == this.captureOutStream)
+                        System.setOut(this.originalOutStream);
 
-                if (this.captureErrStream != null && this.originalErrStream != null && System.err == this.captureErrStream)
-                    System.setErr(this.originalErrStream);
+                    if (this.captureErrStream != null && this.originalErrStream != null && System.err == this.captureErrStream)
+                        System.setErr(this.originalErrStream);
 
-                flushCapturedBytes(false, true);
-                flushCapturedBytes(true, true);
+                    outDecodeException = flushCapturedBytes(false, true);
+                    errDecodeException = flushCapturedBytes(true, true);
 
-                if (this.sessionWriter != null) {
-                    try {
-                        this.sessionWriter.close();
+                    if (this.sessionWriter != null) {
+                        try {
+                            this.sessionWriter.close();
+                        }
+                        catch (Exception e) {
+                            reportFailure(e);
+                        }
+
+                        this.sessionWriter = null;
                     }
-                    catch (Exception e) {
-                        reportFailure(e);
-                    }
 
-                    this.sessionWriter = null;
+                    this.outByteDecoder = null;
+                    this.errByteDecoder = null;
+                    this.captureActive = false;
+
+                    if (ACTIVE_CONTROLLER == this)
+                        ACTIVE_CONTROLLER = null;
                 }
-
-                this.outByteDecoder = null;
-                this.errByteDecoder = null;
-                this.captureActive = false;
-
-                if (ACTIVE_CONTROLLER == this)
-                    ACTIVE_CONTROLLER = null;
-
-                return ProcessingResult.success(LogStatus.MESSAGE, "Terminal session capture was stopped.", true);
             }
+
+            emitDeferredFailure();
+
+            if (outDecodeException != null)
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while decoding terminal session capture bytes.", outDecodeException);
+
+            if (errDecodeException != null)
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while decoding terminal session capture bytes.", errDecodeException);
+
+            if (!captureWasActive)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
+            return ProcessingResult.success(LogStatus.MESSAGE, "Terminal session capture was stopped.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping terminal session capture.", e);
@@ -282,13 +329,33 @@ public class TerminalSessionCaptureController {
             if (!validateRecordInputArgs(input, inputKind))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            synchronized (CAPTURE_LOCK) {
-                if (!this.captureActive || this.writerFailed || this.sessionWriter == null)
-                    return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+            // the write outcome is computed under CAPTURE_LOCK but the
+            // ProcessingResult is constructed only after the lock is released:
+            // result construction prints through LogOutput (OUTPUT_LOCK ->
+            // capture stream -> CAPTURE_LOCK) and holding CAPTURE_LOCK while
+            // acquiring OUTPUT_LOCK deadlocks against a concurrent logging
+            // producer that holds OUTPUT_LOCK and waits on CAPTURE_LOCK
+            boolean captureWasActive = false;
+            boolean entryWritten = false;
 
-                String sanitizedInput = sanitizeCapturedText(input);
-                return appendSessionEntry("[user-input:" + inputKind + "] " + sanitizedInput + "\n");
+            synchronized (CAPTURE_LOCK) {
+                if (this.captureActive && !this.writerFailed && this.sessionWriter != null) {
+                    captureWasActive = true;
+
+                    String sanitizedInput = sanitizeCapturedText(input);
+                    entryWritten = appendSessionEntry("[user-input:" + inputKind + "] " + sanitizedInput + "\n");
+                }
             }
+
+            emitDeferredFailure();
+
+            if (!captureWasActive)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
+            if (entryWritten)
+                return ProcessingResult.success(LogStatus.INFO, "Entry was written into terminal session file.", true);
+
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot write entry into terminal session file.");
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording terminal session input.", e);
@@ -302,13 +369,33 @@ public class TerminalSessionCaptureController {
             if (!validateSessionEntryArgs(entry))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            synchronized (CAPTURE_LOCK) {
-                if (!this.captureActive || this.writerFailed || this.sessionWriter == null)
-                    return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+            // the write outcome is computed under CAPTURE_LOCK but the
+            // ProcessingResult is constructed only after the lock is released:
+            // result construction prints through LogOutput (OUTPUT_LOCK ->
+            // capture stream -> CAPTURE_LOCK) and holding CAPTURE_LOCK while
+            // acquiring OUTPUT_LOCK deadlocks against a concurrent logging
+            // producer that holds OUTPUT_LOCK and waits on CAPTURE_LOCK
+            boolean captureWasActive = false;
+            boolean entryWritten = false;
 
-                String sanitizedEntry = sanitizeCapturedText(entry);
-                return appendSessionEntry(sanitizedEntry + "\n");
+            synchronized (CAPTURE_LOCK) {
+                if (this.captureActive && !this.writerFailed && this.sessionWriter != null) {
+                    captureWasActive = true;
+
+                    String sanitizedEntry = sanitizeCapturedText(entry);
+                    entryWritten = appendSessionEntry(sanitizedEntry + "\n");
+                }
             }
+
+            emitDeferredFailure();
+
+            if (!captureWasActive)
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
+            if (entryWritten)
+                return ProcessingResult.success(LogStatus.INFO, "Entry was written into terminal session file.", true);
+
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot write entry into terminal session file.");
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording terminal session entry.", e);
@@ -356,80 +443,161 @@ public class TerminalSessionCaptureController {
         }
     }
 
+    // hot-path variant of captureDirectWrite for callers that already hold a
+    // console-side lock (the footer WRITE_LOCK or the console controller
+    // lock): it returns the write outcome without constructing a
+    // ProcessingResult, because result construction prints through
+    // LogOutput/OUTPUT_LOCK and deadlocks against a concurrent logging
+    // producer that holds OUTPUT_LOCK and waits on the caller's lock
+    public static boolean captureDirectWriteQuietly(
+        PrintStream targetStream,
+        String text,
+        boolean errorStream
+    ) {
+        TerminalSessionCaptureController activeController = ACTIVE_CONTROLLER;
+        if (activeController == null)
+            return false;
+
+        try {
+            if (text == null || text.isEmpty())
+                return false;
+
+            if (isActiveCaptureStream(targetStream))
+                return false;
+
+            Boolean writeOutcome = activeController.appendDirectSessionTextInternal(text);
+            activeController.emitDeferredFailure();
+
+            return writeOutcome != null && writeOutcome;
+        }
+        catch (Exception e) {
+            return false;
+        }
+    }
+
     // IMPL INTERNAL
     private ProcessingResult<Boolean> appendDirectSessionText(
         String text
     ) {
-        synchronized (CAPTURE_LOCK) {
-            if (!this.captureActive || this.writerFailed || this.sessionWriter == null)
-                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+        // the write outcome is computed under CAPTURE_LOCK but the
+        // ProcessingResult is constructed only after the lock is released:
+        // result construction prints through LogOutput (OUTPUT_LOCK ->
+        // capture stream -> CAPTURE_LOCK) and holding CAPTURE_LOCK while
+        // acquiring OUTPUT_LOCK deadlocks against a concurrent logging
+        // producer that holds OUTPUT_LOCK and waits on CAPTURE_LOCK
+        Boolean writeOutcome = appendDirectSessionTextInternal(text);
 
-            return appendSessionEntry(sanitizeCapturedText(text));
-        }
+        emitDeferredFailure();
+
+        if (writeOutcome == null)
+            return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+
+        if (writeOutcome)
+            return ProcessingResult.success(LogStatus.INFO, "Entry was written into terminal session file.", true);
+
+        return ProcessingResult.error(LogStatus.ERROR, "Cannot write entry into terminal session file.");
     }
 
-    private ProcessingResult<Boolean> appendSessionEntry(
+    // caller must not hold CAPTURE_LOCK; returns null when the capture is
+    // inactive, Boolean.TRUE when the entry was appended and Boolean.FALSE
+    // when the append failed
+    private Boolean appendDirectSessionTextInternal(
+        String text
+    ) {
+        boolean captureWasActive = false;
+        boolean entryWritten = false;
+
+        synchronized (CAPTURE_LOCK) {
+            if (this.captureActive && !this.writerFailed && this.sessionWriter != null) {
+                captureWasActive = true;
+
+                entryWritten = appendSessionEntry(sanitizeCapturedText(text));
+            }
+        }
+
+        if (!captureWasActive)
+            return null;
+
+        return entryWritten;
+    }
+
+    private boolean appendSessionEntry(
         String sessionEntry
     ) {
-        // caller must hold CAPTURE_LOCK with an active writer
+        // caller must hold CAPTURE_LOCK with an active writer; the boolean
+        // outcome lets the caller construct its ProcessingResult only after
+        // releasing CAPTURE_LOCK (result construction prints through
+        // LogOutput/OUTPUT_LOCK)
         try {
             this.sessionWriter.write(sessionEntry);
             this.sessionWriter.flush();
 
-            return ProcessingResult.success(LogStatus.INFO, "Entry was written into terminal session file.", true);
+            return true;
         }
         catch (Exception e) {
             reportFailure(e);
-            return ProcessingResult.error(LogStatus.ERROR, "Cannot write entry into terminal session file.");
+            return false;
         }
     }
 
-    private void appendCapturedBytes(
+    private Exception appendCapturedBytes(
         byte[] bytes,
         int offset,
         int length,
         boolean errorStream
     ) {
+        // caller never holds CAPTURE_LOCK; a decode failure is returned so the
+        // caller reports it through ProcessingResult only after CAPTURE_LOCK
+        // was released (result construction prints via LogOutput/OUTPUT_LOCK)
+        Exception decodeException = null;
+
         synchronized (CAPTURE_LOCK) {
-            if (!this.captureActive || this.writerFailed || this.sessionWriter == null)
-                return;
+            if (this.captureActive && !this.writerFailed && this.sessionWriter != null) {
+                CaptureByteDecoder byteDecoder = errorStream ? this.errByteDecoder : this.outByteDecoder;
+                if (byteDecoder != null) {
+                    String decodedText = byteDecoder.decode(bytes, offset, length, false);
+                    decodeException = byteDecoder.fetchDecodeException();
 
-            CaptureByteDecoder byteDecoder = errorStream ? this.errByteDecoder : this.outByteDecoder;
-            if (byteDecoder == null)
-                return;
-
-            String decodedText = byteDecoder.decode(bytes, offset, length, false);
-            if (decodedText == null || decodedText.isEmpty())
-                return;
-
-            writeSessionText(decodedText);
-        }
-    }
-
-    private void flushCapturedBytes(
-        boolean errorStream,
-        boolean endOfInput
-    ) {
-        synchronized (CAPTURE_LOCK) {
-            if (!this.captureActive || this.writerFailed || this.sessionWriter == null)
-                return;
-
-            CaptureByteDecoder byteDecoder = errorStream ? this.errByteDecoder : this.outByteDecoder;
-            if (byteDecoder == null)
-                return;
-
-            String remainingText = byteDecoder.decode(new byte[0], 0, 0, endOfInput);
-            if (remainingText != null && !remainingText.isEmpty())
-                writeSessionText(remainingText);
-            else {
-                try {
-                    this.sessionWriter.flush();
-                }
-                catch (Exception e) {
-                    reportFailure(e);
+                    if (decodedText != null && !decodedText.isEmpty())
+                        writeSessionText(decodedText);
                 }
             }
         }
+
+        return decodeException;
+    }
+
+    private Exception flushCapturedBytes(
+        boolean errorStream,
+        boolean endOfInput
+    ) {
+        // caller may hold CAPTURE_LOCK; a decode failure is returned so the
+        // caller reports it through ProcessingResult only after releasing
+        // CAPTURE_LOCK (result construction prints via LogOutput/OUTPUT_LOCK)
+        Exception decodeException = null;
+
+        synchronized (CAPTURE_LOCK) {
+            if (this.captureActive && !this.writerFailed && this.sessionWriter != null) {
+                CaptureByteDecoder byteDecoder = errorStream ? this.errByteDecoder : this.outByteDecoder;
+                if (byteDecoder != null) {
+                    String remainingText = byteDecoder.decode(new byte[0], 0, 0, endOfInput);
+                    decodeException = byteDecoder.fetchDecodeException();
+
+                    if (remainingText != null && !remainingText.isEmpty())
+                        writeSessionText(remainingText);
+                    else {
+                        try {
+                            this.sessionWriter.flush();
+                        }
+                        catch (Exception e) {
+                            reportFailure(e);
+                        }
+                    }
+                }
+            }
+        }
+
+        return decodeException;
     }
 
     private void writeSessionText(
@@ -449,11 +617,34 @@ public class TerminalSessionCaptureController {
     private void reportFailure(
         Exception exception
     ) {
+        // caller may hold CAPTURE_LOCK; the console warning is deferred and
+        // emitted by emitDeferredFailure after the lock is released because
+        // printing acquires the System.err stream lock and can transitively
+        // reach CAPTURE_LOCK again through the installed stream wrappers
+        // (ABBA deadlock)
         if (this.writerFailed)
             return;
 
         this.writerFailed = true;
-        System.err.println("Terminal session capture failure: " + exception.getClass().getSimpleName() + ": " + exception.getMessage());
+        this.deferredFailureException = exception;
+    }
+
+    private void emitDeferredFailure() {
+        Exception failureException = null;
+
+        synchronized (CAPTURE_LOCK) {
+            failureException = this.deferredFailureException;
+            this.deferredFailureException = null;
+        }
+
+        if (failureException == null)
+            return;
+
+        // the report is queued and printed by LogOutput's dedicated reporter
+        // thread: callers may still hold CAPTURE_LOCK-adjacent locks such as
+        // the console controller lock or the footer WRITE_LOCK, and a direct
+        // console write could join a lock-ordering cycle
+        LogOutput.printStreamFailure("Terminal session capture failure: " + failureException.getClass().getSimpleName() + ": " + failureException.getMessage());
     }
 
     private void reportDownstreamFailure(
@@ -463,7 +654,11 @@ public class TerminalSessionCaptureController {
             return;
 
         this.downstreamFailureWasReported = true;
-        ProcessingResult.error(LogStatus.EXCEPTION, "Exception while forwarding output through terminal session capture stream.", exception);
+        // direct console warning without ProcessingResult/LogOutput: this runs
+        // inside a stream write call whose callers may hold the footer
+        // WRITE_LOCK, the console controller lock or OUTPUT_LOCK itself, and
+        // result construction would re-enter OUTPUT_LOCK (ABBA deadlock)
+        LogOutput.printStreamFailure("Exception while forwarding output through terminal session capture stream: " + exception.getClass().getSimpleName() + ": " + exception.getMessage());
     }
 
     // TOOLS
@@ -539,7 +734,15 @@ public class TerminalSessionCaptureController {
                 this.CONTROLLER.reportDownstreamFailure(e);
             }
 
-            this.CONTROLLER.appendCapturedBytes(new byte[] { (byte) outputByte }, 0, 1, this.ERROR_STREAM);
+            // appendCapturedBytes returns the decode failure so it can be
+            // reported here, after CAPTURE_LOCK was released inside it; the
+            // report bypasses ProcessingResult/LogOutput because this write
+            // call may run under the footer WRITE_LOCK, the console
+            // controller lock or OUTPUT_LOCK itself (ABBA deadlock)
+            Exception decodeException = this.CONTROLLER.appendCapturedBytes(new byte[] { (byte) outputByte }, 0, 1, this.ERROR_STREAM);
+            this.CONTROLLER.emitDeferredFailure();
+            if (decodeException != null)
+                LogOutput.printStreamFailure("Exception while decoding terminal session capture bytes: " + decodeException.getClass().getSimpleName() + ": " + decodeException.getMessage());
         }
 
         @Override
@@ -555,7 +758,15 @@ public class TerminalSessionCaptureController {
                 this.CONTROLLER.reportDownstreamFailure(e);
             }
 
-            this.CONTROLLER.appendCapturedBytes(outputBytes, offset, length, this.ERROR_STREAM);
+            // appendCapturedBytes returns the decode failure so it can be
+            // reported here, after CAPTURE_LOCK was released inside it; the
+            // report bypasses ProcessingResult/LogOutput because this write
+            // call may run under the footer WRITE_LOCK, the console
+            // controller lock or OUTPUT_LOCK itself (ABBA deadlock)
+            Exception decodeException = this.CONTROLLER.appendCapturedBytes(outputBytes, offset, length, this.ERROR_STREAM);
+            this.CONTROLLER.emitDeferredFailure();
+            if (decodeException != null)
+                LogOutput.printStreamFailure("Exception while decoding terminal session capture bytes: " + decodeException.getClass().getSimpleName() + ": " + decodeException.getMessage());
         }
 
         @Override
@@ -567,7 +778,15 @@ public class TerminalSessionCaptureController {
                 this.CONTROLLER.reportDownstreamFailure(e);
             }
 
-            this.CONTROLLER.flushCapturedBytes(this.ERROR_STREAM, false);
+            // flushCapturedBytes returns the decode failure so it can be
+            // reported here, after CAPTURE_LOCK was released inside it; the
+            // report bypasses ProcessingResult/LogOutput because this flush
+            // call may run under the footer WRITE_LOCK, the console
+            // controller lock or OUTPUT_LOCK itself (ABBA deadlock)
+            Exception decodeException = this.CONTROLLER.flushCapturedBytes(this.ERROR_STREAM, false);
+            this.CONTROLLER.emitDeferredFailure();
+            if (decodeException != null)
+                LogOutput.printStreamFailure("Exception while decoding terminal session capture bytes: " + decodeException.getClass().getSimpleName() + ": " + decodeException.getMessage());
         }
     }
 
@@ -577,12 +796,21 @@ public class TerminalSessionCaptureController {
         private final CharsetDecoder DECODER;
         private byte[] pendingBytes;
         private int pendingLength;
+        private Exception decodeException;
 
         // CONSTRUCTORS
         public CaptureByteDecoder() {
             this.DECODER = StandardCharsets.UTF_8.newDecoder();
             this.pendingBytes = new byte[16];
             this.pendingLength = 0;
+            this.decodeException = null;
+        }
+
+        // GETTERS & SETTERS
+        public Exception fetchDecodeException() {
+            Exception exception = this.decodeException;
+            this.decodeException = null;
+            return exception;
         }
 
         // IMPL
@@ -623,7 +851,11 @@ public class TerminalSessionCaptureController {
                 return charBuffer.toString();
             }
             catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while decoding terminal session capture bytes.", e);
+                // the failure is stored and reported by the caller after
+                // CAPTURE_LOCK is released; constructing a ProcessingResult
+                // here would print through LogOutput/OUTPUT_LOCK while the
+                // caller still holds CAPTURE_LOCK (ABBA deadlock)
+                this.decodeException = e;
                 return "";
             }
         }
