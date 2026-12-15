@@ -1,0 +1,60 @@
+package io.github.dp3510.core.builders.env.modules;
+// java
+// spring
+// own
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.interfaces.LxBuildableInt;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.MainModule;
+
+public class MainModuleBuilder implements LxBuildableInt<MainModule> {
+
+    private final LxEnvironmentInt environment;
+
+    public MainModuleBuilder() {
+        this.environment = ModuleManager.getEnvironment();
+    }
+
+    public MainModuleBuilder(
+        LxEnvironmentInt environment
+    ) {
+        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
+    }
+    
+    private MainModule tryToBuild() {
+
+        ProcessingResult<Boolean> coreAutoStartResult = environment.parseBoolean("MAIN_MODULE_CORE_AUTO_START", false);
+        ProcessingResult<String> appNameResult = environment.parseString("MAIN_MODULE_APP_NAME", "not-set");
+        ProcessingResult<Boolean> isActiveResult = environment.parseBoolean("MAIN_MODULE_IS_APP_ACTIVE", false);
+
+        if (coreAutoStartResult.getSuccess() && 
+            isActiveResult.getSuccess() && 
+            appNameResult.getSuccess()
+        ) {
+            
+            return new MainModule(
+                coreAutoStartResult.getData(), 
+                isActiveResult.getData(), 
+                appNameResult.getData()
+            );
+        }        
+        return null;
+    }
+
+    @Override
+    public ProcessingResult<MainModule> build() {
+        try {            
+            MainModule MAIN_MODULE = tryToBuild();
+            
+            if (MAIN_MODULE == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to build the MAIN_MODULE module.");
+
+            return ProcessingResult.success(LogStatus.INFO, "The MAIN_MODULE module was built successfully.", MAIN_MODULE);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the MAIN_MODULE module.", e);
+        }
+    }
+}

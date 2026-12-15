@@ -6,21 +6,23 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 // mvn
 // own
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.interfaces.LxBuildableInt;
+import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class TrustEveryOneHttpClientBuilder {
-    
-    public ProcessingResult<HttpClient> tryToBuild() {
-        ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
+public class TrustEveryOneHttpClientBuilder implements LxBuildableInt<HttpClient> {
+
+    @Override
+    public ProcessingResult<HttpClient> build() {
+        ClientsModule clientsModule = ModuleManager.getClientsModule();
         
-        if (clientsConfigurations == null) {
-            return ProcessingResult.error(LogStatus.WARNING, "Cannot build TRUST_EVERY_ONE_HTTP_CLIENT because the client configurations have not been built yet.");
+        if (clientsModule == null) {
+            return ProcessingResult.error(LogStatus.WARNING, "Cannot build TRUST_EVERY_ONE_HTTP_CLIENT because the client modules have not been built yet.");
         }
 
-        if (!clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT) {
+        if (!clientsModule.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT) {
             return ProcessingResult.error(LogStatus.WARNING, "TRUST_EVERY_ONE_HTTP_CLIENT is not configured to be built.");
         }
 
@@ -33,17 +35,17 @@ public class TrustEveryOneHttpClientBuilder {
                 }
             };
             
-            SSLContext sslContext = SSLContext.getInstance(clientsConfigurations.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION);
+            SSLContext sslContext = SSLContext.getInstance(clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION);
             sslContext.init(null, trustAll, null);
 
             SSLParameters sslParameters = new SSLParameters();
-            sslParameters.setProtocols(new String[] {clientsConfigurations.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION});
+            sslParameters.setProtocols(new String[] {clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION});
             sslParameters.setEndpointIdentificationAlgorithm("");        
 
             HttpClient trustEveryOnehttpClient  = HttpClient.newBuilder()
                 .sslContext(sslContext)
                 .sslParameters(sslParameters)
-                .connectTimeout(Duration.ofMillis(clientsConfigurations.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
+                .connectTimeout(Duration.ofMillis(clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
             .build();
 
             return ProcessingResult.success(LogStatus.SECURITY, "INSECURE TRUST_EVERY_ONE_HTTP_CLIENT was built successfully. It trusts every certificate and must never be used in production.", trustEveryOnehttpClient);

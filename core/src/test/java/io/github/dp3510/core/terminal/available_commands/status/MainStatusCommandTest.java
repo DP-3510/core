@@ -10,17 +10,17 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.configs.MainConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class MainStatusCommandTest {
 
-    private final MainConfigurations originalMainConfigurations = ModuleManager.getMainConfigurations();
+    private final MainModule originalMainModule = ModuleManager.getMainModule();
 
     @AfterEach
     public void restoreRuntimeState() {
-        ModuleManager.setMainConfigurations(this.originalMainConfigurations);
+        ModuleManager.setMainModule(this.originalMainModule);
     }
 
     // SUPPORT
@@ -44,14 +44,14 @@ public class MainStatusCommandTest {
     // TESTS
     @Test
     public void testMainStatsCommandsAreRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
         assertTrue(terminal.fetchCommand("$ main-stats") instanceof MainStatusCommand);
-        assertTrue(terminal.fetchCommand("$ stats") instanceof MainStatusCommand);
+        assertNull(terminal.fetchCommand("$ stats"));
     }
 
     @Test
-    public void testProcessingPrintsMainConfigurationsSection() {
+    public void testProcessingPrintsMainModulesSection() {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
@@ -59,7 +59,7 @@ public class MainStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Main configurations"));
+        assertTrue(output.contains("=== Main modules"));
         assertTrue(output.contains("CORE_VERSION"));
         assertTrue(output.contains("CORE_STATE"));
         assertTrue(output.contains("Module integration"));
@@ -67,8 +67,8 @@ public class MainStatusCommandTest {
     }
 
     @Test
-    public void testProcessingPrintsMissingRowWhenConfigurationsAreNotBuilt() {
-        ModuleManager.setMainConfigurations(null);
+    public void testProcessingPrintsMissingRowWhenModulesAreNotBuilt() {
+        ModuleManager.setMainModule(null);
 
         String output = runWithCapturedOutput(new Runnable() {
             @Override
@@ -77,7 +77,7 @@ public class MainStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Main configurations"));
-        assertTrue(output.contains("MAIN_CONFIGURATIONS"));
+        assertTrue(output.contains("=== Main modules"));
+        assertTrue(output.contains("MAIN_MODULE"));
     }
 }

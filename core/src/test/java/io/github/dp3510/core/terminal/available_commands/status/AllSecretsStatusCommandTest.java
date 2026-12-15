@@ -10,24 +10,24 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.secrets.SecretManager;
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class AllSecretsStatusCommandTest {
 
     private static final String TEST_SECRET_KEY = "TEST_ALL_SECRETS_STATUS_KEY";
 
-    private SecretManager originalSecretManager;
+    private LxSecretStoreInt originalSecretManager;
 
     @AfterEach
     public void restoreRuntimeState() {
         if (this.originalSecretManager != null && ModuleManager.getSecretManager() == null)
-            ModuleManager.addModule(SecretManager.class, this.originalSecretManager);
+            ModuleManager.addModule(LxSecretStoreInt.class, this.originalSecretManager);
 
         this.originalSecretManager = null;
 
-        SecretManager secretManager = ModuleManager.getSecretManager();
+        LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
         if (secretManager != null)
             secretManager.remove(TEST_SECRET_KEY);
     }
@@ -53,15 +53,15 @@ public class AllSecretsStatusCommandTest {
     // TESTS
     @Test
     public void testSecretsStatsCommandsAreRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
-        assertTrue(terminal.fetchCommand("$ secrets-stats") instanceof AllSecretsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ all-secrets-stats") instanceof AllSecretsStatusCommand);
+        assertTrue(terminal.fetchCommand("$ sec-stats") instanceof AllSecretsStatusCommand);
+        assertTrue(terminal.fetchCommand("$ allsec-stats") instanceof AllSecretsStatusCommand);
     }
 
     @Test
     public void testProcessingPrintsLoadedSecretsSection() {
-        SecretManager secretManager = ModuleManager.getSecretManager();
+        LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
         assertNotNull(secretManager);
 
         secretManager.put(TEST_SECRET_KEY, "test-secret-value".toCharArray());
@@ -82,7 +82,7 @@ public class AllSecretsStatusCommandTest {
     @Test
     public void testProcessingPrintsMissingRowWhenSecretManagerIsNotBuilt() {
         this.originalSecretManager = ModuleManager.getSecretManager();
-        ModuleManager.removeModule(SecretManager.class);
+        ModuleManager.removeModule(LxSecretStoreInt.class);
 
         String output = runWithCapturedOutput(new Runnable() {
             @Override

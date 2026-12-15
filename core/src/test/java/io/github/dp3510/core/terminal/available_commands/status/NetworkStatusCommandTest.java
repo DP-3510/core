@@ -10,17 +10,17 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.configs.NetworkConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.modules.NetworkModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class NetworkStatusCommandTest {
 
-    private final NetworkConfigurations originalNetworkConfigurations = ModuleManager.getNetworkConfigurations();
+    private final NetworkModule originalNetworkModule = ModuleManager.getNetworkModule();
 
     @AfterEach
     public void restoreRuntimeState() {
-        ModuleManager.setNetworkConfigurations(this.originalNetworkConfigurations);
+        ModuleManager.setNetworkModule(this.originalNetworkModule);
     }
 
     // SUPPORT
@@ -44,15 +44,15 @@ public class NetworkStatusCommandTest {
     // TESTS
     @Test
     public void testNetworkStatsCommandsAreRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
-        assertTrue(terminal.fetchCommand("$ network-stats") instanceof NetworkStatusCommand);
+        assertNull(terminal.fetchCommand("$ network-stats"));
         assertTrue(terminal.fetchCommand("$ ntw-stats") instanceof NetworkStatusCommand);
     }
 
     @Test
-    public void testProcessingPrintsMissingRowWhenConfigurationsAreNotBuilt() {
-        ModuleManager.setNetworkConfigurations(null);
+    public void testProcessingPrintsMissingRowWhenModulesAreNotBuilt() {
+        ModuleManager.setNetworkModule(null);
 
         String output = runWithCapturedOutput(new Runnable() {
             @Override
@@ -61,13 +61,13 @@ public class NetworkStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Network configurations"));
-        assertTrue(output.contains("NETWORK_CONFIGURATIONS"));
+        assertTrue(output.contains("=== Network modules"));
+        assertTrue(output.contains("NETWORK_MODULE"));
     }
 
     @Test
-    public void testProcessingPrintsLoadedConfigurationsSection() {
-        ModuleManager.setNetworkConfigurations(new NetworkConfigurations(
+    public void testProcessingPrintsLoadedModulesSection() {
+        ModuleManager.setNetworkModule(new NetworkModule(
             8080,
             true,
             "ssl-context",
@@ -87,8 +87,8 @@ public class NetworkStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Network configurations"));
-        assertTrue(output.contains("APP_PORT"));
+        assertTrue(output.contains("=== Network modules"));
+        assertTrue(output.contains("MAIN_MODULE_APP_PORT"));
         assertTrue(output.contains("SSL_ENABLED"));
         assertTrue(output.contains("KEY_STORE_PATH"));
         assertTrue(output.contains("TRUST_STORE_PATH"));

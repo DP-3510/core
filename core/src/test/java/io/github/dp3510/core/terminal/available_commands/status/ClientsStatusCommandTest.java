@@ -10,17 +10,17 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class ClientsStatusCommandTest {
 
-    private final ClientsConfigurations originalClientsConfigurations = ModuleManager.getClientsConfigurations();
+    private final ClientsModule originalClientsModule = ModuleManager.getClientsModule();
 
     @AfterEach
     public void restoreRuntimeState() {
-        ModuleManager.setClientsConfigurations(this.originalClientsConfigurations);
+        ModuleManager.setClientsModule(this.originalClientsModule);
     }
 
     // SUPPORT
@@ -44,16 +44,17 @@ public class ClientsStatusCommandTest {
     // TESTS
     @Test
     public void testClientsStatsCommandsAreRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
-        assertTrue(terminal.fetchCommand("$ clients-stats") instanceof ClientsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ clnts-stats") instanceof ClientsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ clnt-stats") instanceof ClientsStatusCommand);
+        assertTrue(terminal.fetchCommand("$ cli-stats") instanceof ClientsStatusCommand);
+        assertNull(terminal.fetchCommand("$ clients-stats"));
+        assertNull(terminal.fetchCommand("$ clnts-stats"));
+        assertNull(terminal.fetchCommand("$ clnt-stats"));
     }
 
     @Test
-    public void testProcessingPrintsMissingRowWhenConfigurationsAreNotBuilt() {
-        ModuleManager.setClientsConfigurations(null);
+    public void testProcessingPrintsMissingRowWhenModulesAreNotBuilt() {
+        ModuleManager.setClientsModule(null);
 
         String output = runWithCapturedOutput(new Runnable() {
             @Override
@@ -62,13 +63,13 @@ public class ClientsStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Clients configurations"));
-        assertTrue(output.contains("CLIENTS_CONFIGURATIONS"));
+        assertTrue(output.contains("=== Clients modules"));
+        assertTrue(output.contains("CLIENTS_MODULE"));
     }
 
     @Test
-    public void testProcessingPrintsLoadedConfigurationsSection() {
-        ModuleManager.setClientsConfigurations(new ClientsConfigurations(
+    public void testProcessingPrintsLoadedModulesSection() {
+        ModuleManager.setClientsModule(new ClientsModule(
             1000L,
             "TLSv1.3",
             true,
@@ -88,7 +89,7 @@ public class ClientsStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Clients configurations"));
+        assertTrue(output.contains("=== Clients modules"));
         assertTrue(output.contains("Module integration"));
         assertTrue(output.contains("Custom HTTP client"));
         assertTrue(output.contains("Default HTTP client"));

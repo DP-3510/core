@@ -2,8 +2,10 @@ package io.github.dp3510.core.interfaces;
 // java
 // mvn
 // own
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public interface LxModuleBuilderControllerInt {
-    public void buildLxConfigurationModules();
-    public void buildLxTools();
+
+    public ProcessingResult<Boolean> buildLxModules();
+    public ProcessingResult<Boolean> buildLxTools();
 }

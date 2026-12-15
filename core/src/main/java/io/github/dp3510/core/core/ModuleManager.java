@@ -1,0 +1,871 @@
+package io.github.dp3510.core.core;
+// java
+import java.net.http.HttpClient;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Scanner;
+import java.util.Set;
+// mvn
+import tools.jackson.databind.ObjectMapper;
+// own
+import io.github.dp3510.core.modules.*;
+import io.github.dp3510.core.execution.AppActivityControllerModule;
+import io.github.dp3510.core.execution.BatchDistributionStrategyModule;
+import io.github.dp3510.core.execution.CopyPerTaskDataStrategyModule;
+import io.github.dp3510.core.execution.CycleControllerModule;
+import io.github.dp3510.core.execution.ExecutionCancellationTokenModule;
+import io.github.dp3510.core.execution.ExecutionManagerModule;
+import io.github.dp3510.core.execution.ExecutionMetricsRegistryModule;
+import io.github.dp3510.core.execution.ExecutionProfileResolverModule;
+import io.github.dp3510.core.execution.ExecutionSchedulerModule;
+import io.github.dp3510.core.execution.ExecutionWorkerPoolModule;
+import io.github.dp3510.core.execution.ParallelTaskSchedulerModule;
+import io.github.dp3510.core.execution.PartitioningStrategyModule;
+import io.github.dp3510.core.execution.ReloadPerTaskDataStrategyModule;
+import io.github.dp3510.core.execution.SequentialTaskSchedulerModule;
+import io.github.dp3510.core.execution.SharedMutableDataStrategyModule;
+import io.github.dp3510.core.execution.SharedReadOnlyDataStrategyModule;
+import io.github.dp3510.core.execution.spi.ConfigurationResolverInt;
+import io.github.dp3510.core.execution.spi.CycleControllerInt;
+import io.github.dp3510.core.execution.spi.ExecutionSchedulerInt;
+import io.github.dp3510.core.execution.spi.ExecutionStrategyInt;
+import io.github.dp3510.core.execution.spi.TaskSchedulerInt;
+import io.github.dp3510.core.execution.spi.WorkerPoolInt;
+import io.github.dp3510.core.interfaces.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.LxDataStrategyInt;
+import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.LxModuleRegistryInt;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.LxPerfModuleInt;
+import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.lifecycle.CoreLifecycleState;
+import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
+import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.performance.PerformanceMonitorModule;
+import io.github.dp3510.core.tools.network.NetworkRequestSenderModule;
+import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
+
+public class ModuleManager {
+
+    private static volatile ModuleManagerModule REGISTRY;
+
+    private static ModuleManagerModule registry() {
+        ModuleManagerModule registry = REGISTRY;
+        if (registry == null) {
+            synchronized (ModuleManager.class) {
+                registry = REGISTRY;
+                if (registry == null) {
+                    registry = new ModuleManagerModule();
+                    REGISTRY = registry;
+                }
+            }
+        }
+
+        return registry;
+    }
+
+    public static LxModuleRegistryInt getModuleRegistry() {
+        return registry();
+    }
+
+    public static BuilderRegistry getBuilderRegistry() {
+        return registry().getBuilderRegistry();
+    }
+
+    public static ModuleFactoryRegistry getModuleFactoryRegistry() {
+        return registry().getModuleFactoryRegistry();
+    }
+
+    // Environment
+    public static LxEnvironmentInt getEnvironment() {
+        return getModule(LxEnvironmentInt.class);
+    }
+
+    public static synchronized void setEnvironment(
+        LxEnvironmentInt environment
+    ) {
+        if (environment == null)
+            return;
+
+        storeModule(LxEnvironmentInt.class, environment);
+
+        ProcessingResult.success(LogStatus.INFO, "The ENVIRONMENT module was set.");
+    }
+
+    public static boolean existEnvironmentVariable(
+        String key
+    ) {
+        if (key == null || key.isEmpty())
+            return false;
+
+        LxEnvironmentInt environment = getModule(LxEnvironmentInt.class);
+        if (environment == null)
+            return false;
+
+        return environment.asMap().containsKey(key);
+    }
+
+    public static synchronized ProcessingResult<LxEnvironmentInt> setEnvironmentVariable(
+        String key,
+        String value
+    ) {
+        try {
+            if (key == null || key.isEmpty())
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [environment variable name] is null or empty.");
+
+            if (value == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [environment variable value] is null.");
+
+            LxEnvironmentInt environment = getModule(LxEnvironmentInt.class);
+            if (environment == null)
+                return ProcessingResult.error(LogStatus.ERROR, "The ENVIRONMENT module is not registered.");
+
+            LxEnvironmentInt updatedEnvironment = environment.with(key, value);
+            storeModule(LxEnvironmentInt.class, updatedEnvironment);
+
+            return ProcessingResult.success(LogStatus.INFO, "Environment variable [" + key + "] was set.", updatedEnvironment);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while setting environment variable [" + key + "].", e);
+        }
+    }
+
+    // Modules
+        // Getters
+    public static MainModule getMainModule() {
+        return getModule(MainModule.class);
+    }
+    public static DebuggingModule getDebuggingModule() {
+        return getModule(DebuggingModule.class);
+    }
+    public static FileLoggingModule getFileLoggingModule() {
+        return getModule(FileLoggingModule.class);
+    }
+    public static FileLoggingControllerModule getFileLoggingControllerModule() {
+        return getModule(FileLoggingControllerModule.class);
+    }
+
+    public static NetworkModule getNetworkModule() {
+        return getModule(NetworkModule.class);
+    }
+    public static VaultModule getVaultModule() {
+        return getModule(VaultModule.class);
+    }
+
+    public static ClientsModule getClientsModule() {
+        return getModule(ClientsModule.class);
+    }
+
+    public static PerformanceModule getPerformanceModule() {
+        return getModule(PerformanceModule.class);
+    }
+
+    public static PerformanceTuningModule getPerformanceTuningModule() {
+        return getModule(PerformanceTuningModule.class);
+    }
+
+    public static ExecutionModule getExecutionModule() {
+        return getModule(ExecutionModule.class);
+    }
+
+        // Setters
+    public static void setMainModule(MainModule mainModule) {
+        storeModule(MainModule.class, mainModule);
+        ProcessingResult.success(LogStatus.INFO, "The MAIN_MODULE module was set.");
+    }
+    public static void setDebuggingModule(DebuggingModule debuggingModule) {
+        storeModule(DebuggingModule.class, debuggingModule);
+        ProcessingResult.success(LogStatus.INFO, "The DEBUGGING_MODULE module was set.");
+    }
+    public static void setFileLoggingModule(FileLoggingModule fileLoggingModule) {
+        storeModule(FileLoggingModule.class, fileLoggingModule);
+        ProcessingResult.success(LogStatus.INFO, "The FILE_LOGGING_MODULE module was set.");
+    }
+    public static void setFileLoggingControllerModule(FileLoggingControllerModule fileLoggingController) {
+        storeModule(FileLoggingControllerModule.class, fileLoggingController);
+        ProcessingResult.success(LogStatus.INFO, "The FILE_LOGGING_CONTROLLER module was set.");
+    }
+
+    public static void setNetworkModule(NetworkModule networkModule) {
+        storeModule(NetworkModule.class, networkModule);
+        ProcessingResult.success(LogStatus.INFO, "The NETWORK_MODULE module was set.");
+    }
+    public static void setVaultModule(VaultModule vaultModule) {
+        storeModule(VaultModule.class, vaultModule);
+        ProcessingResult.success(LogStatus.INFO, "The VAULT_MODULE module was set.");
+    }
+
+    public static void setClientsModule(ClientsModule clientsModule) {
+        storeModule(ClientsModule.class, clientsModule);
+        ProcessingResult.success(LogStatus.INFO, "The CLIENTS_MODULE module was set.");
+    }
+
+    public static void setPerformanceModule(PerformanceModule performanceModule) {
+        storeModule(PerformanceModule.class, performanceModule);
+        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MODULE module was set.");
+    }
+
+    public static void setPerformanceTuningModule(PerformanceTuningModule performanceTuningModule) {
+        storeModule(PerformanceTuningModule.class, performanceTuningModule);
+        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_TUNING_MODULE module was set.");
+    }
+
+    public static void setExecutionModule(ExecutionModule executionModule) {
+        storeModule(ExecutionModule.class, executionModule);
+        ProcessingResult.success(LogStatus.INFO, "The EXECUTION_MODULE module was set.");
+    }
+
+    // Lifecycle
+    public static CoreLifecycleStatus getCoreLifecycleStatus() {
+        return getModule(CoreLifecycleStatus.class);
+    }
+
+    public static void setCoreLifecycleStatus(
+        CoreLifecycleState state,
+        String message
+    ) {
+        storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(state, message));
+    }
+
+    // App version
+    private volatile static String APP_VERSION = "not-set";
+
+        // Getters
+        public static String getAppVersion() {
+            return APP_VERSION;
+        }
+
+        // Setters
+        public static void setAppVersion(String appVersion) {
+            APP_VERSION = appVersion;
+
+            ProcessingResult.success(LogStatus.INFO, "APP_VERSION was set.");
+        }
+
+    // Type-safe modules for upper layers
+    public static <T> boolean addModule(Class<T> type, T module) {
+        return registry().addModule(type, module);
+    }
+
+    public static <T> boolean replaceModule(Class<T> type, T module) {
+        return registry().replaceModule(type, module);
+    }
+
+    public static <T> T getModule(Class<T> type) {
+        return registry().getModule(type);
+    }
+
+    public static boolean removeModule(Class<?> type) {
+        return registry().removeModule(type);
+    }
+
+    public static boolean existModule(Class<?> type) {
+        return registry().existModule(type);
+    }
+
+    public static Set<Class<?>> getTypedModuleTypes() {
+        return registry().getTypedModuleTypes();
+    }
+
+    public static <T> ProcessingResult<T> requireModule(Class<T> type) {
+        return registry().requireModule(type);
+    }
+
+    public static <T> ProcessingResult<T> requireAdditionalModule(
+        String key,
+        Class<T> type
+    ) {
+        return registry().requireModule(key, type);
+    }
+
+    // Additional modules
+    public static boolean existAdditionalModules(String key) {
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [exist] function was invoked.");
+
+        return registry().existModule(key);
+    }
+
+    public static Set<String> getAdditionalModulesKeySet() {
+        return registry().getModuleKeys();
+    }
+
+    public static Object getAdditionalModules(String key) {
+        return registry().getModule(key);
+    }
+
+    public static boolean addAdditionalModule(String key, Object moduleObject) {
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [add] function was invoked.");
+
+        if (key != null && !key.isEmpty())
+            ProcessingResult.success(LogStatus.INFO, "[add] function argument: [" + key + "].");
+
+        return registry().addModule(key, moduleObject);
+    }
+
+    public static boolean replaceAdditionalModule(String key, Object moduleObject) {
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [replace] function was invoked.");
+
+        if (key != null && !key.isEmpty())
+            ProcessingResult.success(LogStatus.INFO, "[replace] function argument: [" + key + "].");
+
+        return registry().replaceModule(key, moduleObject);
+    }
+
+    public static boolean removeAdditionalModule(String key) {
+        ProcessingResult.success(LogStatus.INFO, "The ADDITIONAL_MODULES [remove] function was invoked.");
+
+        if (key != null && !key.isEmpty())
+            ProcessingResult.success(LogStatus.INFO, "[remove] function argument: [" + key + "].");
+
+        return registry().removeModule(key);
+    }
+
+    // Secrets
+    public static LxSecretStoreInt getSecretManager() {
+        return getModule(LxSecretStoreInt.class);
+    }
+
+    // Network client (fixed root)
+        // Getters
+    public static LxNetworkClientInt getNetworkClient() {
+        LxNetworkClientInt networkClient = getModule(LxNetworkClientInt.class);
+        if (networkClient == null)
+            initNetworkClient();
+
+        return getModule(LxNetworkClientInt.class);
+    }
+
+    // the shared HttpClient used by client-agnostic modules: CUSTOM first,
+    // then DEFAULT, then the insecure TRUST_EVERY_ONE fallback; null when none is built
+    public static HttpClient getPreferredHttpClient() {
+        HttpClient customHttpClient = getCustomHttpClient();
+        if (customHttpClient != null)
+            return customHttpClient;
+
+        HttpClient defaultHttpClient = getDefaultHttpClient();
+        if (defaultHttpClient != null)
+            return defaultHttpClient;
+
+        return getTrustEveryOneHttpClient();
+    }
+
+        // Setters
+    public static void setNetworkClient(
+        LxNetworkClientInt networkClient
+    ) {
+        registry().storeFixedRootModule(LxNetworkClientInt.class, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, networkClient);
+
+        ProcessingResult.success(LogStatus.INFO, "The NETWORK_CLIENT module was set.");
+    }
+
+    public static void initNetworkClient() {
+        if (getModule(LxNetworkClientInt.class) != null)
+            return;
+
+        boolean wasInitialized = false;
+        synchronized (ModuleManager.class) {
+            if (getModule(LxNetworkClientInt.class) == null) {
+                // the no-arg sender resolves the preferred shared HttpClient per send,
+                // so it stays correct across HTTP client rebuilds
+                registry().storeFixedRootModule(LxNetworkClientInt.class, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, new NetworkRequestSenderModule());
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The NETWORK_CLIENT module was initialized.");
+    }
+
+    // Tools
+        // Getters
+    public static ObjectMapper getObjectMapper() {
+        return getModule(ObjectMapper.class);
+    }
+    public static Scanner getScanner() {
+        return getModule(Scanner.class);
+    }
+
+    public static HttpClient getCustomHttpClient() {
+        ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
+        if (httpClientModules == null)
+            return null;
+
+        return httpClientModules.getCustomHttpClient();
+    }
+    public static HttpClient getDefaultHttpClient() {
+        ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
+        if (httpClientModules == null)
+            return null;
+
+        return httpClientModules.getDefaultHttpClient();
+    }
+    public static HttpClient getTrustEveryOneHttpClient() {
+        ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
+        if (httpClientModules == null)
+            return null;
+
+        return httpClientModules.getTrustEveryOneHttpClient();
+    }
+
+        // Setters
+    public static void setObjectMapper(ObjectMapper objectMapper) {
+        storeModule(ObjectMapper.class, objectMapper);
+
+        ProcessingResult.success(LogStatus.INFO, "OBJECT_MAPPER was set.");
+    }
+    public static void setScanner(Scanner scanner) {
+        storeModule(Scanner.class, scanner);
+
+        ProcessingResult.success(LogStatus.INFO, "SCANNER was set.");
+    }
+
+    public static void setCustomHttpClient(HttpClient customHttpClient) {
+        ProcessingResult.success(LogStatus.INFO, "The CUSTOM_HTTP_CLIENT module was set.");
+
+        ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
+        if (httpClientModules == null)
+            return;
+
+        httpClientModules.setCustomHttpClient(customHttpClient);
+    }
+    public static void setDefaultHttpClient(HttpClient defaultHttpClient) {
+        ProcessingResult.success(LogStatus.INFO, "The DEFAULT_HTTP_CLIENT module was set.");
+
+        ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
+        if (httpClientModules == null)
+            return;
+
+        httpClientModules.setDefaultHttpClient(defaultHttpClient);
+    }
+    public static void setTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) {
+        ProcessingResult.success(LogStatus.INFO, "The TRUST_EVERY_ONE_HTTP_CLIENT module was set.");
+
+        ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
+        if (httpClientModules == null)
+            return;
+
+        httpClientModules.setTrustEveryOneHttpClient(trustEveryOneHttpClient);
+    }
+
+    // Terminal progress
+    public static LxProgressControllerInt getTerminalProgressController() {
+        return getModule(LxProgressControllerInt.class);
+    }
+
+    public static void setTerminalProgressController(
+        LxProgressControllerInt terminalProgressController
+    ) {
+        storeModule(LxProgressControllerInt.class, terminalProgressController);
+        registry().storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
+
+        ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was set.");
+    }
+
+    public static void initTerminalProgressController() {
+        if (getModule(LxProgressControllerInt.class) != null)
+            return;
+
+        boolean wasInitialized = false;
+        synchronized (ModuleManager.class) {
+            if (getModule(LxProgressControllerInt.class) == null) {
+                TerminalProgressControllerModule terminalProgressController = new TerminalProgressControllerModule();
+                storeModule(LxProgressControllerInt.class, terminalProgressController);
+                registry().storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was initialized.");
+    }
+
+    // Performance monitor
+    public static LxPerformanceMonitorInt getPerformanceMonitor() {
+        return getModule(LxPerformanceMonitorInt.class);
+    }
+
+    public static void setPerformanceMonitor(
+        LxPerformanceMonitorInt performanceMonitor
+    ) {
+        storeModule(LxPerformanceMonitorInt.class, performanceMonitor);
+
+        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MONITOR module was set.");
+    }
+
+    public static void initPerformanceMonitor() {
+        if (getModule(LxPerformanceMonitorInt.class) != null)
+            return;
+
+        boolean wasInitialized = false;
+        synchronized (ModuleManager.class) {
+            if (getModule(LxPerformanceMonitorInt.class) == null) {
+                storeModule(LxPerformanceMonitorInt.class, new PerformanceMonitorModule());
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MONITOR module was initialized.");
+    }
+
+    // Perf module umbrella + live ceilings (PERF-03)
+    public static LxPerfModuleInt getPerfModule() {
+        return getModule(LxPerfModuleInt.class);
+    }
+
+    public static LxPerformanceConstraintsInt getPerformanceConstraints() {
+        return getModule(LxPerformanceConstraintsInt.class);
+    }
+
+    // App activity
+        // Getters
+    public static LxAppActivityInt getAppActivity() {
+        LxAppActivityInt appActivity = getModule(LxAppActivityInt.class);
+        if (appActivity == null)
+            initAppActivity();
+
+        return getModule(LxAppActivityInt.class);
+    }
+
+    public static void initAppActivity() {
+        if (getModule(LxAppActivityInt.class) != null)
+            return;
+
+        AppActivityControllerModule appActivityController = null;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(LxAppActivityInt.class) == null) {
+                appActivityController = new AppActivityControllerModule();
+                storeModule(LxAppActivityInt.class, appActivityController);
+            }
+        }
+
+        if (appActivityController != null) {
+            appActivityController.start();
+            ProcessingResult.success(LogStatus.INFO, "The APP_ACTIVITY module was initialized.");
+        }
+    }
+
+    // Execution metrics
+        // Getters
+    public static LxExecutionMetricsInt getExecutionMetrics() {
+        LxExecutionMetricsInt executionMetrics = getModule(LxExecutionMetricsInt.class);
+        if (executionMetrics == null)
+            initExecutionMetrics();
+
+        return getModule(LxExecutionMetricsInt.class);
+    }
+
+    public static void initExecutionMetrics() {
+        if (getModule(LxExecutionMetricsInt.class) != null)
+            return;
+
+        // ExecutionModule values are pushed into the registry at init so the
+        // throttled metrics file line honors EXECUTION_MODULE_METRICS_ENABLED
+        // and EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS; field reads are plain
+        // volatile-free POJO access and happen outside the registry lock
+        boolean metricsEnabled = ExecutionMetricsRegistryModule.DEFAULT_METRICS_ENABLED;
+        long metricsLogIntervalMs = ExecutionMetricsRegistryModule.DEFAULT_METRICS_LOG_INTERVAL_MS;
+
+        ExecutionModule executionModule = getExecutionModule();
+        if (executionModule != null) {
+            metricsEnabled = executionModule.EXECUTION_MODULE_METRICS_ENABLED;
+            metricsLogIntervalMs = executionModule.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS;
+        }
+
+        ExecutionMetricsRegistryModule executionMetricsRegistry = null;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(LxExecutionMetricsInt.class) == null) {
+                executionMetricsRegistry = new ExecutionMetricsRegistryModule(metricsEnabled, metricsLogIntervalMs);
+                storeModule(LxExecutionMetricsInt.class, executionMetricsRegistry);
+            }
+        }
+
+        if (executionMetricsRegistry != null)
+            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_METRICS module was initialized.");
+    }
+
+    // Execution cancellation (global root token; engine internals fetch it
+    // via ModuleManager and derive per-scope tokens through the module's
+    // createToken/createChildToken factories — EXE-08 deferred this slot)
+        // Getters
+    public static LxCancellationTokenInt getExecutionCancellationToken() {
+        LxCancellationTokenInt cancellationToken = getModule(LxCancellationTokenInt.class);
+        if (cancellationToken == null)
+            initExecutionCancellationToken();
+
+        return getModule(LxCancellationTokenInt.class);
+    }
+
+    public static void initExecutionCancellationToken() {
+        if (getModule(LxCancellationTokenInt.class) != null)
+            return;
+
+        ExecutionCancellationTokenModule cancellationToken = null;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(LxCancellationTokenInt.class) == null) {
+                cancellationToken = new ExecutionCancellationTokenModule();
+                storeModule(LxCancellationTokenInt.class, cancellationToken);
+                // the concrete type is registered too so engine internals can
+                // reach the createToken/createChildToken factories without a cast
+                storeModule(ExecutionCancellationTokenModule.class, cancellationToken);
+            }
+        }
+
+        if (cancellationToken != null)
+            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_CANCELLATION_TOKEN module was initialized.");
+    }
+
+    // Execution engine wiring (EXE-11 — completes the EXE-17 deferred §6.5
+    // inits). Engine modules are constructed OUTSIDE the ModuleManager
+    // monitor because their constructors build ProcessingResult logs
+    // (T-0002 rule); a lost init race just discards an inert instance —
+    // worker-pool threads only spawn lazily on first submit. Strategy and
+    // task-scheduler SPIs are multi-impl roles: they are ctor-injected
+    // lists into ExecutionSchedulerModule, NOT singleton typed slots.
+    // LifecycleControllerInt is a per-run object created by the manager,
+    // never a ModuleManager module.
+        // Getters
+    public static LxExecutionManagerInt getExecutionManager() {
+        LxExecutionManagerInt executionManager = getModule(LxExecutionManagerInt.class);
+        if (executionManager == null)
+            initExecutionManager();
+
+        return getModule(LxExecutionManagerInt.class);
+    }
+
+    public static WorkerPoolInt getExecutionWorkerPool() {
+        WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
+        if (workerPool == null)
+            initWorkerPool();
+
+        return getModule(WorkerPoolInt.class);
+    }
+
+    public static ExecutionSchedulerInt getExecutionScheduler() {
+        ExecutionSchedulerInt executionScheduler = getModule(ExecutionSchedulerInt.class);
+        if (executionScheduler == null)
+            initExecutionScheduler();
+
+        return getModule(ExecutionSchedulerInt.class);
+    }
+
+    public static CycleControllerInt getExecutionCycleController() {
+        CycleControllerInt cycleController = getModule(CycleControllerInt.class);
+        if (cycleController == null)
+            initCycleController();
+
+        return getModule(CycleControllerInt.class);
+    }
+
+    public static ConfigurationResolverInt getExecutionResolver() {
+        ConfigurationResolverInt configurationResolver = getModule(ConfigurationResolverInt.class);
+        if (configurationResolver == null)
+            initExecutionResolver();
+
+        return getModule(ConfigurationResolverInt.class);
+    }
+
+        // Inits
+    public static void initWorkerPool() {
+        if (getModule(WorkerPoolInt.class) != null)
+            return;
+
+        // constructed outside the monitor — the ctor resolves ExecutionModule
+        // and perf constraints and logs ProcessingResults
+        ExecutionWorkerPoolModule workerPool = new ExecutionWorkerPoolModule();
+        boolean wasInitialized = false;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(WorkerPoolInt.class) == null) {
+                storeModule(WorkerPoolInt.class, workerPool);
+                storeModule(ExecutionWorkerPoolModule.class, workerPool);
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_WORKER_POOL module was initialized.");
+    }
+
+    public static void initExecutionScheduler() {
+        if (getModule(ExecutionSchedulerInt.class) != null)
+            return;
+
+        WorkerPoolInt workerPool = getExecutionWorkerPool();
+
+        if (workerPool == null) {
+            ProcessingResult.error(LogStatus.ERROR, "Cannot initialize the execution scheduler, the worker pool is not available.");
+            return;
+        }
+
+        // multi-impl SPIs are wired as ctor-injected lists — one module per
+        // ExecutionStrategyType / TaskSchedulingMode role
+        List<ExecutionStrategyInt> strategies = new ArrayList<>();
+        strategies.add(new BatchDistributionStrategyModule(workerPool));
+        strategies.add(new PartitioningStrategyModule(workerPool));
+
+        List<TaskSchedulerInt> taskSchedulers = new ArrayList<>();
+        taskSchedulers.add(new SequentialTaskSchedulerModule(workerPool));
+        taskSchedulers.add(new ParallelTaskSchedulerModule(workerPool));
+
+        ExecutionSchedulerModule executionScheduler = new ExecutionSchedulerModule(strategies, taskSchedulers);
+        boolean wasInitialized = false;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(ExecutionSchedulerInt.class) == null) {
+                storeModule(ExecutionSchedulerInt.class, executionScheduler);
+                storeModule(ExecutionSchedulerModule.class, executionScheduler);
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_SCHEDULER module was initialized.");
+    }
+
+    public static void initCycleController() {
+        if (getModule(CycleControllerInt.class) != null)
+            return;
+
+        // one strategy module per DataStrategyType — the cycle controller
+        // selects by the RESOLVED profile type at run time
+        List<LxDataStrategyInt> dataStrategies = new ArrayList<>();
+        dataStrategies.add(new SharedReadOnlyDataStrategyModule());
+        dataStrategies.add(new SharedMutableDataStrategyModule());
+        dataStrategies.add(new CopyPerTaskDataStrategyModule());
+        dataStrategies.add(new ReloadPerTaskDataStrategyModule());
+
+        CycleControllerModule cycleController = new CycleControllerModule(dataStrategies);
+        boolean wasInitialized = false;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(CycleControllerInt.class) == null) {
+                storeModule(CycleControllerInt.class, cycleController);
+                storeModule(CycleControllerModule.class, cycleController);
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The CYCLE_CONTROLLER module was initialized.");
+    }
+
+    public static void initExecutionResolver() {
+        if (getModule(ConfigurationResolverInt.class) != null)
+            return;
+
+        ExecutionProfileResolverModule configurationResolver = new ExecutionProfileResolverModule();
+        boolean wasInitialized = false;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(ConfigurationResolverInt.class) == null) {
+                storeModule(ConfigurationResolverInt.class, configurationResolver);
+                storeModule(ExecutionProfileResolverModule.class, configurationResolver);
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_RESOLVER module was initialized.");
+    }
+
+    public static void initExecutionManager() {
+        if (getModule(LxExecutionManagerInt.class) != null)
+            return;
+
+        // dependency order: pool -> scheduler (needs pool) -> cycle
+        // controller -> resolver -> manager composition root
+        initWorkerPool();
+        initExecutionScheduler();
+        initCycleController();
+        initExecutionResolver();
+        initExecutionMetrics();
+        initExecutionCancellationToken();
+
+        WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
+        ExecutionSchedulerInt executionScheduler = getModule(ExecutionSchedulerInt.class);
+        CycleControllerInt cycleController = getModule(CycleControllerInt.class);
+        ConfigurationResolverInt configurationResolver = getModule(ConfigurationResolverInt.class);
+
+        if (workerPool == null || executionScheduler == null || cycleController == null || configurationResolver == null) {
+            ProcessingResult.error(LogStatus.ERROR, "Cannot initialize the execution manager, engine dependencies are not available.");
+            return;
+        }
+
+        ExecutionManagerModule executionManager = new ExecutionManagerModule(
+            workerPool,
+            executionScheduler,
+            cycleController,
+            configurationResolver
+        );
+        boolean wasInitialized = false;
+
+        synchronized (ModuleManager.class) {
+            if (getModule(LxExecutionManagerInt.class) == null) {
+                storeModule(LxExecutionManagerInt.class, executionManager);
+                storeModule(ExecutionManagerModule.class, executionManager);
+                wasInitialized = true;
+            }
+        }
+
+        if (wasInitialized)
+            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_MANAGER module was initialized.");
+    }
+
+    // Terminal
+        // Getters
+        public static TerminalModule fetchTerminal() {
+            return getModule(TerminalModule.class);
+        }
+
+        public static TerminalModule getTerminal() {
+            return getModule(TerminalModule.class);
+        }
+
+        public static void setTerminal(
+            TerminalModule terminal
+        ) {
+            registry().storeFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY, terminal);
+
+            ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was set.");
+        }
+
+        public static void initTerminal() {
+            initTerminal(false);
+        }
+
+        public static void initTerminal(
+            boolean daemonThread
+        ) {
+            if (getModule(TerminalModule.class) != null)
+                return;
+
+            synchronized (ModuleManager.class) {
+                if (getModule(TerminalModule.class) == null) {
+                    ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.");
+                    TerminalModule terminal = new TerminalModule(daemonThread);
+                    registry().storeFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY, terminal);
+                }
+            }
+        }
+
+    // Tools
+    private static <T> void storeModule(
+        Class<T> type,
+        T module
+    ) {
+        registry().storeModule(type, module);
+    }
+}

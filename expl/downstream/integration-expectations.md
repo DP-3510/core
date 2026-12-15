@@ -1,7 +1,7 @@
 # Downstream integration expectations
 
 This note is the concrete integration contract for applications and upper framework layers consuming
-`io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`.
+`io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`.
 
 Core is a Java 21 library JAR. It has no application `main` method, no standalone server process, no
 database ownership, and no core-owned deployment port. The consuming application owns its entry point,
@@ -22,7 +22,7 @@ Use this dependency in the consumer:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.1-beta-01-SNAPSHOT</version>
+    <version>2.0.0-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -36,9 +36,9 @@ repositories or claim that they have already been migrated.
 Current source imports use the `io.github.dp3510.core` package root. Typical imports are:
 
 ```java
-import io.github.dp3510.core.main.CoreBootstrap;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.core.CoreBootstrapModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 ```
 
@@ -49,7 +49,7 @@ and package scan strings must be migrated and every consumer must be recompiled.
 A minimal bootstrap shape is:
 
 ```java
-ProcessingResult<Boolean> bootstrapResult = CoreBootstrap.builder()
+ProcessingResult<Boolean> bootstrapResult = CoreBootstrapModule.builder()
     .appVersion("example-application")
     .startTerminal(false)
     .build()
@@ -68,18 +68,18 @@ it is active and then delegates to the configured shutdown handler, whose defaul
 
 ## Spring integration
 
-Core's Spring web integration is optional. Consumers using `SslSetter` must provide a compatible Spring
+Core's Spring web integration is optional. Consumers using `SslSetterModule` must provide a compatible Spring
 Boot 4.2.0-generation web stack themselves; core does not force the optional web stack onto non-Spring
 consumers.
 
 Prefer compile-time-safe import of the core SSL customizer:
 
 ```java
-import io.github.dp3510.core.setters.SslSetter;
+import io.github.dp3510.core.setters.SslSetterModule;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
 
-@Import(SslSetter.class)
+@Import(SslSetterModule.class)
 @SpringBootApplication
 public class Application {
 }
@@ -93,7 +93,7 @@ used instead, the core scan package string must be exactly `io.github.dp3510.cor
 ```
 
 The scan string is not compile-checked. A stale scan string can compile while silently leaving
-`SslSetter` unregistered, so embedded Tomcat can start without core's port, SSL, and mTLS customization.
+`SslSetterModule` unregistered, so embedded Tomcat can start without core's port, SSL, and mTLS customization.
 Applications that do not use core's Spring integration have no Spring scan requirement.
 
 ## Jackson alignment
@@ -107,11 +107,11 @@ types. The verified core build resolves `tools.jackson.core:jackson-databind` th
 ## Terminal progress for upper layers
 
 Core owns all terminal progress rendering. Upper layers that need progress output for synchronous
-bootstrap-style work should compose `TerminalProgressRunner` with
+bootstrap-style work should compose `TerminalProgressRunnerModule` with
 `ModuleManager.getTerminalProgressController()`; `$` commands that must honor `$ interrupt` should
 compose `TerminalProgressCommandAdapter`. Core bootstrap and later layer sessions must be sequential —
 only one live progress session may be active per controller. See
-[../docs/1.5.0/components/TerminalProgress.md](../docs/1.5.0/components/TerminalProgress.md) for the
+[../docs/2.0.0/components/TerminalProgress.md](../docs/2.0.0/components/TerminalProgress.md) for the
 contract, color semantics, renderer fallback behavior, and limitations.
 
 ## Mixed old/new artifact warning
@@ -120,7 +120,7 @@ Never mix `DP-3510-frameworks:core` and `io.github.dp-3510:core` on one applicat
 treats them as different artifacts, and the JVM treats their packages as different binary types. Both
 copies can load at once, and each copy owns independent static `ModuleManager` state.
 
-A mixed classpath can split runtime environment values, configuration modules, secrets, terminal
+A mixed classpath can split runtime environment values, modules, secrets, terminal
 ownership, typed modules, additional modules, lifecycle state, and Spring SSL/port customization. Remove
 the old coordinate from the complete dependency graph and inspect dependency trees for transitive copies
 before recompiling and testing a migrated consumer.
@@ -130,7 +130,7 @@ before recompiling and testing a migrated consumer.
 `expl/consumer-maven` is the only canonical compilable consumer example for this repository. It uses the
 coordinate above, Java 21, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-environment
 in-memory bootstrap without terminal startup, secrets, Vault, MongoDB, Spring, or a host-specific path,
-then runs a copyable `TerminalProgressRunner` step-progress demonstration.
+then runs a copyable `TerminalProgressRunnerModule` step-progress demonstration.
 After installing core locally, verify it with:
 
 ```bash

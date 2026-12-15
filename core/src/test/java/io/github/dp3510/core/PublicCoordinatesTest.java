@@ -16,10 +16,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // core
 // sdk
 // own
-import io.github.dp3510.core.main.CoreBootstrap;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.setters.SslSetter;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.core.CoreBootstrapModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.setters.SslSetterModule;
+import io.github.dp3510.core.interfaces.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class PublicCoordinatesTest {
@@ -29,11 +29,11 @@ public class PublicCoordinatesTest {
 
     @Test
     public void testRepresentativePublicClassesUseNewPackageRoot() {
-        assertPublicCorePackage(CoreBootstrap.class);
+        assertPublicCorePackage(CoreBootstrapModule.class);
         assertPublicCorePackage(ModuleManager.class);
-        assertPublicCorePackage(Environment.class);
+        assertPublicCorePackage(LxEnvironmentInt.class);
         assertPublicCorePackage(ProcessingResult.class);
-        assertPublicCorePackage(SslSetter.class);
+        assertPublicCorePackage(SslSetterModule.class);
     }
 
     @Test
@@ -74,7 +74,7 @@ public class PublicCoordinatesTest {
         assertEquals("org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory", TomcatServletWebServerFactory.class.getName());
 
         Method customizeMethod = findSslSetterCustomizeMethod();
-        assertNotNull(customizeMethod, "The public SslSetter customize method was not found.");
+        assertNotNull(customizeMethod, "The public SslSetterModule customize method was not found.");
         assertEquals("org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory", customizeMethod.getParameterTypes()[0].getName());
     }
 
@@ -123,7 +123,7 @@ public class PublicCoordinatesTest {
     }
 
     private Method findSslSetterCustomizeMethod() {
-        Method[] methods = SslSetter.class.getMethods();
+        Method[] methods = SslSetterModule.class.getMethods();
         for (int i = 0; i < methods.length; i++) {
             if (!methods[i].getName().equals("customize"))
                 continue;

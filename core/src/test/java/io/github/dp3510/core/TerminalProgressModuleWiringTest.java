@@ -5,13 +5,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.interfaces.LxTerminalProgressControllerInt;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.progress.TerminalProgressController;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
+import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
 
 public class TerminalProgressModuleWiringTest {
 
-    private final LxTerminalProgressControllerInt originalProgressController = ModuleManager.getTerminalProgressController();
+    private final LxProgressControllerInt originalProgressController = ModuleManager.getTerminalProgressController();
 
     @AfterEach
     public void restoreProgressController() {
@@ -25,9 +26,9 @@ public class TerminalProgressModuleWiringTest {
 
         ModuleManager.initTerminalProgressController();
 
-        LxTerminalProgressControllerInt initialized = ModuleManager.getTerminalProgressController();
+        LxProgressControllerInt initialized = ModuleManager.getTerminalProgressController();
         assertNotNull(initialized);
-        assertTrue(initialized instanceof TerminalProgressController);
+        assertTrue(initialized instanceof TerminalProgressControllerModule);
 
         ModuleManager.initTerminalProgressController();
         assertSame(initialized, ModuleManager.getTerminalProgressController());
@@ -35,9 +36,9 @@ public class TerminalProgressModuleWiringTest {
 
     @Test
     public void testReplacementControllerIsPreservedByInitializer() {
-        TerminalProgressController replacement = new TerminalProgressController(
+        TerminalProgressControllerModule replacement = new TerminalProgressControllerModule(
             new RecordingTerminalProgressRendererResolver(80),
-            new io.github.dp3510.core.tools.progress.TerminalProgressLineBuilder()
+            new io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule()
         );
 
         ModuleManager.setTerminalProgressController(replacement);
@@ -47,8 +48,26 @@ public class TerminalProgressModuleWiringTest {
     }
 
     @Test
+    public void testProgressControllerIsRegisteredAsFixedRoot() {
+        ModuleManager.setTerminalProgressController(null);
+        ModuleManager.initTerminalProgressController();
+
+        LxProgressControllerInt controller = ModuleManager.getTerminalProgressController();
+        assertNotNull(controller);
+
+        assertSame(controller, ModuleManager.getAdditionalModules(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
+
+        assertFalse(ModuleManager.addAdditionalModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, new TerminalProgressControllerModule()));
+        assertFalse(ModuleManager.replaceAdditionalModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, new TerminalProgressControllerModule()));
+        assertFalse(ModuleManager.removeAdditionalModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
+
+        assertSame(controller, ModuleManager.getAdditionalModules(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
+        assertSame(controller, ModuleManager.getTerminalProgressController());
+    }
+
+    @Test
     public void testNullSetterClearsModuleForLaterInitialization() {
-        ModuleManager.setTerminalProgressController(new TerminalProgressController());
+        ModuleManager.setTerminalProgressController(new TerminalProgressControllerModule());
         ModuleManager.setTerminalProgressController(null);
 
         assertNull(ModuleManager.getTerminalProgressController());

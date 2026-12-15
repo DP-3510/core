@@ -72,4 +72,4 @@ before use.
    ```
 
 The detailed public Docker usage documentation is in
-[../../docs/1.5.0/integration/docker-java-21.md](../../docs/1.5.0/integration/docker-java-21.md).
+[../../docs/2.0.0/integration/docker-java-21.md](../../docs/2.0.0/integration/docker-java-21.md).

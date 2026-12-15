@@ -2,10 +2,11 @@ package io.github.dp3510.core.tools.debugging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.builders.env.configurations.FileLoggingConfigurationsBuilder;
-import io.github.dp3510.core.configs.FileLoggingConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.builders.env.modules.FileLoggingModuleBuilder;
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,31 +32,39 @@ public class FileLoggingIntegrationTest {
 
     @AfterEach
     public void cleanUp() {
-        FileLoggingController controller = ModuleManager.getFileLoggingController();
+        FileLoggingControllerModule controller = ModuleManager.getFileLoggingControllerModule();
         if (controller != null)
             controller.close();
 
-        ModuleManager.setFileLoggingConfigurations(new FileLoggingConfigurations());
-        ModuleManager.setFileLoggingController(null);
+        ModuleManager.setFileLoggingModule(new FileLoggingModule());
+        ModuleManager.setFileLoggingControllerModule(null);
+        ModuleManager.setMainModule(new MainModule());
     }
 
     @Test
     public void testAllInOneFileLoggingAndGracefulRunFolderRename() throws Exception {
-        FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        ProcessingResult<Boolean> startResult = controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         assertTrue(startResult.getSuccess());
         assertNotNull(controller.getRunDirectory());
-        assertEquals("<run>", controller.getRunDirectory().getFileName().toString());
+        assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
+
+        // two-level tree: <base>/<app-session>/current-run
+        Path appSessionDirectory = controller.getRunDirectory().getParent();
+        assertNotNull(appSessionDirectory);
+        assertEquals(tempDir, appSessionDirectory.getParent());
+        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}"));
+        assertTrue(Files.isDirectory(appSessionDirectory.resolve("current-run")));
 
         ProcessingResult.success(LogStatus.MESSAGE, "File logging integration message.");
         ProcessingResult.success(LogStatus.INFO, "This info message must not be written.");
 
-        ProcessingResult<Boolean> stopResult = controller.stopWithResult();
+        ProcessingResult<Boolean> stopResult = controller.stop();
 
         assertTrue(stopResult.getSuccess());
         assertTrue(controller.getRunDirectory().getFileName().toString().matches("\\d{4}\\.\\d{2}\\.\\d{2}-01"));
@@ -71,12 +80,12 @@ public class FileLoggingIntegrationTest {
 
     @Test
     public void testPerTypeFileLoggingWritesStatusesIntoSeparateFiles() throws Exception {
-        FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_PER_TYPE);
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_PER_TYPE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        ProcessingResult<Boolean> startResult = controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         assertTrue(startResult.getSuccess());
 
@@ -84,7 +93,7 @@ public class FileLoggingIntegrationTest {
         ProcessingResult.error(LogStatus.ERROR, "Per type error entry.");
         ProcessingResult.success(LogStatus.INFO, "Per type disabled info entry.");
 
-        controller.stopWithResult();
+        controller.stop();
 
         Path messageFile = controller.getRunDirectory().resolve("message.log");
         Path errorFile = controller.getRunDirectory().resolve("error.log");
@@ -104,10 +113,10 @@ public class FileLoggingIntegrationTest {
 
     @Test
     public void testMixedFileLoggingWritesEnabledStatusesIntoBothFiles() throws Exception {
-        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
             true,
             tempDir.toString(),
-            FileLoggingConfigurations.MODE_MIXED,
+            FileLoggingModule.MODE_MIXED,
             "core.log",
             true,
             true,
@@ -116,19 +125,21 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             true,
-            "terminal-session.log"
+            "terminal-session.log",
+            "tasks",
+            true
         );
 
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         ProcessingResult.success(LogStatus.MESSAGE, "Mixed message entry.");
-        LogOutput.print("Mixed null status entry.", false);
+        LogOutputModule.getInstance().print("Mixed null status entry.", false);
 
-        controller.stopWithResult();
+        controller.stop();
 
         Path messageFile = controller.getRunDirectory().resolve("message.log");
         Path allInOneFile = controller.getRunDirectory().resolve("core.log");
@@ -148,28 +159,31 @@ public class FileLoggingIntegrationTest {
     @Test
     public void testInterruptedRunFolderIsRecoveredWithCreationDateAndIndex() {
         try {
-            Path interruptedDirectory = tempDir.resolve("<run>");
-            Files.createDirectories(interruptedDirectory);
+            Path appSessionDirectory = Files.createDirectories(tempDir.resolve("recovered-app-session"));
+            Path interruptedDirectory = Files.createDirectories(appSessionDirectory.resolve("current-run"));
             Files.write(interruptedDirectory.resolve("preserved.log"), "preserved".getBytes(StandardCharsets.UTF_8));
             Files.setLastModifiedTime(interruptedDirectory, FileTime.from(Instant.parse("2020-01-02T03:04:05Z")));
 
             String interruptedStartDate = fetchFolderStartDate(interruptedDirectory);
 
-            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-            ModuleManager.setFileLoggingConfigurations(configurations);
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-            FileLoggingController controller = new FileLoggingController(configurations);
-            ProcessingResult<Boolean> startResult = controller.startWithResult();
-            ModuleManager.setFileLoggingController(controller);
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            ProcessingResult<Boolean> startResult = controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
 
             assertTrue(startResult.getSuccess());
             assertFalse(Files.exists(interruptedDirectory.resolve("preserved.log")));
 
-            Path recoveredDirectory = tempDir.resolve("!" + interruptedStartDate + "-01");
+            // the interrupted date-session is recovered INSIDE its own
+            // app-session directory as !yyyy.MM.dd-NN
+            Path recoveredDirectory = appSessionDirectory.resolve("!" + interruptedStartDate + "-01");
             assertTrue(Files.exists(recoveredDirectory));
             assertTrue(Files.exists(recoveredDirectory.resolve("preserved.log")));
+            assertFalse(Files.exists(tempDir.resolve("!" + interruptedStartDate + "-01")));
 
-            controller.stopWithResult();
+            controller.stop();
         }
         catch (Exception e) {
             fail(e);
@@ -179,22 +193,106 @@ public class FileLoggingIntegrationTest {
     @Test
     public void testInterruptedNumberedRunFolderIsRecovered() {
         try {
-            Path interruptedDirectory = tempDir.resolve("<run>-2");
-            Files.createDirectories(interruptedDirectory);
+            Path appSessionDirectory = Files.createDirectories(tempDir.resolve("numbered-app-session"));
+            Path interruptedDirectory = Files.createDirectories(appSessionDirectory.resolve("current-run-2"));
             String interruptedStartDate = fetchFolderStartDate(interruptedDirectory);
 
-            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-            ModuleManager.setFileLoggingConfigurations(configurations);
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-            FileLoggingController controller = new FileLoggingController(configurations);
-            controller.startWithResult();
-            ModuleManager.setFileLoggingController(controller);
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
 
             assertFalse(Files.exists(interruptedDirectory));
-            assertTrue(Files.exists(tempDir.resolve("!" + interruptedStartDate + "-01")));
-            assertEquals("<run>", controller.getRunDirectory().getFileName().toString());
+            assertTrue(Files.exists(appSessionDirectory.resolve("!" + interruptedStartDate + "-01")));
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
 
-            controller.stopWithResult();
+            controller.stop();
+        }
+        catch (Exception e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testLegacyRunFolderIsRecoveredAsInterrupted() {
+        try {
+            Path appSessionDirectory = Files.createDirectories(tempDir.resolve("legacy-app-session"));
+            Path legacyDirectory = Files.createDirectories(appSessionDirectory.resolve("<run>"));
+            Files.write(legacyDirectory.resolve("preserved.log"), "preserved".getBytes(StandardCharsets.UTF_8));
+            String legacyStartDate = fetchFolderStartDate(legacyDirectory);
+
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            ProcessingResult<Boolean> startResult = controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
+
+            assertTrue(startResult.getSuccess());
+            assertFalse(Files.exists(legacyDirectory));
+
+            Path recoveredDirectory = appSessionDirectory.resolve("!" + legacyStartDate + "-01");
+            assertTrue(Files.exists(recoveredDirectory));
+            assertTrue(Files.exists(recoveredDirectory.resolve("preserved.log")));
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
+
+            controller.stop();
+        }
+        catch (Exception e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testLegacyNumberedRunFolderIsRecoveredAsInterrupted() {
+        try {
+            Path appSessionDirectory = Files.createDirectories(tempDir.resolve("legacy-numbered-app-session"));
+            Path legacyDirectory = Files.createDirectories(appSessionDirectory.resolve("<run>-3"));
+            String legacyStartDate = fetchFolderStartDate(legacyDirectory);
+
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
+
+            assertFalse(Files.exists(legacyDirectory));
+            assertTrue(Files.exists(appSessionDirectory.resolve("!" + legacyStartDate + "-01")));
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
+
+            controller.stop();
+        }
+        catch (Exception e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testFlatLayoutInterruptedRunIsNotRecovered() {
+        try {
+            // pre-change flat layout: a current-run directory directly under the
+            // base directory is not an app-session child and stays untouched
+            Path flatDirectory = Files.createDirectories(tempDir.resolve("current-run"));
+            Files.write(flatDirectory.resolve("preserved.log"), "preserved".getBytes(StandardCharsets.UTF_8));
+
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
+
+            assertTrue(Files.isDirectory(flatDirectory));
+            assertTrue(Files.exists(flatDirectory.resolve("preserved.log")));
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
+            assertNotEquals(tempDir, controller.getRunDirectory().getParent());
+
+            controller.stop();
+
+            assertTrue(Files.isDirectory(flatDirectory));
         }
         catch (Exception e) {
             fail(e);
@@ -204,18 +302,23 @@ public class FileLoggingIntegrationTest {
     @Test
     public void testArchivedRunIndexesAreSharedWithAbnormalRuns() {
         try {
-            String currentDate = RUN_DATE_FORMATTER.format(ZonedDateTime.now());
-            Files.createDirectories(tempDir.resolve("!" + currentDate + "-01"));
+            Path appSessionDirectory = Files.createDirectories(tempDir.resolve("indexed-app-session"));
+            Path interruptedDirectory = Files.createDirectories(appSessionDirectory.resolve("current-run"));
+            String interruptedStartDate = fetchFolderStartDate(interruptedDirectory);
+            Files.createDirectories(appSessionDirectory.resolve("!" + interruptedStartDate + "-01"));
 
-            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-            ModuleManager.setFileLoggingConfigurations(configurations);
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-            FileLoggingController controller = new FileLoggingController(configurations);
-            controller.startWithResult();
-            ModuleManager.setFileLoggingController(controller);
-            controller.stopWithResult();
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
 
-            assertEquals(currentDate + "-02", controller.getRunDirectory().getFileName().toString());
+            // the recovered date-session continues the per-app-session index
+            // sequence shared with the abnormal (!-prefixed) runs
+            assertTrue(Files.isDirectory(appSessionDirectory.resolve("!" + interruptedStartDate + "-02")));
+
+            controller.stop();
         }
         catch (Exception e) {
             fail(e);
@@ -223,27 +326,33 @@ public class FileLoggingIntegrationTest {
     }
 
     @Test
-    public void testArchivedRunIndexesIncrementWithinOneDay() {
+    public void testSequentialRunsProduceDistinctAppSessionDirectories() {
         try {
-            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-            ModuleManager.setFileLoggingConfigurations(configurations);
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-            FileLoggingController firstController = new FileLoggingController(configurations);
-            firstController.startWithResult();
-            ModuleManager.setFileLoggingController(firstController);
-            firstController.stopWithResult();
+            FileLoggingControllerModule firstController = new FileLoggingControllerModule(fileLoggingModule);
+            firstController.start();
+            ModuleManager.setFileLoggingControllerModule(firstController);
+            firstController.stop();
 
+            Path firstAppSessionDirectory = firstController.getRunDirectory().getParent();
             String firstDirectoryName = firstController.getRunDirectory().getFileName().toString();
             assertTrue(firstDirectoryName.matches("\\d{4}\\.\\d{2}\\.\\d{2}-01"));
 
-            FileLoggingController secondController = new FileLoggingController(configurations);
-            secondController.startWithResult();
-            ModuleManager.setFileLoggingController(secondController);
-            secondController.stopWithResult();
+            FileLoggingControllerModule secondController = new FileLoggingControllerModule(fileLoggingModule);
+            secondController.start();
+            ModuleManager.setFileLoggingControllerModule(secondController);
+            secondController.stop();
 
+            Path secondAppSessionDirectory = secondController.getRunDirectory().getParent();
             String secondDirectoryName = secondController.getRunDirectory().getFileName().toString();
-            String firstStartDate = firstDirectoryName.substring(0, firstDirectoryName.length() - 3);
-            assertEquals(firstStartDate + "-02", secondDirectoryName);
+
+            // each run owns a fresh app-session directory, so the level-2
+            // date-session index restarts at -01 inside it
+            assertNotEquals(firstAppSessionDirectory, secondAppSessionDirectory);
+            assertEquals(tempDir, secondAppSessionDirectory.getParent());
+            assertTrue(secondDirectoryName.matches("\\d{4}\\.\\d{2}\\.\\d{2}-01"));
         }
         catch (Exception e) {
             fail(e);
@@ -251,27 +360,223 @@ public class FileLoggingIntegrationTest {
     }
 
     @Test
-    public void testActiveRunFolderCollisionUsesNumberedFallback() {
-        try {
-            Path collisionFile = tempDir.resolve("<run>");
-            Files.write(collisionFile, "collision".getBytes(StandardCharsets.UTF_8));
+    public void testAppSessionDirectoryNameUsesSanitizedAppName() throws Exception {
+        ModuleManager.setMainModule(new MainModule(false, false, "My Cool App!"));
 
-            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-            ModuleManager.setFileLoggingConfigurations(configurations);
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-            FileLoggingController controller = new FileLoggingController(configurations);
-            ProcessingResult<Boolean> startResult = controller.startWithResult();
-            ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
-            assertTrue(startResult.getSuccess());
-            assertEquals("<run>-2", controller.getRunDirectory().getFileName().toString());
-            assertTrue(Files.isRegularFile(collisionFile));
+        Path appSessionDirectory = controller.getRunDirectory().getParent();
+        assertTrue(appSessionDirectory.getFileName().toString().matches("my-cool-app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}"));
 
-            controller.stopWithResult();
+        controller.stop();
+    }
+
+    @Test
+    public void testAppSessionDirectoryCollisionUsesNumberedFallback() throws Exception {
+        ModuleManager.setMainModule(new MainModule());
+
+        // occupy every app-session candidate name the controller can pick in
+        // the near future so fetchUniquePath must fall back to the -2 suffix
+        ZonedDateTime now = ZonedDateTime.now();
+        for (int offset = -2; offset <= 3; offset++) {
+            String candidateName = LogSessionDirectoryNaming.formatAppSessionDirectoryName(null, now.plusSeconds(offset));
+            Files.createDirectories(tempDir.resolve(candidateName));
         }
-        catch (Exception e) {
-            fail(e);
-        }
+
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
+
+        assertTrue(startResult.getSuccess());
+
+        Path appSessionDirectory = controller.getRunDirectory().getParent();
+        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}-2"));
+
+        controller.stop();
+    }
+
+    // note: the level-2 current-run-N collision fallback inside fetchUniquePath
+    // is unreachable from outside because every run creates a fresh
+    // app-session directory; it stays as defensive code only
+
+    @Test
+    public void testTasksDirectoryIsCreatedInsideRunDirectory() throws Exception {
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
+
+        assertTrue(Files.isDirectory(controller.getRunDirectory().resolve("tasks")));
+
+        controller.stop();
+
+        // the tasks directory moves together with the renamed date-session
+        assertTrue(Files.isDirectory(controller.getRunDirectory().resolve("tasks")));
+    }
+
+    @Test
+    public void testCustomTasksDirectoryNameIsUsed() throws Exception {
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log",
+            "task-dumps",
+            true
+        );
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
+
+        assertTrue(Files.isDirectory(controller.getRunDirectory().resolve("task-dumps")));
+        assertFalse(Files.exists(controller.getRunDirectory().resolve("tasks")));
+
+        controller.stop();
+    }
+
+    @Test
+    public void testDisabledTaskLogsSkipTasksDirectory() throws Exception {
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log",
+            "tasks",
+            false
+        );
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
+
+        assertFalse(Files.exists(controller.getRunDirectory().resolve("tasks")));
+
+        controller.stop();
+
+        assertFalse(Files.exists(controller.getRunDirectory().resolve("tasks")));
+    }
+
+    @Test
+    public void testTaskLogSessionControllerWritesTaskFilesThroughLifecycle() throws Exception {
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
+
+        assertTrue(startResult.getSuccess());
+
+        TaskLogSessionControllerModule taskLogController = controller.getTaskLogSessionController();
+        assertNotNull(taskLogController);
+        assertTrue(taskLogController.isActive());
+
+        TaskLogTaskContext context = new TaskLogTaskContext("task-alpha", "task-alpha", "workload-1", 0, 0, null);
+        assertTrue(taskLogController.taskStarted(context).getData());
+        assertTrue(taskLogController.recordTaskLog("task-alpha", LogStatus.INFO, "alpha step done.").getData());
+        assertTrue(taskLogController.recordTaskPerformance("task-alpha", "phase=load items=10 durationMs=42").getData());
+        assertTrue(taskLogController.taskFinished(context, TaskLogFinishStatus.COMPLETED).getData());
+
+        assertTrue(controller.stop().getSuccess());
+
+        // the run directory was renamed on finish and the tasks directory
+        // moved with it, which proves the task writers were flushed and
+        // closed BEFORE the rename
+        Path tasksDirectory = controller.getRunDirectory().resolve("tasks");
+        assertTrue(controller.getRunDirectory().getFileName().toString().matches("\\d{4}\\.\\d{2}\\.\\d{2}-01"));
+
+        Path taskLogFile = tasksDirectory.resolve("task-alpha.log");
+        Path taskPerfFile = tasksDirectory.resolve("task-alpha.perf.log");
+        assertTrue(Files.exists(taskLogFile));
+        assertTrue(Files.exists(taskPerfFile));
+
+        String logContent = new String(Files.readAllBytes(taskLogFile), StandardCharsets.UTF_8);
+        assertTrue(logContent.contains("[task-run task-alpha #1 started"));
+        assertTrue(logContent.contains("[task-run task-alpha #1 finished"));
+        assertTrue(logContent.contains("status=COMPLETED"));
+        assertTrue(logContent.contains("alpha step done."));
+        assertFalse(logContent.contains("\u001B["));
+
+        String perfContent = new String(Files.readAllBytes(taskPerfFile), StandardCharsets.UTF_8);
+        assertTrue(perfContent.contains("phase=load items=10 durationMs=42"));
+
+        // after the file-logging stop the task controller is inactive and
+        // every record call degrades to a success/false no-op
+        assertFalse(taskLogController.isActive());
+        assertFalse(taskLogController.recordTaskLog("task-alpha", "late record.").getData());
+    }
+
+    @Test
+    public void testDisabledTaskLogsLeaveTaskControllerInactiveAndCallsNoOp() throws Exception {
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log",
+            "tasks",
+            false
+        );
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
+
+        assertTrue(startResult.getSuccess());
+        assertTrue(controller.isRunning());
+
+        TaskLogSessionControllerModule taskLogController = controller.getTaskLogSessionController();
+        assertNotNull(taskLogController);
+        assertFalse(taskLogController.isActive());
+
+        TaskLogTaskContext context = new TaskLogTaskContext("task-off", "task-off", "workload-1", 0, 0, null);
+        assertFalse(taskLogController.taskStarted(context).getData());
+        assertFalse(taskLogController.recordTaskLog("task-off", "hidden record.").getData());
+        assertFalse(taskLogController.recordTaskPerformance("task-off", "hidden perf.").getData());
+        assertFalse(taskLogController.taskFinished(context, TaskLogFinishStatus.COMPLETED).getData());
+        assertFalse(taskLogController.taskClosed("task-off").getData());
+
+        assertTrue(controller.stop().getSuccess());
+
+        assertFalse(Files.exists(controller.getRunDirectory().resolve("tasks")));
+        assertFalse(Files.exists(controller.getRunDirectory().resolve("task-off.log")));
     }
 
     @Test
@@ -280,17 +585,17 @@ public class FileLoggingIntegrationTest {
             Path legacyDirectory = tempDir.resolve("running-2026.12.08-10:00:00");
             Files.createDirectories(legacyDirectory);
 
-            FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-            ModuleManager.setFileLoggingConfigurations(configurations);
+            FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+            ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-            FileLoggingController controller = new FileLoggingController(configurations);
-            controller.startWithResult();
-            ModuleManager.setFileLoggingController(controller);
+            FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+            controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
 
             assertTrue(Files.isDirectory(legacyDirectory));
-            assertEquals("<run>", controller.getRunDirectory().getFileName().toString());
+            assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
 
-            controller.stopWithResult();
+            controller.stop();
 
             assertTrue(Files.isDirectory(legacyDirectory));
         }
@@ -301,10 +606,10 @@ public class FileLoggingIntegrationTest {
 
     @Test
     public void testFileLoggingTypeTogglesAreIndependentFromConsoleToggles() throws Exception {
-        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
             true,
             tempDir.toString(),
-            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            FileLoggingModule.MODE_ALL_IN_ONE,
             "core.log",
             true,
             true,
@@ -313,16 +618,18 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             true,
-            "terminal-session.log"
+            "terminal-session.log",
+            "tasks",
+            true
         );
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         ProcessingResult.success(LogStatus.INFO, "Info entry written only because file output is enabled.");
-        controller.stopWithResult();
+        controller.stop();
 
         Path logFile = controller.getRunDirectory().resolve("core.log");
         String content = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
@@ -332,12 +639,12 @@ public class FileLoggingIntegrationTest {
 
     @Test
     public void testTerminalSessionCaptureMirrorsConsoleAndInputIntoRunDirectory() throws Exception {
-        FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        ProcessingResult<Boolean> startResult = controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         try {
             assertTrue(startResult.getSuccess());
@@ -348,7 +655,7 @@ public class FileLoggingIntegrationTest {
             assertTrue(recordResult.getSuccess());
             assertTrue(recordResult.getData());
 
-            assertTrue(controller.stopWithResult().getSuccess());
+            assertTrue(controller.stop().getSuccess());
         }
         finally {
             controller.close();
@@ -367,10 +674,10 @@ public class FileLoggingIntegrationTest {
 
     @Test
     public void testTerminalSessionCaptureDisabledProducesNoSessionFile() throws Exception {
-        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
             true,
             tempDir.toString(),
-            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            FileLoggingModule.MODE_ALL_IN_ONE,
             "core.log",
             false,
             true,
@@ -379,13 +686,15 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             false,
-            "terminal-session.log"
+            "terminal-session.log",
+            "tasks",
+            true
         );
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         try {
             System.out.println("disabled-capture-console-marker");
@@ -398,7 +707,7 @@ public class FileLoggingIntegrationTest {
             assertTrue(entryResult.getSuccess());
             assertFalse(entryResult.getData());
 
-            assertTrue(controller.stopWithResult().getSuccess());
+            assertTrue(controller.stop().getSuccess());
         }
         finally {
             controller.close();
@@ -412,10 +721,10 @@ public class FileLoggingIntegrationTest {
     public void testTerminalSessionCaptureStartFailureDoesNotFailFileLogging() throws Exception {
         // the session file name points into a directory that does not exist, so
         // the capture writer cannot be created; file logging itself must continue
-        FileLoggingConfigurations configurations = new FileLoggingConfigurations(
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
             true,
             tempDir.toString(),
-            FileLoggingConfigurations.MODE_ALL_IN_ONE,
+            FileLoggingModule.MODE_ALL_IN_ONE,
             "core.log",
             false,
             true,
@@ -424,13 +733,15 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             true,
-            "missing-dir/terminal-session.log"
+            "missing-dir/terminal-session.log",
+            "tasks",
+            true
         );
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        ProcessingResult<Boolean> startResult = controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         try {
             assertTrue(startResult.getSuccess());
@@ -438,7 +749,7 @@ public class FileLoggingIntegrationTest {
 
             ProcessingResult.success(LogStatus.MESSAGE, "File logging survived capture failure.");
 
-            assertTrue(controller.stopWithResult().getSuccess());
+            assertTrue(controller.stop().getSuccess());
         }
         finally {
             controller.close();
@@ -454,19 +765,19 @@ public class FileLoggingIntegrationTest {
 
     @Test
     public void testRecordTerminalSessionEntryWritesIntoSessionFile() throws Exception {
-        FileLoggingConfigurations configurations = fetchConfigurations(FileLoggingConfigurations.MODE_ALL_IN_ONE);
-        ModuleManager.setFileLoggingConfigurations(configurations);
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
 
-        FileLoggingController controller = new FileLoggingController(configurations);
-        controller.startWithResult();
-        ModuleManager.setFileLoggingController(controller);
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        controller.start();
+        ModuleManager.setFileLoggingControllerModule(controller);
 
         try {
             ProcessingResult<Boolean> recordResult = controller.recordTerminalSessionEntry("[perf-stats] 2026-12-14 10:00:00.000 perf [cpu 12%]");
             assertTrue(recordResult.getSuccess());
             assertTrue(recordResult.getData());
 
-            assertTrue(controller.stopWithResult().getSuccess());
+            assertTrue(controller.stop().getSuccess());
         }
         finally {
             controller.close();
@@ -481,7 +792,7 @@ public class FileLoggingIntegrationTest {
 
     @Test
     public void testRecordTerminalSessionEntryOnInactiveControllerIsNoOp() {
-        FileLoggingController controller = new FileLoggingController(new FileLoggingConfigurations());
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(new FileLoggingModule());
 
         // a controller that never started reports the capture as inactive
         ProcessingResult<Boolean> inactiveResult = controller.recordTerminalSessionEntry("[perf-stats] entry");
@@ -500,7 +811,47 @@ public class FileLoggingIntegrationTest {
         values.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "shared.log");
         values.put("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "shared.log");
 
-        ProcessingResult<FileLoggingConfigurations> result = FileLoggingConfigurationsBuilder.processing(Environment.of(values));
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testTaskLoggingEnvironmentVariablesAreParsed() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_ENABLED", "true");
+        values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
+        values.put("FILE_LOGGING_TASKS_DIRECTORY_NAME", "task-dumps");
+        values.put("FILE_LOGGING_TASK_LOGS_ENABLED", "false");
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals("task-dumps", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
+        assertFalse(result.getData().FILE_LOGGING_TASK_LOGS_ENABLED);
+    }
+
+    @Test
+    public void testTaskLoggingDefaultsAreApplied() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_ENABLED", "true");
+        values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals("tasks", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
+        assertTrue(result.getData().FILE_LOGGING_TASK_LOGS_ENABLED);
+    }
+
+    @Test
+    public void testInvalidTasksDirectoryNameFailsValidation() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_ENABLED", "true");
+        values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
+        values.put("FILE_LOGGING_TASKS_DIRECTORY_NAME", "nested/tasks");
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
 
         assertFalse(result.getSuccess());
     }
@@ -516,10 +867,10 @@ public class FileLoggingIntegrationTest {
         return RUN_DATE_FORMATTER.format(ZonedDateTime.ofInstant(creationTime.toInstant(), ZoneId.systemDefault()));
     }
 
-    private FileLoggingConfigurations fetchConfigurations(
+    private FileLoggingModule fetchFileLoggingModule(
         String mode
     ) {
-        return new FileLoggingConfigurations(
+        return new FileLoggingModule(
             true,
             tempDir.toString(),
             mode,
@@ -531,7 +882,9 @@ public class FileLoggingIntegrationTest {
             true,
             true,
             true,
-            "terminal-session.log"
+            "terminal-session.log",
+            "tasks",
+            true
         );
     }
 }

@@ -10,17 +10,17 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.configs.VaultConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.Terminal;
+import io.github.dp3510.core.modules.VaultModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalModule;
 
 public class VaultStatusCommandTest {
 
-    private final VaultConfigurations originalVaultConfigurations = ModuleManager.getVaultConfigurations();
+    private final VaultModule originalVaultModule = ModuleManager.getVaultModule();
 
     @AfterEach
     public void restoreRuntimeState() {
-        ModuleManager.setVaultConfigurations(this.originalVaultConfigurations);
+        ModuleManager.setVaultModule(this.originalVaultModule);
     }
 
     // SUPPORT
@@ -44,15 +44,15 @@ public class VaultStatusCommandTest {
     // TESTS
     @Test
     public void testVaultStatsCommandsAreRegistered() {
-        Terminal terminal = new Terminal();
+        TerminalModule terminal = new TerminalModule();
 
-        assertTrue(terminal.fetchCommand("$ vault-stats") instanceof VaultStatusCommand);
+        assertNull(terminal.fetchCommand("$ vault-stats"));
         assertTrue(terminal.fetchCommand("$ vlt-stats") instanceof VaultStatusCommand);
     }
 
     @Test
-    public void testProcessingPrintsMissingRowWhenConfigurationsAreNotBuilt() {
-        ModuleManager.setVaultConfigurations(null);
+    public void testProcessingPrintsMissingRowWhenModulesAreNotBuilt() {
+        ModuleManager.setVaultModule(null);
 
         String output = runWithCapturedOutput(new Runnable() {
             @Override
@@ -61,13 +61,13 @@ public class VaultStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Vault configurations"));
-        assertTrue(output.contains("VAULT_CONFIGURATIONS"));
+        assertTrue(output.contains("=== Vault modules"));
+        assertTrue(output.contains("VAULT_MODULE"));
     }
 
     @Test
-    public void testProcessingPrintsLoadedConfigurationsSection() {
-        ModuleManager.setVaultConfigurations(new VaultConfigurations(
+    public void testProcessingPrintsLoadedModulesSection() {
+        ModuleManager.setVaultModule(new VaultModule(
             true,
             "https",
             "vault-host",
@@ -81,7 +81,7 @@ public class VaultStatusCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Vault configurations"));
+        assertTrue(output.contains("=== Vault modules"));
         assertTrue(output.contains("VAULT_USE"));
         assertTrue(output.contains("VAULT_HOST"));
         assertTrue(output.contains("VAULT_ADDR"));

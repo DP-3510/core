@@ -1,0 +1,433 @@
+package io.github.dp3510.core.modules.perf;
+// java
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
+import java.lang.management.RuntimeMXBean;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+// mvn
+// own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.LxStartableInt;
+import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.modules.PerformanceTuningModule;
+import io.github.dp3510.core.modules.perf.models.GcRequestContext;
+import io.github.dp3510.core.modules.perf.models.GcRequestDecision;
+import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+// GC policy engine (sections/08 §2) — PERF-05 impl of LxGcMonitoringInt;
+// implements LxStartableInt/LxStoppableInt so PerfCoordinatorModule manages
+// its lifecycle (started only when PERF_GC_MONITOR_ENABLED). Owns the
+// GcMonitorModule capture layer (MXBean counters + notification ring)
+// and the explicit-GC request policy: evaluateGcRequest applies the
+// PERF_EXPLICIT_GC_ENABLED / PERF_GC_AUTO_REQUEST_ENABLED gates, the
+// DisableExplicitGC flag shared from PERF-04a, the cooldown and the
+// max-per-window rate limits, then the automatic-trigger check (heap%
+// threshold, allocation-rate spike, cleanup-point request). The module
+// NEVER calls System.gc() itself — it returns an allow/deny verdict and
+// the consumer (PERF-04b cleanup pipeline, operator paths) executes the
+// collection; "$ gc" remains an unconditional operator override.
+// Dangerous features stay OFF by default: PERF_EXPLICIT_GC_ENABLED and
+// PERF_GC_AUTO_REQUEST_ENABLED both default to false.
+// The scheduler daemon "perf-gc-controller" only does housekeeping
+// (event-ring pruning) — monitoring counters are read on demand.
+public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, LxStoppableInt {
+
+    // VARIABLES
+    private static final long DEFAULT_MONITOR_TICK_MS = 1000L;
+    private static final long MIN_MONITOR_TICK_MS = 100L;
+    private static final long MIN_REQUEST_WINDOW_MS = 60_000L;
+    private static final double ALLOCATION_SPIKE_FACTOR = 2.0;
+    private static final PerformanceTuningModule DEFAULT_TUNING_MODULE = new PerformanceTuningModule();
+
+    private final Object LIFECYCLE_LOCK;
+    private final Object POLICY_LOCK;
+    private final GcMonitorModule MONITOR;
+    private final PerformanceTuningModule PERFORMANCE_TUNING_MODULE;
+    private final boolean EXPLICIT_GC_DISABLED;
+    private final ArrayDeque<Long> ALLOWED_REQUEST_TIMES_MILLIS;
+
+    private volatile ScheduledExecutorService controllerScheduler;
+    private volatile long monitoringStartNanos;
+    private volatile long lastAllowedRequestTimeMillis;
+    private volatile boolean ACTIVE;
+
+    // CONSTRUCTORS
+    public GcControllerModule() {
+        this(null, null, null, 0, 0);
+    }
+
+    public GcControllerModule(
+        PerformanceTuningModule performanceTuningModule
+    ) {
+        this(performanceTuningModule, null, null, 0, 0);
+    }
+
+    public GcControllerModule(
+        PerformanceTuningModule performanceTuningModule,
+        Boolean explicitGcDisabled,
+        List<GarbageCollectorMXBean> gcMxBeans,
+        int eventRingCapacity,
+        int statsWindowSize
+    ) {
+        this.LIFECYCLE_LOCK = new Object();
+        this.POLICY_LOCK = new Object();
+        this.MONITOR = new GcMonitorModule(gcMxBeans, eventRingCapacity, statsWindowSize);
+        this.PERFORMANCE_TUNING_MODULE = performanceTuningModule;
+        this.EXPLICIT_GC_DISABLED = explicitGcDisabled != null ?
+            explicitGcDisabled.booleanValue() : resolveExplicitGcDisabled();
+        this.ALLOWED_REQUEST_TIMES_MILLIS = new ArrayDeque<>();
+
+        this.controllerScheduler = null;
+        this.monitoringStartNanos = -1L;
+        this.lastAllowedRequestTimeMillis = -1L;
+        this.ACTIVE = false;
+
+        if (this.EXPLICIT_GC_DISABLED)
+            ProcessingResult.error(LogStatus.WARNING, "The JVM runs with [-XX:+DisableExplicitGC]; explicit GC requests will be denied by the GC policy.");
+    }
+
+    // GETTERS & SETTERS
+    public boolean isActive() { return this.ACTIVE; }
+
+    public boolean isExplicitGcDisabled() { return this.EXPLICIT_GC_DISABLED; }
+
+    // LIFECYCLE
+    public ProcessingResult<Boolean> start() {
+        try {
+            long monitorTickMs = fetchMonitorTickMs();
+            ScheduledExecutorService scheduler;
+
+            synchronized (this.LIFECYCLE_LOCK) {
+                if (this.ACTIVE)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot start the GC controller module because it is already active.");
+
+                scheduler = createControllerScheduler();
+                scheduler.scheduleAtFixedRate(new Runnable() {
+                    @Override
+                    public void run() {
+                        housekeepingTick();
+                    }
+                }, monitorTickMs, monitorTickMs, TimeUnit.MILLISECONDS);
+
+                this.controllerScheduler = scheduler;
+                this.monitoringStartNanos = System.nanoTime();
+                this.ACTIVE = true;
+            }
+
+            this.MONITOR.setPauseWarningThresholdMillis(fetchPauseWarningThresholdMillis());
+
+            // PERF_GC_NOTIFICATION_ENABLED gates the §2.1 notification
+            // listener; counters keep flowing either way
+            if (fetchTuningModule().PERF_GC_NOTIFICATION_ENABLED) {
+                ProcessingResult<Boolean> notificationsResult = this.MONITOR.registerNotifications();
+
+                if (!notificationsResult.getSuccess())
+                    ProcessingResult.error(LogStatus.WARNING, "The GC notification listener registration failed; monitoring continues on collection counters only.");
+            }
+            else
+                ProcessingResult.success(LogStatus.INFO, "The GC notification listener was skipped because [PERF_GC_NOTIFICATION_ENABLED=false]; monitoring continues on collection counters only.");
+
+            return ProcessingResult.success(LogStatus.MESSAGE, "The GC controller module was started; monitor tick [" + monitorTickMs + "] ms.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the GC controller module.", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> stop() {
+        try {
+            ScheduledExecutorService schedulerSnapshot;
+
+            synchronized (this.LIFECYCLE_LOCK) {
+                if (!this.ACTIVE)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot stop the GC controller module because it is not active.");
+
+                this.ACTIVE = false;
+                schedulerSnapshot = this.controllerScheduler;
+                this.controllerScheduler = null;
+            }
+
+            this.MONITOR.unregisterNotifications();
+
+            if (schedulerSnapshot != null)
+                schedulerSnapshot.shutdown();
+
+            return ProcessingResult.success(LogStatus.MESSAGE, "The GC controller module was stopped.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the GC controller module.", e);
+        }
+    }
+
+    // READ — rolling-window stats snapshot (JVM-wide aggregates)
+    public ProcessingResult<GcStatsSnapshot> fetchGcStatsSnapshot() {
+        try {
+            long startNanos = this.monitoringStartNanos;
+
+            if (startNanos < 0L)
+                startNanos = System.nanoTime();
+
+            return this.MONITOR.buildSnapshot(startNanos);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching the GC stats snapshot.", e);
+        }
+    }
+
+    // POLICY — explicit-GC request verdict; every allow/deny decision is
+    // logged through the returned ProcessingResult and carries its reason.
+    // Order: config gates → JVM DisableExplicitGC → cooldown →
+    // max-per-window → automatic-trigger check. Manual requests
+    // (automatic=false, no cleanup point) pass the trigger check — they
+    // are operator-initiated; automatic requests must show a trigger
+    // (heap% threshold, allocation-rate spike, or cleanup point).
+    public ProcessingResult<GcRequestDecision> evaluateGcRequest(
+        GcRequestContext context
+    ) {
+        try {
+            if (context == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [context] is null.");
+
+            PerformanceTuningModule tuningModule = fetchTuningModule();
+            long nowTimeMillis = System.currentTimeMillis();
+
+            // config gates
+            if (!tuningModule.PERF_EXPLICIT_GC_ENABLED)
+                return denyGcRequest("Explicit GC requests are disabled by configuration [PERF_EXPLICIT_GC_ENABLED=false].");
+
+            if (context.isAutomatic() && !tuningModule.PERF_GC_AUTO_REQUEST_ENABLED)
+                return denyGcRequest("Automatic GC requests are disabled by configuration [PERF_GC_AUTO_REQUEST_ENABLED=false].");
+
+            if (this.EXPLICIT_GC_DISABLED)
+                return denyGcRequest("The JVM runs with [-XX:+DisableExplicitGC]; explicit GC requests are denied.");
+
+            // rate limits
+            long cooldownMs = tuningModule.PERF_GC_REQUEST_COOLDOWN_MS;
+
+            if (cooldownMs > 0L && this.lastAllowedRequestTimeMillis >= 0L &&
+                nowTimeMillis - this.lastAllowedRequestTimeMillis < cooldownMs)
+                return denyGcRequest("The GC request cooldown [" + cooldownMs + "] ms has not elapsed since the last allowed request.");
+
+            int maxPerWindow = tuningModule.PERF_GC_REQUEST_MAX_PER_WINDOW;
+            boolean windowLimitReached = false;
+
+            if (maxPerWindow > 0) {
+                long windowMs = resolveRequestWindowMs(tuningModule);
+                pruneAllowedRequestTimes(nowTimeMillis, windowMs);
+
+                // lock covers only the deque size read — the deny
+                // ProcessingResult is constructed after the monitor
+                // release (T-0002 lock-audit rule)
+                synchronized (this.POLICY_LOCK) {
+                    windowLimitReached = this.ALLOWED_REQUEST_TIMES_MILLIS.size() >= maxPerWindow;
+                }
+
+                if (windowLimitReached)
+                    return denyGcRequest("The GC request limit [" + maxPerWindow + "] per [" + windowMs + "] ms window was reached.");
+            }
+
+            // automatic triggers — manual requests skip this check
+            if (context.isAutomatic() && !isTriggerConditionMet(context, tuningModule))
+                return denyGcRequest("No automatic GC trigger condition was met: heap [" + context.getHeapUsedPercent() + "]%, allocation rate [" + context.getAllocationRateBytesPerSec() + "] B/s, cleanup point [" + context.getCleanupPoint() + "].");
+
+            synchronized (this.POLICY_LOCK) {
+                this.ALLOWED_REQUEST_TIMES_MILLIS.addLast(Long.valueOf(nowTimeMillis));
+            }
+
+            this.lastAllowedRequestTimeMillis = nowTimeMillis;
+
+            GcRequestDecision decision = GcRequestDecision.allow(
+                context.isAutomatic() ? "Automatic GC request allowed by policy." : "Manual GC request allowed by policy."
+            );
+
+            return ProcessingResult.success(LogStatus.INFO, "The GC request was allowed: " + decision.getReason(), decision);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while evaluating the GC request.", e);
+        }
+    }
+
+    // TOOLS
+    private ProcessingResult<GcRequestDecision> denyGcRequest(
+        String reason
+    ) {
+        GcRequestDecision decision = GcRequestDecision.deny(reason);
+
+        return ProcessingResult.success(LogStatus.INFO, "The GC request was denied: " + reason, decision);
+    }
+
+    private boolean isTriggerConditionMet(
+        GcRequestContext context,
+        PerformanceTuningModule tuningModule
+    ) {
+        try {
+            if (context.getCleanupPoint() != null)
+                return true;
+
+            int autoRequestHeapPercent = tuningModule.PERF_GC_AUTO_REQUEST_HEAP_PERCENT;
+
+            if (autoRequestHeapPercent > 0 && context.getHeapUsedPercent() >= autoRequestHeapPercent)
+                return true;
+
+            // allocation-rate spike: reading above 2x the warning ceiling;
+            // "sustained" tracking is the caller's responsibility — the
+            // context carries a single reading (MemoryManager pressure
+            // samples repeatedly before issuing automatic requests)
+            long warningCeiling = tuningModule.PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC;
+
+            if (warningCeiling > 0L && context.getAllocationRateBytesPerSec() > ALLOCATION_SPIKE_FACTOR * (double) warningCeiling)
+                return true;
+
+            return false;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while evaluating the GC trigger conditions.", e);
+            return false;
+        }
+    }
+
+    // request window = PERF_MONITOR_INTERVAL_MS x 60 floored at 60 s —
+    // the plan's open question resolved to the live-monitor-interval
+    // variant with a sane floor so a 1 s monitor tick still yields a
+    // minute-scale window
+    private long resolveRequestWindowMs(
+        PerformanceTuningModule tuningModule
+    ) {
+        try {
+            long windowMs = tuningModule.PERF_MONITOR_INTERVAL_MS * 60L;
+
+            if (windowMs < MIN_REQUEST_WINDOW_MS)
+                windowMs = MIN_REQUEST_WINDOW_MS;
+
+            return windowMs;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the GC request window.", e);
+            return MIN_REQUEST_WINDOW_MS;
+        }
+    }
+
+    private void pruneAllowedRequestTimes(
+        long nowTimeMillis,
+        long windowMs
+    ) {
+        try {
+            synchronized (this.POLICY_LOCK) {
+                while (!this.ALLOWED_REQUEST_TIMES_MILLIS.isEmpty() &&
+                    nowTimeMillis - this.ALLOWED_REQUEST_TIMES_MILLIS.peekFirst().longValue() > windowMs)
+                    this.ALLOWED_REQUEST_TIMES_MILLIS.pollFirst();
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while pruning the allowed GC request times.", e);
+        }
+    }
+
+    private void housekeepingTick() {
+        try {
+            if (!this.ACTIVE)
+                return;
+
+            this.MONITOR.pruneEventHistory();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running the GC controller housekeeping tick.", e);
+        }
+    }
+
+    private PerformanceTuningModule fetchTuningModule() {
+        try {
+            PerformanceTuningModule tuningModule = this.PERFORMANCE_TUNING_MODULE;
+
+            if (tuningModule == null)
+                tuningModule = ModuleManager.getPerformanceTuningModule();
+
+            if (tuningModule == null)
+                tuningModule = DEFAULT_TUNING_MODULE;
+
+            return tuningModule;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the performance tuning module.", e);
+            return DEFAULT_TUNING_MODULE;
+        }
+    }
+
+    private long fetchMonitorTickMs() {
+        try {
+            PerformanceTuningModule tuningModule = fetchTuningModule();
+            long tickMs = tuningModule.PERF_MONITOR_INTERVAL_MS;
+
+            if (tickMs < MIN_MONITOR_TICK_MS)
+                tickMs = MIN_MONITOR_TICK_MS;
+
+            return tickMs;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the GC monitor tick interval.", e);
+            return DEFAULT_MONITOR_TICK_MS;
+        }
+    }
+
+    private long fetchPauseWarningThresholdMillis() {
+        try {
+            PerformanceTuningModule tuningModule = fetchTuningModule();
+            long thresholdMs = tuningModule.PERF_GC_PAUSE_WARNING_MS;
+
+            if (thresholdMs < 0L)
+                thresholdMs = 0L;
+
+            return thresholdMs;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the GC pause warning threshold.", e);
+            return 0L;
+        }
+    }
+
+    private ScheduledExecutorService createControllerScheduler() {
+        return Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+            @Override
+            public Thread newThread(
+                Runnable runnable
+            ) {
+                Thread controllerThread = new Thread(runnable);
+                controllerThread.setName("perf-gc-controller");
+                controllerThread.setDaemon(true);
+                return controllerThread;
+            }
+        });
+    }
+
+    // DisableExplicitGC resolution order: the PERF-04a memory engine flag
+    // first (single source of truth), then the same RuntimeMXBean input-
+    // argument detection MemoryManagerModule uses as fallback
+    private static boolean resolveExplicitGcDisabled() {
+        try {
+            LxMemoryManagementInt memoryManagement = ModuleManager.getModule(LxMemoryManagementInt.class);
+
+            if (memoryManagement != null && memoryManagement.isExplicitGcDisabled())
+                return true;
+
+            RuntimeMXBean runtimeMXBean = ManagementFactory.getRuntimeMXBean();
+
+            if (runtimeMXBean == null)
+                return false;
+
+            return MemoryManagerModule.detectDisableExplicitGc(runtimeMXBean.getInputArguments());
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the DisableExplicitGC flag.", e);
+            return false;
+        }
+    }
+}

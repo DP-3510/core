@@ -1,6 +1,6 @@
 # EXPL operator guide
 
-This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`.
+This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`.
 Core is a Java 21 library JAR, not a standalone application server. The examples show how a consuming
 application or upper framework layer can configure, integrate, deploy, and smoke-test that library. They are
 not service definitions and they are not a second production implementation.
@@ -21,7 +21,7 @@ configuration.
    deployment configuration and must remain outside publication content.
 4. Core does not automatically load `.env` files. A consuming application, test, process manager, container
    runtime, or deployment template must provide the values as process environment variables or inject them
-   through `io.github.dp3510.core.tools.Environment`.
+   through `io.github.dp3510.core.tools.EnvironmentModule`.
 5. `vault.example.invalid` is a reserved example host, not a real Vault server. `REPLACE_ME` and angle-bracket
    values are placeholders, not usable credentials or paths.
 6. The trust-all HTTP client is insecure and opt-in only. Prefer a correct truststore or a protected secret
@@ -78,7 +78,7 @@ expl/
 
 The four files in [environment/](environment/) are alternative starting points, not files that core reads by
 itself. Choose one scenario, or merge several intentionally after checking every variable in the
-[arguments reference](../docs/1.5.0/arguments/README.md). The generic copy shape is:
+[arguments reference](../docs/2.0.0/arguments/README.md). The generic copy shape is:
 
 ```bash
 cp expl/environment/basic-bootstrap.env.example <deployment-dir>/basic-bootstrap.env
@@ -88,46 +88,46 @@ Replace `<deployment-dir>` with the consuming application's private deployment d
 filename with the selected template, edit only the copy, and then supply those variables through the selected
 runtime mechanism. When Docker Compose is used, prefer the copy workflow documented in
 [docker/java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
-[Docker guide](../docs/1.5.0/integration/docker-java-21.md).
+[Docker guide](../docs/2.0.0/integration/docker-java-21.md).
 
 ### `environment/basic-bootstrap.env.example`
 
 [This file](environment/basic-bootstrap.env.example) is the minimal zero/low-configuration bootstrap example.
-It keeps `CORE_AUTO_START=false`, names the application `example-application`, keeps the application activity
+It keeps `MAIN_MODULE_CORE_AUTO_START=false`, names the application `example-application`, keeps the application activity
 flag off, uses safe console-output defaults, and disables file logging. Because full auto-start is disabled,
 Vault, network, and HTTP-client modules are not part of this scenario.
 
 Copy/adapt it when smoke-testing basic bootstrap behavior or embedding core without network features. Adapt
-at least `APP_NAME` and the output toggles for the consuming application. Keep `CORE_AUTO_START=false` unless
+at least `MAIN_MODULE_APP_NAME` and the output toggles for the consuming application. Keep `MAIN_MODULE_CORE_AUTO_START=false` unless
 the application intentionally needs the full bootstrap phase.
 
 ### `environment/plain-http.env.example`
 
 [This file](environment/plain-http.env.example) is the plain-HTTP full-bootstrap example. It enables
-`CORE_AUTO_START=true`, uses `APP_PORT=8080`, disables SSL, mTLS, and Vault, enables the secure default JDK
+`MAIN_MODULE_CORE_AUTO_START=true`, uses `MAIN_MODULE_APP_PORT=8080`, disables SSL, mTLS, and Vault, enables the secure default JDK
 HTTP client, and keeps the custom TLS and trust-all clients disabled.
 
 Copy/adapt it for a compatible application intentionally using plain HTTP inside a controlled network. Adapt
-`APP_NAME`, `APP_PORT`, timeouts, and output toggles. Do not treat plain HTTP as a public-facing production
+`MAIN_MODULE_APP_NAME`, `MAIN_MODULE_APP_PORT`, timeouts, and output toggles. Do not treat plain HTTP as a public-facing production
 security posture. If TLS is needed, start from the Vault/mTLS example or follow the network and client
 variable documentation instead of editing this file blindly.
 
 ### `environment/file-logging.env.example`
 
 [This file](environment/file-logging.env.example) is the focused file-logging example. It keeps
-`CORE_AUTO_START=false`, enables file logging below neutral relative `./logs`, selects `ALL_IN_ONE`, keeps
+`MAIN_MODULE_CORE_AUTO_START=false`, enables file logging below neutral relative `./logs`, selects `ALL_IN_ONE`, keeps
 `core.log` as the combined file name, and documents the `ALL_IN_ONE`, `PER_TYPE`, and `MIXED` alternatives in
 comments.
 
 Copy/adapt it only after choosing a writable base directory owned by one application instance. Adapt
 `FILE_LOGGING_BASE_DIRECTORY`, `FILE_LOGGING_MODE`, the combined filename, and per-status output toggles. Read
-the [platform-support guide](../docs/1.5.0/platform-support.md) before relying on the literal `<run>` folder,
-date-index archive names, Windows limitations, container volume permissions, or multi-instance behavior.
+the [platform-support guide](../docs/2.0.0/platform-support.md) before relying on the `current-run` folder,
+date-index archive names, platform limitations, container volume permissions, or multi-instance behavior.
 
 ### `environment/vault-mtls.env.example`
 
 [This file](environment/vault-mtls.env.example) is the Vault plus mTLS full-bootstrap example. It enables
-`CORE_AUTO_START=true`, SSL, mTLS, and Vault; uses the reserved host `vault.example.invalid`; uses placeholder
+`MAIN_MODULE_CORE_AUTO_START=true`, SSL, mTLS, and Vault; uses the reserved host `vault.example.invalid`; uses placeholder
 keystore/truststore paths, types, and alias; and uses the placeholder KV-v2 path
 `secret/data/example-application/network`. `NTW_VAULT_SECRET_TOKEN=REPLACE_ME` is a placeholder only.
 
@@ -170,7 +170,7 @@ template. Core has no standalone executable image; the template is for a consumi
 core as a library.
 
 Use it together with the real template under `docker/java-21/` and the detailed
-[Docker guide](../docs/1.5.0/integration/docker-java-21.md). The concrete adaptation workflow is: copy the
+[Docker guide](../docs/2.0.0/integration/docker-java-21.md). The concrete adaptation workflow is: copy the
 template into the consuming application's deployment workspace, copy `.env.example` to `.env`, copy
 `add-env/add.env.example` to `add-env/add.env`, copy `add-env/infr.env.example` to `add-env/infr.env`, copy
 each `core-env/*.env.example` to the matching `core-env/*.env`, edit only those copies, and then run Docker
@@ -184,7 +184,7 @@ files or secret values.
 
 [This file](downstream/integration-expectations.md) is the integration contract for applications and upper
 framework layers. It covers local snapshot installation, the current Maven coordinate, Java package imports,
-bootstrap ownership, Spring `@Import(SslSetter.class)`, the exact component-scan alternative, Jackson 3
+bootstrap ownership, Spring `@Import(SslSetterModule.class)`, the exact component-scan alternative, Jackson 3
 alignment, mixed old/new artifact risk, terminal ownership, lifecycle state, and the boundary of downstream
 migration initiatives.
 
@@ -195,7 +195,7 @@ alignment, and verification order — inside the consuming application.
 ### `downstream/maven-dependency.example.xml`
 
 [This file](downstream/maven-dependency.example.xml) is the copyable Maven dependency fragment for
-`io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`.
+`io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`.
 
 Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses the same core
 snapshot. Do not wrap it in a second `<dependencies>` element if the target POM already has one. Change the
@@ -204,7 +204,7 @@ version only when the maintainer intentionally publishes or installs a different
 ### `downstream/spring-import.example.java`
 
 [This file](downstream/spring-import.example.java) is a minimal Spring integration shape showing preferred
-compile-time-safe `@Import(SslSetter.class)` with the current core package. Its comments also record the exact
+compile-time-safe `@Import(SslSetterModule.class)` with the current core package. Its comments also record the exact
 component-scan alternative `{"your.app", "io.github.dp3510.core"}`.
 
 Copy/adapt the shape into a Spring Boot application only when that application uses core's optional Spring SSL
@@ -231,7 +231,7 @@ binary artifact and runs its smoke test. These commands do not publish anything.
 ### `consumer-maven/pom.xml`
 
 [This file](consumer-maven/pom.xml) is the complete Maven project file for the canonical consumer. It uses
-Java 21, depends on `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`, uses JUnit `6.1.3` for the smoke test,
+Java 21, depends on `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`, uses JUnit `6.1.3` for the smoke test,
 and configures Surefire `3.6.1` so `clean verify` executes the test.
 
 Copy the whole `consumer-maven/` directory when creating a temporary smoke-test consumer, or adapt this POM
@@ -242,7 +242,7 @@ artifact; do not reintroduce the historical `DP-3510-frameworks` coordinate.
 ### `consumer-maven/src/main/java/consumer_example/Main.java`
 
 [This file](consumer-maven/src/main/java/consumer_example/Main.java) is the minimal executable example. It
-injects an empty in-memory environment, starts core through `CoreBootstrap`, disables terminal startup, checks
+injects an empty in-memory environment, starts core through `CoreBootstrapModule`, disables terminal startup, checks
 the returned `ProcessingResult`, and exits nonzero when bootstrap fails.
 
 Copy/adapt it as a smoke-test entry point only. In a real application, replace the application version,
@@ -254,20 +254,20 @@ this zero-environment example as a complete production configuration.
 
 [This file](consumer-maven/src/main/java/consumer_example/TerminalProgressExample.java) is a copyable
 terminal-progress usage demonstration. `Main` invokes it after bootstrap; it initializes the
-`ModuleManager` progress controller, runs a four-step `STEPS` session through `TerminalProgressRunner`
-with an anonymous `LxTerminalProgressTaskInt`, and returns the runner's `ProcessingResult`. `Main` exits
+`ModuleManager` progress controller, runs a four-step `STEPS` session through `TerminalProgressRunnerModule`
+with an anonymous `LxProgressTaskInt`, and returns the runner's `ProcessingResult`. `Main` exits
 nonzero when the example fails.
 
 Copy/adapt it when an application needs synchronous progress output for bootstrap-style work. The runner
 owns session start and exactly-once finalization (interrupted, failed, or completed); `$` commands that
 must honor `$ interrupt` should instead compose through `TerminalProgressCommandAdapter`. See
-[../docs/1.5.0/components/TerminalProgress.md](../docs/1.5.0/components/TerminalProgress.md) for the full
+[../docs/2.0.0/components/TerminalProgress.md](../docs/2.0.0/components/TerminalProgress.md) for the full
 progress contract, renderer behavior, and limitations.
 
 ### `consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java`
 
 [This file](consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java) is the consumer
-smoke test. It performs a zero-environment bootstrap through `Environment.of(Collections.emptyMap())`, keeps
+smoke test. It performs a zero-environment bootstrap through `EnvironmentModule.of(Collections.emptyMap())`, keeps
 the terminal disabled, and asserts `ProcessingResult.getSuccess()`.
 
 Copy/adapt it as the first binary-compatibility smoke test in a consumer test suite. Keep the injected
@@ -303,31 +303,31 @@ them. Rebuild them with the consumer verification command or remove them with Ma
 
 ## Suggested operator workflow
 
-1. Read the [integration guide](../docs/1.5.0/integration/README.md) and
-   [migration guide](../docs/1.5.0/migration.md) before choosing coordinates, imports, Spring integration, or
+1. Read the [integration guide](../docs/2.0.0/integration/README.md) and
+   [migration guide](../docs/2.0.0/migration.md) before choosing coordinates, imports, Spring integration, or
    dependency versions.
 2. Choose one environment scenario from `expl/environment/` and copy it into private deployment configuration.
-3. Validate every variable against the [arguments reference](../docs/1.5.0/arguments/README.md). Supply real
+3. Validate every variable against the [arguments reference](../docs/2.0.0/arguments/README.md). Supply real
    secrets only through the approved protected mechanism.
 4. If Vault is used, compare the private Vault deployment with
    [vault-expectations.md](vault/vault-expectations.md) and the KV-v2 shape in
    [network-secret.example.json](vault/network-secret.example.json).
 5. If Docker is used, adapt the consuming-application template according to
    [java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
-   [Docker guide](../docs/1.5.0/integration/docker-java-21.md).
+   [Docker guide](../docs/2.0.0/integration/docker-java-21.md).
 6. Create or migrate the consumer using the downstream artifacts, then install core locally and run the
    canonical consumer verification commands above.
-7. Check platform constraints in the [platform-support guide](../docs/1.5.0/platform-support.md), especially
+7. Check platform constraints in the [platform-support guide](../docs/2.0.0/platform-support.md), especially
    terminal raw mode, file-logging filenames, filesystem permissions, and container TTY behavior.
 8. Before any release decision, read [RELEASING.md](../RELEASING.md). The examples do not authorize or perform
    publication.
 
 ## Related documentation
 
-- [Core documentation index](../docs/1.5.0/README.md)
-- [Environment arguments reference](../docs/1.5.0/arguments/README.md)
-- [Integration guide](../docs/1.5.0/integration/README.md)
-- [Migration guide](../docs/1.5.0/migration.md)
-- [Platform-support guide](../docs/1.5.0/platform-support.md)
-- [Docker Java 21 guide](../docs/1.5.0/integration/docker-java-21.md)
+- [Core documentation index](../docs/2.0.0/README.md)
+- [Environment arguments reference](../docs/2.0.0/arguments/README.md)
+- [Integration guide](../docs/2.0.0/integration/README.md)
+- [Migration guide](../docs/2.0.0/migration.md)
+- [Platform-support guide](../docs/2.0.0/platform-support.md)
+- [Docker Java 21 guide](../docs/2.0.0/integration/docker-java-21.md)
 - [Release runbook](../RELEASING.md)

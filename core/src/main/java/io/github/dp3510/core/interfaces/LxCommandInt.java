@@ -2,7 +2,24 @@ package io.github.dp3510.core.interfaces;
 // java
 // mvn
 // own
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public interface LxCommandInt {
+public interface LxCommandInt extends LxExecutableInt {
+
     public void processing();
+
+    // the terminal dispatch contract stays void-based; execute() adapts the
+    // command to the generic one-shot work-unit role for non-terminal callers
+    @Override
+    public default ProcessingResult<Boolean> execute() {
+        try {
+            processing();
+
+            return ProcessingResult.success(LogStatus.INFO, "The terminal command was processed.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing the terminal command.", e);
+        }
+    }
 }

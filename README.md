@@ -6,7 +6,7 @@ terminal commands, structured operational output, lifecycle state, and shared mo
 JAR, not a standalone application server, web framework, or Spring Boot replacement; it can run below
 Spring applications or plain long-running Java services.
 
-The current development artifact is `1.5.1-beta-01-SNAPSHOT`. It is not available as a Maven Central release:
+The current development artifact is `2.0.0-beta-01-SNAPSHOT`. It is not available as a Maven Central release:
 this repository has not completed publication, and a `-SNAPSHOT` version is not a Maven Central release
 version. During development, build and install the snapshot locally before consuming it from another
 project.
@@ -14,11 +14,11 @@ project.
 This development line contains breaking coordinate, package, and dependency migrations. Consumers of
 the historical `DP-3510-frameworks:core` and `core.*` line must use the new Maven coordinates, rewrite
 imports to `io.github.dp3510.core.*`, align compatible Spring Boot/Jackson versions, remove mixed old
-artifacts, and recompile. See the [migration guide](docs/1.5.0/migration.md).
+artifacts, and recompile. See the [migration guide](docs/2.0.0/migration.md).
 
 ## Current migration and versioning frame
 
-- Maven coordinates are now `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT`; the historical group ID was
+- Maven coordinates are now `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`; the historical group ID was
   `DP-3510-frameworks`.
 - Java packages are now under `io.github.dp3510.core.*`; the historical package root was `core.*`.
 - The package rename is source and binary incompatible. The coordinate rename also means Maven treats
@@ -26,22 +26,22 @@ artifacts, and recompile. See the [migration guide](docs/1.5.0/migration.md).
 - The optional Spring integration is aligned with Spring Boot `4.2.0`; core's public Jackson types use
   the Boot-managed Jackson `3.1.8` generation. Consumers using those surfaces must align their own
   dependency versions.
-- The maintainer uses `1.5.1-beta-01-SNAPSHOT` as the coordinated pre-release development version
+- The maintainer uses `2.0.0-beta-01-SNAPSHOT` as the coordinated pre-release development version
   while treating this as a pre-first-public development line, even though these are breaking changes.
   That is a deliberate versioning exception, not a claim of semantic-version compatibility for old
   consumers. A future non-SNAPSHOT release decision must address this tension explicitly.
 - Existing deprecated compatibility APIs and public misspellings are preserved under the new package
   root in this migration. Examples include `VaultServerAddapter`, `Command_Setter`,
-  `builBasicConfigModules`, `setBuildInCommands`, and the `configurations_secrets_managment` package
+  `buildBasicModules`, `setBuildInCommands`, and the `modules_secrets_management` package
   segment. They are not cleaned up in this step.
 
 The historical `1.4.x` design kept `core.*` packages and source/binary compatibility for the old
 pre-migration API line. That design is now historical context only; it does not describe compatibility
-of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
+of the current renamed `2.0.0-beta-01-SNAPSHOT` artifact.
 
 ## Feature highlights of the current development line
 
-- Corrected public names `VaultServerAdapter`, `CommandSetter`, and `buildBasicConfigModules` are
+- Corrected public names `VaultServerAdapter`, `CommandSetter`, and `buildBasicModules` are
   available together with the preserved legacy names.
 - Result-returning overloads and `...WithResult` methods expose bootstrap and loading status while
   legacy no-argument `void` methods remain present as deprecated API shapes.
@@ -56,10 +56,10 @@ of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
 - Required module access is available through `ModuleManager.requireModule` and
   `ModuleManager.requireAdditionalModule`. Status-returning string-keyed registration is available
   through `addAdditionalModule`, `replaceAdditionalModule`, and `removeAdditionalModule`.
-- Live operational snapshots are available through `CoreRuntimeStatus` and the `$ runtime-stats`
+- Live operational snapshots are available through `CoreRuntimeStatus` and the `$ rtm-stats`
   terminal command.
-- Reusable terminal progress output renders a colored `[####....] 38.46 %`-style line capped
-  at one third of the detected terminal width for bootstrap and long-running commands, composes with the interactive input
+- Reusable terminal progress output renders a strict fixed-width
+  `NAME [bar] PCT% ETA DESC` line for bootstrap and long-running commands, composes with the interactive input
   footer, turns red on interruption or failure, prints the final bar directly to standard output with a
   stats-only `ProcessingResult` message, and is driven through `TerminalProgressRunner` or
   `TerminalProgressCommandAdapter`.
@@ -74,9 +74,10 @@ of the current renamed `1.5.1-beta-01-SNAPSHOT` artifact.
   supported.
 - Core lifecycle state is observable through `CoreLifecycleStatus`.
 - Process logging is synchronized and routed through replaceable `LogOutput`.
-- Optional file logging writes run-specific files using literal `<run>` active folders and date-index
-  archive names; platform limitations are documented in the
-  [platform-support guide](docs/1.5.0/platform-support.md).
+- Optional file logging writes run-specific files using `current-run` active folders (with
+  `current-run-N` collision variants; legacy `<run>` folders are migrated on recovery) and
+  date-index archive names; platform limitations are documented in the
+  [platform-support guide](docs/2.0.0/platform-support.md).
 - Environment variables have safe defaults; feature-specific values are required only when used.
 - Maven metadata, CI, tests, coverage, release artifacts, and open-source project files were added.
 
@@ -89,7 +90,7 @@ development line.
   low-level L0 entry point. `CoreBootstrapProgressController` reports startup as a 13-unit
   `core-bootstrap` step session, and `...WithResult` APIs and overloads return
   `ProcessingResult<Boolean>` status alongside the preserved legacy `void` shapes.
-- **Configuration** — immutable `*Configurations` objects in `configs/` (main, debugging,
+- **Configuration** — immutable `*Module` objects in `modules/` (main, debugging,
   file-logging, network, Vault, clients) are assembled from environment variables by the
   `builders/env/` builders orchestrated through `ModuleBuilderController`. `Environment` is an
   injectable immutable configuration source with typed parsing (`parseBoolean`, `parseInt`,
@@ -109,29 +110,30 @@ development line.
   movement and command history; commands run asynchronously through `TerminalCommandController`
   while the `> ` prompt stays responsive. `CommandSetter` registers built-ins in three groups —
   main (`$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`), status
-  (`$ all-stats`, `$ main-stats`, `$ runtime-stats`, `$ debugging-stats`, `$ network-stats`,
-  `$ vault-stats`, `$ clients-stats`, `$ secrets-stats`, `$ perf-stats`), and management
-  (`$ edit-env-var`, `$ rebuild-tools`, `$ rebuild-config`, `$ modules-stats`,
-  `$ load-network-secrets`, `$ remove-secrets`) — under canonical names plus hidden short aliases.
+  (`$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`,
+  `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ allsec-stats`, `$ prf-stats`,
+  `$ mod-stats`, `$ log-audit`), and management
+  (`$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ rb-modules`,
+  `$ ld-ntw-sec`, `$ rm-sec`).
   `$ interrupt` requests cooperative interruption of the active command thread.
 - **Progress output** — the `tools/progress` module renders reusable step or percent sessions as a
-  `[####....] 38.46 %`-style line capped at one third of the terminal width through interactive, pre-terminal, and simple
+  strict fixed-width `NAME [bar] PCT% ETA DESC` line through interactive, pre-terminal, and simple
   renderers. In enhanced mode the row is composed into the footer above the input row, interrupted
   and failed states render red, and `TerminalProgressRunner` plus `TerminalProgressCommandAdapter`
   encode the synchronous and `$`-command compositions with exactly-once finalization.
 - **Live performance metrics** — `tools/performance` captures an immutable `PerformanceMetrics`
   snapshot from `java.lang.management` MXBeans (heap, non-heap, GC, threads, uptime, system load);
   `PerformanceMonitor` refreshes a load-colored metrics row once per second, composed above the
-  progress row in the same footer block. `$ perf-stats` toggles the row in interactive mode and
+  progress row in the same footer block. `$ prf-stats` toggles the row in interactive mode and
   prints a one-shot performance section in simple mode. While the monitor is active, the plain-text
   stats line is also persisted to the file log as a timestamped `INFO` entry at an env-configurable
-  interval (`PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS`, default 60 s), following the
+  interval (`PERFORMANCE_MODULE_STATS_LOG_ENABLED`, `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS`, default 60 s), following the
   standard `INFO` output toggles.
 - **Operational output** — `ProcessingResult`/`LogStatus` is the status-and-logging contract,
   `ExceptionDiagnostics` produces compact root-cause reports, and `Output.printSection` /
   `formatSection` renders aligned grouped sections. All output is routed through the synchronized,
   replaceable `LogOutput` boundary, isolated from the live footer rows.
-- **Logging** — optional file logging writes per-run files below a literal `<run>` folder renamed
+- **Logging** — optional file logging writes per-run files below a `current-run` folder renamed
   to `yyyy.MM.dd-NN` archives on graceful shutdown (`!`-prefixed when a previous run was
   interrupted); `TerminalSessionCaptureController` mirrors console output and submitted input into
   `terminal-session.log`; file logs are always ANSI-stripped plain text.
@@ -154,7 +156,7 @@ development line.
 - Jackson `3.1.8` or the exact Boot-managed compatible line when consuming core's Jackson-bearing
   APIs
 
-See the [migration guide](docs/1.5.0/migration.md) before mixing core with existing Spring or Jackson
+See the [migration guide](docs/2.0.0/migration.md) before mixing core with existing Spring or Jackson
 dependencies.
 
 ## Build and test
@@ -183,7 +185,7 @@ Dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>1.5.1-beta-01-SNAPSHOT</version>
+    <version>2.0.0-beta-01-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -191,8 +193,8 @@ During migration, do not mix the old `DP-3510-frameworks:core` artifact with the
 one classpath. Because their Maven coordinates and Java package names differ, the two artifacts can
 coexist as distinct binaries while each copy owns independent static `ModuleManager` state, so modules,
 environment, secrets, terminal ownership, and lifecycle state can split. Remove the old artifact before
-recompiling a consumer; see the [migration guide](docs/1.5.0/migration.md) and the
-[integration guide](docs/1.5.0/integration/README.md).
+recompiling a consumer; see the [migration guide](docs/2.0.0/migration.md) and the
+[integration guide](docs/2.0.0/integration/README.md).
 
 ## Bootstrap
 
@@ -247,7 +249,7 @@ ModuleManager.getTerminal().start();
 ```
 
 The enhanced interactive terminal is Unix-specific in the current implementation. Read the
-[platform-support guide](docs/1.5.0/platform-support.md) before relying on terminal behavior outside
+[platform-support guide](docs/2.0.0/platform-support.md) before relying on terminal behavior outside
 Linux or inside detached containers.
 
 ## Upper-layer integration
@@ -288,15 +290,15 @@ Register terminal commands with `Terminal.placeCommand`, `replaceCommand`, and `
 
 Current-version documentation:
 
-- [1.5.1-beta-01-SNAPSHOT documentation](docs/1.5.0/README.md) (the `docs/1.5.0` tree covers the
-  unreleased 1.5.x line)
-- [Migration guide](docs/1.5.0/migration.md)
-- [Platform support](docs/1.5.0/platform-support.md)
-- [Architecture](docs/1.5.0/architecture/README.md)
-- [Environment contracts](docs/1.5.0/arguments/README.md)
-- [Components](docs/1.5.0/components/README.md)
-- [Terminal](docs/1.5.0/terminal/README.md)
-- [Integration](docs/1.5.0/integration/README.md)
+- [2.0.0-beta-01-SNAPSHOT documentation](docs/2.0.0/README.md) (the `docs/2.0.0` tree covers the
+  unreleased 2.0.x line)
+- [Migration guide](docs/2.0.0/migration.md)
+- [Platform support](docs/2.0.0/platform-support.md)
+- [Architecture](docs/2.0.0/architecture/README.md)
+- [Environment contracts](docs/2.0.0/arguments/README.md)
+- [Components](docs/2.0.0/components/README.md)
+- [Terminal](docs/2.0.0/terminal/README.md)
+- [Integration](docs/2.0.0/integration/README.md)
 
 Historical documentation:
 
@@ -315,4 +317,4 @@ Project files:
 
 Copyright 2026 Dmytro Pylypenko.
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the [GNU General Public License, version 2](LICENSE).

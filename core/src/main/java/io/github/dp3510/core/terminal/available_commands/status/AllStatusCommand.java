@@ -20,6 +20,8 @@ public class AllStatusCommand implements LxNonInteractiveCommandInt {
             new AllSecretsStatusCommand().processing();
             new AdditionalModulesStatsCommand().processing();
             new PerfStatsCommand().printStatsSection();
+            new ExecutionStatsCommand().printStatsSection();
+            new ExecutionStatusCommand().printStatusSection();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [AllStatusCommand].", e);

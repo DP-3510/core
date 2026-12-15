@@ -5,13 +5,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 // mvn
 // own
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.configs.FileLoggingConfigurations;
+import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
-import io.github.dp3510.core.main.CoreRuntimeStatus;
-import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.core.CoreRuntimeStatus;
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.Output;
-import io.github.dp3510.core.tools.debugging.FileLoggingController;
+import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -24,14 +24,14 @@ public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
 
             LinkedHashMap<String, Object> coreRows = new LinkedHashMap<>();
             coreRows.put("CORE_VERSION", status.CORE_VERSION);
-            coreRows.put("CORE_AUTO_START", status.CORE_AUTO_START);
+            coreRows.put("MAIN_MODULE_CORE_AUTO_START", status.CORE_AUTO_START);
             coreRows.put("CORE_STATE", status.CORE_STATE);
             coreRows.put("CORE_STATE_MESSAGE", status.CORE_STATE_MESSAGE);
             coreRows.put("CREATED_AT", status.CREATED_AT);
 
             LinkedHashMap<String, Object> applicationRows = new LinkedHashMap<>();
-            applicationRows.put("IS_APP_ACTIVE", status.IS_APP_ACTIVE);
-            applicationRows.put("APP_NAME", status.APP_NAME);
+            applicationRows.put("MAIN_MODULE_IS_APP_ACTIVE", status.IS_APP_ACTIVE);
+            applicationRows.put("MAIN_MODULE_APP_NAME", status.APP_NAME);
             applicationRows.put("APP_VERSION", status.APP_VERSION);
 
             LinkedHashMap<String, Object> moduleIntegrationRows = fetchModuleIntegrationRows(status);
@@ -81,24 +81,24 @@ public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
         moduleIntegrationRows.put("OBJECT_MAPPER", status.OBJECT_MAPPER_AVAILABLE ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
         moduleIntegrationRows.put("SCANNER", status.SCANNER_AVAILABLE ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
         moduleIntegrationRows.put("FILE_LOGGING", fetchFileLoggingStatus());
-        moduleIntegrationRows.put("NETWORK_CONFIGURATIONS", ModuleManager.getNetworkConfigurations() != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
-        moduleIntegrationRows.put("VAULT_CONFIGURATIONS", ModuleManager.getVaultConfigurations() != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+        moduleIntegrationRows.put("NETWORK_MODULE", ModuleManager.getNetworkModule() != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+        moduleIntegrationRows.put("VAULT_MODULE", ModuleManager.getVaultModule() != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
 
-        ClientsConfigurations clientsConfigurations = ModuleManager.getClientsConfigurations();
-        moduleIntegrationRows.put("CLIENTS_CONFIGURATIONS", clientsConfigurations != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
+        ClientsModule clientsModule = ModuleManager.getClientsModule();
+        moduleIntegrationRows.put("CLIENTS_MODULE", clientsModule != null ? Output.OutputStatus.LOADED : Output.OutputStatus.MISSING);
         moduleIntegrationRows.put("CUSTOM_HTTP_CLIENT", fetchClientStatus(
             status.CUSTOM_HTTP_CLIENT_AVAILABLE,
-            clientsConfigurations != null && clientsConfigurations.BUILD_CUSTOM_HTTP_CLIENT,
+            clientsModule != null && clientsModule.BUILD_CUSTOM_HTTP_CLIENT,
             false
         ));
         moduleIntegrationRows.put("DEFAULT_HTTP_CLIENT", fetchClientStatus(
             status.DEFAULT_HTTP_CLIENT_AVAILABLE,
-            clientsConfigurations != null && clientsConfigurations.BUILD_DEFAULT_HTTP_CLIENT,
+            clientsModule != null && clientsModule.BUILD_DEFAULT_HTTP_CLIENT,
             false
         ));
         moduleIntegrationRows.put("TRUST_EVERY_ONE_HTTP_CLIENT", fetchClientStatus(
             status.TRUST_EVERY_ONE_HTTP_CLIENT_AVAILABLE,
-            clientsConfigurations != null && clientsConfigurations.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+            clientsModule != null && clientsModule.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
             true
         ));
 
@@ -106,12 +106,12 @@ public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
     }
 
     private Output.OutputStatus fetchFileLoggingStatus() {
-        FileLoggingConfigurations fileLoggingConfigurations = ModuleManager.getFileLoggingConfigurations();
-        FileLoggingController fileLoggingController = ModuleManager.getFileLoggingController();
+        FileLoggingModule fileLoggingModule = ModuleManager.getFileLoggingModule();
+        FileLoggingControllerModule fileLoggingController = ModuleManager.getFileLoggingControllerModule();
 
         if (fileLoggingController != null && fileLoggingController.isRunning())
             return Output.OutputStatus.ACTIVE;
-        if (fileLoggingConfigurations != null && fileLoggingConfigurations.FILE_LOGGING_ENABLED)
+        if (fileLoggingModule != null && fileLoggingModule.FILE_LOGGING_ENABLED)
             return Output.OutputStatus.MISSING;
 
         return Output.OutputStatus.DISABLED;

@@ -2,8 +2,8 @@ package io.github.dp3510.core.builders.clients;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.net.http.HttpClient;
 import org.junit.jupiter.api.AfterEach;
@@ -11,18 +11,18 @@ import org.junit.jupiter.api.Test;
 
 public class HttpClientBuildersTest {
 
-    private final ClientsConfigurations originalConfigurations = ModuleManager.getClientsConfigurations();
+    private final ClientsModule originalModule = ModuleManager.getClientsModule();
 
     @AfterEach
-    public void restoreConfigurations() {
-        ModuleManager.setClientsConfigurations(originalConfigurations);
+    public void restoreModules() {
+        ModuleManager.setClientsModule(originalModule);
     }
 
     @Test
     public void testDefaultHttpClientUsesConfiguredTlsVersionAndHostnameVerification() {
-        ModuleManager.setClientsConfigurations(configurations("TLSv1.2", true, false));
+        ModuleManager.setClientsModule(module("TLSv1.2", true, false));
 
-        ProcessingResult<HttpClient> result = new DefaultHttpClientBuilder().tryToBuild();
+        ProcessingResult<HttpClient> result = new DefaultHttpClientBuilder().build();
 
         assertTrue(result.getSuccess());
         assertArrayEquals(new String[] {"TLSv1.2"}, result.getData().sslParameters().getProtocols());
@@ -31,9 +31,9 @@ public class HttpClientBuildersTest {
 
     @Test
     public void testTrustEveryOneHttpClientUsesConfiguredTlsVersionAndDisablesHostnameVerification() {
-        ModuleManager.setClientsConfigurations(configurations("TLSv1.3", false, true));
+        ModuleManager.setClientsModule(module("TLSv1.3", false, true));
 
-        ProcessingResult<HttpClient> result = new TrustEveryOneHttpClientBuilder().tryToBuild();
+        ProcessingResult<HttpClient> result = new TrustEveryOneHttpClientBuilder().build();
 
         assertTrue(result.getSuccess());
         assertArrayEquals(new String[] {"TLSv1.3"}, result.getData().sslParameters().getProtocols());
@@ -42,19 +42,19 @@ public class HttpClientBuildersTest {
 
     @Test
     public void testDisabledDefaultHttpClientIsNotBuilt() {
-        ModuleManager.setClientsConfigurations(configurations("TLSv1.3", false, false));
+        ModuleManager.setClientsModule(module("TLSv1.3", false, false));
 
-        ProcessingResult<HttpClient> result = new DefaultHttpClientBuilder().tryToBuild();
+        ProcessingResult<HttpClient> result = new DefaultHttpClientBuilder().build();
 
         assertFalse(result.getSuccess());
     }
 
-    private ClientsConfigurations configurations(
+    private ClientsModule module(
         String tlsVersion,
         boolean buildDefault,
         boolean buildTrustEveryOne
     ) {
-        return new ClientsConfigurations(
+        return new ClientsModule(
             5000,
             tlsVersion,
             false,

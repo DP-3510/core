@@ -20,18 +20,18 @@ import org.junit.jupiter.api.io.TempDir;
 import io.github.dp3510.core.RecordingTerminalProgressBlockRenderer;
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.interfaces.LxTerminalProgressBlockRendererInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.interfaces.LxTerminalProgressRendererResolverInt;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureController;
+import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureControllerModule;
 
 // lifecycle, logging and regression coverage for nested terminal progress
-// sessions: every test drives real TerminalProgress sessions through the
+// sessions: every test drives real TerminalProgressModule sessions through the
 // composite display wiring (per-session facades over one
-// TerminalProgressDisplayController) so the assertions observe the same code
+// TerminalProgressDisplayControllerModule) so the assertions observe the same code
 // path production uses; the only injected doubles are the backend block
 // renderer and the facade resolver
 public class TerminalProgressNestingTest {
@@ -84,23 +84,23 @@ public class TerminalProgressNestingTest {
 
         @Override
         public ProcessingResult<LxTerminalProgressRendererInt> processing(
-            TerminalProgressDisplayController displayController
+            TerminalProgressDisplayControllerModule displayController
         ) {
             if (displayController == null)
                 return processing();
 
             int sessionNumber = this.sessionCounter.incrementAndGet();
 
-            return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Nested facade test renderer was resolved.", new NestedTerminalProgressSessionRenderer(displayController, "nesting-session-" + sessionNumber));
+            return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Nested facade test renderer was resolved.", new NestedTerminalProgressSessionRendererModule(displayController, "nesting-session-" + sessionNumber));
         }
     }
 
-    private TerminalProgressController buildNestedController(
+    private TerminalProgressControllerModule buildNestedController(
         LxTerminalProgressBlockRendererInt backendRenderer
     ) {
-        TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(backendRenderer);
+        TerminalProgressDisplayControllerModule displayController = new TerminalProgressDisplayControllerModule(backendRenderer);
 
-        return new TerminalProgressController(new FacadeResolver(), new TerminalProgressLineBuilder(), displayController);
+        return new TerminalProgressControllerModule(new FacadeResolver(), new TerminalProgressLineBuilderModule(), displayController);
     }
 
     private ArrayList<String> fetchBlockPlainTexts(
@@ -120,7 +120,7 @@ public class TerminalProgressNestingTest {
     }
 
     private void finalizeSessionSafely(
-        LxTerminalProgressInt progress
+        LxProgressSessionInt progress
     ) {
         try {
             if (progress != null && progress.fetchState() != null && !progress.fetchState().isFinal())
@@ -147,10 +147,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentAndChildRowsRenderRootToLeafWhileChildRuns() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -174,8 +174,8 @@ public class TerminalProgressNestingTest {
             TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
             assertEquals(2, lastBlock.getLines().size());
-            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 42 %"));
-            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("] 50 %"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("42.000000000%"));
+            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("50.000000000%"));
         }
         finally {
             finalizeSessionSafely(childProgress);
@@ -186,10 +186,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testChildCompletionRemovesItsRowAndParentKeepsRendering() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -208,14 +208,14 @@ public class TerminalProgressNestingTest {
 
             ArrayList<String> blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 42 %"));
+            assertTrue(blockTexts.get(0).contains("42.000000000%"));
 
             // the surviving parent keeps rendering its own row
             assertTrue(parentProgress.updatePercent(55).getSuccess());
 
             blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 55 %"));
+            assertTrue(blockTexts.get(0).contains("55.000000000%"));
 
             List<TerminalProgressState> activeStates = controller.fetchActiveStates();
             assertEquals(1, activeStates.size());
@@ -236,10 +236,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentCompletionLeavesOrphanedChildRenderingItsOwnRow() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -263,14 +263,14 @@ public class TerminalProgressNestingTest {
 
             ArrayList<String> blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 25 %"));
+            assertTrue(blockTexts.get(0).contains("25.000000000%"));
 
             // the orphan keeps rendering and finalizing independently
             assertTrue(childProgress.advanceSteps(1).getSuccess());
 
             blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 50 %"));
+            assertTrue(blockTexts.get(0).contains("50.000000000%"));
             assertFalse(childProgress.fetchState().getInterrupted());
 
             assertTrue(childProgress.complete().getSuccess());
@@ -286,10 +286,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentCompleteFailedDoesNotCascadeToLiveChild() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -310,7 +310,7 @@ public class TerminalProgressNestingTest {
 
             ArrayList<String> blockTexts = fetchBlockPlainTexts(blockRenderer);
             assertEquals(1, blockTexts.size());
-            assertTrue(blockTexts.get(0).contains("] 25 %"));
+            assertTrue(blockTexts.get(0).contains("25.000000000%"));
 
             assertTrue(childProgress.complete().getSuccess());
             assertEquals(TerminalProgressStatus.COMPLETED, childProgress.fetchState().getStatus());
@@ -325,10 +325,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testParentInterruptedCompletionDoesNotCascadeToChild() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -368,11 +368,11 @@ public class TerminalProgressNestingTest {
     @Test
     public void testSiblingSessionsUnderOneParentKeepStartOrder() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt firstChildProgress = null;
-        LxTerminalProgressInt secondChildProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt firstChildProgress = null;
+        LxProgressSessionInt secondChildProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-parent").getData();
@@ -403,9 +403,9 @@ public class TerminalProgressNestingTest {
             TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
             assertEquals(3, lastBlock.getLines().size());
-            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 10 %"));
-            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("] 25 %"));
-            assertTrue(lastBlock.getLines().get(2).getPlainText().contains("] 70 %"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("10.000000000%"));
+            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("25.000000000%"));
+            assertTrue(lastBlock.getLines().get(2).getPlainText().contains("70.000000000%"));
 
             // completing one sibling removes only its row; the other sibling
             // keeps its position under the parent
@@ -414,8 +414,8 @@ public class TerminalProgressNestingTest {
             lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
             assertEquals(2, lastBlock.getLines().size());
-            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("] 10 %"));
-            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("] 70 %"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("10.000000000%"));
+            assertTrue(lastBlock.getLines().get(1).getPlainText().contains("70.000000000%"));
             assertEquals(0, blockRenderer.fetchCommitInvocationCount());
 
             assertTrue(secondChildProgress.complete().getSuccess());
@@ -432,10 +432,10 @@ public class TerminalProgressNestingTest {
     @Test
     public void testPerSessionAdvanceInterruptAndFailureStayIndependent() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startStepProgress("nest-parent-steps", 4).getData();
@@ -489,9 +489,9 @@ public class TerminalProgressNestingTest {
     @Test
     public void testSingleSessionRendersOneRowBlocksAndCommitsOnce() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        LxTerminalProgressInt progress = null;
+        LxProgressSessionInt progress = null;
 
         try {
             progress = controller.startStepProgress("single-bar", 3).getData();
@@ -527,7 +527,7 @@ public class TerminalProgressNestingTest {
 
     @Test
     public void testHeadlessSimpleBackendKeepsStateWithoutVisibleFrames() {
-        SimpleTerminalProgressRenderer simpleBackend = new SimpleTerminalProgressRenderer(80);
+        SimpleTerminalProgressRendererModule simpleBackend = new SimpleTerminalProgressRendererModule(80);
 
         runDetachedBackendScenario(simpleBackend);
     }
@@ -535,7 +535,7 @@ public class TerminalProgressNestingTest {
     @Test
     public void testDetachedPreTerminalBackendKeepsStateWithoutVisibleFrames() {
         ByteArrayOutputStream backendBytes = new ByteArrayOutputStream();
-        PreTerminalProgressRenderer detachedBackend = new PreTerminalProgressRenderer(new PrintStream(backendBytes), false, 80);
+        PreTerminalProgressRendererModule detachedBackend = new PreTerminalProgressRendererModule(new PrintStream(backendBytes), false, 80);
 
         runDetachedBackendScenario(detachedBackend);
     }
@@ -552,10 +552,10 @@ public class TerminalProgressNestingTest {
 
         System.setOut(capturedOutStream);
 
-        TerminalProgressController controller = buildNestedController(backendRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(backendRenderer);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("detached-parent").getData();
@@ -586,7 +586,7 @@ public class TerminalProgressNestingTest {
         // frame protocol at all
         String capturedOutput = TestSupport.stripAnsiSequences(new String(capturedBytes.toByteArray(), StandardCharsets.UTF_8));
         assertFalse(capturedOutput.contains("\r"));
-        assertEquals(2, TestSupport.countOccurrences(capturedOutput, "] 100 %"));
+        assertEquals(2, TestSupport.countOccurrences(capturedOutput, "100.000000000%"));
     }
 
     @Test
@@ -601,12 +601,12 @@ public class TerminalProgressNestingTest {
 
         // the pre-terminal backend wraps the console streams exactly like the
         // production pre-terminal path does
-        PreTerminalProgressRenderer preTerminalBackend = new PreTerminalProgressRenderer(System.out, true, 80);
-        TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(preTerminalBackend);
-        TerminalProgressController controller = new TerminalProgressController(new FacadeResolver(), new TerminalProgressLineBuilder(), displayController);
+        PreTerminalProgressRendererModule preTerminalBackend = new PreTerminalProgressRendererModule(System.out, true, 80);
+        TerminalProgressDisplayControllerModule displayController = new TerminalProgressDisplayControllerModule(preTerminalBackend);
+        TerminalProgressControllerModule controller = new TerminalProgressControllerModule(new FacadeResolver(), new TerminalProgressLineBuilderModule(), displayController);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-e2e-parent", "parent-caption").getData();
@@ -642,20 +642,21 @@ public class TerminalProgressNestingTest {
 
         assertEquals(1, TestSupport.countOccurrences(plainOutput, "nest-e2e-app-marker"));
 
-        // the descriptions appear both as start-log text and as caption
-        // scrollback lines, so presence is asserted instead of an exact count
+        // the descriptions appear inside the strict line description column of
+        // the live frames and the committed final lines, so presence is
+        // asserted instead of an exact count
         assertTrue(plainOutput.contains("parent-caption"));
         assertTrue(plainOutput.contains("child-caption"));
 
         // the two-row block was live, the app line was written once and every
         // session produced its final line
-        assertTrue(plainOutput.contains("] 42 %"));
-        assertTrue(plainOutput.contains("] 25 %"));
-        assertTrue(plainOutput.contains("] 100 %"));
+        assertTrue(plainOutput.contains("42.000000000%"));
+        assertTrue(plainOutput.contains("25.000000000%"));
+        assertTrue(plainOutput.contains("100.000000000%"));
 
         // the child final line landed in scrollback and the surviving parent
         // row was repainted after it
-        assertTrue(plainOutput.lastIndexOf("] 42 %") > plainOutput.lastIndexOf("] 25 %"));
+        assertTrue(plainOutput.lastIndexOf("42.000000000%") > plainOutput.lastIndexOf("25.000000000%"));
 
         // the app write erased the whole two-row footer before printing
         assertTrue(rawOutput.contains("\u001B[1A\u001B[J"));
@@ -672,19 +673,19 @@ public class TerminalProgressNestingTest {
 
         // production ordering: the session capture wraps the console streams
         // first, then the pre-terminal footer wraps on top of it
-        TerminalSessionCaptureController captureController = new TerminalSessionCaptureController();
+        TerminalSessionCaptureControllerModule captureController = new TerminalSessionCaptureControllerModule();
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             ProcessingResult<Boolean> captureStartResult = captureController.start(tempDir, "nested-session.log");
             assertTrue(captureStartResult.getSuccess());
             assertTrue(captureStartResult.getData());
 
-            PreTerminalProgressRenderer preTerminalBackend = new PreTerminalProgressRenderer(System.out, true, 80);
-            TerminalProgressDisplayController displayController = new TerminalProgressDisplayController(preTerminalBackend);
-            TerminalProgressController controller = new TerminalProgressController(new FacadeResolver(), new TerminalProgressLineBuilder(), displayController);
+            PreTerminalProgressRendererModule preTerminalBackend = new PreTerminalProgressRendererModule(System.out, true, 80);
+            TerminalProgressDisplayControllerModule displayController = new TerminalProgressDisplayControllerModule(preTerminalBackend);
+            TerminalProgressControllerModule controller = new TerminalProgressControllerModule(new FacadeResolver(), new TerminalProgressLineBuilderModule(), displayController);
 
             parentProgress = controller.startProgress("nest-capture-parent", "capture-parent-caption").getData();
             childProgress = controller.startStepProgress("nest-capture-child", 4, "capture-child-caption").getData();
@@ -721,9 +722,9 @@ public class TerminalProgressNestingTest {
         // application bytes, sanitized live frames and the final lines all
         // reached the session file exactly through the capture paths
         assertEquals(1, TestSupport.countOccurrences(sessionContent, "nested-capture-app-line"));
-        assertTrue(sessionContent.contains("] 42 %"));
-        assertTrue(sessionContent.contains("] 25 %"));
-        assertTrue(sessionContent.contains("] 100 %"));
+        assertTrue(sessionContent.contains("42.000000000%"));
+        assertTrue(sessionContent.contains("25.000000000%"));
+        assertTrue(sessionContent.contains("100.000000000%"));
         assertTrue(sessionContent.contains("capture-parent-caption"));
         assertTrue(sessionContent.contains("capture-child-caption"));
         assertFalse(sessionContent.contains("\u001B"));
@@ -732,7 +733,7 @@ public class TerminalProgressNestingTest {
     @Test
     public void testBlinkThreadsExitWhenTheirSessionFinalizes() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
         // identity-based tracking: other test classes may leave their own
         // blink threads alive in this shared JVM, so only the threads spawned
@@ -740,8 +741,8 @@ public class TerminalProgressNestingTest {
         ArrayList<Thread> blinkThreadsBefore = fetchBlinkThreads();
         Set<Thread> knownBlinkThreads = new HashSet<Thread>(blinkThreadsBefore);
 
-        LxTerminalProgressInt parentProgress = null;
-        LxTerminalProgressInt childProgress = null;
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
 
         try {
             parentProgress = controller.startProgress("nest-blink-parent").getData();
@@ -809,15 +810,15 @@ public class TerminalProgressNestingTest {
     @Test
     public void testVisibleRowCapCollapsesAncestorsWithSummaryRow() {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
-        TerminalProgressController controller = buildNestedController(blockRenderer);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-        ArrayList<LxTerminalProgressInt> startedProgresses = new ArrayList<>();
+        ArrayList<LxProgressSessionInt> startedProgresses = new ArrayList<>();
 
         try {
-            int sessionCount = TerminalProgressDisplayController.MAX_VISIBLE_PROGRESS_ROWS + 2;
+            int sessionCount = TerminalProgressDisplayControllerModule.MAX_VISIBLE_PROGRESS_ROWS + 2;
 
             for (int i = 0; i < sessionCount; i++) {
-                ProcessingResult<LxTerminalProgressInt> startResult = controller.startProgress("cap-session-" + (i + 1));
+                ProcessingResult<LxProgressSessionInt> startResult = controller.startProgress("cap-session-" + (i + 1));
                 assertTrue(startResult.getSuccess());
                 startedProgresses.add(startResult.getData());
             }
@@ -828,11 +829,15 @@ public class TerminalProgressNestingTest {
 
             TerminalFooterBlock lastBlock = blockRenderer.fetchLastRenderedBlock();
             assertNotNull(lastBlock);
-            assertEquals(TerminalProgressDisplayController.MAX_VISIBLE_PROGRESS_ROWS, lastBlock.getLines().size());
-            assertEquals("… +3 more", lastBlock.getLines().get(0).getPlainText());
+            assertEquals(TerminalProgressDisplayControllerModule.MAX_VISIBLE_PROGRESS_ROWS, lastBlock.getLines().size());
+            // the collapsed ancestors render as a strict zero-percent progress
+            // row named "… +N more"
+            assertTrue(lastBlock.getLines().get(0).getPlainText().startsWith("… +3 more"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("0.000000000%"));
+            assertTrue(lastBlock.getLines().get(0).getPlainText().contains("~--:--:--"));
 
             // leaf-most rows always stay visible behind the summary row
-            assertTrue(lastBlock.getLines().get(lastBlock.getLines().size() - 1).getPlainText().contains("] 0 %"));
+            assertTrue(lastBlock.getLines().get(lastBlock.getLines().size() - 1).getPlainText().contains("0.000000000%"));
 
             // every session still finalizes independently and the backend
             // footer commits exactly once when the last one ends

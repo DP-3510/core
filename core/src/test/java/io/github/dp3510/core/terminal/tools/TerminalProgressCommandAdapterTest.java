@@ -11,44 +11,44 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.RecordingTerminalProgressRendererResolver;
 import io.github.dp3510.core.TestSupport;
-import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressTaskInt;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.terminal.TerminalCommandController;
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.tools.debugging.LogOutput;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.LxProgressTaskInt;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalCommandControllerModule;
+import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
-import io.github.dp3510.core.tools.progress.TerminalProgressController;
-import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilder;
+import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
+import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 import io.github.dp3510.core.tools.progress.TerminalProgressStatus;
 
 public class TerminalProgressCommandAdapterTest {
 
-    private final DebuggingConfigurations originalDebuggingConfigurations = ModuleManager.getDebuggingConfigurations();
+    private final DebuggingModule originalDebuggingModule = ModuleManager.getDebuggingModule();
     private final Scanner originalScanner = ModuleManager.getScanner();
 
     private final StringBuilder captured = new StringBuilder();
 
     @BeforeEach
     public void installOutputCapture() {
-        ModuleManager.setDebuggingConfigurations(TestSupport.allOutputEnabledConfigurations());
+        ModuleManager.setDebuggingModule(TestSupport.allOutputEnabledModule());
         TestSupport.installCaptureSink(captured);
     }
 
     @AfterEach
     public void restoreRuntimeState() {
-        LogOutput.resetSink();
-        ModuleManager.setDebuggingConfigurations(originalDebuggingConfigurations);
+        LogOutputModule.getInstance().resetSink();
+        ModuleManager.setDebuggingModule(originalDebuggingModule);
         ModuleManager.setScanner(originalScanner == null ? new Scanner(System.in) : originalScanner);
         Thread.interrupted();
     }
 
     // SUPPORT
-    private TerminalProgressController buildRecordingController(
+    private TerminalProgressControllerModule buildRecordingController(
         RecordingTerminalProgressRendererResolver resolver
     ) {
-        return new TerminalProgressController(resolver, new TerminalProgressLineBuilder());
+        return new TerminalProgressControllerModule(resolver, new TerminalProgressLineBuilderModule());
     }
 
     private ProcessingResult<Boolean> successfulTaskResult() {
@@ -59,21 +59,21 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testNormalCompletionProducesExactlyOneCompletedFinalEmission() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-normal", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-normal", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 return successfulTaskResult();
             }
         });
 
-        TerminalCommandController commandController = new TerminalCommandController(true);
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
         assertTrue(commandController.startCommand("$ test-normal", adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
@@ -93,21 +93,21 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testTaskFailureProducesFailedFinalEmissionNotInterrupted() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-failure", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-failure", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 return ProcessingResult.error(ProcessingResult.LogStatus.ERROR, "Intentional test task failure.");
             }
         });
 
-        TerminalCommandController commandController = new TerminalCommandController(true);
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
         assertTrue(commandController.startCommand("$ test-failure", adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
@@ -123,15 +123,15 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testInterruptThroughCommandControllerFinalizesInterruptedExactlyOnce() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
         final CountDownLatch taskStarted = new CountDownLatch(1);
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-interrupt", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-interrupt", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 taskStarted.countDown();
@@ -148,7 +148,7 @@ public class TerminalProgressCommandAdapterTest {
             }
         });
 
-        TerminalCommandController commandController = new TerminalCommandController(true);
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
         assertTrue(commandController.startCommand("$ test-interrupt", adapter).getSuccess());
         assertTrue(taskStarted.await(2, TimeUnit.SECONDS));
 
@@ -171,15 +171,15 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testStickyInterruptionTurnsLiveFrameRedBeforeFinalization() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
         final CountDownLatch taskStarted = new CountDownLatch(1);
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-red", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-red", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 progress.updatePercent(38);
@@ -196,7 +196,7 @@ public class TerminalProgressCommandAdapterTest {
             }
         });
 
-        TerminalCommandController commandController = new TerminalCommandController(true);
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
         assertTrue(commandController.startCommand("$ test-red", adapter).getSuccess());
         assertTrue(taskStarted.await(2, TimeUnit.SECONDS));
 
@@ -217,14 +217,14 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testHookBeforeStartRaceFinalizesInterrupted() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-race", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-race", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 return successfulTaskResult();
@@ -234,7 +234,7 @@ public class TerminalProgressCommandAdapterTest {
         // the hook fires before the command processing starts, as when interruption wins the startup race
         assertTrue(adapter.interrupt().getSuccess());
 
-        TerminalCommandController commandController = new TerminalCommandController(true);
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
         assertTrue(commandController.startCommand("$ test-race", adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
@@ -249,15 +249,15 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testWorkerTaskThatClearsInterruptStatusStillFinalizesInterrupted() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
         final CountDownLatch taskStarted = new CountDownLatch(1);
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-clearing", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-clearing", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 taskStarted.countDown();
@@ -277,7 +277,7 @@ public class TerminalProgressCommandAdapterTest {
             }
         });
 
-        TerminalCommandController commandController = new TerminalCommandController(true);
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
         assertTrue(commandController.startCommand("$ test-clearing", adapter).getSuccess());
         assertTrue(taskStarted.await(2, TimeUnit.SECONDS));
 
@@ -295,14 +295,14 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testStepBasedAdapterCreatesStepModeSession() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-steps", 5, progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-steps", 5, progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 progress.advanceSteps(2);
@@ -310,7 +310,7 @@ public class TerminalProgressCommandAdapterTest {
             }
         });
 
-        TerminalCommandController commandController = new TerminalCommandController(true);
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
         assertTrue(commandController.startCommand("$ test-steps", adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
@@ -324,16 +324,16 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testInvalidAdapterInputDoesNotStartProgress() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
         TerminalProgressCommandAdapter nullTaskAdapter = new TerminalProgressCommandAdapter("test-invalid", progressController, null);
         nullTaskAdapter.processing();
         assertFalse(progressController.hasActiveProgress());
 
-        TerminalProgressCommandAdapter nullControllerAdapter = new TerminalProgressCommandAdapter("test-invalid", null, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter nullControllerAdapter = new TerminalProgressCommandAdapter("test-invalid", null, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 return successfulTaskResult();
             }
@@ -341,10 +341,10 @@ public class TerminalProgressCommandAdapterTest {
         nullControllerAdapter.processing();
         assertFalse(progressController.hasActiveProgress());
 
-        TerminalProgressCommandAdapter emptyNameAdapter = new TerminalProgressCommandAdapter("  ", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter emptyNameAdapter = new TerminalProgressCommandAdapter("  ", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 return successfulTaskResult();
             }
@@ -358,12 +358,12 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testInterruptHookReturnsSuccessEvenBeforeStart() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-hook", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-hook", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 return successfulTaskResult();
             }
@@ -376,14 +376,14 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testAdapterRunsRepeatedCommandsSequentially() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
         final java.util.concurrent.atomic.AtomicInteger runCount = new java.util.concurrent.atomic.AtomicInteger(0);
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-repeat", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-repeat", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 runCount.incrementAndGet();
                 return successfulTaskResult();
@@ -401,16 +401,16 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testConcurrentAdapterExecutionIsRejected() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
         final CountDownLatch taskStarted = new CountDownLatch(1);
         final CountDownLatch releaseTask = new CountDownLatch(1);
         final java.util.concurrent.atomic.AtomicInteger runCount = new java.util.concurrent.atomic.AtomicInteger(0);
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-overlap", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-overlap", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 runCount.incrementAndGet();
                 taskStarted.countDown();
@@ -450,14 +450,14 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testWorkerErrorFinalizesFailedNeverCompleted() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
-        final LxTerminalProgressInt[] progressCapture = new LxTerminalProgressInt[1];
+        final LxProgressSessionInt[] progressCapture = new LxProgressSessionInt[1];
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-error", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-error", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 progressCapture[0] = progress;
                 throw new AssertionError("Intentional worker error.");
@@ -478,12 +478,12 @@ public class TerminalProgressCommandAdapterTest {
     @Test
     public void testAdapterRejectsProgressNameWithControlCharacters() {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
-        TerminalProgressController progressController = buildRecordingController(resolver);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
-        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("bad\nname", progressController, new LxTerminalProgressTaskInt() {
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("bad\nname", progressController, new LxProgressTaskInt() {
             @Override
             public ProcessingResult<Boolean> processing(
-                LxTerminalProgressInt progress
+                LxProgressSessionInt progress
             ) {
                 return successfulTaskResult();
             }

@@ -28,7 +28,7 @@ more idiomatic according to a different Java style.
    core output.
 4. Callers must check `getSuccess()` before using `getData()`. On failure, stop the current operation or
    return a higher-level `ProcessingResult.error(...)` that explains why processing cannot continue.
-5. Result variables end with `Result`, for example `configurationsResult` or `moduleResult`.
+5. Result variables end with `Result`, for example `modulesResult` or `moduleResult`.
 6. Narrow exceptions to the `ProcessingResult<T>` rule are constructors, simple getters/setters and
    getter-like accessors, validators/checkers, small pure internal helpers that cannot fail, and methods
    whose signature is fixed by an interface or framework. Such methods still handle operational failures
@@ -39,11 +39,11 @@ more idiomatic according to a different Java style.
 Typical caller shape:
 
 ```java
-ProcessingResult<ExampleConfigurations> configurationsResult = buildConfigurations();
-if (!configurationsResult.getSuccess())
-    return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to build configurations.");
+ProcessingResult<ExampleModule> modulesResult = buildModules();
+if (!modulesResult.getSuccess())
+    return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to build modules.");
 
-ExampleConfigurations configurations = configurationsResult.getData();
+ExampleModule module = modulesResult.getData();
 ```
 
 Typical operational method shape:
@@ -168,7 +168,7 @@ Do not perform broad section-comment rewrites. Preserve genuine CRUD `// WRITE` 
 
 1. Packages use lower-case snake_case segments where words need separation.
 2. Classes use PascalCase and normally carry a role suffix such as `Command`, `Setter`, `Builder`,
-   `Configurations`, `Handler`, `Parser`, `Adapter`, `Controller`, or `Validator` when such a role
+   `Module`, `Handler`, `Parser`, `Adapter`, `Controller`, or `Validator` when such a role
    applies.
 3. Interface names end with `Int`.
 4. The entry method of an operational module is normally `processing()`. Other method names are

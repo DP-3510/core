@@ -2,10 +2,10 @@ package io.github.dp3510.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.builders.env.configurations.MainConfigurationsBuilder;
-import io.github.dp3510.core.configs.MainConfigurations;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.builders.env.modules.MainModuleBuilder;
+import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.security.Sensitive;
@@ -16,13 +16,13 @@ import org.junit.jupiter.api.Test;
 public class FlexibilityAndSecurityTest {
 
     @Test
-    public void testEnvironmentCanBeInjectedIntoConfigurationBuilder() {
+    public void testEnvironmentCanBeInjectedIntoModuleBuilder() {
         Map<String, String> values = new HashMap<>();
-        values.put("CORE_AUTO_START", "true");
-        values.put("IS_APP_ACTIVE", "true");
-        values.put("APP_NAME", "injected-app");
+        values.put("MAIN_MODULE_CORE_AUTO_START", "true");
+        values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
+        values.put("MAIN_MODULE_APP_NAME", "injected-app");
 
-        ProcessingResult<MainConfigurations> result = new MainConfigurationsBuilder(Environment.of(values)).processing();
+        ProcessingResult<MainModule> result = new MainModuleBuilder(EnvironmentModule.of(values)).build();
 
         assertTrue(result.getSuccess());
         assertTrue(result.getData().CORE_AUTO_START);

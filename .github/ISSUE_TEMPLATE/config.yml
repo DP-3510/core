@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/DP-3510/core/blob/main/SECURITY.md
     about: Read before reporting a suspected vulnerability. Do not open public issues for security reports.
   - name: Core documentation
-    url: https://github.com/DP-3510/core/blob/main/docs/1.5.0/README.md
+    url: https://github.com/DP-3510/core/blob/main/docs/2.0.0/README.md
     about: Check the current usage, configuration, terminal, file-logging, and integration documentation.

@@ -1,0 +1,299 @@
+package io.github.dp3510.core.terminal.tools;
+// java
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Map;
+// mvn
+// own
+
+// available() cannot distinguish "no data yet" from the underlying stream EOF,
+// so a dedicated reader thread performs the blocking read() and pushes bytes
+// into a bounded buffer; consumers poll the buffer so close() and EOF both
+// surface as -1 without hanging.
+//
+// the underlying stream is shared between terminal sessions (TerminalModule.start()
+// wraps it anew on every start and ConsoleControllerModule candidates are discarded
+// unread), so the pump thread and the byte buffer are shared per underlying
+// stream through SHARED_STATES: exactly one thread ever consumes the source,
+// which makes cross-session byte theft impossible. A session only owns its
+// closed flag; close() ends that session's reads with -1 while the shared
+// pump keeps the buffered bytes available for the next session or reopen()
+public class InterruptibleInputStreamModule extends InputStream {
+
+    // VARIABLES
+    private static final int BYTE_BUFFER_CAPACITY = 8192;
+    private static final long INPUT_POLL_INTERVAL_MS = 50;
+    private static final Map<InputStream, SharedInputState> SHARED_STATES = Collections.synchronizedMap(new IdentityHashMap<InputStream, SharedInputState>());
+
+    private final SharedInputState STATE;
+    private final InputStream INPUT_STREAM;
+
+    private volatile boolean closed;
+
+    // CONSTRUCTORS
+    public InterruptibleInputStreamModule(
+        InputStream inputStream
+    ) {
+        this.STATE = fetchOrCreateState(inputStream);
+        this.INPUT_STREAM = inputStream;
+
+        this.closed = false;
+    }
+
+    // READ
+    @Override
+    public int read() throws IOException {
+        synchronized (STATE.LOCK) {
+            if (!closed)
+                ensurePumpStarted();
+
+            while (STATE.bufferSize < 1 && !STATE.endOfStream && STATE.readFailure == null && !closed)
+                waitForInput();
+
+            if (closed)
+                return -1;
+
+            // buffered bytes are delivered before a stored failure or EOF
+            if (STATE.bufferSize > 0) {
+                int inputByte = STATE.BYTE_BUFFER[STATE.bufferHead] & 0xFF;
+                STATE.bufferHead = (STATE.bufferHead + 1) % STATE.BYTE_BUFFER.length;
+                STATE.bufferSize = STATE.bufferSize - 1;
+
+                STATE.LOCK.notifyAll();
+
+                return inputByte;
+            }
+
+            if (STATE.readFailure != null)
+                throw STATE.readFailure;
+
+            return -1;
+        }
+    }
+
+    @Override
+    public int read(
+        byte[] targetBuffer,
+        int offset,
+        int length
+    ) throws IOException {
+        if (targetBuffer == null)
+            throw new NullPointerException("targetBuffer");
+
+        if (offset < 0 || length < 0 || length > targetBuffer.length - offset)
+            throw new IndexOutOfBoundsException("Invalid target buffer offset or length.");
+
+        if (length == 0)
+            return 0;
+
+        int firstByte = read();
+        if (firstByte == -1)
+            return -1;
+
+        targetBuffer[offset] = (byte) firstByte;
+
+        int readBytesCount = 1;
+        synchronized (STATE.LOCK) {
+            while (readBytesCount < length && STATE.bufferSize > 0) {
+                targetBuffer[offset + readBytesCount] = STATE.BYTE_BUFFER[STATE.bufferHead];
+                STATE.bufferHead = (STATE.bufferHead + 1) % STATE.BYTE_BUFFER.length;
+                STATE.bufferSize = STATE.bufferSize - 1;
+                readBytesCount++;
+            }
+
+            STATE.LOCK.notifyAll();
+        }
+
+        return readBytesCount;
+    }
+
+    @Override
+    public int available() throws IOException {
+        int bufferedBytes;
+
+        synchronized (STATE.LOCK) {
+            if (!closed)
+                ensurePumpStarted();
+
+            bufferedBytes = STATE.bufferSize;
+        }
+
+        // buffered bytes plus whatever the shared source can still deliver
+        // without blocking restores the pre-rewrite semantics on top of the
+        // pump buffer, so escape-sequence and multibyte helpers do not race
+        // the reader thread
+        return bufferedBytes + INPUT_STREAM.available();
+    }
+
+    // the underlying stream is shared and must survive stop/start cycles, so
+    // close only ends this reading session; the blocked read wakes and returns -1
+    @Override
+    public void close() {
+        synchronized (STATE.LOCK) {
+            closed = true;
+            STATE.LOCK.notifyAll();
+        }
+    }
+
+    // IMPL
+    public void reopen() {
+        synchronized (STATE.LOCK) {
+            closed = false;
+
+            // re-arm the session: terminal flags belong to the shared pump
+            // lifecycle, so a dead pump is restarted and EOF or a stored
+            // failure is detected again instead of bricking the stream
+            STATE.endOfStream = false;
+            STATE.readFailure = null;
+            ensurePumpStarted();
+        }
+    }
+
+    // TOOLS
+    private static SharedInputState fetchOrCreateState(
+        InputStream inputStream
+    ) {
+        synchronized (SHARED_STATES) {
+            SharedInputState state = SHARED_STATES.get(inputStream);
+
+            if (state == null) {
+                state = new SharedInputState(inputStream);
+                SHARED_STATES.put(inputStream, state);
+            }
+
+            return state;
+        }
+    }
+
+    // must be called under STATE.LOCK; a live pump is reused so wrappers of
+    // the same underlying stream never create a second consumer of the source
+    private void ensurePumpStarted() {
+        if (STATE.pumpThread != null)
+            return;
+
+        STATE.pumpThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                readInput();
+            }
+        });
+        STATE.pumpThread.setName("interruptible-input-reader");
+        STATE.pumpThread.setDaemon(true);
+        STATE.pumpThread.start();
+    }
+
+    // the pump thread owns the blocking call on the shared underlying stream;
+    // it is not bound to any session closed flag because the state is shared,
+    // so it exits only on stream EOF or a read failure
+    private void readInput() {
+        try {
+            while (true) {
+                int inputByte = STATE.INPUT_STREAM.read();
+
+                if (inputByte == -1) {
+                    markEndOfStreamReached();
+                    return;
+                }
+
+                appendReadByte((byte) inputByte);
+            }
+        }
+        catch (Exception e) {
+            storeReadFailure(e);
+        }
+    }
+
+    private void appendReadByte(
+        byte inputByte
+    ) throws InterruptedIOException {
+        synchronized (STATE.LOCK) {
+            while (STATE.bufferSize == STATE.BYTE_BUFFER.length)
+                waitForInput();
+
+            int bufferTail = (STATE.bufferHead + STATE.bufferSize) % STATE.BYTE_BUFFER.length;
+            STATE.BYTE_BUFFER[bufferTail] = inputByte;
+            STATE.bufferSize = STATE.bufferSize + 1;
+
+            STATE.LOCK.notifyAll();
+        }
+    }
+
+    private void markEndOfStreamReached() {
+        synchronized (STATE.LOCK) {
+            STATE.endOfStream = true;
+            STATE.pumpThread = null;
+            STATE.LOCK.notifyAll();
+        }
+    }
+
+    private void storeReadFailure(
+        Exception failure
+    ) {
+        try {
+            IOException storedFailure;
+
+            if (failure instanceof IOException)
+                storedFailure = (IOException) failure;
+            else {
+                storedFailure = new IOException("Terminal input reading failed.");
+                storedFailure.initCause(failure);
+            }
+
+            synchronized (STATE.LOCK) {
+                STATE.readFailure = storedFailure;
+                STATE.pumpThread = null;
+                STATE.LOCK.notifyAll();
+            }
+        }
+        catch (Exception e) {
+
+        }
+    }
+
+    private void waitForInput() throws InterruptedIOException {
+        try {
+            STATE.LOCK.wait(INPUT_POLL_INTERVAL_MS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            InterruptedIOException interruptedIOException = new InterruptedIOException("Terminal input reading was interrupted.");
+            interruptedIOException.initCause(e);
+            throw interruptedIOException;
+        }
+    }
+
+    // SHARED STATE
+    private static class SharedInputState {
+
+        // VARIABLES
+        final Object LOCK;
+        final InputStream INPUT_STREAM;
+        final byte[] BYTE_BUFFER;
+        Thread pumpThread;
+
+        int bufferHead;
+        int bufferSize;
+        boolean endOfStream;
+        IOException readFailure;
+
+        // CONSTRUCTORS
+        SharedInputState(
+            InputStream inputStream
+        ) {
+            this.LOCK = new Object();
+            this.INPUT_STREAM = inputStream;
+            this.BYTE_BUFFER = new byte[BYTE_BUFFER_CAPACITY];
+
+            this.pumpThread = null;
+
+            this.bufferHead = 0;
+            this.bufferSize = 0;
+            this.endOfStream = false;
+            this.readFailure = null;
+        }
+    }
+}

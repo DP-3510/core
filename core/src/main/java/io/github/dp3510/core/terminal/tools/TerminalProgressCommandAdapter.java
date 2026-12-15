@@ -3,9 +3,9 @@ package io.github.dp3510.core.terminal.tools;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxInterruptibleCommandInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressControllerInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressTaskInt;
+import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.LxProgressTaskInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
@@ -17,20 +17,20 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
     private final String PROGRESS_NAME;
     private final long TOTAL_STEPS;
     private final boolean STEP_BASED;
-    private final LxTerminalProgressControllerInt PROGRESS_CONTROLLER;
-    private final LxTerminalProgressTaskInt TASK;
+    private final LxProgressControllerInt PROGRESS_CONTROLLER;
+    private final LxProgressTaskInt TASK;
 
     private volatile boolean interruptionRequested;
     private volatile boolean taskFailed;
     private volatile boolean processingStarted;
-    private volatile LxTerminalProgressInt progress;
+    private volatile LxProgressSessionInt progress;
     private volatile Thread taskThread;
 
     // CONSTRUCTORS
     public TerminalProgressCommandAdapter(
         String progressName,
-        LxTerminalProgressControllerInt progressController,
-        LxTerminalProgressTaskInt task
+        LxProgressControllerInt progressController,
+        LxProgressTaskInt task
     ) {
         this.TASK_LOCK = new Object();
         this.PROGRESS_NAME = progressName;
@@ -49,8 +49,8 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
     public TerminalProgressCommandAdapter(
         String progressName,
         long totalSteps,
-        LxTerminalProgressControllerInt progressController,
-        LxTerminalProgressTaskInt task
+        LxProgressControllerInt progressController,
+        LxProgressTaskInt task
     ) {
         this.TASK_LOCK = new Object();
         this.PROGRESS_NAME = progressName;
@@ -124,11 +124,11 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
                 return;
             }
 
-            LxTerminalProgressInt progressToUse = null;
+            LxProgressSessionInt progressToUse = null;
             boolean joinWasInterrupted = false;
 
             try {
-                ProcessingResult<LxTerminalProgressInt> progressStartResult;
+                ProcessingResult<LxProgressSessionInt> progressStartResult;
                 if (this.STEP_BASED)
                     progressStartResult = PROGRESS_CONTROLLER.startStepProgress(this.PROGRESS_NAME, this.TOTAL_STEPS);
                 else
@@ -145,8 +145,8 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
                 if (this.interruptionRequested)
                     progressToUse.markInterrupted();
 
-                final LxTerminalProgressInt taskProgress = progressToUse;
-                final LxTerminalProgressTaskInt taskToExecute = this.TASK;
+                final LxProgressSessionInt taskProgress = progressToUse;
+                final LxProgressTaskInt taskToExecute = this.TASK;
                 Runnable taskRunnable = new Runnable() {
                     @Override
                     public void run() {
@@ -234,7 +234,7 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
         try {
             this.interruptionRequested = true;
 
-            LxTerminalProgressInt progressSnapshot = this.progress;
+            LxProgressSessionInt progressSnapshot = this.progress;
             Thread taskThreadSnapshot = this.taskThread;
 
             if (progressSnapshot != null)
@@ -267,7 +267,7 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
     }
 
     private boolean finalizeProgress(
-        LxTerminalProgressInt progressToFinalize,
+        LxProgressSessionInt progressToFinalize,
         boolean finalizeAsInterrupted,
         boolean finalizeAsFailed
     ) {

@@ -48,6 +48,49 @@ public class AnsiTextTest {
     }
 
     @Test
+    public void testPadLeftPadsByVisibleLength() {
+        String coloredText = AnsiText.GREEN + "###" + AnsiText.RESET;
+
+        assertEquals("  " + coloredText, AnsiText.padLeft(coloredText, 5));
+    }
+
+    @Test
+    public void testPadLeftLeavesTooLongTextUnchanged() {
+        String text = "abcdef";
+
+        assertEquals(text, AnsiText.padLeft(text, 3));
+    }
+
+    @Test
+    public void testTruncateKeepsVisiblePrefixAndMarker() {
+        assertEquals("abc~", AnsiText.truncate("abcdef", 4, '~'));
+    }
+
+    @Test
+    public void testTruncateReturnsShortTextUnchanged() {
+        assertEquals("abc", AnsiText.truncate("abc", 4, '~'));
+        assertEquals("abc", AnsiText.truncate("abc", 3, '~'));
+    }
+
+    @Test
+    public void testTruncatePreservesAnsiSequences() {
+        String coloredText = AnsiText.GREEN + "abcdef" + AnsiText.RESET;
+        String truncated = AnsiText.truncate(coloredText, 4, '~');
+
+        assertEquals(4, AnsiText.fetchVisibleLength(truncated));
+        assertTrue(truncated.contains(AnsiText.GREEN));
+        assertTrue(truncated.endsWith(AnsiText.RESET));
+        assertTrue(truncated.contains("abc~"));
+    }
+
+    @Test
+    public void testTruncateEdgeLengths() {
+        assertEquals("", AnsiText.truncate("abcdef", 0, '~'));
+        assertEquals("", AnsiText.truncate("abcdef", -1, '~'));
+        assertEquals("~", AnsiText.truncate("abcdef", 1, '~'));
+    }
+
+    @Test
     public void testRepeatCharsReturnsEmptyForNonPositiveCount() {
         assertEquals("", AnsiText.repeatChars('#', 0));
         assertEquals("", AnsiText.repeatChars('#', -2));

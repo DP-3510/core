@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.configs.MainConfigurations;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -15,36 +15,36 @@ public class MainStatusCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
         try {
-            MainConfigurations mainConfigurations = ModuleManager.getMainConfigurations();
+            MainModule mainModule = ModuleManager.getMainModule();
 
-            if (mainConfigurations == null) {
+            if (mainModule == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
-                missingRows.put("MAIN_CONFIGURATIONS", Output.OutputStatus.MISSING);
-                Output.printSection("Main configurations", missingRows);
+                missingRows.put("MAIN_MODULE", Output.OutputStatus.MISSING);
+                Output.printSection("Main modules", missingRows);
                 return;
             }
 
             LinkedHashMap<String, Object> coreRows = new LinkedHashMap<>();
-            coreRows.put("CORE_VERSION", mainConfigurations.CORE_VERSION);
-            coreRows.put("CORE_AUTO_START", mainConfigurations.CORE_AUTO_START);
+            coreRows.put("CORE_VERSION", mainModule.CORE_VERSION);
+            coreRows.put("MAIN_MODULE_CORE_AUTO_START", mainModule.CORE_AUTO_START);
             coreRows.put("CORE_STATE", ModuleManager.getCoreLifecycleStatus().getState());
             coreRows.put("CORE_STATE_MESSAGE", ModuleManager.getCoreLifecycleStatus().getMessage());
 
             LinkedHashMap<String, Object> applicationRows = new LinkedHashMap<>();
-            applicationRows.put("IS_APP_ACTIVE", mainConfigurations.IS_APP_ACTIVE);
-            applicationRows.put("APP_NAME", mainConfigurations.APP_NAME);
+            applicationRows.put("MAIN_MODULE_IS_APP_ACTIVE", mainModule.IS_APP_ACTIVE);
+            applicationRows.put("MAIN_MODULE_APP_NAME", mainModule.APP_NAME);
             applicationRows.put("APP_VERSION", ModuleManager.getAppVersion());
 
             LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
             moduleIntegrationRows.put("CORE", fetchCoreStatus(ModuleManager.getCoreLifecycleStatus().getState()));
-            moduleIntegrationRows.put("APPLICATION", mainConfigurations.IS_APP_ACTIVE ? Output.OutputStatus.ACTIVE : Output.OutputStatus.INACTIVE);
+            moduleIntegrationRows.put("APPLICATION", mainModule.IS_APP_ACTIVE ? Output.OutputStatus.ACTIVE : Output.OutputStatus.INACTIVE);
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("Module integration", moduleIntegrationRows);
             outputRows.put("Core", coreRows);
             outputRows.put("Application", applicationRows);
 
-            Output.printSection("Main configurations", outputRows);
+            Output.printSection("Main modules", outputRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [MainStatusCommand].", e);

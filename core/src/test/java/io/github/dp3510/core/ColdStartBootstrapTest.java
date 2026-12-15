@@ -6,15 +6,15 @@ import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
-import io.github.dp3510.core.configs.ClientsConfigurations;
-import io.github.dp3510.core.configs.DebuggingConfigurations;
-import io.github.dp3510.core.configs.MainConfigurations;
-import io.github.dp3510.core.configs.NetworkConfigurations;
-import io.github.dp3510.core.configs.VaultConfigurations;
-import io.github.dp3510.core.main.CoreBootstrap;
-import io.github.dp3510.core.main.ModuleManager;
-import io.github.dp3510.core.secrets.SecretManager;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.modules.NetworkModule;
+import io.github.dp3510.core.modules.VaultModule;
+import io.github.dp3510.core.core.CoreBootstrapModule;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -33,11 +33,11 @@ public class ColdStartBootstrapTest {
 
     private HttpServer server;
 
-    private final MainConfigurations originalMainConfigurations = ModuleManager.getMainConfigurations();
-    private final DebuggingConfigurations originalDebuggingConfigurations = ModuleManager.getDebuggingConfigurations();
-    private final NetworkConfigurations originalNetworkConfigurations = ModuleManager.getNetworkConfigurations();
-    private final VaultConfigurations originalVaultConfigurations = ModuleManager.getVaultConfigurations();
-    private final ClientsConfigurations originalClientsConfigurations = ModuleManager.getClientsConfigurations();
+    private final MainModule originalMainModule = ModuleManager.getMainModule();
+    private final DebuggingModule originalDebuggingModule = ModuleManager.getDebuggingModule();
+    private final NetworkModule originalNetworkModule = ModuleManager.getNetworkModule();
+    private final VaultModule originalVaultModule = ModuleManager.getVaultModule();
+    private final ClientsModule originalClientsModule = ModuleManager.getClientsModule();
     private final ObjectMapper originalObjectMapper = ModuleManager.getObjectMapper();
     private final HttpClient originalCustomClient = ModuleManager.getCustomHttpClient();
     private final HttpClient originalDefaultClient = ModuleManager.getDefaultHttpClient();
@@ -45,17 +45,17 @@ public class ColdStartBootstrapTest {
 
     @AfterEach
     public void restoreModules() {
-        ModuleManager.setMainConfigurations(originalMainConfigurations);
-        ModuleManager.setDebuggingConfigurations(originalDebuggingConfigurations);
-        ModuleManager.setNetworkConfigurations(originalNetworkConfigurations);
-        ModuleManager.setVaultConfigurations(originalVaultConfigurations);
-        ModuleManager.setClientsConfigurations(originalClientsConfigurations);
+        ModuleManager.setMainModule(originalMainModule);
+        ModuleManager.setDebuggingModule(originalDebuggingModule);
+        ModuleManager.setNetworkModule(originalNetworkModule);
+        ModuleManager.setVaultModule(originalVaultModule);
+        ModuleManager.setClientsModule(originalClientsModule);
         ModuleManager.setObjectMapper(originalObjectMapper);
         ModuleManager.setCustomHttpClient(originalCustomClient);
         ModuleManager.setDefaultHttpClient(originalDefaultClient);
         ModuleManager.setTrustEveryOneHttpClient(originalTrustClient);
 
-        SecretManager secretManager = ModuleManager.getSecretManager();
+        LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
         secretManager.remove("NTW_VAULT_SECRET_PATH");
         secretManager.remove("NTW_VAULT_SECRET_TOKEN");
         secretManager.remove("KEY_STORE_PWD");
@@ -74,7 +74,7 @@ public class ColdStartBootstrapTest {
         Path trustStorePath = createEmptyStore("injected-trust-pass".toCharArray());
 
         Map<String, String> values = new HashMap<>();
-        values.put("CORE_AUTO_START", "true");
+        values.put("MAIN_MODULE_CORE_AUTO_START", "true");
         values.put("SSL_ENABLED", "true");
         values.put("VAULT_USE", "false");
         values.put("KEY_STORE_PATH", keyStorePath.toString());
@@ -88,16 +88,16 @@ public class ColdStartBootstrapTest {
         values.put("BUILD_CUSTOM_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
 
-        ProcessingResult<Boolean> result = CoreBootstrap.builder()
+        ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("cold-start-test")
-            .environment(Environment.of(values))
+            .environment(EnvironmentModule.of(values))
             .startTerminal(false)
             .build()
             .start();
 
         assertTrue(result.getSuccess());
-        assertEquals("injected-key-pass", new String(ModuleManager.getSecretManager().get("KEY_STORE_PWD")));
-        assertEquals("injected-trust-pass", new String(ModuleManager.getSecretManager().get("TRUST_STORE_PWD")));
+        assertEquals("injected-key-pass", new String(ModuleManager.getSecretManager().get("KEY_STORE_PWD").getData()));
+        assertEquals("injected-trust-pass", new String(ModuleManager.getSecretManager().get("TRUST_STORE_PWD").getData()));
     }
 
     @Test
@@ -117,7 +117,7 @@ public class ColdStartBootstrapTest {
         int port = server.getAddress().getPort();
 
         Map<String, String> values = new HashMap<>();
-        values.put("CORE_AUTO_START", "true");
+        values.put("MAIN_MODULE_CORE_AUTO_START", "true");
         values.put("SSL_ENABLED", "true");
         values.put("mTLS_ENABLED", "false");
         values.put("KEY_STORE_PATH", keyStorePath.toString());
@@ -135,9 +135,9 @@ public class ColdStartBootstrapTest {
         values.put("BUILD_DEFAULT_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
 
-        ProcessingResult<Boolean> result = CoreBootstrap.builder()
+        ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("cold-start-test")
-            .environment(Environment.of(values))
+            .environment(EnvironmentModule.of(values))
             .startTerminal(false)
             .build()
             .start();
@@ -145,8 +145,8 @@ public class ColdStartBootstrapTest {
         assertTrue(result.getSuccess());
         assertNotNull(ModuleManager.getCustomHttpClient());
         assertNull(ModuleManager.getDefaultHttpClient());
-        assertEquals("store-secret", new String(ModuleManager.getSecretManager().get("KEY_STORE_PWD")));
-        assertEquals("store-secret", new String(ModuleManager.getSecretManager().get("TRUST_STORE_PWD")));
+        assertEquals("store-secret", new String(ModuleManager.getSecretManager().get("KEY_STORE_PWD").getData()));
+        assertEquals("store-secret", new String(ModuleManager.getSecretManager().get("TRUST_STORE_PWD").getData()));
         assertFalse(ModuleManager.getSecretManager().exist("NTW_VAULT_SECRET_PATH"));
         assertFalse(ModuleManager.getSecretManager().exist("NTW_VAULT_SECRET_TOKEN"));
     }

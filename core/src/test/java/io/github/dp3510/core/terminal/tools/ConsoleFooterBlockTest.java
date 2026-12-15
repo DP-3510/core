@@ -21,7 +21,7 @@ public class ConsoleFooterBlockTest {
     @AfterEach
     public void releaseLeakedFooterLease() {
         // the footer lease is static, so every test must leave it free for the next one
-        ConsoleController cleanupController = new ConsoleController(
+        ConsoleControllerModule cleanupController = new ConsoleControllerModule(
             new PrintStream(new ByteArrayOutputStream()),
             new PrintStream(new ByteArrayOutputStream()),
             new ByteArrayInputStream(new byte[0]),
@@ -73,10 +73,10 @@ public class ConsoleFooterBlockTest {
         return new TerminalFooterBlock(lines);
     }
 
-    private ConsoleController newConsoleController(
+    private ConsoleControllerModule newConsoleController(
         ByteArrayOutputStream outputCapture
     ) {
-        return new ConsoleController(
+        return new ConsoleControllerModule(
             new PrintStream(outputCapture),
             new PrintStream(new ByteArrayOutputStream()),
             new ByteArrayInputStream(new byte[0]),
@@ -85,7 +85,7 @@ public class ConsoleFooterBlockTest {
     }
 
     private void writeChunkString(
-        ConsoleController consoleController,
+        ConsoleControllerModule consoleController,
         String chunk,
         PrintStream targetStream
     ) {
@@ -97,7 +97,7 @@ public class ConsoleFooterBlockTest {
     @Test
     public void testRenderFooterBlockDrawsRowsRootToLeaf() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        ConsoleController consoleController = newConsoleController(outputCapture);
+        ConsoleControllerModule consoleController = newConsoleController(outputCapture);
 
         TerminalFooterBlock footerBlock = buildFooterBlock(3);
         ProcessingResult<Boolean> renderResult = consoleController.renderFooterBlock(footerBlock);
@@ -120,7 +120,7 @@ public class ConsoleFooterBlockTest {
     public void testRenderFooterBlockRepaintCountsAllRowsOnLogWrite() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
         PrintStream originalOut = new PrintStream(outputCapture);
-        ConsoleController consoleController = newConsoleController(outputCapture);
+        ConsoleControllerModule consoleController = newConsoleController(outputCapture);
 
         consoleController.renderFooterBlock(buildFooterBlock(3));
 
@@ -140,7 +140,7 @@ public class ConsoleFooterBlockTest {
     @Test
     public void testCommitFooterBlockErasesRowsAndReleasesLease() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        ConsoleController consoleController = newConsoleController(outputCapture);
+        ConsoleControllerModule consoleController = newConsoleController(outputCapture);
 
         Object footerOwner = new Object();
         Object nextOwner = new Object();
@@ -173,7 +173,7 @@ public class ConsoleFooterBlockTest {
     @Test
     public void testFooterBlockLeaseRejectsForeignOwner() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        ConsoleController consoleController = newConsoleController(outputCapture);
+        ConsoleControllerModule consoleController = newConsoleController(outputCapture);
 
         Object firstOwner = new Object();
         Object secondOwner = new Object();
@@ -209,10 +209,10 @@ public class ConsoleFooterBlockTest {
     @Test
     public void testSingleLineRenderDelegatesAsOneRowBlock() {
         ByteArrayOutputStream lineCapture = new ByteArrayOutputStream();
-        ConsoleController lineController = newConsoleController(lineCapture);
+        ConsoleControllerModule lineController = newConsoleController(lineCapture);
 
         ByteArrayOutputStream blockCapture = new ByteArrayOutputStream();
-        ConsoleController blockController = newConsoleController(blockCapture);
+        ConsoleControllerModule blockController = newConsoleController(blockCapture);
 
         TerminalFooterLine footerLine = buildFooterLine("single-progress-row");
         assertTrue(lineController.renderFooterLine(footerLine).getSuccess());
@@ -245,7 +245,7 @@ public class ConsoleFooterBlockTest {
     @Test
     public void testInvalidFooterBlockIsRejectedWithoutWriting() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        ConsoleController consoleController = newConsoleController(outputCapture);
+        ConsoleControllerModule consoleController = newConsoleController(outputCapture);
 
         ProcessingResult<Boolean> nullBlockResult = consoleController.renderFooterBlock(null);
         assertFalse(nullBlockResult.getSuccess());
@@ -259,7 +259,7 @@ public class ConsoleFooterBlockTest {
         List<TerminalFooterLine> wideLines = new ArrayList<>();
         wideLines.add(buildFooterLine("this-row-is-way-too-wide-for-an-eighty-column-terminal-window"));
         TerminalFooterBlock wideBlock = new TerminalFooterBlock(wideLines);
-        ConsoleController narrowController = new ConsoleController(
+        ConsoleControllerModule narrowController = new ConsoleControllerModule(
             new PrintStream(new ByteArrayOutputStream()),
             new PrintStream(new ByteArrayOutputStream()),
             new ByteArrayInputStream(new byte[0]),
@@ -277,7 +277,7 @@ public class ConsoleFooterBlockTest {
     @Test
     public void testCommitFooterBlockWithInvalidArgsStillReleasesLease() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        ConsoleController consoleController = newConsoleController(outputCapture);
+        ConsoleControllerModule consoleController = newConsoleController(outputCapture);
 
         Object footerOwner = new Object();
         Object nextOwner = new Object();
@@ -303,7 +303,7 @@ public class ConsoleFooterBlockTest {
     @Test
     public void testCommitFooterBlockByOwnerOnlyDeactivatesStoredBlock() {
         ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
-        ConsoleController consoleController = newConsoleController(outputCapture);
+        ConsoleControllerModule consoleController = newConsoleController(outputCapture);
 
         Object footerOwner = new Object();
         this.scopedFooterOwner = footerOwner;

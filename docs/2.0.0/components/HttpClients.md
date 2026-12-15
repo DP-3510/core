@@ -1,0 +1,40 @@
+# HTTP clients
+
+`io.github.dp3510.core.builders.clients` — three builders, all gated by `ClientsModule` build flags.
+
+| Builder | Product | Needs |
+|---------|---------|-------|
+| `CustomHttpClientBuilder` | TLS `HttpClient`; one-way TLS by default or mTLS when `mTLS_ENABLED=true` | `BUILD_CUSTOM_HTTP_CLIENT=true`, `SSL_ENABLED=true`, a valid truststore and `TRUST_STORE_PWD` in `SecretManagerModule`; a valid keystore and `KEY_STORE_PWD` are additionally required only for mTLS; protocol from `CUSTOM_HTTP_CLIENT_TLS_VERSION` |
+| `DefaultHttpClientBuilder` | standard secure JDK `HttpClient` | `BUILD_DEFAULT_HTTP_CLIENT=true`; protocol from `DEFAULT_HTTP_CLIENT_TLS_VERSION` |
+| `TrustEveryOneHttpClientBuilder` | development-only `HttpClient` trusting **any** certificate | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`; protocol from `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` |
+
+Fetch them through `ModuleManager.getCustomHttpClient()`, `getDefaultHttpClient()`, and
+`getTrustEveryOneHttpClient()` — `null` when not built. Disabled clients are cleared when
+`buildHttpClientsWithResult()` runs.
+
+## Custom-client TLS requirement matrix
+
+The custom client builder uses this matrix after `BUILD_CUSTOM_HTTP_CLIENT=true` is requested:
+
+| `SSL_ENABLED` | `mTLS_ENABLED` | `TRUST_STORE_PWD` | `KEY_STORE_PWD` | Builder result |
+|---------------|----------------|-------------------|-----------------|----------------|
+| `false` | any | any | any | not built; SSL is required |
+| `true` | `false` | missing | any | not built; truststore password is required |
+| `true` | `false` | present | any | one-way TLS client; no client-certificate key managers are installed |
+| `true` | `true` | missing | any | not built; truststore password is required |
+| `true` | `true` | present | missing | not built; keystore password is required for mTLS |
+| `true` | `true` | present | present | mTLS client with client-certificate key managers |
+
+A readable truststore file is required in every successful custom-client case. A readable keystore file
+is required only in the mTLS rows. `SSL_CONTEXT_NAME` selects the `SSLContext` name used by the custom
+client and defaults to `TLS`; it must name a context supported by the JVM when the client is built.
+
+This matrix describes `CustomHttpClientBuilder` itself. Network configuration parsing still reads both
+store path values whenever `SSL_ENABLED=true`, the environment network-secret loader attempts to load
+both store passwords when SSL is enabled and Vault is disabled, and `SslSetterModule` uses both stores for
+server-side SSL wiring. Do not interpret one-way custom-client behavior as removing those separate
+server/bootstrap requirements.
+
+TLS versions are validated (`TLSv1.2` or `TLSv1.3`) and are honored by the builders. Secure custom
+and default clients use the default JDK endpoint identification; the trust-all builder explicitly
+disables hostname verification and must not be used in production.
