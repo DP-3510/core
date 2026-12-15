@@ -93,6 +93,27 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         }
     }
 
+    // the response-body cap comes from CLIENTS_MODULE when configured; a missing
+    // module or a non-positive value falls back to the safe framework default so
+    // programmatic senders without ModuleManager wiring stay bounded too
+    private long resolveMaxResponseBodyBytes() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            if (clientsModule == null)
+                return ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
+
+            long configuredMaxBodyBytes = clientsModule.HTTP_RESPONSE_MAX_BODY_BYTES;
+            if (configuredMaxBodyBytes <= 0)
+                return ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
+
+            return configuredMaxBodyBytes;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP response body size limit.", e);
+            return ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
+        }
+    }
+
     private boolean checkBeforeProcessing(
         String uri,
         HttpRequest request,
@@ -160,9 +181,10 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         // one step-progress session per request; best-effort, skipped silently
         // when no progress controller is available (headless runs)
         LxProgressSessionInt progress = startRequestProgress(target);
+        long maxResponseBodyBytes = resolveMaxResponseBodyBytes();
         ProcessingResult<HttpResponse<T>> sendResult = null;
         try {
-            sendResult = sendWithRetries(request, bodyHandler, effectiveClient, target, timeout, progress);
+            sendResult = sendWithRetries(request, bodyHandler, effectiveClient, target, timeout, maxResponseBodyBytes, progress);
         }
         catch (RuntimeException e) {
             sendResult = ProcessingResult.error(LogStatus.EXCEPTION, "Unexpected runtime exception while sending the HTTP request for target [" + target + "].", e);
@@ -180,6 +202,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         HttpClient effectiveClient,
         String target,
         long timeout,
+        long maxResponseBodyBytes,
         LxProgressSessionInt progress
     ) {
         for (int i = 0; i < maxAttempts; i++) {
@@ -199,7 +222,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                 HttpResponse<T> response = responseFuture.get(timeout, TimeUnit.MILLISECONDS);
 
                 // stream bodies are read here, under stall timeout
-                ProcessingResult<HttpResponse<T>> bufferedResponseResult = tryToBufferStreamBody(response, target, timeout, attempt, maxAttempts, willRetry);
+                ProcessingResult<HttpResponse<T>> bufferedResponseResult = tryToBufferStreamBody(response, target, timeout, maxResponseBodyBytes, attempt, maxAttempts, willRetry);
                 if (!bufferedResponseResult.getSuccess()) {
                     // the interrupt flag survives into the classified [interrupted] result
                     if (Thread.currentThread().isInterrupted()
@@ -601,6 +624,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         HttpResponse<T> response,
         String target,
         long timeout,
+        long maxResponseBodyBytes,
         int attempt,
         int maxAttempts,
         boolean willRetry
@@ -611,7 +635,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             if (!(response.body() instanceof InputStream))
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The response body is not a stream; buffering is not needed for target [" + target + "].", response);
 
-            ProcessingResult<byte[]> bodyResult = readStreamBody((InputStream) response.body(), target, timeout, attempt, maxAttempts, willRetry);
+            ProcessingResult<byte[]> bodyResult = readStreamBody((InputStream) response.body(), target, timeout, maxResponseBodyBytes, attempt, maxAttempts, willRetry);
             if (!bodyResult.getSuccess())
                 return ProcessingResult.errorWithoutOutput(bodyResult.getLogStatus(), "The response body stream could not be read; " + bodyResult.getMessage());
 
@@ -628,11 +652,12 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         InputStream bodyStream,
         String target,
         long timeout,
+        long maxResponseBodyBytes,
         int attempt,
         int maxAttempts,
         boolean willRetry
     ) {
-        HttpResponseBodyReaderModule bodyReader = new HttpResponseBodyReaderModule(bodyStream);
+        HttpResponseBodyReaderModule bodyReader = new HttpResponseBodyReaderModule(bodyStream, maxResponseBodyBytes);
         try {
             Thread readerThread = new Thread(bodyReader);
             readerThread.setName("http-body-reader-thread");
@@ -658,8 +683,18 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                 lastReadBytes = currentReadBytes;
             }
 
-            if (!bodyReader.getSuccess())
+            if (!bodyReader.getSuccess()) {
+                // the size cap is a local guard like the stall guard: the reader
+                // thread already exited and closed the stream, and the partial
+                // body is discarded — never returned as a truncated success
+                if (bodyReader.getSizeLimitExceeded())
+                    return ProcessingResult.errorWithoutOutput(LogStatus.ERROR,
+                    buildFailureMessage(NetworkRequestStage.BODY_READ.getTag(),
+                    "Local cause [response-body-size-limit: the response body exceeded the configured maximum of [" + maxResponseBodyBytes + "] bytes; [" + bodyReader.getReadBytes() + "] bytes were received before the limit was hit]",
+                    target, attempt, maxAttempts, willRetry));
+
                 return classifyFailure(NetworkRequestStage.BODY_READ, bodyReader.getException(), target, attempt, maxAttempts, willRetry);
+            }
 
             return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The response body stream was read for target [" + target + "]; bytes [" + bodyReader.getReadBytes() + "].", bodyReader.getBody());
         }

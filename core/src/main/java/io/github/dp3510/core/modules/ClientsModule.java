@@ -5,7 +5,11 @@ package io.github.dp3510.core.modules;
 import io.github.dp3510.core.interfaces.LxConfigurableInt;
 
 public class ClientsModule implements LxConfigurableInt {
-    
+
+    // safe default for HTTP_RESPONSE_MAX_BODY_BYTES: 1 GiB, generous enough for
+    // all realistic responses while bounding peer-driven heap exhaustion
+    public static final long DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES = 1073741824L;
+
     public final long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
     public final String CUSTOM_HTTP_CLIENT_TLS_VERSION;
     public final boolean BUILD_CUSTOM_HTTP_CLIENT;
@@ -19,6 +23,7 @@ public class ClientsModule implements LxConfigurableInt {
     public final boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT;
 
     public final long HTTP_REQUESTS_TIME_OUT_MS;
+    public final long HTTP_RESPONSE_MAX_BODY_BYTES;
     public final boolean ARE_SET;
 
     public ClientsModule() {
@@ -35,24 +40,59 @@ public class ClientsModule implements LxConfigurableInt {
         this.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT = false;
         
         this.HTTP_REQUESTS_TIME_OUT_MS = 0;
+        this.HTTP_RESPONSE_MAX_BODY_BYTES = 0;
 
         this.ARE_SET = false;
     }
 
     public ClientsModule(
-        long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS, 
-        String CUSTOM_HTTP_CLIENT_TLS_VERSION, 
+        long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String CUSTOM_HTTP_CLIENT_TLS_VERSION,
         boolean BUILD_CUSTOM_HTTP_CLIENT,
-        
+
         long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
-        String DEFAULT_HTTP_CLIENT_TLS_VERSION, 
+        String DEFAULT_HTTP_CLIENT_TLS_VERSION,
         boolean BUILD_DEFAULT_HTTP_CLIENT,
-        
+
         long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
         String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
         boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
 
         long HTTP_REQUESTS_TIME_OUT_MS
+    ) {
+        this(
+            CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            CUSTOM_HTTP_CLIENT_TLS_VERSION,
+            BUILD_CUSTOM_HTTP_CLIENT,
+
+            DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            DEFAULT_HTTP_CLIENT_TLS_VERSION,
+            BUILD_DEFAULT_HTTP_CLIENT,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+            BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+            HTTP_REQUESTS_TIME_OUT_MS,
+            DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES
+        );
+    }
+
+    public ClientsModule(
+        long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String CUSTOM_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_CUSTOM_HTTP_CLIENT,
+
+        long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String DEFAULT_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_DEFAULT_HTTP_CLIENT,
+
+        long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+        long HTTP_REQUESTS_TIME_OUT_MS,
+        long HTTP_RESPONSE_MAX_BODY_BYTES
     ) {
         this.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS = CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
         this.CUSTOM_HTTP_CLIENT_TLS_VERSION = CUSTOM_HTTP_CLIENT_TLS_VERSION;
@@ -67,6 +107,7 @@ public class ClientsModule implements LxConfigurableInt {
         this.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT = BUILD_TRUST_EVERY_ONE_HTTP_CLIENT;
         
         this.HTTP_REQUESTS_TIME_OUT_MS = HTTP_REQUESTS_TIME_OUT_MS;
+        this.HTTP_RESPONSE_MAX_BODY_BYTES = HTTP_RESPONSE_MAX_BODY_BYTES;
 
         this.ARE_SET = true;
     }

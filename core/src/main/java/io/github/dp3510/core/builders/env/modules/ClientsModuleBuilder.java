@@ -25,6 +25,7 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
 
     private static final long DEFAULT_CONNECTION_TIMEOUT_MS = 5000;
     private static final long DEFAULT_REQUEST_TIMEOUT_MS = 30000;
+    private static final long DEFAULT_MAX_RESPONSE_BODY_BYTES = ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
     private static final String DEFAULT_TLS_VERSION = "TLSv1.3";
 
     private boolean isSupportedTlsVersion(
@@ -80,6 +81,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
 
         ProcessingResult<Long> httpRequestsTimeOutMsResult =
         environment.parseLong("HTTP_REQUESTS_TIME_OUT_MS", DEFAULT_REQUEST_TIMEOUT_MS);
+        ProcessingResult<Long> httpResponseMaxBodyBytesResult =
+        environment.parseLong("HTTP_RESPONSE_MAX_BODY_BYTES", DEFAULT_MAX_RESPONSE_BODY_BYTES);
 
         if (!customHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !customHttpClientTlsVersionResult.getSuccess() ||
@@ -93,7 +96,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             !trustEveryOneHttpClientTlsVersionResult.getSuccess() ||
             !buildTrustEveryOneHttpClientResult.getSuccess() ||
 
-            !httpRequestsTimeOutMsResult.getSuccess()
+            !httpRequestsTimeOutMsResult.getSuccess() ||
+            !httpResponseMaxBodyBytesResult.getSuccess()
         )
             return null;
 
@@ -104,6 +108,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         if (!validatePositiveLong("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", trustEveryOneHttpClientConnectionTimeOutMsResult.getData()))
             return null;
         if (!validatePositiveLong("HTTP_REQUESTS_TIME_OUT_MS", httpRequestsTimeOutMsResult.getData()))
+            return null;
+        if (!validatePositiveLong("HTTP_RESPONSE_MAX_BODY_BYTES", httpResponseMaxBodyBytesResult.getData()))
             return null;
 
         if (!validateTlsVersion("CUSTOM_HTTP_CLIENT_TLS_VERSION", customHttpClientTlsVersionResult.getData()))
@@ -126,7 +132,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             trustEveryOneHttpClientTlsVersionResult.getData(),
             buildTrustEveryOneHttpClientResult.getData(),
 
-            httpRequestsTimeOutMsResult.getData()
+            httpRequestsTimeOutMsResult.getData(),
+            httpResponseMaxBodyBytesResult.getData()
         );
     }
 
