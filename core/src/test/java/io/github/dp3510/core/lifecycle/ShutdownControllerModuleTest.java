@@ -71,6 +71,7 @@ public class ShutdownControllerModuleTest {
 
         public final List<String> events;
         public boolean active = true;
+        public boolean failOnStop = false;
 
         public RecordingPerformanceMonitor(
             List<String> events
@@ -94,6 +95,9 @@ public class ShutdownControllerModuleTest {
         @Override
         public ProcessingResult<Boolean> stop() {
             this.events.add("monitor-stop");
+            if (this.failOnStop)
+                throw new RuntimeException("The test performance monitor failed to stop on purpose.");
+
             if (!this.active)
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot stop the test performance monitor because it is not active.");
 
@@ -160,6 +164,30 @@ public class ShutdownControllerModuleTest {
         assertEquals("monitor-stop", events.get(0));
         assertEquals("handler-exit", events.get(1));
         assertEquals(0, handler.receivedStatus);
+    }
+
+    @Test
+    public void testShutdownContinuesWhenMonitorStopThrows() {
+        ModuleManager.setFileLoggingControllerModule(null);
+
+        List<String> events = new ArrayList<String>();
+        RecordingPerformanceMonitor monitor = new RecordingPerformanceMonitor(events);
+        monitor.failOnStop = true;
+        ModuleManager.setPerformanceMonitor(monitor);
+
+        RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
+        ShutdownControllerModule.setShutdownHandler(handler);
+
+        ProcessingResult<Boolean> result = ShutdownControllerModule.shutdown(0);
+
+        // a throwing monitor stop() must not skip the remaining steps or
+        // the exit handler — the handler still runs and the aggregate
+        // result reports the failure
+        assertEquals(2, events.size());
+        assertEquals("monitor-stop", events.get(0));
+        assertEquals("handler-exit", events.get(1));
+        assertEquals(0, handler.receivedStatus);
+        assertFalse(result.getSuccess());
     }
 
     // EXE-13 — §5.8 drain wiring
