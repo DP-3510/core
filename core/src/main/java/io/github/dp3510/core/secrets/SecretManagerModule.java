@@ -37,7 +37,14 @@ public class SecretManagerModule implements LxSecretStoreInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot store the secret because variable [secret] is null.");
             }
 
-            this.SECRETS.put(key, Arrays.copyOf(secret, secret.length));
+            // All accesses that fetch or mutate a stored array are serialized on
+            // the map monitor, so a stored array is never zeroed while a copy is
+            // being made and a replaced array is always wiped before release.
+            synchronized (this.SECRETS) {
+                char[] replacedSecret = this.SECRETS.put(key, Arrays.copyOf(secret, secret.length));
+                if (replacedSecret != null)
+                    Arrays.fill(replacedSecret, '\0');
+            }
 
             return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was stored.", true);
         }
@@ -73,11 +80,20 @@ public class SecretManagerModule implements LxSecretStoreInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot fetch the secret because variable [key] is null.");
             }
 
-            char[] secret = this.SECRETS.get(key);
-            if (secret == null)
+            // ProcessingResult construction logs, so the fetch+copy outcome is
+            // computed inside the monitor and the result is built after release
+            // (no ProcessingResult inside any lock, per T-0002).
+            char[] secretCopy = null;
+            synchronized (this.SECRETS) {
+                char[] secret = this.SECRETS.get(key);
+                if (secret != null)
+                    secretCopy = Arrays.copyOf(secret, secret.length);
+            }
+
+            if (secretCopy == null)
                 return ProcessingResult.error(LogStatus.WARNING, "Secret [" + key + "] is not stored.");
 
-            return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was fetched.", Arrays.copyOf(secret, secret.length));
+            return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was fetched.", secretCopy);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching secret [" + key + "].", e);
@@ -94,9 +110,11 @@ public class SecretManagerModule implements LxSecretStoreInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot remove the secret because variable [key] is null.");
             }
 
-            char[] secret = this.SECRETS.remove(key);
-            if (secret != null)
-                Arrays.fill(secret, '\0');
+            synchronized (this.SECRETS) {
+                char[] secret = this.SECRETS.remove(key);
+                if (secret != null)
+                    Arrays.fill(secret, '\0');
+            }
 
             return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was removed.", true);
         }
@@ -119,10 +137,12 @@ public class SecretManagerModule implements LxSecretStoreInt {
     @Override
     public void clear() {
         try {
-            for (String key : this.SECRETS.keySet()) {
-                char[] secret = this.SECRETS.remove(key);
-                if (secret != null)
-                    Arrays.fill(secret, '\0');
+            synchronized (this.SECRETS) {
+                for (String key : this.SECRETS.keySet()) {
+                    char[] secret = this.SECRETS.remove(key);
+                    if (secret != null)
+                        Arrays.fill(secret, '\0');
+                }
             }
         }
         catch (Exception e) {
@@ -139,11 +159,15 @@ public class SecretManagerModule implements LxSecretStoreInt {
             if (key == null || action == null)
                 return;
 
-            char[] secret = this.SECRETS.get(key);
-            if (secret == null)
-                return;
+            char[] secretCopy;
+            synchronized (this.SECRETS) {
+                char[] secret = this.SECRETS.get(key);
+                if (secret == null)
+                    return;
 
-            char[] secretCopy = Arrays.copyOf(secret, secret.length);
+                secretCopy = Arrays.copyOf(secret, secret.length);
+            }
+
             try {
                 action.execute(secretCopy);
             }
@@ -165,17 +189,21 @@ public class SecretManagerModule implements LxSecretStoreInt {
             if (key == null || action == null)
                 return;
 
-            char[] secret = this.SECRETS.remove(key);
-            if (secret == null)
-                return;
+            char[] secretCopy;
+            synchronized (this.SECRETS) {
+                char[] secret = this.SECRETS.remove(key);
+                if (secret == null)
+                    return;
 
-            char[] secretCopy = Arrays.copyOf(secret, secret.length);
+                secretCopy = Arrays.copyOf(secret, secret.length);
+                Arrays.fill(secret, '\0');
+            }
+
             try {
                 action.execute(secretCopy);
             }
             finally {
                 Arrays.fill(secretCopy, '\0');
-                Arrays.fill(secret, '\0');
             }
         }
         catch (Exception e) {
