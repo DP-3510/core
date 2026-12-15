@@ -32,6 +32,17 @@ public class RuntimeEnvironmentTest {
     }
 
     @Test
+    public void testSetEnvironmentVariableMarksKeyAsOverridden() {
+        ModuleManager.setEnvironment(Environment.of(new HashMap<String, String>()));
+
+        ProcessingResult<Environment> updateResult = ModuleManager.setEnvironmentVariable("TEST_OVERRIDDEN_ENV", "value");
+
+        assertTrue(updateResult.getSuccess());
+        assertTrue(ModuleManager.getEnvironment().isOverridden("TEST_OVERRIDDEN_ENV"));
+        assertFalse(ModuleManager.getEnvironment().isOverridden("OTHER_ENV"));
+    }
+
+    @Test
     public void testConfigurationRebuildUsesRuntimeEnvironment() {
         Environment environment = Environment.of(new HashMap<String, String>())
             .with("CORE_AUTO_START", "false")
