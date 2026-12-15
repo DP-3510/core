@@ -55,8 +55,8 @@ public class AllSecretsStatusCommandTest {
     public void testSecretsStatsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ secrets-stats") instanceof AllSecretsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ all-secrets-stats") instanceof AllSecretsStatusCommand);
+        assertTrue(terminal.fetchCommand("$ sec-stats") instanceof AllSecretsStatusCommand);
+        assertTrue(terminal.fetchCommand("$ allsec-stats") instanceof AllSecretsStatusCommand);
     }
 
     @Test

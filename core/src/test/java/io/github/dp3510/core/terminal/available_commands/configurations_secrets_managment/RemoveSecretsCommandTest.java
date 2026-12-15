@@ -80,7 +80,7 @@ public class RemoveSecretsCommandTest {
     public void testRemoveSecretsCommandIsRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ remove-secrets") instanceof RemoveSecretsCommand);
+        assertTrue(terminal.fetchCommand("$ rm-sec") instanceof RemoveSecretsCommand);
     }
 
     @Test

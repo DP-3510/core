@@ -46,7 +46,7 @@ public class VaultStatusCommandTest {
     public void testVaultStatsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ vault-stats") instanceof VaultStatusCommand);
+        assertNull(terminal.fetchCommand("$ vault-stats"));
         assertTrue(terminal.fetchCommand("$ vlt-stats") instanceof VaultStatusCommand);
     }
 

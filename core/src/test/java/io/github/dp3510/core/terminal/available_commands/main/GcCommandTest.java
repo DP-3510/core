@@ -37,7 +37,7 @@ public class GcCommandTest {
         Terminal terminal = new Terminal();
 
         assertTrue(terminal.fetchCommand("$ gc") instanceof GcCommand);
-        assertTrue(terminal.fetchCommand("$ gc-collect") instanceof GcCommand);
+        assertNull(terminal.fetchCommand("$ gc-collect"));
     }
 
     @Test

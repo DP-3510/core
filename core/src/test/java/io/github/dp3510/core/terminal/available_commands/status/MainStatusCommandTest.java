@@ -47,7 +47,7 @@ public class MainStatusCommandTest {
         Terminal terminal = new Terminal();
 
         assertTrue(terminal.fetchCommand("$ main-stats") instanceof MainStatusCommand);
-        assertTrue(terminal.fetchCommand("$ stats") instanceof MainStatusCommand);
+        assertNull(terminal.fetchCommand("$ stats"));
     }
 
     @Test

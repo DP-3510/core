@@ -47,6 +47,7 @@ public class TerminalTest {
         // main
         assertNotNull(terminal.fetchCommand("$ help"));
         assertNotNull(terminal.fetchCommand("$ clear"));
+        assertNotNull(terminal.fetchCommand("$ gc"));
         assertNotNull(terminal.fetchCommand("$ start"));
         assertNotNull(terminal.fetchCommand("$ stop"));
         assertNotNull(terminal.fetchCommand("$ interrupt"));
@@ -55,40 +56,56 @@ public class TerminalTest {
         // status
         assertNotNull(terminal.fetchCommand("$ all-stats"));
         assertNotNull(terminal.fetchCommand("$ main-stats"));
-        assertNotNull(terminal.fetchCommand("$ runtime-stats"));
-        assertNotNull(terminal.fetchCommand("$ debugging-stats"));
-        assertNotNull(terminal.fetchCommand("$ network-stats"));
-        assertNotNull(terminal.fetchCommand("$ vault-stats"));
-        assertNotNull(terminal.fetchCommand("$ clients-stats"));
-        assertNotNull(terminal.fetchCommand("$ secrets-stats"));
-
-        // configurations & secrets management
-        assertNotNull(terminal.fetchCommand("$ edit-env-var"));
-        assertNotNull(terminal.fetchCommand("$ rebuild-tools"));
-        assertNotNull(terminal.fetchCommand("$ rebuild-config"));
-        assertNotNull(terminal.fetchCommand("$ modules-stats"));
-        assertNotNull(terminal.fetchCommand("$ load-network-secrets"));
-        assertNotNull(terminal.fetchCommand("$ remove-secrets"));
-    }
-
-    @Test
-    public void testHiddenAliasesResolveAndRemovedNamesDoNot() {
-        Terminal terminal = new Terminal();
-
-        // hidden aliases kept for backward compatibility
-        assertNotNull(terminal.fetchCommand("$ stats"));
+        assertNotNull(terminal.fetchCommand("$ rtm-stats"));
         assertNotNull(terminal.fetchCommand("$ dbg-stats"));
         assertNotNull(terminal.fetchCommand("$ ntw-stats"));
         assertNotNull(terminal.fetchCommand("$ vlt-stats"));
-        assertNotNull(terminal.fetchCommand("$ clnts-stats"));
-        assertNotNull(terminal.fetchCommand("$ clnt-stats"));
-        assertNotNull(terminal.fetchCommand("$ all-secrets-stats"));
-        assertNotNull(terminal.fetchCommand("$ edit-env"));
-        assertNotNull(terminal.fetchCommand("$ rebuild-conf"));
-        assertNotNull(terminal.fetchCommand("$ add-modules-stats"));
-        assertNotNull(terminal.fetchCommand("$ load-ntw-secrets"));
+        assertNotNull(terminal.fetchCommand("$ cli-stats"));
+        assertNotNull(terminal.fetchCommand("$ sec-stats"));
+        assertNotNull(terminal.fetchCommand("$ allsec-stats"));
+        assertNotNull(terminal.fetchCommand("$ prf-stats"));
+        assertNotNull(terminal.fetchCommand("$ mod-stats"));
+        assertNotNull(terminal.fetchCommand("$ log-audit"));
 
-        // removed names must not resolve
+        // configurations & secrets management
+        assertNotNull(terminal.fetchCommand("$ env"));
+        assertNotNull(terminal.fetchCommand("$ env-var"));
+        assertNotNull(terminal.fetchCommand("$ env-edit"));
+        assertNotNull(terminal.fetchCommand("$ rb-tools"));
+        assertNotNull(terminal.fetchCommand("$ rb-config"));
+        assertNotNull(terminal.fetchCommand("$ ld-ntw-sec"));
+        assertNotNull(terminal.fetchCommand("$ rm-sec"));
+    }
+
+    @Test
+    public void testRemovedCommandNamesDoNotResolve() {
+        Terminal terminal = new Terminal();
+
+        // removed aliases and old names must not resolve
+        assertNull(terminal.fetchCommand("$ gc-collect"));
+        assertNull(terminal.fetchCommand("$ stats"));
+        assertNull(terminal.fetchCommand("$ runtime-stats"));
+        assertNull(terminal.fetchCommand("$ debugging-stats"));
+        assertNull(terminal.fetchCommand("$ network-stats"));
+        assertNull(terminal.fetchCommand("$ vault-stats"));
+        assertNull(terminal.fetchCommand("$ clients-stats"));
+        assertNull(terminal.fetchCommand("$ clnts-stats"));
+        assertNull(terminal.fetchCommand("$ clnt-stats"));
+        assertNull(terminal.fetchCommand("$ secrets-stats"));
+        assertNull(terminal.fetchCommand("$ all-secrets-stats"));
+        assertNull(terminal.fetchCommand("$ perf-stats"));
+        assertNull(terminal.fetchCommand("$ modules-stats"));
+        assertNull(terminal.fetchCommand("$ add-modules-stats"));
+        assertNull(terminal.fetchCommand("$ edit-env-var"));
+        assertNull(terminal.fetchCommand("$ edit-env"));
+        assertNull(terminal.fetchCommand("$ rebuild-tools"));
+        assertNull(terminal.fetchCommand("$ rebuild-config"));
+        assertNull(terminal.fetchCommand("$ rebuild-conf"));
+        assertNull(terminal.fetchCommand("$ load-network-secrets"));
+        assertNull(terminal.fetchCommand("$ load-ntw-secrets"));
+        assertNull(terminal.fetchCommand("$ remove-secrets"));
+
+        // names that never existed must not resolve
         assertNull(terminal.fetchCommand("$ run-stats"));
         assertNull(terminal.fetchCommand("$ src-stats"));
     }
@@ -296,7 +313,7 @@ public class TerminalTest {
             // a line submitted while no command is active is recorded as [invalid];
             // retry because the command thread may still be finishing when the first
             // junk line is consumed, in which case it is recorded as a command-answer
-            Path sessionFile = tempDir.resolve("<run>").resolve("terminal-session.log");
+            Path sessionFile = tempDir.resolve("current-run").resolve("terminal-session.log");
             boolean invalidRecorded = false;
             for (int attempt = 0; attempt < 6 && !invalidRecorded; attempt++) {
                 terminalOutput.write("plain-junk-line\n".getBytes(StandardCharsets.UTF_8));

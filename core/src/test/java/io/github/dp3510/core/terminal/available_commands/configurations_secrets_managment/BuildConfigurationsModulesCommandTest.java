@@ -71,8 +71,8 @@ public class BuildConfigurationsModulesCommandTest {
     public void testBuildConfigurationsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ rebuild-config") instanceof BuildConfigurationsModulesCommand);
-        assertTrue(terminal.fetchCommand("$ rebuild-conf") instanceof BuildConfigurationsModulesCommand);
+        assertTrue(terminal.fetchCommand("$ rb-config") instanceof BuildConfigurationsModulesCommand);
+        assertNull(terminal.fetchCommand("$ rebuild-conf"));
     }
 
     @Test

@@ -53,7 +53,7 @@ public class DebuggingStatusCommandTest {
     public void testDebuggingStatsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ debugging-stats") instanceof DebuggingStatusCommand);
+        assertNull(terminal.fetchCommand("$ debugging-stats"));
         assertTrue(terminal.fetchCommand("$ dbg-stats") instanceof DebuggingStatusCommand);
     }
 

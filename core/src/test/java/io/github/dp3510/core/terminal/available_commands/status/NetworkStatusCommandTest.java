@@ -46,7 +46,7 @@ public class NetworkStatusCommandTest {
     public void testNetworkStatsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ network-stats") instanceof NetworkStatusCommand);
+        assertNull(terminal.fetchCommand("$ network-stats"));
         assertTrue(terminal.fetchCommand("$ ntw-stats") instanceof NetworkStatusCommand);
     }
 

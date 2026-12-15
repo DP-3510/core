@@ -59,7 +59,7 @@ public class RebuildToolsCommandTest {
     public void testRebuildToolsCommandIsRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ rebuild-tools") instanceof RebuildToolsCommand);
+        assertTrue(terminal.fetchCommand("$ rb-tools") instanceof RebuildToolsCommand);
     }
 
     @Test

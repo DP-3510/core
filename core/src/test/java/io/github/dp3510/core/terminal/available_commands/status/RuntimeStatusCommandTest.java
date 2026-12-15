@@ -36,7 +36,7 @@ public class RuntimeStatusCommandTest {
     public void testRuntimeStatsCommandIsRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ runtime-stats") instanceof RuntimeStatusCommand);
+        assertTrue(terminal.fetchCommand("$ rtm-stats") instanceof RuntimeStatusCommand);
     }
 
     @Test

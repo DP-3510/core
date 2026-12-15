@@ -46,9 +46,10 @@ public class ClientsStatusCommandTest {
     public void testClientsStatsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ clients-stats") instanceof ClientsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ clnts-stats") instanceof ClientsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ clnt-stats") instanceof ClientsStatusCommand);
+        assertTrue(terminal.fetchCommand("$ cli-stats") instanceof ClientsStatusCommand);
+        assertNull(terminal.fetchCommand("$ clients-stats"));
+        assertNull(terminal.fetchCommand("$ clnts-stats"));
+        assertNull(terminal.fetchCommand("$ clnt-stats"));
     }
 
     @Test

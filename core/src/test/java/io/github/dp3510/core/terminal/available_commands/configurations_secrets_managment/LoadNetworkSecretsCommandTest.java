@@ -47,8 +47,8 @@ public class LoadNetworkSecretsCommandTest {
     public void testLoadNetworkSecretsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ load-network-secrets") instanceof LoadNetworkSecretsCommand);
-        assertTrue(terminal.fetchCommand("$ load-ntw-secrets") instanceof LoadNetworkSecretsCommand);
+        assertTrue(terminal.fetchCommand("$ ld-ntw-sec") instanceof LoadNetworkSecretsCommand);
+        assertNull(terminal.fetchCommand("$ load-ntw-secrets"));
     }
 
     @Test

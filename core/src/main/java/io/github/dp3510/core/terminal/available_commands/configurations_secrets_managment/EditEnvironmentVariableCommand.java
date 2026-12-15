@@ -6,6 +6,7 @@ import java.util.Scanner;
 // own
 import io.github.dp3510.core.interfaces.LxCommandInt;
 import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.terminal.tools.EnvironmentInspectorTool;
 import io.github.dp3510.core.tools.Environment;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -99,7 +100,9 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
             if (!environmentUpdateResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because environment variable [" + variableName + "] could not be updated.");
 
-            System.out.println("Environment variable [" + variableName + "] was updated. Use [$ rebuild-config] to rebuild configuration modules.");
+            System.out.println("Environment variable [" + variableName + "] was updated. Use [$ rb-config] to rebuild configuration modules.");
+
+            EnvironmentInspectorTool.printVariableDetail(variableName);
 
             return ProcessingResult.success(LogStatus.INFO, "Environment variable [" + variableName + "] was updated.", true);
         }

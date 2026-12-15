@@ -67,8 +67,11 @@ public class EditEnvironmentVariableCommandTest {
     public void testEditEnvCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ edit-env-var") instanceof EditEnvironmentVariableCommand);
-        assertTrue(terminal.fetchCommand("$ edit-env") instanceof EditEnvironmentVariableCommand);
+        assertTrue(terminal.fetchCommand("$ env") instanceof EnvListCommand);
+        assertTrue(terminal.fetchCommand("$ env-var") instanceof EnvVarInspectCommand);
+        assertTrue(terminal.fetchCommand("$ env-edit") instanceof EditEnvironmentVariableCommand);
+        assertNull(terminal.fetchCommand("$ edit-env-var"));
+        assertNull(terminal.fetchCommand("$ edit-env"));
     }
 
     @Test
@@ -117,6 +120,10 @@ public class EditEnvironmentVariableCommandTest {
         assertTrue(output.contains("Current value:"));
         assertTrue(output.contains(TEST_VARIABLE_VALUE));
         assertTrue(output.contains("Environment variable [" + TEST_VARIABLE_NAME + "] was updated."));
+        assertTrue(output.contains("Use [$ rb-config] to rebuild configuration modules."));
+        assertTrue(output.contains("=== Environment variable"));
+        assertTrue(output.contains("SENSITIVE"));
+        assertTrue(output.contains("updated-test-value"));
         assertEquals("updated-test-value", ModuleManager.getEnvironment().get(TEST_VARIABLE_NAME));
     }
 

@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 public class EnvironmentTest {
@@ -62,5 +64,101 @@ public class EnvironmentTest {
         assertFalse(environment.isSet("EMPTY_VALUE"));
         assertFalse(environment.isSet("MISSING_VALUE"));
         assertFalse(environment.isSet(null));
+    }
+
+    @Test
+    public void testSystemEnvironmentHasNoOverriddenKeys() {
+        Environment environment = Environment.system();
+
+        assertFalse(environment.isOverridden("PATH"));
+        assertFalse(environment.isOverridden("DEFINITELY_MISSING_ENV_KEY"));
+        assertFalse(environment.isOverridden(null));
+        assertTrue(environment.fetchOverriddenKeys().isEmpty());
+    }
+
+    @Test
+    public void testOfEnvironmentHasNoOverriddenKeys() {
+        Map<String, String> values = new HashMap<>();
+        values.put("TEST_VALUE", "value");
+
+        Environment environment = Environment.of(values);
+
+        assertFalse(environment.isOverridden("TEST_VALUE"));
+        assertTrue(environment.fetchOverriddenKeys().isEmpty());
+    }
+
+    @Test
+    public void testWithMarksOnlyItsKeyAsOverridden() {
+        Environment environment = Environment.of(new HashMap<String, String>())
+            .with("FIRST_KEY", "first")
+            .with("SECOND_KEY", "second");
+
+        assertTrue(environment.isOverridden("FIRST_KEY"));
+        assertTrue(environment.isOverridden("SECOND_KEY"));
+        assertFalse(environment.isOverridden("THIRD_KEY"));
+        assertFalse(environment.isOverridden(null));
+
+        Set<String> overriddenKeys = environment.fetchOverriddenKeys();
+        assertEquals(2, overriddenKeys.size());
+        assertTrue(overriddenKeys.contains("FIRST_KEY"));
+        assertTrue(overriddenKeys.contains("SECOND_KEY"));
+    }
+
+    @Test
+    public void testWithAllUnionsOverriddenKeys() {
+        Map<String, String> firstOverrides = new HashMap<>();
+        firstOverrides.put("FIRST_KEY", "first");
+
+        Map<String, String> secondOverrides = new HashMap<>();
+        secondOverrides.put("SECOND_KEY", "second");
+        secondOverrides.put("FIRST_KEY", "first-updated");
+
+        Environment environment = Environment.of(new HashMap<String, String>())
+            .withAll(firstOverrides)
+            .withAll(secondOverrides);
+
+        assertEquals("first-updated", environment.get("FIRST_KEY"));
+        assertEquals("second", environment.get("SECOND_KEY"));
+        assertTrue(environment.isOverridden("FIRST_KEY"));
+        assertTrue(environment.isOverridden("SECOND_KEY"));
+
+        Set<String> overriddenKeys = environment.fetchOverriddenKeys();
+        assertEquals(2, overriddenKeys.size());
+    }
+
+    @Test
+    public void testFetchOverriddenKeysReturnsImmutableCopy() {
+        Environment environment = Environment.of(new HashMap<String, String>())
+            .with("TEST_KEY", "value");
+
+        Set<String> overriddenKeys = environment.fetchOverriddenKeys();
+
+        assertThrows(UnsupportedOperationException.class, () -> overriddenKeys.add("NEW_KEY"));
+
+        Set<String> mutatedCopy = new HashSet<>(overriddenKeys);
+        mutatedCopy.add("NEW_KEY");
+        assertFalse(environment.isOverridden("NEW_KEY"));
+        assertEquals(1, environment.fetchOverriddenKeys().size());
+    }
+
+    @Test
+    public void testWithNullKeyDoesNotMarkOverride() {
+        Environment environment = Environment.of(new HashMap<String, String>())
+            .with(null, "value");
+
+        assertTrue(environment.fetchOverriddenKeys().isEmpty());
+    }
+
+    @Test
+    public void testWithNullValueStillMarksOverride() {
+        Map<String, String> values = new HashMap<>();
+        values.put("REMOVED_KEY", "value");
+
+        Environment environment = Environment.of(values)
+            .with("REMOVED_KEY", null);
+
+        assertNull(environment.get("REMOVED_KEY"));
+        assertFalse(environment.asMap().containsKey("REMOVED_KEY"));
+        assertTrue(environment.isOverridden("REMOVED_KEY"));
     }
 }

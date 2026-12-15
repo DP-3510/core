@@ -2,7 +2,9 @@ package io.github.dp3510.core.tools;
 // java
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 // mvn
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -10,14 +12,27 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 public final class Environment {
 
     private final Map<String, String> values;
+    private final Set<String> overriddenKeys;
 
     public Environment(
         Map<String, String> values
+    ) {
+        this(values, Collections.emptySet());
+    }
+
+    private Environment(
+        Map<String, String> values,
+        Set<String> overriddenKeys
     ) {
         if (values == null)
             this.values = Collections.emptyMap();
         else
             this.values = Collections.unmodifiableMap(new HashMap<>(values));
+
+        if (overriddenKeys == null || overriddenKeys.isEmpty())
+            this.overriddenKeys = Collections.emptySet();
+        else
+            this.overriddenKeys = Collections.unmodifiableSet(new HashSet<>(overriddenKeys));
     }
 
     public static Environment system() {
@@ -130,7 +145,10 @@ public final class Environment {
         else
             copy.put(key, value);
 
-        return new Environment(copy);
+        Set<String> newOverriddenKeys = new HashSet<>(overriddenKeys);
+        newOverriddenKeys.add(key);
+
+        return new Environment(copy, newOverriddenKeys);
     }
 
     public Environment withAll(
@@ -141,10 +159,27 @@ public final class Environment {
 
         HashMap<String, String> copy = new HashMap<>(values);
         copy.putAll(overrides);
-        return new Environment(copy);
+
+        Set<String> newOverriddenKeys = new HashSet<>(overriddenKeys);
+        newOverriddenKeys.addAll(overrides.keySet());
+
+        return new Environment(copy, newOverriddenKeys);
     }
 
     public Map<String, String> asMap() {
         return values;
+    }
+
+    public boolean isOverridden(
+        String key
+    ) {
+        if (key == null)
+            return false;
+
+        return overriddenKeys.contains(key);
+    }
+
+    public Set<String> fetchOverriddenKeys() {
+        return Collections.unmodifiableSet(new HashSet<>(overriddenKeys));
     }
 }

@@ -45,8 +45,8 @@ public class AdditionalModulesStatsCommandTest {
     public void testModulesStatsCommandsAreRegistered() {
         Terminal terminal = new Terminal();
 
-        assertTrue(terminal.fetchCommand("$ modules-stats") instanceof AdditionalModulesStatsCommand);
-        assertTrue(terminal.fetchCommand("$ add-modules-stats") instanceof AdditionalModulesStatsCommand);
+        assertTrue(terminal.fetchCommand("$ mod-stats") instanceof AdditionalModulesStatsCommand);
+        assertNull(terminal.fetchCommand("$ add-modules-stats"));
     }
 
     @Test
