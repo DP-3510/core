@@ -170,10 +170,13 @@ public class LifecycleControllerModuleTest {
             CountDownLatch ready = new CountDownLatch(threadCount);
             CountDownLatch start = new CountDownLatch(1);
             ConcurrentLinkedQueue<ProcessingResult<ExecutionLifecycleState>> results = new ConcurrentLinkedQueue<>();
+            // only sink targets (no outgoing transitions) keep the
+            // exactly-one-winner assertion timing-proof: STOP_REQUESTED
+            // legitimately allows a follow-on FAILED, which would make a
+            // second success valid on slower schedulers
             ExecutionLifecycleState[] targets = {
                 ExecutionLifecycleState.COMPLETED,
-                ExecutionLifecycleState.FAILED,
-                ExecutionLifecycleState.STOP_REQUESTED
+                ExecutionLifecycleState.FAILED
             };
 
             for (int i = 0; i < threadCount; i++) {
