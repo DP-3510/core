@@ -44,6 +44,8 @@ public final class TaskRunExecutionSupport {
         TaskRun taskRun,
         AtomicInteger remainingTaskRuns
     ) {
+        ExecutionCancellationToken trackedToken = null;
+
         try {
             if (taskRun == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [taskRun] is null.");
@@ -57,6 +59,17 @@ public final class TaskRunExecutionSupport {
             if (taskRun.getOutcome() != null)
                 return;
 
+            // interrupt escalation wiring (D19 ENABLE): register this
+            // worker thread on the concrete task cancellation token —
+            // trackCurrentThread also registers on every ancestor, so a
+            // workload/global requestCancellation(..., true) or the
+            // shutdown escalation phase reaches this thread; the
+            // LxCancellationTokenInt contract deliberately hides tracking,
+            // so the concrete engine type is resolved here
+            trackedToken = resolveTrackableToken(taskRun);
+            if (trackedToken != null)
+                trackedToken.trackCurrentThread();
+
             TaskRunResult result = executeTaskRun(taskRun);
 
             // exactly-once consumer notification — a concurrent
@@ -69,6 +82,9 @@ public final class TaskRunExecutionSupport {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running task run.", t);
         }
         finally {
+            if (trackedToken != null)
+                trackedToken.untrackCurrentThread();
+
             completeTaskRunSlot(taskRun == null ? null : taskRun.getWorkloadRun(), remainingTaskRuns);
         }
     }
@@ -396,6 +412,25 @@ public final class TaskRunExecutionSupport {
     }
 
     // TOOLS
+    // resolves the concrete engine token for worker-thread tracking — the
+    // consumer contract LxCancellationTokenInt deliberately hides
+    // track/untrack, so only engine-created ExecutionCancellationToken
+    // instances are trackable; foreign token implementations simply stay
+    // untracked (cooperative cancellation only)
+    private static ExecutionCancellationToken resolveTrackableToken(
+        TaskRun taskRun
+    ) {
+        try {
+            LxCancellationTokenInt token = taskRun == null ? null : taskRun.getCancellationToken();
+
+            return token instanceof ExecutionCancellationToken ? (ExecutionCancellationToken) token : null;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving trackable cancellation token.", e);
+            return null;
+        }
+    }
+
     private static boolean isCancelled(
         LxCancellationTokenInt token
     ) {

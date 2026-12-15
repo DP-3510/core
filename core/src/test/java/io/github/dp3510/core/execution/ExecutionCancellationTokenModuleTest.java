@@ -3,8 +3,11 @@ package io.github.dp3510.core.execution;
 import io.github.dp3510.core.interfaces.LxCancellationCheckpointInt;
 import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -247,12 +250,137 @@ public class ExecutionCancellationTokenModuleTest {
     }
 
     @Test
+    public void testConcurrentCheckpointsProduceDistinctVersions() {
+        ExecutionCancellationToken token = new ExecutionCancellationToken("t8", null);
+        long initialVersion = readCheckpointVersion(token);
+
+        final int threadCount = 8;
+        final int checkpointsPerThread = 250;
+        final CountDownLatch startLatch = new CountDownLatch(1);
+        final CountDownLatch doneLatch = new CountDownLatch(threadCount);
+        final List<Thread> workers = new ArrayList<>();
+
+        for (int t = 0; t < threadCount; t++) {
+            Thread worker = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startLatch.await();
+                        for (int i = 0; i < checkpointsPerThread; i++)
+                            token.checkpoint("concurrent-tick");
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    finally {
+                        doneLatch.countDown();
+                    }
+                }
+            });
+            worker.setDaemon(true);
+            workers.add(worker);
+            worker.start();
+        }
+
+        startLatch.countDown();
+        try {
+            assertTrue(doneLatch.await(30000, java.util.concurrent.TimeUnit.MILLISECONDS));
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("Test thread interrupted.");
+        }
+
+        long finalVersion = readCheckpointVersion(token);
+        assertEquals(initialVersion + (long) threadCount * checkpointsPerThread, finalVersion);
+    }
+
+    @Test
+    public void testAwaitCheckpointObservesConcurrentCheckpointBurst() {
+        ExecutionCancellationToken token = new ExecutionCancellationToken("t9", null);
+        this.awaitResult = null;
+
+        Thread waiter = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                ExecutionCancellationTokenModuleTest.this.awaitResult = token.awaitCheckpoint(15000);
+            }
+        });
+        waiter.setDaemon(true);
+        waiter.start();
+
+        try {
+            Thread.sleep(200);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("Test thread interrupted.");
+        }
+
+        // burst of concurrent checkpoints while the waiter is parked — a lost
+        // increment could leave the observed version unchanged
+        final int threadCount = 4;
+        final int checkpointsPerThread = 100;
+        final CountDownLatch startLatch = new CountDownLatch(1);
+        final CountDownLatch doneLatch = new CountDownLatch(threadCount);
+        for (int t = 0; t < threadCount; t++) {
+            Thread worker = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startLatch.await();
+                        for (int i = 0; i < checkpointsPerThread; i++)
+                            token.checkpoint("burst-tick");
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    finally {
+                        doneLatch.countDown();
+                    }
+                }
+            });
+            worker.setDaemon(true);
+            worker.start();
+        }
+        startLatch.countDown();
+
+        try {
+            doneLatch.await(30000, java.util.concurrent.TimeUnit.MILLISECONDS);
+            waiter.join(10000);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("Test thread interrupted.");
+        }
+
+        assertFalse(waiter.isAlive());
+        assertNotNull(this.awaitResult);
+        assertTrue(this.awaitResult.getSuccess());
+        assertEquals(Boolean.TRUE, this.awaitResult.getData());
+    }
+
+    @Test
     public void testCreateChildTokenValidation() {
         assertFalse(this.module.createChildToken((String) null).getSuccess());
         assertFalse(this.module.createChildToken((LxCancellationTokenInt) null, "x").getSuccess());
     }
 
     // TOOLS
+    private long readCheckpointVersion(
+        ExecutionCancellationToken token
+    ) {
+        try {
+            Field field = ExecutionCancellationToken.class.getDeclaredField("checkpointVersion");
+            field.setAccessible(true);
+            return ((AtomicLong) field.get(token)).get();
+        }
+        catch (Exception e) {
+            fail("Cannot read checkpointVersion: " + e.getMessage());
+            return -1L;
+        }
+    }
+
     private void waitForTrackedThreads(
         ExecutionCancellationToken token,
         int expected
