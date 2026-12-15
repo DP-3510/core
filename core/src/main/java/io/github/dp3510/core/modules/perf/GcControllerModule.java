@@ -210,40 +210,56 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
             if (this.EXPLICIT_GC_DISABLED)
                 return denyGcRequest("The JVM runs with [-XX:+DisableExplicitGC]; explicit GC requests are denied.");
 
-            // rate limits
+            // rate limits + automatic trigger + recording — the whole
+            // check-and-record runs inside ONE POLICY_LOCK critical
+            // section so concurrent evaluators cannot exceed the window
+            // limit or bypass the cooldown; the trigger predicate is
+            // pure (context + tuning reads) and is evaluated before the
+            // lock, but its verdict is applied inside it AFTER the
+            // cooldown and window checks, preserving the deny precedence
+            // and the record-only-on-allow semantics
             long cooldownMs = tuningModule.PERF_GC_REQUEST_COOLDOWN_MS;
-
-            if (cooldownMs > 0L && this.lastAllowedRequestTimeMillis >= 0L &&
-                nowTimeMillis - this.lastAllowedRequestTimeMillis < cooldownMs)
-                return denyGcRequest("The GC request cooldown [" + cooldownMs + "] ms has not elapsed since the last allowed request.");
-
             int maxPerWindow = tuningModule.PERF_GC_REQUEST_MAX_PER_WINDOW;
-            boolean windowLimitReached = false;
+            long windowMs = maxPerWindow > 0 ? resolveRequestWindowMs(tuningModule) : 0L;
+            String triggerDenyReason = null;
 
-            if (maxPerWindow > 0) {
-                long windowMs = resolveRequestWindowMs(tuningModule);
-                pruneAllowedRequestTimes(nowTimeMillis, windowMs);
-
-                // lock covers only the deque size read — the deny
-                // ProcessingResult is constructed after the monitor
-                // release (T-0002 lock-audit rule)
-                synchronized (this.POLICY_LOCK) {
-                    windowLimitReached = this.ALLOWED_REQUEST_TIMES_MILLIS.size() >= maxPerWindow;
-                }
-
-                if (windowLimitReached)
-                    return denyGcRequest("The GC request limit [" + maxPerWindow + "] per [" + windowMs + "] ms window was reached.");
-            }
-
-            // automatic triggers — manual requests skip this check
             if (context.isAutomatic() && !isTriggerConditionMet(context, tuningModule))
-                return denyGcRequest("No automatic GC trigger condition was met: heap [" + context.getHeapUsedPercent() + "]%, allocation rate [" + context.getAllocationRateBytesPerSec() + "] B/s, cleanup point [" + context.getCleanupPoint() + "].");
+                triggerDenyReason = "No automatic GC trigger condition was met: heap [" + context.getHeapUsedPercent() + "]%, allocation rate [" + context.getAllocationRateBytesPerSec() + "] B/s, cleanup point [" + context.getCleanupPoint() + "].";
 
+            String denyReason = null;
+            boolean allowed = false;
+
+            // the lock covers only deque/cooldown state and plain verdict
+            // data — no ProcessingResult is constructed inside the
+            // monitor (T-0002 lock-audit rule); deny/allow results are
+            // built after the release below
             synchronized (this.POLICY_LOCK) {
-                this.ALLOWED_REQUEST_TIMES_MILLIS.addLast(Long.valueOf(nowTimeMillis));
+                if (cooldownMs > 0L && this.lastAllowedRequestTimeMillis >= 0L &&
+                    nowTimeMillis - this.lastAllowedRequestTimeMillis < cooldownMs)
+                    denyReason = "The GC request cooldown [" + cooldownMs + "] ms has not elapsed since the last allowed request.";
+                else {
+                    if (maxPerWindow > 0) {
+                        while (!this.ALLOWED_REQUEST_TIMES_MILLIS.isEmpty() &&
+                            nowTimeMillis - this.ALLOWED_REQUEST_TIMES_MILLIS.peekFirst().longValue() > windowMs)
+                            this.ALLOWED_REQUEST_TIMES_MILLIS.pollFirst();
+
+                        if (this.ALLOWED_REQUEST_TIMES_MILLIS.size() >= maxPerWindow)
+                            denyReason = "The GC request limit [" + maxPerWindow + "] per [" + windowMs + "] ms window was reached.";
+                    }
+
+                    if (denyReason == null)
+                        denyReason = triggerDenyReason;
+
+                    if (denyReason == null) {
+                        this.ALLOWED_REQUEST_TIMES_MILLIS.addLast(Long.valueOf(nowTimeMillis));
+                        this.lastAllowedRequestTimeMillis = nowTimeMillis;
+                        allowed = true;
+                    }
+                }
             }
 
-            this.lastAllowedRequestTimeMillis = nowTimeMillis;
+            if (!allowed)
+                return denyGcRequest(denyReason);
 
             GcRequestDecision decision = GcRequestDecision.allow(
                 context.isAutomatic() ? "Automatic GC request allowed by policy." : "Manual GC request allowed by policy."
@@ -313,22 +329,6 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the GC request window.", e);
             return MIN_REQUEST_WINDOW_MS;
-        }
-    }
-
-    private void pruneAllowedRequestTimes(
-        long nowTimeMillis,
-        long windowMs
-    ) {
-        try {
-            synchronized (this.POLICY_LOCK) {
-                while (!this.ALLOWED_REQUEST_TIMES_MILLIS.isEmpty() &&
-                    nowTimeMillis - this.ALLOWED_REQUEST_TIMES_MILLIS.peekFirst().longValue() > windowMs)
-                    this.ALLOWED_REQUEST_TIMES_MILLIS.pollFirst();
-            }
-        }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while pruning the allowed GC request times.", e);
         }
     }
 
