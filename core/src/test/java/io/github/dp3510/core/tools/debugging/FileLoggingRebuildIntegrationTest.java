@@ -7,7 +7,13 @@ import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.CoreStarterModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.BuildModulesCommand;
+import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
 import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.LxPerfModuleInt;
+import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.nio.charset.StandardCharsets;
@@ -23,11 +29,25 @@ public class FileLoggingRebuildIntegrationTest {
     @TempDir
     Path tempDir;
 
+    private final LxPerformanceConstraintsInt originalPerformanceConstraints = ModuleManager.getModule(LxPerformanceConstraintsInt.class);
+    private final LxPerfMetricsInt originalPerfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
+    private final LxMemoryManagementInt originalMemoryManagement = ModuleManager.getModule(LxMemoryManagementInt.class);
+    private final LxGcMonitoringInt originalGcMonitoring = ModuleManager.getModule(LxGcMonitoringInt.class);
+    private final LxAdaptivePolicyInt originalAdaptivePolicy = ModuleManager.getModule(LxAdaptivePolicyInt.class);
+    private final LxPerfModuleInt originalPerfModule = ModuleManager.getModule(LxPerfModuleInt.class);
+
     @AfterEach
     public void cleanUp() {
         FileLoggingControllerModule controller = ModuleManager.getFileLoggingControllerModule();
         if (controller != null)
             controller.close();
+
+        restoreTyped(LxPerformanceConstraintsInt.class, this.originalPerformanceConstraints);
+        restoreTyped(LxPerfMetricsInt.class, this.originalPerfMetrics);
+        restoreTyped(LxMemoryManagementInt.class, this.originalMemoryManagement);
+        restoreTyped(LxGcMonitoringInt.class, this.originalGcMonitoring);
+        restoreTyped(LxAdaptivePolicyInt.class, this.originalAdaptivePolicy);
+        restoreTyped(LxPerfModuleInt.class, this.originalPerfModule);
 
         ModuleManager.setFileLoggingModule(new FileLoggingModule());
         ModuleManager.setFileLoggingControllerModule(null);
@@ -164,5 +184,15 @@ public class FileLoggingRebuildIntegrationTest {
             .with("FILE_LOGGING_MODE", FileLoggingModule.MODE_PER_TYPE)
             .with("FILE_LOGGING_INFO_OUT_PUT", "false")
             .with("DEBUGGING_MODULE_INFO_OUT_PUT", "false");
+    }
+
+    private <T> void restoreTyped(
+        Class<T> type,
+        T module
+    ) {
+        if (module == null)
+            ModuleManager.removeModule(type);
+        else
+            ModuleManager.getModuleRegistry().storeModule(type, module);
     }
 }
