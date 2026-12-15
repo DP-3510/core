@@ -317,4 +317,4 @@ Project files:
 
 Copyright 2026 Dmytro Pylypenko.
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [GNU General Public License, version 2](LICENSE).
