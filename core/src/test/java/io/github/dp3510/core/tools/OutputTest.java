@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 // own
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -161,7 +162,7 @@ public class OutputTest {
     @Test
     public void testHumanReadableSecretLabelsAreNotRedacted() {
         LinkedHashMap<String, Object> managementCommands = new LinkedHashMap<>();
-        managementCommands.put("[$ secrets-stats]", "outputs secrets status.");
+        managementCommands.put("[$ sec-stats]", "outputs secrets status.");
 
         LinkedHashMap<String, Object> commandGroups = new LinkedHashMap<>();
         commandGroups.put("Configurations & secrets management", managementCommands);
@@ -169,7 +170,7 @@ public class OutputTest {
         String output = Output.formatSection("CORE commands", commandGroups);
 
         assertTrue(output.contains("[Configurations & secrets management]"));
-        assertTrue(output.contains("[$ secrets-stats]: outputs secrets status."));
+        assertTrue(output.contains("[$ sec-stats]: outputs secrets status."));
         assertFalse(output.contains("<redacted>"));
     }
 
@@ -239,6 +240,183 @@ public class OutputTest {
         String output = outputStream.toString(StandardCharsets.UTF_8);
         assertTrue(output.contains("Test message."));
         assertFalse(output.contains("key: value"));
+    }
+
+    @Test
+    public void testFormatTableRendersIdenticalRowWidths() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("NAME");
+        headers.add("VALUE");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> shortRow = new ArrayList<>();
+        shortRow.add("a");
+        shortRow.add("x");
+        ArrayList<String> longRow = new ArrayList<>();
+        longRow.add("longer-name");
+        longRow.add("why-not-a-much-longer-value");
+        rows.add(shortRow);
+        rows.add(longRow);
+
+        String table = Output.formatTable("Test table", headers, rows);
+
+        assertTrue(table.contains("=== Test table"));
+
+        String[] lines = table.split("\n");
+        int tableLineCount = 0;
+        int expectedLength = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].startsWith("|"))
+                continue;
+
+            tableLineCount++;
+            if (expectedLength < 0)
+                expectedLength = lines[i].length();
+            else
+                assertEquals(expectedLength, lines[i].length());
+        }
+
+        // header + separator + 2 rows
+        assertEquals(4, tableLineCount);
+        assertTrue(table.contains("| NAME"));
+        assertTrue(table.contains("longer-name"));
+    }
+
+    @Test
+    public void testFormatTableTruncatesCellsAtMaxColumnLength() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("H");
+
+        StringBuilder longValue = new StringBuilder();
+        for (int i = 0; i < 100; i++) {
+            longValue.append('x');
+        }
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add(longValue.toString());
+        rows.add(row);
+
+        String table = Output.formatTable("Truncation", headers, rows);
+
+        String expectedCell = longValue.substring(0, 59) + "~";
+        assertTrue(table.contains("| " + expectedCell + " |"));
+        assertFalse(table.contains(longValue.toString()));
+    }
+
+    @Test
+    public void testFormatTableAnsiCellsKeepIdenticalVisibleWidths() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("PLAIN");
+        headers.add("COLORED");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add("1234567890");
+        row.add(AnsiText.GREEN + "abc" + AnsiText.RESET);
+        rows.add(row);
+
+        String table = Output.formatTable("Ansi table", headers, rows);
+
+        String[] lines = table.split("\n");
+        int expectedVisibleLength = -1;
+        int tableLineCount = 0;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].startsWith("|"))
+                continue;
+
+            tableLineCount++;
+            int visibleLength = AnsiText.fetchVisibleLength(lines[i]);
+            if (expectedVisibleLength < 0)
+                expectedVisibleLength = visibleLength;
+            else
+                assertEquals(expectedVisibleLength, visibleLength);
+        }
+
+        assertEquals(3, tableLineCount);
+        assertTrue(table.contains(AnsiText.GREEN));
+    }
+
+    @Test
+    public void testFormatTablePrintsHeaderWhenRowsAreEmpty() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("NAME");
+        headers.add("VALUE");
+
+        String table = Output.formatTable("Empty rows", headers, new ArrayList<>());
+
+        String[] lines = table.split("\n");
+        int tableLineCount = 0;
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].startsWith("|"))
+                tableLineCount++;
+        }
+
+        assertEquals(2, tableLineCount);
+        assertTrue(table.contains("| NAME"));
+        assertTrue(table.contains("| VALUE"));
+    }
+
+    @Test
+    public void testFormatTableRedactsSensitiveCells() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("KEY");
+        headers.add("VALUE");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add("API_TOKEN");
+        row.add("super-secret-token-value");
+        rows.add(row);
+
+        String table = Output.formatTable("Secrets", headers, rows);
+
+        assertTrue(table.contains("<redacted>"));
+        assertFalse(table.contains("super-secret-token-value"));
+    }
+
+    @Test
+    public void testFormatTableNullSafeFallbacks() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("NAME");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+
+        String nullHeaders = Output.formatTable("Broken", null, rows);
+        assertTrue(nullHeaders.contains("=== Broken"));
+        assertTrue(nullHeaders.contains("headers are null"));
+
+        String nullRows = Output.formatTable("Header only", headers, null);
+        assertTrue(nullRows.contains("| NAME"));
+    }
+
+    @Test
+    public void testFormatTableNullAndEmptyCellsRenderAsSpace() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("A");
+        headers.add("B");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add(null);
+        row.add("");
+        rows.add(row);
+
+        String table = Output.formatTable("Null cells", headers, rows);
+
+        String[] lines = table.split("\n");
+        int expectedLength = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].startsWith("|"))
+                continue;
+
+            if (expectedLength < 0)
+                expectedLength = lines[i].length();
+            else
+                assertEquals(expectedLength, lines[i].length());
+        }
+
+        assertTrue(table.contains("|   |"));
     }
 
     private static class ExampleObject {

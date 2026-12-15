@@ -19,6 +19,7 @@ import java.util.UUID;
 import io.github.dp3510.core.tools.security.Sensitive;
 // mvn
 // own
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.tools.debugging.LogOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -29,6 +30,7 @@ public class Output {
     private static final int DEFAULT_MAX_DEPTH = 6;
     private static final int DEFAULT_MAX_ITEMS = 100;
     private static final int DEFAULT_MAX_TEXT_LENGTH = 500;
+    private static final int TABLE_MAX_COLUMN_LENGTH = 60;
 
     private static final String DEFAULT_VARIABLE_NAME = "value";
     private static final String DEFAULT_SECTION_NAME = "Output";
@@ -94,6 +96,28 @@ public class Output {
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing section output.", e);
+        }
+    }
+
+    public static void printTable(
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows
+    ) {
+        printTable(title, headers, rows, true);
+    }
+
+    public static void printTable(
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows,
+        boolean redactSensitiveCells
+    ) {
+        try {
+            LogOutput.printCommandOutput(formatTable(title, headers, rows, redactSensitiveCells));
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing table output.", e);
         }
     }
 
@@ -180,6 +204,110 @@ public class Output {
         }
         catch (Exception e) {
             return "\n=== " + normalizeSectionName(sectionName) + " ===\n\nCannot format the section because exception [" + e.getClass().getSimpleName() + "] occurred.\n";
+        }
+    }
+
+    // strict bordered table: every rendered row has identical visible width,
+    // column width is the max visible cell length capped by
+    // TABLE_MAX_COLUMN_LENGTH, long cells are truncated with '~'
+    public static String formatTable(
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows
+    ) {
+        return formatTable(title, headers, rows, true);
+    }
+
+    // redactSensitiveCells=false leaves cell redaction to the caller, which
+    // is required when a column legitimately holds sensitive-looking names
+    // (for example the NAME column of the environment table)
+    public static String formatTable(
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows,
+        boolean redactSensitiveCells
+    ) {
+        try {
+            String normalizedTitle = normalizeSectionName(title);
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("\n=== ").append(normalizedTitle).append(" ").append(fetchSectionLine(normalizedTitle)).append("\n\n");
+
+            if (headers == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [headers] is null.");
+                sb.append("Cannot format the table because headers are null.\n");
+                return sb.toString();
+            }
+
+            if (rows == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [rows] is null.");
+                rows = new ArrayList<>();
+            }
+
+            // format header cells and detect the widest row
+            ArrayList<String> formattedHeaders = new ArrayList<>();
+            for (int j = 0; j < headers.size(); j++) {
+                formattedHeaders.add(formatTableCell(headers.get(j), redactSensitiveCells));
+            }
+
+            int columnCount = headers.size();
+            ArrayList<ArrayList<String>> formattedRows = new ArrayList<>();
+            for (int i = 0; i < rows.size(); i++) {
+                ArrayList<String> sourceRow = rows.get(i);
+                int rowSize = sourceRow == null ? 0 : sourceRow.size();
+
+                if (rowSize > columnCount)
+                    columnCount = rowSize;
+
+                ArrayList<String> formattedRow = new ArrayList<>();
+                for (int j = 0; j < rowSize; j++) {
+                    formattedRow.add(formatTableCell(sourceRow.get(j), redactSensitiveCells));
+                }
+
+                formattedRows.add(formattedRow);
+            }
+
+            if (columnCount < 1) {
+                sb.append("<empty>\n");
+                return sb.toString();
+            }
+
+            // column widths from visible lengths of headers and cells
+            int[] columnWidths = new int[columnCount];
+            for (int j = 0; j < columnCount; j++) {
+                int columnWidth = 0;
+
+                if (j < formattedHeaders.size()) {
+                    int headerWidth = AnsiText.fetchVisibleLength(formattedHeaders.get(j));
+                    if (headerWidth > columnWidth)
+                        columnWidth = headerWidth;
+                }
+
+                for (int i = 0; i < formattedRows.size(); i++) {
+                    ArrayList<String> formattedRow = formattedRows.get(i);
+                    if (j >= formattedRow.size())
+                        continue;
+
+                    int cellWidth = AnsiText.fetchVisibleLength(formattedRow.get(j));
+                    if (cellWidth > columnWidth)
+                        columnWidth = cellWidth;
+                }
+
+                columnWidths[j] = columnWidth;
+            }
+
+            // header, separator, rows
+            appendTableRow(sb, formattedHeaders, columnCount, columnWidths);
+            appendTableSeparator(sb, columnWidths);
+
+            for (int i = 0; i < formattedRows.size(); i++) {
+                appendTableRow(sb, formattedRows.get(i), columnCount, columnWidths);
+            }
+
+            return sb.toString();
+        }
+        catch (Exception e) {
+            return "\n=== " + normalizeSectionName(title) + " ===\n\nCannot format the table because exception [" + e.getClass().getSimpleName() + "] occurred.\n";
         }
     }
 
@@ -366,7 +494,7 @@ public class Output {
     }
 
 
-    private static boolean isSensitiveName(
+    public static boolean isSensitiveName(
         String value
     ) {
         if (value == null)
@@ -628,6 +756,68 @@ public class Output {
             return DEFAULT_VARIABLE_NAME;
 
         return escapeText(variableName);
+    }
+
+    // dedicated table cell formatter: keeps ANSI escape sequences intact so
+    // colored cells keep working, flattens line breaks into spaces, redacts
+    // sensitive-looking raw values and truncates to TABLE_MAX_COLUMN_LENGTH
+    private static String formatTableCell(
+        String cell,
+        boolean redactSensitiveCells
+    ) {
+        if (cell == null || cell.isEmpty())
+            return " ";
+
+        if (redactSensitiveCells && isSensitiveName(cell))
+            return "<redacted>";
+
+        StringBuilder cellBuilder = new StringBuilder();
+        for (int i = 0; i < cell.length(); i++) {
+            char currentChar = cell.charAt(i);
+
+            if (currentChar == '\n' || currentChar == '\r')
+                cellBuilder.append(' ');
+            else
+                cellBuilder.append(currentChar);
+        }
+
+        String flattenedCell = cellBuilder.toString();
+        if (flattenedCell.isEmpty())
+            return " ";
+
+        if (AnsiText.fetchVisibleLength(flattenedCell) > TABLE_MAX_COLUMN_LENGTH)
+            return AnsiText.truncate(flattenedCell, TABLE_MAX_COLUMN_LENGTH, '~');
+
+        return flattenedCell;
+    }
+
+    private static void appendTableRow(
+        StringBuilder sb,
+        ArrayList<String> cells,
+        int columnCount,
+        int[] columnWidths
+    ) {
+        sb.append('|');
+
+        for (int j = 0; j < columnCount; j++) {
+            String cell = j < cells.size() ? cells.get(j) : " ";
+            sb.append(' ').append(AnsiText.padRight(cell, columnWidths[j])).append(" |");
+        }
+
+        sb.append('\n');
+    }
+
+    private static void appendTableSeparator(
+        StringBuilder sb,
+        int[] columnWidths
+    ) {
+        sb.append('|');
+
+        for (int j = 0; j < columnWidths.length; j++) {
+            sb.append(AnsiText.repeatChars('-', columnWidths[j] + 2)).append('|');
+        }
+
+        sb.append('\n');
     }
 
     private static String normalizeSectionName(
