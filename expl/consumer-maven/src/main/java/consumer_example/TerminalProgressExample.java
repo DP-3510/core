@@ -2,12 +2,12 @@ package consumer_example;
 // java
 // mvn
 // core
-import io.github.dp3510.core.interfaces.LxTerminalProgressInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressTaskInt;
-import io.github.dp3510.core.main.ModuleManager;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.LxProgressTaskInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.tools.progress.TerminalProgressRunner;
+import io.github.dp3510.core.tools.progress.TerminalProgressRunnerModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // sdk
 // own
@@ -18,12 +18,12 @@ public class TerminalProgressExample {
         try {
             ModuleManager.initTerminalProgressController();
 
-            TerminalProgressRunner progressRunner = new TerminalProgressRunner(ModuleManager.getTerminalProgressController());
+            TerminalProgressRunnerModule progressRunner = new TerminalProgressRunnerModule(ModuleManager.getTerminalProgressController());
 
-            LxTerminalProgressTaskInt exampleTask = new LxTerminalProgressTaskInt() {
+            LxProgressTaskInt exampleTask = new LxProgressTaskInt() {
                 @Override
                 public ProcessingResult<Boolean> processing(
-                    LxTerminalProgressInt progress
+                    LxProgressSessionInt progress
                 ) {
                     for (int step = 0; step < 4; step++) {
                         ProcessingResult<TerminalProgressState> advanceResult = progress.advanceStep();

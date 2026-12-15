@@ -73,13 +73,13 @@ and `REPLACE_ME` token only in an operator-created private copy.
 
 ## Related documentation
 
-- [Vault use](../../docs/1.5.0/arguments/vault/VAULT_USE.md)
-- [Vault protocol](../../docs/1.5.0/arguments/vault/VAULT_PROTOCOL.md)
-- [Vault host](../../docs/1.5.0/arguments/vault/VAULT_HOST.md)
-- [Vault port](../../docs/1.5.0/arguments/vault/VAULT_PORT.md)
-- [Vault secret path](../../docs/1.5.0/arguments/secrets/NTW_VAULT_SECRET_PATH.md)
-- [Vault secret token](../../docs/1.5.0/arguments/secrets/NTW_VAULT_SECRET_TOKEN.md)
-- [VaultServerAdapter](../../docs/1.5.0/components/VaultServerAdapter.md)
-- [HTTP clients](../../docs/1.5.0/components/HttpClients.md)
-- [Keystore password contract](../../docs/1.5.0/arguments/secrets/KEY_STORE_PWD.md)
-- [Truststore password contract](../../docs/1.5.0/arguments/secrets/TRUST_STORE_PWD.md)
+- [Vault use](../../docs/2.0.0/arguments/vault/VAULT_USE.md)
+- [Vault protocol](../../docs/2.0.0/arguments/vault/VAULT_PROTOCOL.md)
+- [Vault host](../../docs/2.0.0/arguments/vault/VAULT_HOST.md)
+- [Vault port](../../docs/2.0.0/arguments/vault/VAULT_PORT.md)
+- [Vault secret path](../../docs/2.0.0/arguments/secrets/NTW_VAULT_SECRET_PATH.md)
+- [Vault secret token](../../docs/2.0.0/arguments/secrets/NTW_VAULT_SECRET_TOKEN.md)
+- [VaultServerAdapter](../../docs/2.0.0/components/VaultServerAdapter.md)
+- [HTTP clients](../../docs/2.0.0/components/HttpClients.md)
+- [Keystore password contract](../../docs/2.0.0/arguments/secrets/KEY_STORE_PWD.md)
+- [Truststore password contract](../../docs/2.0.0/arguments/secrets/TRUST_STORE_PWD.md)

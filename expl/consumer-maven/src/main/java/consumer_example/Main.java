@@ -3,8 +3,8 @@ package consumer_example;
 import java.util.Collections;
 // mvn
 // core
-import io.github.dp3510.core.main.CoreBootstrap;
-import io.github.dp3510.core.tools.Environment;
+import io.github.dp3510.core.core.CoreBootstrapModule;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 // sdk
 // own
@@ -14,9 +14,9 @@ public class Main {
     public static void main(
         String[] args
     ) {
-        ProcessingResult<Boolean> bootstrapResult = CoreBootstrap.builder()
+        ProcessingResult<Boolean> bootstrapResult = CoreBootstrapModule.builder()
             .appVersion("example")
-            .environment(Environment.of(Collections.emptyMap()))
+            .environment(EnvironmentModule.of(Collections.emptyMap()))
             .startTerminal(false)
             .build()
             .start();
