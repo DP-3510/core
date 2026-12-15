@@ -177,12 +177,26 @@ public class InterruptibleInputStreamModuleTest {
 
         assertTrue(awaitBufferedBytes(inputStream, 5, 2000));
 
+        // available() also counts source bytes the pump has not buffered yet,
+        // so the first bulk read may legitimately return fewer than 3 bytes;
+        // collect until the chunk is full — every call still returns
+        // promptly without blocking
         byte[] firstChunk = new byte[3];
-        assertEquals(3, inputStream.read(firstChunk, 0, 3));
+        int firstChunkBytes = 0;
+        while (firstChunkBytes < 3) {
+            int readBytes = inputStream.read(firstChunk, firstChunkBytes, 3 - firstChunkBytes);
+            assertTrue(readBytes > 0, "buffered bytes must be delivered without blocking");
+            firstChunkBytes = firstChunkBytes + readBytes;
+        }
         assertEquals("hel", new String(firstChunk, StandardCharsets.UTF_8));
 
         byte[] secondChunk = new byte[10];
-        assertEquals(2, inputStream.read(secondChunk, 0, 10));
+        int secondChunkBytes = 0;
+        while (secondChunkBytes < 2) {
+            int readBytes = inputStream.read(secondChunk, secondChunkBytes, 10 - secondChunkBytes);
+            assertTrue(readBytes > 0, "remaining buffered bytes must be delivered without blocking");
+            secondChunkBytes = secondChunkBytes + readBytes;
+        }
         assertEquals("lo", new String(secondChunk, 0, 2, StandardCharsets.UTF_8));
 
         assertEquals(-1, inputStream.read(secondChunk, 0, 10));

@@ -508,8 +508,12 @@ public class ExecutionWorkerPoolAndSchedulerTest {
     @Test
     public void livePerfCeilingTightensNewAcquisitions() throws Exception {
         FakePerformanceConstraints constraints = new FakePerformanceConstraints();
-        boolean registered = ModuleManager.addModule(LxPerformanceConstraintsInt.class, constraints);
-        assertTrue(registered, "failed to register fake performance constraints");
+        // storeModule (overwrite) instead of addModule (putIfAbsent): other
+        // bootstrap tests may leave a real engine registered under the same
+        // contract depending on suite ordering — the fake must win for the
+        // duration of this test and the original is restored afterwards
+        LxPerformanceConstraintsInt originalConstraints = ModuleManager.getModule(LxPerformanceConstraintsInt.class);
+        ModuleManager.getModuleRegistry().storeModule(LxPerformanceConstraintsInt.class, constraints);
 
         ExecutionWorkerPoolModule pool = newPool(4);
 
@@ -550,7 +554,10 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         finally {
             pool.shutdown(5000L);
 
-            ModuleManager.removeModule(LxPerformanceConstraintsInt.class);
+            if (originalConstraints == null)
+                ModuleManager.removeModule(LxPerformanceConstraintsInt.class);
+            else
+                ModuleManager.getModuleRegistry().storeModule(LxPerformanceConstraintsInt.class, originalConstraints);
         }
     }
 
