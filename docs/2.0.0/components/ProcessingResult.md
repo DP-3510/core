@@ -123,4 +123,5 @@ matters in hot loops that create many `INFO` results (about 5x cheaper per muted
 `ProcessingResult` writes through `LogOutputModule`. Output entries are synchronized as complete log
 entries. `ERROR`, `EXCEPTION`, and `SECURITY` entries go to standard error by default; other entries
 go to standard output. Tests and embedding applications can replace the sink through
-`LogOutputModule.setSink(...)` and restore it with `LogOutputModule.resetSink()`.
+`LogOutputModule.getInstance().setSink(...)` and restore it with
+`LogOutputModule.getInstance().resetSink()`.

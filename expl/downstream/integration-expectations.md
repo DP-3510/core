@@ -63,7 +63,7 @@ core bootstrap owner. Do not start independent competing core bootstraps in one 
 Bootstrap updates core lifecycle state in that process-wide module state: `BASIC_STARTED` when full
 auto-start is disabled, `STARTED` after a successful full bootstrap, and `FAILED` after a startup
 failure. The consuming application must inspect the returned `ProcessingResult` before starting upper
-layers. Shutdown remains application-owned; core's `ShutdownController.shutdown` stops file logging when
+layers. Shutdown remains application-owned; core's `ShutdownControllerModule.shutdown` stops file logging when
 it is active and then delegates to the configured shutdown handler, whose default exits the process.
 
 ## Spring integration
@@ -109,9 +109,11 @@ types. The verified core build resolves `tools.jackson.core:jackson-databind` th
 Core owns all terminal progress rendering. Upper layers that need progress output for synchronous
 bootstrap-style work should compose `TerminalProgressRunnerModule` with
 `ModuleManager.getTerminalProgressController()`; `$` commands that must honor `$ interrupt` should
-compose `TerminalProgressCommandAdapter`. Core bootstrap and later layer sessions must be sequential —
-only one live progress session may be active per controller. See
-[../docs/2.0.0/components/TerminalProgress.md](../docs/2.0.0/components/TerminalProgress.md) for the
+compose `TerminalProgressCommandAdapter`. Live progress sessions form a nestable stack — a start while
+other sessions are live attaches to the innermost non-final session as a child — so layer sessions may
+overlap, though `core-bootstrap` always completes before terminal startup and never nests under later
+work. See
+[../../docs/2.0.0/components/TerminalProgress.md](../../docs/2.0.0/components/TerminalProgress.md) for the
 contract, color semantics, renderer fallback behavior, and limitations.
 
 ## Mixed old/new artifact warning

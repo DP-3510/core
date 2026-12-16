@@ -20,7 +20,7 @@ It is distinct from two neighbours that are easy to confuse:
 ## Module layout
 
 All runtime engines live under `core/modules/perf/` and implement role
-contracts from `core/interfaces/`:
+contracts from the `core/interfaces/` role subpackages:
 
 | Module | Contract | Responsibility |
 |--------|----------|----------------|

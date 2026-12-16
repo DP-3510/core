@@ -6,12 +6,12 @@ contract:
 | Concern | Contract | Owner |
 |---------|----------|-------|
 | Dataset partitioning — how the source dataset is sliced | `DatasetPartitionerInt` (engine SPI, `execution/spi/`) | strategy module |
-| Batch generation — items → batches | `LxBatchGeneratorInt` (consumer-facing, `interfaces/`) | strategy module / consumer |
+| Batch generation — items → batches | `LxBatchGeneratorInt` (consumer-facing, `interfaces/execution/`) | strategy module / consumer |
 | Distribution — which worker gets which batch | `BatchDistributorInt` (engine SPI) | execution strategy |
 | Thread allocation | `WorkerPoolInt` (engine SPI) | `ExecutionWorkerPoolModule` |
 
-SPIs in `execution/spi/` have no `Int` consumer contract — they are implemented
-by built-in engine modules only.
+SPIs in `execution/spi/` carry the `Int` suffix but no `Lx` prefix and are not
+consumer contracts — they are implemented by built-in engine modules only.
 
 ## Data strategies — `DataStrategyType`
 

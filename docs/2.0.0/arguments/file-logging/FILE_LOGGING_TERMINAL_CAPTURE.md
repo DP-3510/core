@@ -60,7 +60,7 @@ export FILE_LOGGING_TERMINAL_CAPTURE=false
 | Class | Method |
 |-------|--------|
 | `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxEnvironmentInt.parseBoolean()` |
-| `FileLoggingControllerModule` | `startWithResult()` / `stopInternal()` — installs and stops `TerminalSessionCaptureControllerModule` when enabled |
+| `FileLoggingControllerModule` | `start()` / `stopInternal()` — installs and stops `TerminalSessionCaptureControllerModule` when enabled |
 | `TerminalSessionCaptureControllerModule` | `start()` / `recordUserInput()` — owns the session mirror |
 
 ## Stored in

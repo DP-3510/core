@@ -6,10 +6,11 @@
 By default, normal log entries are written to standard output. `ERROR`, `EXCEPTION`, and `SECURITY`
 entries are written to standard error. A shared lock prevents partial line interleaving.
 
-Tests and embedding applications can install a sink:
+Tests and embedding applications can install a sink — the contract is
+`LxLogSinkInt` (`io.github.dp3510.core.interfaces.logging`):
 
 ```java
-LogOutputModule.setSink(new LogOutputModule.Sink() {
+LogOutputModule.getInstance().setSink(new LxLogSinkInt() {
     @Override
     public void print(String output, boolean errorStream) {
         // capture or forward the log entry
@@ -17,7 +18,7 @@ LogOutputModule.setSink(new LogOutputModule.Sink() {
 });
 ```
 
-Restore process streams with `LogOutputModule.resetSink()`.
+Restore the default console sink with `LogOutputModule.getInstance().resetSink()`.
 
 Since 1.5.0 the sink contract also has a default three-argument method receiving the
 `ProcessingResult.LogStatus`. Existing two-argument sinks remain compatible. `ProcessingResult` uses

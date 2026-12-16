@@ -139,6 +139,7 @@ may become a future change; until then the behavior described here is the contra
 ### Registry and lifecycle
 
 - **Seeded modules are removable.** `MainModule`, `DebuggingModule`,
+  `FileLoggingModule`, `PerformanceModule`, `ExecutionModule`,
   `CoreLifecycleStatus`, `LxSecretStoreInt`, `LxEnvironmentInt`, and
   `HttpClientModules` (the seeded holder for the three `HttpClient`s) are
   seeded but are **not** fixed roots — a consumer `removeModule`/`replaceModule` can remove them

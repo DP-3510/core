@@ -15,7 +15,7 @@ second through the `ConsoleControllerModule` metrics-line slot.
 | Group | Fields |
 |-------|--------|
 | Heap | `HEAP_USED_BYTES`, `HEAP_COMMITTED_BYTES`, `HEAP_MAX_BYTES`, `HEAP_USED_PERCENT` |
-| Non-heap | `NON_HEAP_USED_BYTES`, `NON_HEAP_COMMITTED_BYTES` |
+| Non-heap | `NON_HEAP_USED_BYTES`, `NON_HEAP_COMMITTED_BYTES`, `DIRECT_BUFFER_USED_BYTES`, `ALLOCATION_RATE_BYTES_PER_SEC` |
 | Garbage collection | `GC_COLLECTION_COUNT`, `GC_COLLECTION_TIME_MS` (summed over all collectors) |
 | Threads | `THREAD_COUNT`, `DAEMON_THREAD_COUNT`, `PEAK_THREAD_COUNT` |
 | Runtime | `UPTIME_MS`, `START_TIME_MS`, `VM_NAME` |
@@ -27,8 +27,9 @@ they stay `-1.0` and render as `n/a`.
 
 ## The metrics line
 
-`PerformanceLineBuilderModule.build(metrics, terminalWidth)` builds a `TerminalFooterLine`
-— compact space-bracketed segments padded to the detected terminal width:
+`PerformanceLineBuilderModule.build(metrics, terminalWidth)` returns
+`ProcessingResult<TerminalFooterLine>` — compact space-bracketed segments padded to the detected
+terminal width:
 
 ```text
 perf [cpu 3.2%] [sys 11.4%] [load 0.75] [heap 112M/2.0G] [nonheap 88M] [gc 12/340ms] [thr 24] [up 00:12:03] [OpenJDK 64-Bit Server VM]

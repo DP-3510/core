@@ -1,10 +1,12 @@
 # Execution contracts
 
-Every contract a consumer implements or receives lives in
-`io.github.dp3510.core.interfaces` and ends with `Int`. Engine-internal run
-descriptors (`WorkloadRun`, `TaskRun`, `ExecutionTask`) and engine SPIs
-(`execution/spi/`, no `Int` suffix) are **not** consumer contracts — they never
-appear in consumer-facing signatures.
+Every contract a consumer implements or receives lives under
+`io.github.dp3510.core.interfaces` in a role subpackage
+(`interfaces.execution`, `interfaces.configuration`, `interfaces.lifecycle`,
+…) and ends with `Int`. Engine-internal run descriptors (`WorkloadRun`,
+`TaskRun`, `ExecutionTask`) and engine SPIs (`execution/spi/`, `...Int`
+without the `Lx` prefix) are **not** consumer contracts — they never appear
+in consumer-facing signatures.
 
 All methods that can fail return `ProcessingResult<T>`; consumers follow the
 standard caller pattern (`if (!result.getSuccess()) …`). Validators return

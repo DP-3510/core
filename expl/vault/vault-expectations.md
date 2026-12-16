@@ -17,7 +17,7 @@ and operator-local paths must never be committed to this repository.
 - `VAULT_PORT` defaults to `8200` and must be a valid TCP port.
 - `VAULT_HOST` has no independent enabled-mode default: when `VAULT_USE=true`, an explicit non-empty
   host is required.
-- `VaultServerAdapter` constructs the request as
+- `VaultServerAdapterModule` constructs the request as
   `<VAULT_PROTOCOL>://<VAULT_HOST>:<VAULT_PORT>/v1/<NTW_VAULT_SECRET_PATH>`.
 - For Vault KV v2, the secret path must already contain the KV-v2 API `data` segment. The example
   path is `secret/data/example-application/network`.
@@ -38,7 +38,7 @@ request failure makes remote network-secret loading fail; core does not invent f
 
 ## HTTP-client selection order
 
-`NetworkSecretsLoader` tries the available secure clients before any insecure fallback, in this
+`NetworkSecretsLoaderModule` tries the available secure clients before any insecure fallback, in this
 order:
 
 1. the built custom TLS HTTP client, when present (one-way TLS or mTLS depending on `mTLS_ENABLED`
@@ -79,7 +79,7 @@ and `REPLACE_ME` token only in an operator-created private copy.
 - [Vault port](../../docs/2.0.0/arguments/vault/VAULT_PORT.md)
 - [Vault secret path](../../docs/2.0.0/arguments/secrets/NTW_VAULT_SECRET_PATH.md)
 - [Vault secret token](../../docs/2.0.0/arguments/secrets/NTW_VAULT_SECRET_TOKEN.md)
-- [VaultServerAdapter](../../docs/2.0.0/components/VaultServerAdapter.md)
+- [VaultServerAdapter](../../docs/2.0.0/components/VaultServerAdapterModule.md)
 - [HTTP clients](../../docs/2.0.0/components/HttpClients.md)
 - [Keystore password contract](../../docs/2.0.0/arguments/secrets/KEY_STORE_PWD.md)
 - [Truststore password contract](../../docs/2.0.0/arguments/secrets/TRUST_STORE_PWD.md)

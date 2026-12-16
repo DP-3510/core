@@ -22,7 +22,10 @@ io.github.dp3510.core.setters          CommandSetterModule, SslSetterModule
 io.github.dp3510.core.terminal         TerminalModule, TerminalCommandControllerModule,
                                        available_commands/{main,status,modules_secrets_management}
 io.github.dp3510.core.terminal.tools   ConsoleControllerModule, stream/probe helpers, footer types
-io.github.dp3510.core.interfaces       Consumer-facing role contracts (Lx...Int, Processing)
+io.github.dp3510.core.interfaces       Consumer-facing role contracts (Lx...Int, Processing),
+                                       split into role subpackages: lifecycle, commands, terminal,
+                                       progress, logging, execution, configuration, performance,
+                                       modules, environment, network
 io.github.dp3510.core.execution        Execution engine modules + models + spi (internal ...Int)
 io.github.dp3510.core.lifecycle        ShutdownControllerModule, ShutdownHandler, lifecycle state
 io.github.dp3510.core.processing       ProcessingControllerModule

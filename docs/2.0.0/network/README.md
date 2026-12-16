@@ -68,6 +68,7 @@ configuration:
 | Setting | Source | Effect |
 |---------|--------|--------|
 | `HTTP_REQUESTS_TIME_OUT_MS` | env → `CLIENTS_MODULE` | Default timeout for the two-argument `trySend` (default `30000` ms) — see [arguments/clients/HTTP_REQUESTS_TIME_OUT_MS.md](../arguments/clients/HTTP_REQUESTS_TIME_OUT_MS.md) |
+| `HTTP_RESPONSE_MAX_BODY_BYTES` | env → `CLIENTS_MODULE` | Cap on buffered `InputStream` response bodies (default `1073741824` = 1 GiB); exceeding it fails the attempt at stage `[body-read]` — see [arguments/clients/HTTP_RESPONSE_MAX_BODY_BYTES.md](../arguments/clients/HTTP_RESPONSE_MAX_BODY_BYTES.md) |
 | `CUSTOM_HTTP_CLIENT_*` / `DEFAULT_HTTP_CLIENT_*` / `TRUST_EVERY_ONE_HTTP_CLIENT_*` | env → `CLIENTS_MODULE` | Which shared `HttpClient` the no-arg sender resolves per send, in that priority order |
 | `SSL_ENABLED`, `TLS_VERSION`, `mTLS_ENABLED`, `KEY_STORE_*`, `TRUST_STORE_*` | env → `NETWORK_MODULE` | TLS/mTLS material applied to the shared clients — see [arguments/network/](../arguments/network/) |
 | `maxAttempts`, `retryDelayMs` | constructor only | Retry budget (default `5`, delay default `0` ms) — see [components/NetworkRequestSenderModule.md](../components/NetworkRequestSenderModule.md) |

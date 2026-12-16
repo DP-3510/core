@@ -16,7 +16,7 @@ ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
 | Method | Purpose |
 |--------|---------|
 | `appVersion(String)` | Application version exposed through `ModuleManager` |
-| `environment(Environment)` | Immutable configuration source |
+| `environment(LxEnvironmentInt)` | Immutable configuration source |
 | `property(key, value)` | Overlay one immutable environment value |
 | `startTerminal(boolean)` | Initialize and start the interactive terminal after successful core startup |
 | `build()` | Create the bootstrap object |

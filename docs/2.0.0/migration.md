@@ -126,7 +126,7 @@ Field names inside the POJOs are unchanged; only the type and class names change
 | `tools.debugging.audit.LogAuditTargetResolver` | `tools.debugging.audit.LogAuditTargetResolverModule` |
 | `tools.debugging.audit.LogFileReader` | `tools.debugging.audit.LogFileReaderModule` |
 | `tools.debugging.audit.LogLineParser` | `tools.debugging.audit.LogLineParserModule` |
-| `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.LxLogAuditVisitorInt` (moved to the role-contract package) |
+| `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.logging.LxLogAuditVisitorInt` (moved to the role-contract package) |
 | *(new)* | `tools.debugging.TaskLogSessionControllerModule`, `tools.debugging.TaskLogTaskContext` (per-task log writer) |
 
 ### 3.5 Tools: environment, performance, progress, network, secrets, loaders, lifecycle
@@ -211,10 +211,10 @@ Removed accessors (see §8): the plural void convenience methods
 
 | `1.5.x` | `2.0.0` |
 | --- | --- |
-| `interfaces.LxTerminalProgressInt` | `interfaces.LxProgressSessionInt` |
-| `interfaces.LxTerminalProgressControllerInt` | `interfaces.LxProgressControllerInt` |
-| `interfaces.LxTerminalProgressTaskInt` | `interfaces.LxProgressTaskInt` |
-| `interfaces.LxTerminalProgressContextualCompletionInt` | `interfaces.LxProgressContextualCompletionInt` |
+| `interfaces.LxTerminalProgressInt` | `interfaces.progress.LxProgressSessionInt` |
+| `interfaces.LxTerminalProgressControllerInt` | `interfaces.progress.LxProgressControllerInt` |
+| `interfaces.LxTerminalProgressTaskInt` | `interfaces.progress.LxProgressTaskInt` |
+| `interfaces.LxTerminalProgressContextualCompletionInt` | `interfaces.progress.LxProgressContextualCompletionInt` |
 
 The method signatures are unchanged apart from the session type name; `ModuleManager.getTerminalProgressController()`
 now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgress(...)` return
@@ -306,8 +306,8 @@ All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ termina
 | `setters.Command_Setter` (deprecated duplicate) | `setters.CommandSetterModule` |
 | `tools.adapters.VaultServerAddapter` (misspelled alias) | `tools.adapters.VaultServerAdapterModule` |
 | `tools.other.HttpRequestSender` class | `ModuleManager.getNetworkClient()` → `LxNetworkClientInt.trySend(...)` |
-| `interfaces.LxTerminalProgressInt` / `LxTerminalProgressControllerInt` / `LxTerminalProgressTaskInt` / `LxTerminalProgressContextualCompletionInt` | `LxProgressSessionInt` / `LxProgressControllerInt` / `LxProgressTaskInt` / `LxProgressContextualCompletionInt` (§5.1) |
-| `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.LxLogAuditVisitorInt` |
+| `interfaces.LxTerminalProgressInt` / `LxTerminalProgressControllerInt` / `LxTerminalProgressTaskInt` / `LxTerminalProgressContextualCompletionInt` | `interfaces.progress.LxProgressSessionInt` / `LxProgressControllerInt` / `LxProgressTaskInt` / `LxProgressContextualCompletionInt` (§5.1) |
+| `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.logging.LxLogAuditVisitorInt` |
 | `ModuleManager.addAdditionalModules` / `replaceAdditionalModules` / `removeAdditionalModules` (plural `void` methods) | singular `addAdditionalModule` / `replaceAdditionalModule` / `removeAdditionalModule` returning `boolean` |
 | Builder entry point `processing()` on every `XModuleBuilder`/HTTP client builder | `build()` from `LxBuildableInt<T>` |
 | `LxDataLoadControllerInt` `void` methods, `LxModuleBuilderControllerInt` `void` methods | `ProcessingResult<Boolean>` signatures (§5.2) |

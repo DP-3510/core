@@ -21,7 +21,7 @@ and the project uses semantic versioning once published.
   in `interfaces/`), concrete implementations carry the `Module` suffix, composition-root classes
   moved to the new `io.github.dp3510.core.core` package, and builders/modules are registered in
   `BuilderRegistry`/`ModuleFactoryRegistry` for reconstruction. Deprecated `ModuleManager`
-  plural additional-module APIs, the deprecated `CoreStarter.processing()` overload, and the old
+  plural additional-module APIs, the deprecated `CoreStarterModule.processing()` overload, and the old
   no-arg builder entry points were removed.
 - File logging uses a two-level session tree `<base>/<app-session>/current-run → yyyy.MM.dd-NN`
   for every application; the previous flat layout is no longer produced. Per-task log files live
@@ -133,14 +133,14 @@ and the project uses semantic versioning once published.
 - Reusable terminal progress output in `io.github.dp3510.core.tools.progress`: percent- and
   step-based sessions with immutable `TerminalProgressState`, interchangeable interactive,
   pre-terminal, and simple renderers selected by environment, a process-wide
-  `TerminalProgressController` registered in `ModuleManager`, `TerminalProgressRunner` for
+  `TerminalProgressControllerModule` registered in `ModuleManager`, `TerminalProgressRunnerModule` for
   synchronous compositions, and `TerminalProgressCommandAdapter` for interruption-aware `$`
   commands. Running progress lines render yellow, completion green, and
   interrupted or failed states red; the final state is emitted exactly once as a colored
   `ProcessingResult` line while file logs keep the plain-text form.
 - Terminal progress sessions gained an optional description and richer live/final output:
   `startProgress(name, description)` and `startStepProgress(name, totalSteps, description)`
-  overloads on `LxTerminalProgressControllerInt` (the original signatures delegate with `null`,
+  overloads on `LxProgressControllerInt` (the original signatures delegate with `null`,
   so existing callers are unaffected), the description renders inside the `DESC` column of the
   same strict progress line and appears in the start and final log messages, a fixed 9-character
   ETA column shows `~HH:MM:SS` while running — computed from the velocity between the last two
@@ -148,7 +148,7 @@ and the project uses semantic versioning once published.
   never underestimates the long-run pace (`~--:--:--` at 0% or 100%, on final or interrupted
   states, and when under a second remains) — and final messages now report
   the elapsed duration (`completed in ...`, `interrupted after ...`, `failed after ...`).
-  `TerminalProgressRunner.processing(name, steps, description, task)` gained a matching
+  `TerminalProgressRunnerModule.processing(name, steps, description, task)` gained a matching
   description overload.
 - Strict fixed-width terminal progress lines: every live and final progress row renders as one
   `NAME(24) [BAR] PCT(13)% ETA(9) DESC(D)` line — the percent always shows exactly 9 decimals
@@ -163,37 +163,37 @@ and the project uses semantic versioning once published.
   environment variable and then prints the same detail view
   (`EditEnvironmentVariableCommand`), and `$ log-audit` audits the core log files of the current
   or latest run (`LogsAuditCommand` plus `tools/debugging/audit/` — log line parser, streaming
-  file reader, per-file and aggregate audit statistics, and `LogAuditTargetResolver` for active
-  and archived run-folder selection). `$ env` and `$ log-audit` implement
-  `LxNonInteractiveCommandInt`; `$ env-var` and `$ env-edit` stay interactive `LxCommandInt`
-  implementations (`quit` cancels).
-- `CoreStarter` bootstrap progress through `CoreBootstrapProgressController`: a 13-unit
+  file reader, per-file and aggregate audit statistics, and `LogAuditTargetResolverModule` for active
+  and archived run-folder selection). `$ env` implements
+  `LxNonInteractiveCommandInt`; `$ log-audit`, `$ env-var`, and `$ env-edit` stay interactive
+  `LxCommandInt` implementations (`quit` cancels).
+- `CoreStarterModule` bootstrap progress through `CoreBootstrapProgressModule`: a 14-unit
   `core-bootstrap` step-mode session with aggregate skipped-step accounting when
   `CORE_AUTO_START=false`, finalized exactly once without changing bootstrap results or terminal
   startup order.
 - Live btop-style performance metrics in the terminal footer through the new
   `io.github.dp3510.core.tools.performance` package: `PerformanceMetrics` captures an
   immutable `java.lang.management` MXBean snapshot (heap, non-heap, garbage collection,
-  threads, uptime, process and system CPU, and load), `PerformanceLineBuilder` renders it
+  threads, uptime, process and system CPU, and load), `PerformanceLineBuilderModule` renders it
   as a width-aware `TerminalFooterLine` whose segments are load-colored green, yellow, or
-  red at `<0.50`, `0.50-0.80`, and `>=0.80` utilization ratios, and `PerformanceMonitor`
+  red at `<0.50`, `0.50-0.80`, and `>=0.80` utilization ratios, and `PerformanceMonitorModule`
   refreshes the row on a 1-second daemon that self-stops when the console streams
-  uninstall. `ConsoleController` gained an independent metrics-line slot with its own
+  uninstall. `ConsoleControllerModule` gained an independent metrics-line slot with its own
   owner lease, composed above the existing progress row and the editable input row; the
   monitor is exposed through `interfaces/LxPerformanceMonitorInt` and the typed
   `ModuleManager` module `PERFORMANCE_MONITOR`. `$ prf-stats` toggles the live row,
   prints a one-shot `Output.printSection` summary in
   non-interactive mode, and is included in `$ all-stats` and `$ help`.
 - Periodic file-log persistence of the live performance stats line: while the monitor is
-  active, `PerformanceMonitor` emits the trimmed plain-text metrics line once on activation
+  active, `PerformanceMonitorModule` emits the trimmed plain-text metrics line once on activation
   and then at most every `PERF_STATS_LOG_INTERVAL_MS` milliseconds. Entries are emitted as
   `LogStatus.INFO` through `ProcessingResult`, so they carry the standard timestamped log
   prefix, reach the file only when `FILE_LOGGING_ENABLED` plus `FILE_LOGGING_INFO_OUT_PUT`
   are enabled, and also reach the console when `INFO_OUT_PUT` is enabled. The new
-  `PerformanceConfigurations` module is built from `PERF_STATS_LOG_ENABLED` (default
+  `PerformanceModule` is built from `PERF_STATS_LOG_ENABLED` (default
   `true`) and `PERF_STATS_LOG_INTERVAL_MS` (default `60000`, must be greater than `0` when
-  enabled) by `PerformanceConfigurationsBuilder`, held as the typed `ModuleManager` module
-  `PERFORMANCE_CONFIGURATIONS`, and the monitor falls back to the defaults when the module
+  enabled) by `PerformanceModuleBuilder`, held as the typed `ModuleManager` module
+  `PERFORMANCE_MODULE`, and the monitor falls back to the defaults when the module
   is absent. Entries are emitted as `LogStatus.INFO` file lines, so they follow file
   logging being enabled and the `FILE_LOGGING_INFO_OUT_PUT` toggle like any other `INFO`
   file entry.
@@ -207,7 +207,7 @@ and the project uses semantic versioning once published.
   shared output boundary, and `terminal/tools/AnsiText` gained `padLeft`, `padRight`, `truncate`,
   and `repeatChars` helpers used by the progress line builder, the performance line builder, and
   the help/env command tables.
-- Runtime-environment override tracking in `Environment`: `isOverridden(key)` reports whether a
+- Runtime-environment override tracking in `EnvironmentModule`: `isOverridden(key)` reports whether a
   variable was supplied through `with(...)`/`setEnvironmentVariable` rather than read from the
   underlying source, and `fetchOverriddenKeys()` returns the overridden key set — used by `$ env`
   and `$ env-var` to mark edited variables.
@@ -222,17 +222,17 @@ and the project uses semantic versioning once published.
   instead of a raw `LogOutput.print(...)`, so each persisted metrics line carries the standard
   `[yyyy-MM-dd] [HH:mm:ss.SSS] [INFO]` log prefix and follows the same toggles as any other `INFO`
   entry: console output under `INFO_OUT_PUT`, file output under `FILE_LOGGING_INFO_OUT_PUT`.
-- `FileLogSink` batches writer flushes: file writers flush after every `FLUSH_EVERY_LINES` (10)
+- `FileLogSinkModule` batches writer flushes: file writers flush after every `FLUSH_EVERY_LINES` (10)
   written entries instead of after every entry, while `ERROR`, `EXCEPTION`, and `SECURITY` entries
   still flush immediately. In `MIXED` mode each target file is written under its own try/catch, so a
   failing file no longer loses the entry in the remaining files, and the ANSI-stripping pattern is
   compiled once instead of per entry.
 - Console footer repaints are emitted as one batched write — cursor-up erase, footer rows, and the
   cursor restore reach the console in a single print+flush — instead of several writes per repaint.
-  `TerminalSessionCaptureController.captureDirectWrite(...)` returns early while capture is
-  inactive, and a manual `ConsoleController.restoreConsole()` now unregisters its JVM restore
+  `TerminalSessionCaptureControllerModule.captureDirectWrite(...)` returns early while capture is
+  inactive, and a manual `ConsoleControllerModule.restoreConsole()` now unregisters its JVM restore
   shutdown hook so the hook cannot restore the console a second time at process exit.
-- The three `ModuleBuilderController` HTTP-client build methods were collapsed into one
+- The three `ModuleBuilderControllerModule` HTTP-client build methods were collapsed into one
   parameterized `buildHttpClient(HttpClientKind)` path, and the duplicated ANSI helpers (colors,
   padding, visible length, repeated characters) across the progress and performance line builders
   moved into the shared `terminal/tools/AnsiText` utility.
@@ -266,29 +266,29 @@ and the project uses semantic versioning once published.
 ### Fixed
 
 - Pre-terminal progress frames no longer corrupt application logs: a
-  `TransientProgressFooterController` wraps `System.out` for the session, erases the bottom-row
+  `TransientProgressFooterControllerModule` wraps `System.out` for the session, erases the bottom-row
   footer before app writes and redraws it after newline-terminated writes, and restores the
   original stream on commit before the enhanced console installs.
-- `Terminal.stop()` now genuinely unblocks the terminal read loop: the scanner source is
+- `TerminalModule.stop()` now genuinely unblocks the terminal read loop: the scanner source is
   interruptible — plain input streams are wrapped into `terminal/tools/InterruptibleInputStream`
-  and `TerminalInputStream` internally delegates to one — so `close()` wakes the blocked read, the
+  and `TerminalInputStreamModule` internally delegates to one — so `close()` wakes the blocked read, the
   loop exits, and `stop()`/`stopAndWait(...)` terminate the `terminal-thread` deterministically
   instead of leaving it parked inside a console read.
 - Footer and metrics owner leases are liveness-checked through the new
   `interfaces/LxTerminalLeaseOwnerInt` contract (`isLeaseOwnerAlive()`): a recorded owner that is
   provably dead has its stale lease reclaimed automatically with a `WARNING`, so a dead progress
   renderer or performance monitor can no longer wedge the console footer.
-- `ShutdownController.shutdown(...)` stops an active `PerformanceMonitor` before finishing file
+- `ShutdownControllerModule.shutdown(...)` stops an active `PerformanceMonitorModule` before finishing file
   logging and invoking the shutdown handler, so the 1-second refresh daemon no longer lingers
   during process shutdown.
-- `HttpRequestSender` no longer dereferences a null request: the `request` null check runs before
+- `NetworkRequestSenderModule` no longer dereferences a null request: the `request` null check runs before
   `request.uri()` is read, and the one-argument timeout overload returns an error result when the
-  `CLIENTS_CONFIGURATIONS` module is absent instead of throwing a `NullPointerException`.
+  `CLIENTS_MODULE` module is absent instead of throwing a `NullPointerException`.
 - ABBA deadlock between the console/output write lock and the terminal-session capture lock is
   fixed: stream-failure reporting now goes through `LogOutput.printStreamFailure(...)`, direct
   capture writes use the non-blocking `captureDirectWriteQuietly(...)` path, and
   `ProcessingResult` construction was moved outside the `WRITE_LOCK`/`INSTALL_LOCK` critical
-  sections in `TransientProgressFooterController`, eliminating the lock-ordering cycle that could
+  sections in `TransientProgressFooterControllerModule`, eliminating the lock-ordering cycle that could
   wedge footer repaints and session capture.
 
 ## [1.5.0] - Unreleased
@@ -300,7 +300,7 @@ and the project uses semantic versioning once published.
 - Renamed every Java package from `core.*` to `io.github.dp3510.core.*`. This is source and binary
   incompatible: old imports must be rewritten and all consumers must be recompiled.
 - Migrated the optional Spring integration surface to the Spring Boot `4.2.0` generation and the
-  optional `spring-boot-starter-webmvc` dependency. Consumers using `SslSetter` must align with a
+  optional `spring-boot-starter-webmvc` dependency. Consumers using `SslSetterModule` must align with a
   compatible Boot 4 line; Boot 3 compatibility is not claimed.
 - Migrated public Jackson-bearing types to Jackson 3 through `tools.jackson.core:jackson-databind`,
   resolved as Boot-managed `3.1.8`. Consumers using `ObjectMapper`, `JsonNode`, Vault parsing, or
@@ -318,7 +318,7 @@ and the project uses semantic versioning once published.
   environment variables; secret-like values are redacted when the current value is shown.
 - `$ interrupt` terminal command and the `LxInterruptibleCommandInt` cooperative interruption
   contract for stopping active command processing without stopping the application.
-- `TerminalCommandController` and `Terminal.invokeCommand(...)` as the programmatic command
+- `TerminalCommandControllerModule` and `TerminalModule.invokeCommand(...)` as the programmatic command
   invocation boundary for future REST/control-plane integrations.
 - `LxNonInteractiveCommandInt` for commands that do not consume terminal input and can run while
   an interactive command is active.
@@ -358,11 +358,11 @@ and the project uses semantic versioning once published.
 
 ### Fixed
 
-- `CoreBootstrap` no longer emits a duplicate `Core bootstrap completed successfully.` message after
-  `CoreStarter` has already reported the same successful startup.
+- `CoreBootstrapModule` no longer emits a duplicate `Core bootstrap completed successfully.` message after
+  `CoreStarterModule` has already reported the same successful startup.
 - Human-readable help labels such as `$ secrets-stats` and `Configurations & secrets management` are
   no longer redacted merely because they contain descriptive plural secret-related words.
-- `SslSetter` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
+- `SslSetterModule` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
   actually require a client certificate instead of only configuring one-way TLS with a truststore.
 - Added a regression test covering the server-side mutual-TLS client authentication mapping.
 - `$ rebuild-conf` now applies a successfully rebuilt file-logging configuration even when an
