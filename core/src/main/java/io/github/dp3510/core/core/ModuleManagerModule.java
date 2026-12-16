@@ -47,22 +47,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         this.BUILDER_REGISTRY = new BuilderRegistry();
         this.MODULE_FACTORY_REGISTRY = new ModuleFactoryRegistry();
 
-        // seed default modules (moved from the former ModuleManager static block)
-        this.TYPED_MODULES.put(LxEnvironmentInt.class, EnvironmentModule.system());
-        this.TYPED_MODULES.put(MainModule.class, new MainModule());
-        this.TYPED_MODULES.put(DebuggingModule.class, new DebuggingModule());
-        this.TYPED_MODULES.put(FileLoggingModule.class, new FileLoggingModule());
-        this.TYPED_MODULES.put(PerformanceModule.class, new PerformanceModule());
-        this.TYPED_MODULES.put(ExecutionModule.class, new ExecutionModule());
-        this.TYPED_MODULES.put(CoreLifecycleStatus.class, new CoreLifecycleStatus(CoreLifecycleState.NOT_STARTED, "Core was not started."));
-        this.TYPED_MODULES.put(LxSecretStoreInt.class, new SecretManagerModule());
-        this.TYPED_MODULES.put(HttpClientModules.class, new HttpClientModules());
-
-        // self-hosting registration: the registry registers itself under its
-        // typed class and the reserved fixed-root key before any facade call
-        // can fetch it
-        this.TYPED_MODULES.put(ModuleManagerModule.class, this);
-        this.ADDITIONAL_MODULES.put(MODULE_REGISTRY_KEY, this);
+        seedDefaults();
     }
 
     // GETTERS & SETTERS
@@ -469,6 +454,61 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requiring keyed module [" + key + "].", e);
         }
+    }
+
+    // TEST SUPPORT — test-scoped only, not a production API: clears every
+    // typed and keyed entry (seeded modules, fixed roots, and consumer
+    // registrations alike), drops consumer-registered builders and module
+    // factories, and re-seeds the post-construction defaults, so tests do
+    // not fight static registry state left by earlier classes.
+    // Production code must never call this; it is not part of
+    // LxModuleRegistryInt and is intentionally absent from the docs.
+    public void resetForTests() {
+        try {
+            this.TYPED_MODULES.clear();
+            this.ADDITIONAL_MODULES.clear();
+
+            // the builder and factory registries are empty at construction
+            // and hold no seeded entries, so the reset drains them through
+            // their public removal API
+            String[] builderKeys = this.BUILDER_REGISTRY.getBuilderKeys().toArray(new String[0]);
+            for (int i = 0; i < builderKeys.length; i++)
+                this.BUILDER_REGISTRY.removeBuilder(builderKeys[i]);
+
+            String[] factoryKeys = this.MODULE_FACTORY_REGISTRY.getFactoryKeys().toArray(new String[0]);
+            for (int i = 0; i < factoryKeys.length; i++)
+                this.MODULE_FACTORY_REGISTRY.removeFactory(factoryKeys[i]);
+
+            seedDefaults();
+
+            ProcessingResult.success(LogStatus.INFO, "The module registry was reset to the post-seed state.");
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resetting the module registry for tests.", e);
+        }
+    }
+
+    // INTERNAL
+    // the single seed block shared by the constructor and the test-scoped
+    // reset: populates the default typed modules plus the self-registration
+    // under the typed class and the reserved fixed-root key
+    private void seedDefaults() {
+        // seed default modules (moved from the former ModuleManager static block)
+        this.TYPED_MODULES.put(LxEnvironmentInt.class, EnvironmentModule.system());
+        this.TYPED_MODULES.put(MainModule.class, new MainModule());
+        this.TYPED_MODULES.put(DebuggingModule.class, new DebuggingModule());
+        this.TYPED_MODULES.put(FileLoggingModule.class, new FileLoggingModule());
+        this.TYPED_MODULES.put(PerformanceModule.class, new PerformanceModule());
+        this.TYPED_MODULES.put(ExecutionModule.class, new ExecutionModule());
+        this.TYPED_MODULES.put(CoreLifecycleStatus.class, new CoreLifecycleStatus(CoreLifecycleState.NOT_STARTED, "Core was not started."));
+        this.TYPED_MODULES.put(LxSecretStoreInt.class, new SecretManagerModule());
+        this.TYPED_MODULES.put(HttpClientModules.class, new HttpClientModules());
+
+        // self-hosting registration: the registry registers itself under its
+        // typed class and the reserved fixed-root key before any facade call
+        // can fetch it
+        this.TYPED_MODULES.put(ModuleManagerModule.class, this);
+        this.ADDITIONAL_MODULES.put(MODULE_REGISTRY_KEY, this);
     }
 
     // INTERNAL TYPES

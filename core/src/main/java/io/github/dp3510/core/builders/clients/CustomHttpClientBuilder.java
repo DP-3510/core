@@ -38,6 +38,10 @@ public class CustomHttpClientBuilder implements LxBuildableInt<HttpClient> {
             return ProcessingResult.error(LogStatus.WARNING, "Cannot build CUSTOM_HTTP_CLIENT because SSL_ENABLED is false.");
         }
 
+        if (secretManager == null) {
+            return ProcessingResult.error(LogStatus.WARNING, "Cannot build CUSTOM_HTTP_CLIENT because the seeded module [LxSecretStoreInt] is not registered.");
+        }
+
         if (!secretManager.exist("TRUST_STORE_PWD")) {
             return ProcessingResult.error(LogStatus.WARNING, "Cannot build CUSTOM_HTTP_CLIENT because [TRUST_STORE_PWD] is not set.");
         }

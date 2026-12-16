@@ -83,6 +83,33 @@ public final class TaskRun {
         return this.terminalNotificationSent.compareAndSet(false, true);
     }
 
+    // first-wins atomic claim of the terminal outcome — the first
+    // terminal writer (worker completion, manager-side dispatch failure
+    // or shutdown force-finalize) records outcome+state+finished
+    // timestamp+error message as one unit; a second attempt is rejected
+    // so a racing path can never overwrite the recorded terminal state
+    // (D1 last-writer-wins fix). Returns true when this call claimed the
+    // slot; on false the caller must read back the recorded outcome
+    // instead of its locally computed one. synchronized on the TaskRun
+    // monitor — every terminal writer funnels through this method, so
+    // the check-and-set is atomic without a lock-free CAS field
+    public synchronized boolean trySetTerminalOutcome(
+        TaskRunOutcome outcome,
+        ExecutionLifecycleState state,
+        long finishedAtNanos,
+        String errorMessage
+    ) {
+        if (this.outcome != null)
+            return false;
+
+        this.outcome = outcome;
+        this.state = state;
+        this.finishedAtNanos = finishedAtNanos;
+        this.errorMessage = errorMessage;
+
+        return true;
+    }
+
     // exactly-once guard for the LOG-06 observability finish emission —
     // separate from terminalNotificationSent because force-finalized
     // shutdown stragglers emit INTERRUPTED without claiming the consumer

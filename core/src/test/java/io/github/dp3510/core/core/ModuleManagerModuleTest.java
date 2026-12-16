@@ -2,8 +2,13 @@ package io.github.dp3510.core.core;
 // java
 // mvn
 // own
+import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
+import io.github.dp3510.core.interfaces.modules.LxModuleFactoryInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
 import org.junit.jupiter.api.Test;
 
@@ -131,6 +136,61 @@ public class ModuleManagerModuleTest {
         Object keyedBefore = registry.getModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
         registry.storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, null);
         assertSame(keyedBefore, registry.getModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
+    }
+
+    @Test
+    public void testResetForTestsRestoresPostSeedState() {
+        LxModuleRegistryInt registry = ModuleManager.getModuleRegistry();
+        MainModule seededMainModule = ModuleManager.getMainModule();
+        assertNotNull(seededMainModule);
+
+        // pollute the shared static registry: drop a seeded module and add a
+        // foreign keyed entry — both must be gone after the reset
+        assertTrue(ModuleManager.removeModule(MainModule.class));
+        assertTrue(ModuleManager.addAdditionalModule("ki05-reset-test-key", new Object()));
+        assertTrue(registry.getBuilderRegistry().addBuilder("ki05-reset-test-builder", new LxBuildableInt<Object>() {
+            @Override
+            public ProcessingResult<Object> build() {
+                return ProcessingResult.success(LogStatus.INFO, "The ki-05 test builder was invoked.");
+            }
+        }));
+        assertTrue(registry.getModuleFactoryRegistry().addFactory("ki05-reset-test-factory", new LxModuleFactoryInt<Object>() {
+            @Override
+            public ProcessingResult<Object> create() {
+                return ProcessingResult.success(LogStatus.INFO, "The ki-05 test factory was invoked.");
+            }
+        }));
+        // install a lazily-wired fixed root so the post-reset assertNull below
+        // proves the reset actually removed it, not that it was never there
+        ModuleManager.initTerminalProgressController();
+        ModuleManager.setAppVersion("ki05-reset-test-version");
+        assertNull(ModuleManager.getMainModule());
+        assertNotNull(ModuleManager.getAdditionalModules("ki05-reset-test-key"));
+        assertTrue(registry.getBuilderRegistry().existBuilder("ki05-reset-test-builder"));
+        assertTrue(registry.getModuleFactoryRegistry().existFactory("ki05-reset-test-factory"));
+        assertNotNull(ModuleManager.getModule(LxProgressControllerInt.class));
+        assertEquals("ki05-reset-test-version", ModuleManager.getAppVersion());
+
+        ModuleManager.resetForTests();
+
+        // the same registry instance is reseeded, not replaced
+        assertSame(registry, ModuleManager.getModuleRegistry());
+        assertSame(registry, ModuleManager.getModule(ModuleManagerModule.class));
+        assertSame(registry, ModuleManager.getAdditionalModules(ModuleManagerModule.MODULE_REGISTRY_KEY));
+
+        // seeded defaults are restored as fresh instances and every foreign
+        // entry — including lazily installed fixed roots — is cleared
+        MainModule reseededMainModule = ModuleManager.getMainModule();
+        assertNotNull(reseededMainModule);
+        assertNotSame(seededMainModule, reseededMainModule);
+        assertNotNull(ModuleManager.getEnvironment());
+        assertNotNull(ModuleManager.getSecretManager());
+        assertNotNull(ModuleManager.getExecutionModule());
+        assertNull(ModuleManager.getAdditionalModules("ki05-reset-test-key"));
+        assertFalse(registry.getBuilderRegistry().existBuilder("ki05-reset-test-builder"));
+        assertFalse(registry.getModuleFactoryRegistry().existFactory("ki05-reset-test-factory"));
+        assertEquals("not-set", ModuleManager.getAppVersion());
+        assertNull(ModuleManager.getModule(LxProgressControllerInt.class));
     }
 
     @Test

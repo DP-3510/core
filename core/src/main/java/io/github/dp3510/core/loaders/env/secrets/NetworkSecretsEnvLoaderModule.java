@@ -39,6 +39,9 @@ public class NetworkSecretsEnvLoaderModule implements LxExecutableInt {
             return ProcessingResult.success(LogStatus.INFO, "Loading network secrets was skipped because SSL is disabled.", true);
         }
 
+        if (secretsManager == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot load network secrets because the seeded module [LxSecretStoreInt] is not registered.");
+
         boolean allSecretsWereLoaded = true;
 
         if (!secretsManager.exist("KEY_STORE_PWD")) {

@@ -21,8 +21,9 @@ public class ModuleManagerRuntimeTest {
 
     @AfterEach
     public void cleanModules() {
-        ModuleManager.removeAdditionalModule(TEST_ADDITIONAL_KEY);
-        ModuleManager.removeModule(TestTypedModule.class);
+        // the official test hook restores the post-seed registry state —
+        // stronger than removing only this class's own keys
+        ModuleManager.resetForTests();
     }
 
     @Test

@@ -29,6 +29,9 @@ public class VaultSecretsEnvLoaderModule implements LxExecutableInt {
 
         LxSecretStoreInt secretsManager = ModuleManager.getSecretManager();
 
+        if (secretsManager == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot load Vault secret coordinates because the seeded module [LxSecretStoreInt] is not registered.");
+
         ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("NTW_VAULT_SECRET_PATH");
         ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("NTW_VAULT_SECRET_TOKEN");
 

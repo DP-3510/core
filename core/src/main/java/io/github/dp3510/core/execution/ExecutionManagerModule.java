@@ -897,6 +897,21 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             // that drain later must not emit a second onWorkloadFinished
             run.tryClaimFinishedNotification();
 
+            // D2 — claim the once-only per-task consumer notification on
+            // EVERY slot WITHOUT firing it, as early as possible: a task
+            // thread still in flight (or finishing during the drain
+            // below) can then never emit a post-finalize
+            // onTaskRunFinished; slots that already notified are
+            // unaffected (the claim returns false)
+            List<TaskRun> taskRuns = run.getTaskRuns();
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+
+                if (taskRun != null)
+                    taskRun.tryClaimTerminalNotification();
+            }
+
             WorkloadRunResult result = aggregateWorkloadResult(run, WorkloadOutcome.FAILED, "shutdown-drain-exceeded");
 
             ExecutionTaskLogSupport.emitWorkloadFinished(result);
@@ -904,6 +919,29 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             recordWorkloadMetricsQuietly(result);
             completeWorkloadProgressQuietly(activeRun, result.getOutcome());
             finalizeStragglerTaskProgressQuietly(activeRun, "shutdown-drain-exceeded");
+
+            // D1/D2 — record the forced FAILED outcome on every
+            // still-open slot through the same atomic first-wins claim
+            // the worker and dispatch-failure paths use; placed AFTER
+            // the straggler progress finalization (which discriminates
+            // unfinished tasks on outcome == null) — stragglers that
+            // reached a terminal outcome during the drain keep their
+            // recorded outcome, and their notification was already
+            // suppressed above so no post-finalize event can escape
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+
+                if (taskRun == null)
+                    continue;
+
+                taskRun.trySetTerminalOutcome(
+                    TaskRunOutcome.FAILED,
+                    ExecutionLifecycleState.FAILED,
+                    System.nanoTime(),
+                    "shutdown-drain-exceeded"
+                );
+            }
+
             releaseSharedDataQuietly(run);
             releaseSchedulerBookkeepingQuietly(run.getRunId());
             unregisterPoolOwnerQuietly(run.getRunId());

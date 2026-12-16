@@ -85,6 +85,17 @@ public class ModuleManager {
         return registry().getModuleFactoryRegistry();
     }
 
+    // TEST SUPPORT — test-scoped only, not a production API: restores the
+    // shared registry to its post-seed state (see ModuleManagerModule) and
+    // resets the facade-level APP_VERSION static, so tests do not depend on
+    // static state left by earlier classes.
+    // Production code must never call this.
+    public static void resetForTests() {
+        registry().resetForTests();
+
+        APP_VERSION = "not-set";
+    }
+
     // Environment
     public static LxEnvironmentInt getEnvironment() {
         return getModule(LxEnvironmentInt.class);

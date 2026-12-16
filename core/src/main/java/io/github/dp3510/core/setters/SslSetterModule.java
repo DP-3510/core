@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Configuration;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 @Configuration
 public class SslSetterModule implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
@@ -20,6 +22,11 @@ public class SslSetterModule implements WebServerFactoryCustomizer<TomcatServlet
 
         if (networkModule == null)
             return;
+
+        if (networkModule.SSL_ENABLED && secretManager == null) {
+            ProcessingResult.error(LogStatus.ERROR, "Cannot configure SSL because the seeded module [LxSecretStoreInt] is not registered.");
+            return;
+        }
 
         Ssl ssl = new Ssl();
         ssl.setEnabled(networkModule.SSL_ENABLED);

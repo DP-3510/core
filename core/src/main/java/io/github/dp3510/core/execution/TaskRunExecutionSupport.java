@@ -138,12 +138,6 @@ public final class TaskRunExecutionSupport {
 
             run = taskRun.getWorkloadRun();
 
-            // slot already terminal through its own dispatch path — the
-            // counter slot is still consumed by the finally block, but
-            // the real outcome and its single notification are kept
-            if (taskRun.getOutcome() != null)
-                return;
-
             String dispatchError = (errorMessage == null || errorMessage.isEmpty())
                 ? "Worker pool rejected the task run dispatch."
                 : errorMessage;
@@ -151,10 +145,19 @@ public final class TaskRunExecutionSupport {
             long finishedAtNanos = System.nanoTime();
             long startedAtNanos = taskRun.getStartedAtNanos() > 0L ? taskRun.getStartedAtNanos() : taskRun.getCreatedAtNanos();
 
-            taskRun.setOutcome(TaskRunOutcome.FAILED);
-            taskRun.setState(ExecutionLifecycleState.FAILED);
-            taskRun.setFinishedAtNanos(finishedAtNanos);
-            taskRun.setErrorMessage(dispatchError);
+            // first terminal writer wins — a worker already executing
+            // this slot keeps its recorded outcome; the counter slot is
+            // still consumed by the finally block, but the real outcome
+            // and its single notification are kept (D1)
+            if (!taskRun.trySetTerminalOutcome(
+                TaskRunOutcome.FAILED,
+                ExecutionLifecycleState.FAILED,
+                finishedAtNanos,
+                dispatchError
+            )) {
+                ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
+                return;
+            }
 
             LxTaskInt task = taskRun.getTask();
 
@@ -164,11 +167,11 @@ public final class TaskRunExecutionSupport {
                 taskRun.getTaskRunId(),
                 task == null ? null : task.getTaskId(),
                 taskRun.getTaskIndex(),
-                TaskRunOutcome.FAILED,
-                finishedAtNanos - startedAtNanos,
+                taskRun.getOutcome(),
+                Math.max(0L, taskRun.getFinishedAtNanos() - startedAtNanos),
                 taskRun.getItemsProcessed(),
-                dispatchError,
-                dispatchError
+                taskRun.getErrorMessage(),
+                taskRun.getErrorMessage()
             );
 
             if (taskRun.tryClaimTerminalNotification())
@@ -244,9 +247,20 @@ public final class TaskRunExecutionSupport {
 
             long finishedAtNanos = System.nanoTime();
 
-            taskRun.setFinishedAtNanos(finishedAtNanos);
-            taskRun.setOutcome(outcome);
-            taskRun.setState(toLifecycleState(outcome));
+            // first terminal writer wins — a racing manager-side failure
+            // path (failTaskRunDispatch / shutdown force-finalize) may
+            // have claimed the slot while the task was in flight; on a
+            // lost claim the snapshot must report the RECORDED outcome,
+            // not the locally computed one (D1)
+            boolean outcomeClaimed = taskRun.trySetTerminalOutcome(
+                outcome,
+                toLifecycleState(outcome),
+                finishedAtNanos,
+                errorMessage
+            );
+
+            if (!outcomeClaimed)
+                ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
 
             return new TaskRunResult(
                 taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
@@ -254,25 +268,39 @@ public final class TaskRunExecutionSupport {
                 taskRun.getTaskRunId(),
                 task == null ? null : task.getTaskId(),
                 taskRun.getTaskIndex(),
-                outcome,
-                finishedAtNanos - startedAtNanos,
+                taskRun.getOutcome(),
+                Math.max(0L, taskRun.getFinishedAtNanos() - startedAtNanos),
                 taskRun.getItemsProcessed(),
-                errorMessage,
-                failureResultSummary
+                taskRun.getErrorMessage(),
+                outcomeClaimed ? failureResultSummary : taskRun.getErrorMessage()
             );
         }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing task run [" + taskRun.getTaskRunId() + "].", t);
 
+            boolean outcomeClaimed = false;
+
             try {
-                taskRun.setOutcome(TaskRunOutcome.FAILED);
-                taskRun.setState(ExecutionLifecycleState.FAILED);
-                taskRun.setFinishedAtNanos(System.nanoTime());
-                taskRun.setErrorMessage("Exception while executing task run.");
+                // same first-wins claim as the normal path — a racing
+                // terminal writer keeps its recorded outcome (D1)
+                outcomeClaimed = taskRun.trySetTerminalOutcome(
+                    TaskRunOutcome.FAILED,
+                    ExecutionLifecycleState.FAILED,
+                    System.nanoTime(),
+                    "Exception while executing task run."
+                );
             }
             catch (Exception inner) {
                 ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing failed task run.", inner);
             }
+
+            if (!outcomeClaimed)
+                ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
+
+            TaskRunOutcome recordedOutcome = taskRun.getOutcome();
+            long recordedFinishedAtNanos = taskRun.getFinishedAtNanos();
+            long recordedStartedAtNanos = taskRun.getStartedAtNanos();
+            String recordedErrorMessage = taskRun.getErrorMessage();
 
             return new TaskRunResult(
                 taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
@@ -280,11 +308,11 @@ public final class TaskRunExecutionSupport {
                 taskRun.getTaskRunId(),
                 taskRun.getTask() == null ? null : taskRun.getTask().getTaskId(),
                 taskRun.getTaskIndex(),
-                TaskRunOutcome.FAILED,
-                0L,
+                recordedOutcome == null ? TaskRunOutcome.FAILED : recordedOutcome,
+                recordedFinishedAtNanos > recordedStartedAtNanos ? recordedFinishedAtNanos - recordedStartedAtNanos : 0L,
                 taskRun.getItemsProcessed(),
-                "Exception while executing task run.",
-                t.getClass().getSimpleName()
+                recordedErrorMessage == null ? "Exception while executing task run." : recordedErrorMessage,
+                outcomeClaimed ? t.getClass().getSimpleName() : recordedErrorMessage
             );
         }
     }
