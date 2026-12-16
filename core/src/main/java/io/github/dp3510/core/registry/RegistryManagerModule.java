@@ -196,7 +196,7 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
                 }
                 else {
                     this.BOOTSTRAP_PHASE = RegistryBootstrapPhase.COMPLETED;
-                    result.complete(true, LogStatus.INFO, "The bootstrap phase was completed.", this.BOOTSTRAP_PHASE);
+                    result.complete(true, LogStatus.CORE, "The bootstrap phase was completed.", this.BOOTSTRAP_PHASE);
                 }
             }
 

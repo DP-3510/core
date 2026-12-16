@@ -311,6 +311,11 @@ public class ModuleManager {
         String message
     ) {
         storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(state, message));
+
+        // FAILED is the terminal bootstrap boundary — emit it once as a CORE
+        // milestone regardless of which bootstrap step produced it
+        if (state == CoreLifecycleState.FAILED)
+            ProcessingResult.success(LogStatus.CORE, "Core lifecycle entered the terminal [FAILED] state: " + message);
     }
 
     // App version

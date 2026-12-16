@@ -140,7 +140,7 @@ public class CoreStarterModule {
 
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.BASIC_STARTED, "Core basic bootstrap completed.");
 
-            ProcessingResult.success(LogStatus.MESSAGE, "<=== L0 CORE STARTED ===>");
+            ProcessingResult.success(LogStatus.CORE, "<=== L0 CORE STARTED ===>");
             bootstrapProgressModule.advance();
 
             MainModule mainModule = ModuleManager.getMainModule();
@@ -160,7 +160,7 @@ public class CoreStarterModule {
                 registryBootstrap.completeBootstrap();
                 bootstrapProgressModule.skipFullBootstrapUnits();
                 bootstrapProgressModule.completeNormally();
-                return ProcessingResult.success(LogStatus.MESSAGE, "Core basic bootstrap completed. Full bootstrap is disabled.", true);
+                return ProcessingResult.success(LogStatus.CORE, "Core basic bootstrap completed. Full bootstrap is disabled.", true);
             }
 
             ProcessingResult<Boolean> additionalModuleResult = moduleBuilderController.buildAdditionalModules(currentEnvironment);
@@ -276,8 +276,8 @@ public class CoreStarterModule {
 
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.STARTED, "Core bootstrap completed successfully.");
             bootstrapProgressModule.completeNormally();
-            ProcessingResult.success(LogStatus.MESSAGE, "<=== L0 CORE LAYER LOGS ENDS HERE ===>");
-            return ProcessingResult.success(LogStatus.MESSAGE, "Core bootstrap completed successfully.", true);
+            ProcessingResult.success(LogStatus.CORE, "<=== L0 CORE LAYER LOGS ENDS HERE ===>");
+            return ProcessingResult.success(LogStatus.CORE, "Core bootstrap completed successfully.", true);
         }
         catch (Exception e) {
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Exception while starting core.");

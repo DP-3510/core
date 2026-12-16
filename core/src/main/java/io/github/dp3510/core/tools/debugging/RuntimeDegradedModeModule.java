@@ -65,6 +65,19 @@ public final class RuntimeDegradedModeModule {
         if (!firstDetection)
             return FALLBACK_RESULT;
 
+        // degraded mode is a CORE milestone: best-effort emission through the
+        // normal pipeline — under true heap exhaustion even this allocation
+        // can throw, so a secondary failure is swallowed here and the
+        // emergency report below remains the authoritative record
+        try {
+            ProcessingResult.success(
+                LogStatus.CORE,
+                "Core runtime entered degraded mode after an OutOfMemoryError while " + (context == null || context.isEmpty() ? "runtime operation" : context) + "."
+            );
+        }
+        catch (Throwable ignored) {
+        }
+
         try {
             return emergencyReporter.report(context, error);
         }

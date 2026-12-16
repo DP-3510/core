@@ -93,6 +93,7 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
         ProcessingResult<String> tasksDirectoryNameResult = environment.parseString("FILE_LOGGING_TASKS_DIRECTORY_NAME", "tasks");
         ProcessingResult<Boolean> taskLogsEnabledResult = environment.parseBoolean("FILE_LOGGING_TASK_LOGS_ENABLED", true);
 
+        ProcessingResult<Boolean> coreOutPutResult = environment.parseBoolean("FILE_LOGGING_CORE_OUT_PUT", true);
         ProcessingResult<Boolean> infoOutPutResult = environment.parseBoolean("FILE_LOGGING_INFO_OUT_PUT", false);
         ProcessingResult<Boolean> messageOutPutResult = environment.parseBoolean("FILE_LOGGING_MESSAGE_OUT_PUT", true);
         ProcessingResult<Boolean> securityOutPutResult = environment.parseBoolean("FILE_LOGGING_SECURITY_OUT_PUT", true);
@@ -108,6 +109,7 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
             sessionFileNameResult.getSuccess() &&
             tasksDirectoryNameResult.getSuccess() &&
             taskLogsEnabledResult.getSuccess() &&
+            coreOutPutResult.getSuccess() &&
             infoOutPutResult.getSuccess() &&
             messageOutPutResult.getSuccess() &&
             securityOutPutResult.getSuccess() &&
@@ -128,6 +130,7 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
                 baseDirectoryResult.getData(),
                 modeResult.getData().toUpperCase(Locale.ROOT),
                 allInOneFileNameResult.getData(),
+                coreOutPutResult.getData(),
                 infoOutPutResult.getData(),
                 messageOutPutResult.getData(),
                 securityOutPutResult.getData(),

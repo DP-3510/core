@@ -202,6 +202,11 @@ public class ShutdownControllerModule implements LxStoppableInt {
     ) {
         try {
             ModuleManager.setCoreLifecycleStatus(state, message);
+
+            // SHUTTING_DOWN/TERMINATED are the two irreversible shutdown
+            // boundaries — milestone-grade CORE events, emitted once per
+            // claimed shutdown sequence
+            ProcessingResult.success(LogStatus.CORE, message);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while updating the core lifecycle status during shutdown.", e);

@@ -48,6 +48,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
     private static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
     private static final String RED    = "\u001B[31m";          // ERROR
     private static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
+    private static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
 
     private final Object TASK_LOG_LOCK;
     private final Map<String, TaskLogWriters> writers;
@@ -652,6 +653,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
             return false;
 
         switch (level) {
+            case CORE:
             case ERROR:
             case EXCEPTION:
             case SECURITY:  return true;
@@ -760,6 +762,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
             return GREEN + "[INFO]     " + RESET;
 
         switch (status) {
+            case CORE:      return BOLD_CYAN + "[CORE]     " + RESET;
             case MESSAGE:   return CYAN     + "[MESSAGE]  " + RESET;
             case SECURITY:  return ORANGE   + "[SECURITY] " + RESET;
             case WARNING:   return YELLOW   + "[WARNING]  " + RESET;

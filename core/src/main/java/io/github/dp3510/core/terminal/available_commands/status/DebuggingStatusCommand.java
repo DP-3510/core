@@ -31,6 +31,7 @@ public class DebuggingStatusCommand implements LxNonInteractiveCommandInt {
             timeRows.put("DEBUGGING_MODULE_TOGGLE_TIME_HOURS", debuggingModule.TOGGLE_TIME_HOURS);
 
             LinkedHashMap<String, Object> outputStatusRows = new LinkedHashMap<>();
+            outputStatusRows.put("DEBUGGING_MODULE_CORE_OUT_PUT", debuggingModule.CORE_OUT_PUT);
             outputStatusRows.put("DEBUGGING_MODULE_INFO_OUT_PUT", debuggingModule.INFO_OUT_PUT);
             outputStatusRows.put("DEBUGGING_MODULE_MESSAGE_OUT_PUT", debuggingModule.MESSAGE_OUT_PUT);
             outputStatusRows.put("DEBUGGING_MODULE_SECURITY_OUT_PUT", debuggingModule.SECURITY_OUT_PUT);
@@ -47,6 +48,7 @@ public class DebuggingStatusCommand implements LxNonInteractiveCommandInt {
                 fileLoggingRows.put("FILE_LOGGING_BASE_DIRECTORY", fileLoggingModule.FILE_LOGGING_BASE_DIRECTORY);
                 fileLoggingRows.put("FILE_LOGGING_MODE", fileLoggingModule.FILE_LOGGING_MODE);
                 fileLoggingRows.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", fileLoggingModule.FILE_LOGGING_ALL_IN_ONE_FILE_NAME);
+                fileLoggingRows.put("FILE_LOGGING_CORE_OUT_PUT", fileLoggingModule.FILE_LOGGING_CORE_OUT_PUT);
                 fileLoggingRows.put("FILE_LOGGING_INFO_OUT_PUT", fileLoggingModule.FILE_LOGGING_INFO_OUT_PUT);
                 fileLoggingRows.put("FILE_LOGGING_MESSAGE_OUT_PUT", fileLoggingModule.FILE_LOGGING_MESSAGE_OUT_PUT);
                 fileLoggingRows.put("FILE_LOGGING_SECURITY_OUT_PUT", fileLoggingModule.FILE_LOGGING_SECURITY_OUT_PUT);

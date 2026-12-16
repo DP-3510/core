@@ -19,6 +19,7 @@ public class FileLoggingModule implements LxConfigurableInt {
     public final String FILE_LOGGING_TASKS_DIRECTORY_NAME;
     public final boolean FILE_LOGGING_TASK_LOGS_ENABLED;
 
+    public final boolean FILE_LOGGING_CORE_OUT_PUT;
     public final boolean FILE_LOGGING_INFO_OUT_PUT;
     public final boolean FILE_LOGGING_MESSAGE_OUT_PUT;
     public final boolean FILE_LOGGING_SECURITY_OUT_PUT;
@@ -38,6 +39,7 @@ public class FileLoggingModule implements LxConfigurableInt {
         this.FILE_LOGGING_TASKS_DIRECTORY_NAME = "tasks";
         this.FILE_LOGGING_TASK_LOGS_ENABLED = true;
 
+        this.FILE_LOGGING_CORE_OUT_PUT = true;
         this.FILE_LOGGING_INFO_OUT_PUT = false;
         this.FILE_LOGGING_MESSAGE_OUT_PUT = true;
         this.FILE_LOGGING_SECURITY_OUT_PUT = true;
@@ -48,11 +50,49 @@ public class FileLoggingModule implements LxConfigurableInt {
         this.ARE_SET = false;
     }
 
+    // compatibility overload: callers built before the CORE status keep the
+    // documented default (CORE file output enabled) without naming the new flag
     public FileLoggingModule(
         boolean FILE_LOGGING_ENABLED,
         String FILE_LOGGING_BASE_DIRECTORY,
         String FILE_LOGGING_MODE,
         String FILE_LOGGING_ALL_IN_ONE_FILE_NAME,
+        boolean FILE_LOGGING_INFO_OUT_PUT,
+        boolean FILE_LOGGING_MESSAGE_OUT_PUT,
+        boolean FILE_LOGGING_SECURITY_OUT_PUT,
+        boolean FILE_LOGGING_WARNING_OUT_PUT,
+        boolean FILE_LOGGING_ERROR_OUT_PUT,
+        boolean FILE_LOGGING_EXCEPTION_OUT_PUT,
+        boolean FILE_LOGGING_TERMINAL_CAPTURE,
+        String FILE_LOGGING_TERMINAL_SESSION_FILE_NAME,
+        String FILE_LOGGING_TASKS_DIRECTORY_NAME,
+        boolean FILE_LOGGING_TASK_LOGS_ENABLED
+    ) {
+        this(
+            FILE_LOGGING_ENABLED,
+            FILE_LOGGING_BASE_DIRECTORY,
+            FILE_LOGGING_MODE,
+            FILE_LOGGING_ALL_IN_ONE_FILE_NAME,
+            true,
+            FILE_LOGGING_INFO_OUT_PUT,
+            FILE_LOGGING_MESSAGE_OUT_PUT,
+            FILE_LOGGING_SECURITY_OUT_PUT,
+            FILE_LOGGING_WARNING_OUT_PUT,
+            FILE_LOGGING_ERROR_OUT_PUT,
+            FILE_LOGGING_EXCEPTION_OUT_PUT,
+            FILE_LOGGING_TERMINAL_CAPTURE,
+            FILE_LOGGING_TERMINAL_SESSION_FILE_NAME,
+            FILE_LOGGING_TASKS_DIRECTORY_NAME,
+            FILE_LOGGING_TASK_LOGS_ENABLED
+        );
+    }
+
+    public FileLoggingModule(
+        boolean FILE_LOGGING_ENABLED,
+        String FILE_LOGGING_BASE_DIRECTORY,
+        String FILE_LOGGING_MODE,
+        String FILE_LOGGING_ALL_IN_ONE_FILE_NAME,
+        boolean FILE_LOGGING_CORE_OUT_PUT,
         boolean FILE_LOGGING_INFO_OUT_PUT,
         boolean FILE_LOGGING_MESSAGE_OUT_PUT,
         boolean FILE_LOGGING_SECURITY_OUT_PUT,
@@ -73,6 +113,7 @@ public class FileLoggingModule implements LxConfigurableInt {
         this.FILE_LOGGING_TASKS_DIRECTORY_NAME = FILE_LOGGING_TASKS_DIRECTORY_NAME;
         this.FILE_LOGGING_TASK_LOGS_ENABLED = FILE_LOGGING_TASK_LOGS_ENABLED;
 
+        this.FILE_LOGGING_CORE_OUT_PUT = FILE_LOGGING_CORE_OUT_PUT;
         this.FILE_LOGGING_INFO_OUT_PUT = FILE_LOGGING_INFO_OUT_PUT;
         this.FILE_LOGGING_MESSAGE_OUT_PUT = FILE_LOGGING_MESSAGE_OUT_PUT;
         this.FILE_LOGGING_SECURITY_OUT_PUT = FILE_LOGGING_SECURITY_OUT_PUT;
@@ -105,7 +146,8 @@ public class FileLoggingModule implements LxConfigurableInt {
         if (!hasSameLifecycleSettings(other))
             return false;
 
-        return this.FILE_LOGGING_INFO_OUT_PUT == other.FILE_LOGGING_INFO_OUT_PUT &&
+        return this.FILE_LOGGING_CORE_OUT_PUT == other.FILE_LOGGING_CORE_OUT_PUT &&
+            this.FILE_LOGGING_INFO_OUT_PUT == other.FILE_LOGGING_INFO_OUT_PUT &&
             this.FILE_LOGGING_MESSAGE_OUT_PUT == other.FILE_LOGGING_MESSAGE_OUT_PUT &&
             this.FILE_LOGGING_SECURITY_OUT_PUT == other.FILE_LOGGING_SECURITY_OUT_PUT &&
             this.FILE_LOGGING_WARNING_OUT_PUT == other.FILE_LOGGING_WARNING_OUT_PUT &&

@@ -39,6 +39,8 @@ public class CoreBootstrapModule {
                     return ProcessingResult.error(LogStatus.ERROR, "Cannot complete core bootstrap because the TERMINAL module is null.");
 
                 ModuleManager.getTerminal().start();
+
+                ProcessingResult.success(LogStatus.CORE, "Core bootstrap completed and the terminal session was started.");
             }
 
             return coreStartResult;

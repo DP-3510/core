@@ -57,6 +57,7 @@ public class LogEventProcessorModule implements LxLogProcessorInt {
             return false;
 
         switch (logStatus) {
+            case CORE:      return debuggingModule.CORE_OUT_PUT;
             case INFO:      return debuggingModule.INFO_OUT_PUT;
             case MESSAGE:   return debuggingModule.MESSAGE_OUT_PUT;
             case SECURITY:  return debuggingModule.SECURITY_OUT_PUT;
@@ -81,6 +82,7 @@ public class LogEventProcessorModule implements LxLogProcessorInt {
             return false;
 
         switch (logStatus) {
+            case CORE:      return fileLoggingModule.FILE_LOGGING_CORE_OUT_PUT;
             case INFO:      return fileLoggingModule.FILE_LOGGING_INFO_OUT_PUT;
             case MESSAGE:   return fileLoggingModule.FILE_LOGGING_MESSAGE_OUT_PUT;
             case SECURITY:  return fileLoggingModule.FILE_LOGGING_SECURITY_OUT_PUT;

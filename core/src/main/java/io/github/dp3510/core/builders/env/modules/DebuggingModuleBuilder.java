@@ -26,6 +26,7 @@ public class DebuggingModuleBuilder implements LxBuildableInt<DebuggingModule> {
     private DebuggingModule tryToBuild() {
         ProcessingResult<Long> toggleTimeInHoursResult = environment.parseLong("DEBUGGING_MODULE_TOGGLE_TIME_HOURS", 0);
 
+        ProcessingResult<Boolean> coreOutPutResult = environment.parseBoolean("DEBUGGING_MODULE_CORE_OUT_PUT", true);
         ProcessingResult<Boolean> infoOutPutResult = environment.parseBoolean("DEBUGGING_MODULE_INFO_OUT_PUT", false);
         ProcessingResult<Boolean> messageOutPutResult = environment.parseBoolean("DEBUGGING_MODULE_MESSAGE_OUT_PUT", true);
 
@@ -36,6 +37,7 @@ public class DebuggingModuleBuilder implements LxBuildableInt<DebuggingModule> {
         ProcessingResult<Boolean> exceptionOutPutResult = environment.parseBoolean("DEBUGGING_MODULE_EXCEPTION_OUT_PUT", true);
         
         if (toggleTimeInHoursResult.getSuccess() &&
+            coreOutPutResult.getSuccess() &&
             infoOutPutResult.getSuccess() &&
             messageOutPutResult.getSuccess() &&
             securityOutPutResult.getSuccess() &&
@@ -45,6 +47,7 @@ public class DebuggingModuleBuilder implements LxBuildableInt<DebuggingModule> {
         ) {
             return new DebuggingModule(
                 toggleTimeInHoursResult.getData(), 
+                coreOutPutResult.getData(),
                 infoOutPutResult.getData(),
                 messageOutPutResult.getData(),
                 securityOutPutResult.getData(),

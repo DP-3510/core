@@ -47,6 +47,7 @@ public class ProcessingResult<T> {
     private static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
     private static final String RED    = "\u001B[31m";          // ERROR
     private static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
+    private static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
@@ -69,7 +70,9 @@ public class ProcessingResult<T> {
         /** Failed precondition or step. */
         ERROR,
         /** Caught exception (always paired with a throwable). */
-        EXCEPTION
+        EXCEPTION,
+        /** Core milestone — rare, high-importance lifecycle event (bootstrap, shutdown, degraded mode). */
+        CORE
     }
     
     private final Boolean success;
@@ -270,6 +273,7 @@ public class ProcessingResult<T> {
 
     private String getColoredPrefix(LogStatus status) {
         switch (status) {    
+            case CORE:      return BOLD_CYAN + "[CORE]     " + RESET;
             case MESSAGE:   return CYAN     + "[MESSAGE]  " + RESET;
             case SECURITY:  return ORANGE   + "[SECURITY] " + RESET;
             case WARNING:   return YELLOW   + "[WARNING]  " + RESET;
