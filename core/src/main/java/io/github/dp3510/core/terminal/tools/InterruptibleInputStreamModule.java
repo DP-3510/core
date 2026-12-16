@@ -227,6 +227,8 @@ public class InterruptibleInputStreamModule extends InputStream {
             STATE.pumpThread = null;
             STATE.LOCK.notifyAll();
         }
+
+        evictDeadState();
     }
 
     private void storeReadFailure(
@@ -247,10 +249,21 @@ public class InterruptibleInputStreamModule extends InputStream {
                 STATE.pumpThread = null;
                 STATE.LOCK.notifyAll();
             }
+
+            evictDeadState();
         }
         catch (Exception e) {
 
         }
+    }
+
+    // a dead pump (EOF or stored failure) leaves its state unreachable for
+    // new wrappers, so the entry is evicted to keep SHARED_STATES bounded;
+    // existing wrappers keep their STATE reference and reopen() still
+    // re-arms them, while the value check never evicts a newer state that a
+    // concurrent wrapper may have registered for the same source
+    private void evictDeadState() {
+        SHARED_STATES.remove(INPUT_STREAM, STATE);
     }
 
     private void waitForInput() throws InterruptedIOException {

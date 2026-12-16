@@ -11,7 +11,8 @@ package io.github.dp3510.core.modules.perf.models;
  * <p>Combines the PERF-04a {@link MemorySample} (heap/non-heap,
  * per-pool and buffer-pool breakdown, direct-buffer usage, allocation
  * rate — the field may be {@code null} when the memory engine is not
- * registered), JVM-wide runtime readings (threads, uptime, CPU loads),
+ * registered), JVM-wide runtime readings (threads, uptime, CPU loads,
+ * process RSS via the committed virtual memory size),
  * cumulative GC counters plus the per-window deltas, rolling GC pause
  * stats from the PERF-05 snapshot, the PERF-04b memory-pressure state
  * and the PERF-06 active adaptive-directive count. Unavailable readings
@@ -45,6 +46,7 @@ public final class PerfSample {
     private final int availableProcessors;
     private final double processCpuLoad;
     private final double systemCpuLoad;
+    private final long processRssBytes;
 
     private final MemoryPressureState memoryPressureState;
     private final int activeAdaptiveDirectiveCount;
@@ -69,6 +71,7 @@ public final class PerfSample {
         int availableProcessors,
         double processCpuLoad,
         double systemCpuLoad,
+        long processRssBytes,
         MemoryPressureState memoryPressureState,
         int activeAdaptiveDirectiveCount
     ) {
@@ -93,6 +96,7 @@ public final class PerfSample {
         this.availableProcessors = availableProcessors;
         this.processCpuLoad = processCpuLoad;
         this.systemCpuLoad = systemCpuLoad;
+        this.processRssBytes = processRssBytes;
 
         this.memoryPressureState = memoryPressureState;
         this.activeAdaptiveDirectiveCount = activeAdaptiveDirectiveCount;
@@ -117,6 +121,7 @@ public final class PerfSample {
     public int getAvailableProcessors() { return this.availableProcessors; }
     public double getProcessCpuLoad() { return this.processCpuLoad; }
     public double getSystemCpuLoad() { return this.systemCpuLoad; }
+    public long getProcessRssBytes() { return this.processRssBytes; }
     public MemoryPressureState getMemoryPressureState() { return this.memoryPressureState; }
     public int getActiveAdaptiveDirectiveCount() { return this.activeAdaptiveDirectiveCount; }
 
@@ -142,6 +147,7 @@ public final class PerfSample {
         sb.append(", availableProcessors=").append(this.availableProcessors);
         sb.append(", processCpuLoad=").append(this.processCpuLoad);
         sb.append(", systemCpuLoad=").append(this.systemCpuLoad);
+        sb.append(", processRssBytes=").append(this.processRssBytes);
         sb.append(", memoryPressureState=").append(this.memoryPressureState);
         sb.append(", activeAdaptiveDirectiveCount=").append(this.activeAdaptiveDirectiveCount);
         sb.append(']');

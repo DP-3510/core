@@ -119,7 +119,10 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
 
             // demand <= 0 means unconstrained — grant whatever the live
             // ceiling still allows (same 0/negative = unlimited convention
-            // as the perf-ceiling contract)
+            // as the perf-ceiling contract). hard-A/#32: the
+            // Integer.MAX_VALUE sentinel is only an UPPER BOUND — the
+            // grant is Math.min(demand, allowed) inside permitGate, so
+            // demand can never push held units past the live ceiling
             int demand = maxConcurrency <= 0 ? Integer.MAX_VALUE : maxConcurrency;
 
             return acquirePermitUnits(ownerId, demand);
@@ -227,6 +230,15 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         }
     }
 
+    // CONTRACT NOTE (pool-shutdown ownership): shutdown() is part of the
+    // WorkerPoolInt SPI but is manager-owned in practice — the only intended
+    // caller is ExecutionManagerModule.requestGlobalShutdown, which drains
+    // the active runs, escalates cancellation, then force-finalizes every
+    // still-tracked ActiveWorkloadRun through forceFinalizeRun. A consumer
+    // calling this method directly stops the pool without that bookkeeping:
+    // the manager's activeRuns entries are orphaned until a later
+    // forceFinalizeRun path runs, and submissions are rejected while the
+    // pool is down. Do not call it directly; use the manager shutdown.
     @Override
     public ProcessingResult<Boolean> shutdown(
         long timeoutMillis
@@ -358,8 +370,24 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
 
                     if (grant > 0) {
                         try {
-                            if (this.permits.tryAcquire(grant, 0L, TimeUnit.MILLISECONDS))
-                                grantedPermit = new WorkerPermit(this, ownerId, grant);
+                            if (this.permits.tryAcquire(grant, 0L, TimeUnit.MILLISECONDS)) {
+                                try {
+                                    grantedPermit = this.createWorkerPermit(ownerId, grant);
+                                }
+                                catch (Throwable t) {
+                                    // hard-A/R-4 — a Throwable (e.g.
+                                    // OutOfMemoryError) from permit
+                                    // construction AFTER tryAcquire
+                                    // succeeded must not leak the
+                                    // just-acquired semaphore units:
+                                    // release them, then propagate — the
+                                    // Error still escapes the gate to the
+                                    // caller's Throwable handling exactly
+                                    // like a resolveLiveCeiling failure
+                                    this.permits.release(grant);
+                                    throw t;
+                                }
+                            }
                         }
                         catch (InterruptedException e) {
                             interrupted = true;
@@ -406,6 +434,17 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while acquiring execution permit units.", e);
         }
+    }
+
+    // permit factory — the only allocation between tryAcquire and the
+    // grant hand-off inside permitGate; package-private so tests in
+    // this package can override it to inject construction failures
+    // (hard-A/R-4 unit-leak probe)
+    WorkerPermit createWorkerPermit(
+        String ownerId,
+        int units
+    ) {
+        return new WorkerPermit(this, ownerId, units);
     }
 
     // worker-thread body: acquire one permit unit for the task owner, run
@@ -615,8 +654,9 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         }
     }
 
-    // TOOLS — opaque permit implementation
-    private static final class WorkerPermit implements ExecutionPermitInt {
+    // TOOLS — opaque permit implementation (package-private so the
+    // createWorkerPermit test seam can name the type)
+    static final class WorkerPermit implements ExecutionPermitInt {
 
         // VARIABLES
         private final ExecutionWorkerPoolModule pool;
@@ -626,7 +666,7 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         private final AtomicBoolean released;
 
         // CONSTRUCTORS
-        private WorkerPermit(
+        WorkerPermit(
             ExecutionWorkerPoolModule pool,
             String ownerId,
             int maxConcurrency

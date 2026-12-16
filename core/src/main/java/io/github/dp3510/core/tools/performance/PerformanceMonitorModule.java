@@ -27,6 +27,8 @@ public class PerformanceMonitorModule implements LxPerformanceMonitorInt, LxTerm
 
     // VARIABLES
     public static final long REFRESH_INTERVAL_MS = 1000;
+    private static final long SCHEDULER_SHUTDOWN_DRAIN_MS = 1000L;
+    private static final long SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS = 1000L;
     private static final DateTimeFormatter SESSION_ENTRY_TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
     private final Object MONITOR_LOCK;
@@ -314,12 +316,48 @@ public class PerformanceMonitorModule implements LxPerformanceMonitorInt, LxTerm
         }
 
         if (schedulerSnapshot != null)
-            schedulerSnapshot.shutdown();
+            shutdownRefreshScheduler(schedulerSnapshot);
 
         if (consoleControllerSnapshot != null)
             consoleControllerSnapshot.releaseMetricsLease(METRICS_OWNER);
 
         return true;
+    }
+
+    // bounded drain mirrors ExecutionWorkerPoolModule.shutdown: a live
+    // tick finishes inside the drain window; a hung tick is interrupted
+    // through shutdownNow and given one short bounded wait, so stop()
+    // never returns while leaving an unbounded scheduler behind
+    private void shutdownRefreshScheduler(
+        ScheduledExecutorService scheduler
+    ) {
+        try {
+            scheduler.shutdown();
+
+            if (awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_DRAIN_MS))
+                return;
+
+            ProcessingResult.error(LogStatus.WARNING, "The performance monitor refresh scheduler did not drain within [" + SCHEDULER_SHUTDOWN_DRAIN_MS + "] ms, forcing shutdownNow.");
+            scheduler.shutdownNow();
+            awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while shutting down the performance monitor refresh scheduler.", e);
+        }
+    }
+
+    private boolean awaitSchedulerTermination(
+        ScheduledExecutorService scheduler,
+        long timeoutMillis
+    ) {
+        try {
+            return scheduler.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            scheduler.shutdownNow();
+            return false;
+        }
     }
 
     private ScheduledExecutorService createRefreshScheduler() {

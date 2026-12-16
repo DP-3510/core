@@ -56,10 +56,13 @@ public class VaultServerAdapterModule implements LxRemoteSecretsSourceInt {
         char[] secretToken = null;
 
         try {
+            // each local is assigned right after its own get() returns so the
+            // finally-block wipe sees partial state: a throwable from the second
+            // get() still leaves the first secret's char[] covered by Arrays.fill
             ProcessingResult<char[]> secretPathResult = secretManager.get(fullPathKey);
-            ProcessingResult<char[]> secretTokenResult = secretManager.get(tokenKey);
-
             secretPath = secretPathResult.getSuccess() ? secretPathResult.getData() : null;
+
+            ProcessingResult<char[]> secretTokenResult = secretManager.get(tokenKey);
             secretToken = secretTokenResult.getSuccess() ? secretTokenResult.getData() : null;
 
             if (secretPath == null || secretPath.length == 0)

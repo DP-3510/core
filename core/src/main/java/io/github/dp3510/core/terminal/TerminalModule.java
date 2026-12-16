@@ -36,16 +36,22 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private final LxCommandControllerInt COMMAND_CONTROLLER;
     private final boolean daemonThread;
 
-    private ConsoleControllerModule consoleController;
+    // volatile: the terminal thread reads consoleController/terminalScanner
+    // without synchronization while start()/stop() mutate them on the caller
+    // thread, so every cross-thread field needs a safe-publication guarantee
+    private volatile ConsoleControllerModule consoleController;
     private volatile boolean terminalEnabled;
-    private Thread terminalThread;
-    private Scanner terminalScanner;
+    private volatile Thread terminalThread;
+    private volatile Scanner terminalScanner;
     private InputStream terminalInputStream;
 
     // CONSTRUCTORS
+    // the terminal thread is a daemon by default: an interactive input loop
+    // must never pin JVM exit on its own; hosts that need the old behavior
+    // pass daemonThread=false explicitly (or initTerminal(false))
     @SuppressWarnings("this-escape")
     public TerminalModule() {
-        this(false);
+        this(true);
     }
 
     @SuppressWarnings("this-escape")

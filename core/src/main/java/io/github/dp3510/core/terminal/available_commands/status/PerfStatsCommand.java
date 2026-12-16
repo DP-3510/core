@@ -107,6 +107,8 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
             systemRows.put("AVAILABLE_PROCESSORS", metrics.AVAILABLE_PROCESSORS);
             systemRows.put("PROCESS_CPU_LOAD", metrics.PROCESS_CPU_LOAD);
             systemRows.put("SYSTEM_CPU_LOAD", metrics.SYSTEM_CPU_LOAD);
+            // -1 (non-HotSpot JVM / read failure) renders n/a
+            systemRows.put("PROCESS_RSS_BYTES", formatBytesText(metrics.PROCESS_RSS_BYTES));
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("Memory", memoryRows);
@@ -221,6 +223,7 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
         registryRows.put("GC_AVERAGE_PAUSE_MS", sample.getGcAveragePauseMillis());
         registryRows.put("GC_MAX_PAUSE_MS", sample.getGcMaxPauseMillis());
         registryRows.put("GC_RECENT_EVENTS", sample.getGcRecentEventCount());
+        registryRows.put("PROCESS_RSS", formatBytesText(sample.getProcessRssBytes()));
         registryRows.put("ACTIVE_ADAPTIVE_DIRECTIVES", sample.getActiveAdaptiveDirectiveCount());
 
         ProcessingResult<List<PerfSample>> historyResult = metricsRegistry.fetchSampleHistory();

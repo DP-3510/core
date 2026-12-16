@@ -106,6 +106,14 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     // counter), which is a concurrency structure, not a named registry
     private final RegistryModule workloadRegistry;
     private final ConcurrentHashMap<String, ActiveWorkloadRun> activeRuns;
+    // hard-A/B-UNREGISTER-TOCTOU — single monitor pairing
+    // unregisterWorkload's active-run scan + registry removal with
+    // runWorkload's admission-time registry re-validation + activeRuns
+    // publication, so a run can never slip between "no active run seen"
+    // and "workload entry removed". Critical sections are tiny (map
+    // scan / one keyed registry op / one CHM put) and never span task
+    // execution, so the hot dispatch path is not serialized
+    private final Object admissionGate;
     private final AtomicLong runSequence;
     private final AtomicInteger inFlightRuns;
     private final AtomicBoolean shutdownInitiated;
@@ -127,6 +135,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         this.configurationResolver = configurationResolver;
         this.workloadRegistry = new RegistryModule(WORKLOAD_REGISTRY_ID, false);
         this.activeRuns = new ConcurrentHashMap<>();
+        this.admissionGate = new Object();
         this.runSequence = new AtomicLong(0L);
         this.inFlightRuns = new AtomicInteger(0);
         this.shutdownInitiated = new AtomicBoolean(false);
@@ -265,11 +274,43 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             ensureWorkloadRegistryRegistered();
 
-            for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
-                if (workloadId.equals(activeRun.getWorkloadId())) {
-                    ProcessingResult.error(LogStatus.WARNING, "Cannot unregister workload [" + workloadId + "], run [" + activeRun.getRun().getRunId() + "] is still active.");
-                    return ProcessingResult.error(LogStatus.WARNING, "Cannot unregister workload, a run is still active.");
+            // hard-A/B-UNREGISTER-TOCTOU — the active-run scan and the
+            // registry removal run inside ONE admissionGate section, and
+            // runWorkload's admission re-validation + activeRuns.put runs
+            // inside the same gate: a run either lands in activeRuns
+            // before this scan (unregister then refuses) or observes the
+            // removed/replaced entry at admission and is discarded — the
+            // scan-then-remove window can no longer admit a run for an
+            // unregistered workload. Registry calls inside the gate take
+            // the store's own MUTATION_LOCK; lock order is always
+            // admissionGate -> MUTATION_LOCK and the store never calls
+            // back into this module, so no deadlock cycle exists. No
+            // ProcessingResult is constructed inside the monitor —
+            // outcomes are captured as plain values and reported after
+            // release (same discipline as the pool's permitGate)
+            String conflictingRunId = null;
+            RegisteredWorkload removedWorkload = null;
+            ProcessingResult<Boolean> removeResult = null;
+
+            synchronized (this.admissionGate) {
+                for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                    if (workloadId.equals(activeRun.getWorkloadId())) {
+                        conflictingRunId = activeRun.getRun().getRunId();
+                        break;
+                    }
                 }
+
+                if (conflictingRunId == null) {
+                    removedWorkload = this.workloadRegistry.get(workloadId, RegisteredWorkload.class);
+
+                    if (removedWorkload != null)
+                        removeResult = this.workloadRegistry.remove(workloadId);
+                }
+            }
+
+            if (conflictingRunId != null) {
+                ProcessingResult.error(LogStatus.WARNING, "Cannot unregister workload [" + workloadId + "], run [" + conflictingRunId + "] is still active.");
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot unregister workload, a run is still active.");
             }
 
             // the universal keyed remove() rejects an absent entry and
@@ -278,12 +319,8 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             // the desired end state (workload gone) and still reports
             // success — only a still-present entry makes the store
             // rejection a real failure
-            RegisteredWorkload removed = this.workloadRegistry.get(workloadId, RegisteredWorkload.class);
-
-            if (removed == null)
+            if (removedWorkload == null)
                 return ProcessingResult.error(LogStatus.WARNING, "Workload [" + workloadId + "] is not registered.");
-
-            ProcessingResult<Boolean> removeResult = this.workloadRegistry.remove(workloadId);
 
             if (!removeResult.getSuccess() && this.workloadRegistry.exists(workloadId))
                 return ProcessingResult.error(removeResult.getLogStatus(), "Cannot unregister workload [" + workloadId + "], the workload registry store rejected the removal.");
@@ -509,7 +546,34 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             run.addListener(new RunAggregationListener(activeRun, metricsRegistry, failurePolicy, executionModule));
 
-            this.activeRuns.put(runId, activeRun);
+            // hard-A/B-UNREGISTER-TOCTOU — admission is the second half
+            // of the unregister gate: inside the SAME admissionGate
+            // section unregisterWorkload uses for scan+remove, the
+            // registry entry is re-validated by IDENTITY (== registered)
+            // and only then is the run published into activeRuns. A
+            // workload unregistered — or removed and re-registered,
+            // which yields a different RegisteredWorkload instance —
+            // during the build window is rejected here and the fully
+            // built run is discarded through the same exactly-once
+            // unwind as the ceiling rejection; the in-flight slot
+            // reserved above is released exactly once and the consumer
+            // listeners still observe one FAILED onWorkloadFinished
+            boolean admissionRejected = false;
+
+            synchronized (this.admissionGate) {
+                if (this.workloadRegistry.get(workloadId, RegisteredWorkload.class) == registered)
+                    this.activeRuns.put(runId, activeRun);
+                else
+                    admissionRejected = true;
+            }
+
+            if (admissionRejected) {
+                discardUnadmittedRun(activeRun, "workload-unregistered");
+                this.inFlightRuns.decrementAndGet();
+                activeRun.getCompletionLatch().countDown();
+
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], run [" + runId + "] was discarded because the workload registration was removed during preparation.");
+            }
 
             if (this.workerPool instanceof ExecutionWorkerPoolModule)
                 ((ExecutionWorkerPoolModule) this.workerPool).registerOwnerToken(runId, workloadToken);
@@ -1028,7 +1092,17 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             // unfinished tasks on outcome == null) — stragglers that
             // reached a terminal outcome during the drain keep their
             // recorded outcome, and their notification was already
-            // suppressed above so no post-finalize event can escape
+            // suppressed above so no post-finalize event can escape.
+            // hard-A/R-2 audit: aggregateWorkloadResult deliberately
+            // stays BEFORE this claim loop — swapping is safe for the
+            // COUNTS (an unset outcome already folds into failedTasks,
+            // so the tallies are identical either way) but strictly
+            // WORSE for diagnostics: stamping FAILED+reason first would
+            // give every still-open straggler errorMessage=reason and
+            // mask a genuine per-task failure message that sits later
+            // in index order (first non-null errorMessage wins). The
+            // current order preserves real task errors over the generic
+            // forced reason, so the placement is kept as designed
             for (int i = 0; i < taskRuns.size(); i++) {
                 TaskRun taskRun = taskRuns.get(i);
 

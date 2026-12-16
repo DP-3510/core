@@ -166,6 +166,9 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
 
                 Thread worker = new Thread(taskRunnable);
                 worker.setName("terminal-progress-task-" + normalizeThreadName(this.PROGRESS_NAME));
+                // daemon: the adapter joins the worker itself, so the task
+                // thread must never pin JVM exit while it is still running
+                worker.setDaemon(true);
                 this.taskThread = worker;
 
                 try {

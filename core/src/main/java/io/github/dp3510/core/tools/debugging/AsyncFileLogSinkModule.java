@@ -1,6 +1,7 @@
 package io.github.dp3510.core.tools.debugging;
 // java
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
@@ -25,7 +26,8 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
     private final LinkedBlockingQueue<PendingLogEntry> queue;
     private final Object CLOSE_LOCK;
     private volatile boolean closed;
-    private boolean delegateClosed;
+    private volatile boolean delegateClosed;
+    private final AtomicBoolean delegateCloseDropReported;
     private Thread writerThread;
 
     // CONSTRUCTORS
@@ -37,6 +39,7 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
         this.CLOSE_LOCK = new Object();
         this.closed = false;
         this.delegateClosed = false;
+        this.delegateCloseDropReported = new AtomicBoolean(false);
 
         startWriter();
     }
@@ -135,6 +138,17 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
     private void writeEntry(
         PendingLogEntry entry
     ) {
+        // an interrupted close() closes the delegate while the writer may still
+        // be draining (drainAfterInterrupt); once the delegate is closed no
+        // queued entry can be written anymore, so the writer drops the tail
+        // here instead of racing delegate.print against delegate.close()
+        if (delegateClosed) {
+            if (delegateCloseDropReported.compareAndSet(false, true))
+                LogOutputModule.getInstance().printStreamFailure("Async file log sink dropped queued log lines because the delegate was closed while the writer was still draining.");
+
+            return;
+        }
+
         try {
             delegate.print(entry.getOutput(), entry.isErrorStream(), entry.getLogStatus());
         }

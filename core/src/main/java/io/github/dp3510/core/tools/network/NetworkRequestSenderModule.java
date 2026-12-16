@@ -12,6 +12,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,6 +45,17 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // operational context (send window vs body-read window); ambiguous cases are
 // reported at the caller's context stage ([unknown] for the send window,
 // [body-read] for the body window)
+//
+// TRUST BOUNDARY (B-EXCEPTION-ECHO): the consolidated final failure result
+// embeds the deepest cause's getMessage() verbatim (see classifyFailure) and
+// is emitted to the configured console/file sinks by toFinalResult. Only the
+// sanitized [target] is redacted — exception message text is
+// consumer/peer-controlled (custom HttpClient implementations, TLS peers and
+// BodyHandlers may embed arbitrary strings, including secret material), so
+// callers must treat echoed cause messages as untrusted log content. Core
+// never places its own managed secrets (the Vault token header, the
+// secret-store path) into these messages; scrubbing arbitrary exception text
+// cannot be exhaustive, so the boundary is documented rather than filtered.
 public class NetworkRequestSenderModule implements LxNetworkClientInt {
 
     // requests carrying this header address a secret store (Vault): the URI
@@ -461,7 +473,9 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     // never reported as the cause; unmatched failures stay EXCEPTION at the context stage.
     // Per-attempt results are always built via errorWithoutOutput: the retry loop emits
     // ONE consolidated final result (promoted by toFinalResult on the last attempt) and
-    // per-attempt detail goes to the step-progress session, not to log spam
+    // per-attempt detail goes to the step-progress session, not to log spam.
+    // The echoed cause class/message below is verbatim consumer/peer-controlled
+    // text — see the TRUST BOUNDARY note on the class for the sink exposure
     private <R> AttemptOutcome<R> classifyFailure(
         NetworkRequestStage stage,
         Throwable throwable,
@@ -588,12 +602,22 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         || throwable instanceof SocketTimeoutException)
             return NetworkRequestStage.TIMEOUT;
 
-        if (throwable instanceof UnknownHostException)
+        if (throwable instanceof UnknownHostException
+        || throwable instanceof UnresolvedAddressException)
             return NetworkRequestStage.DNS_RESOLVE;
 
         if (throwable instanceof SSLException
         || throwable instanceof CertificateException)
             return NetworkRequestStage.TLS_HANDSHAKE;
+
+        // java.net.http resolves names inside the selector manager, so a real
+        // DNS failure surfaces as ConnectException caused by
+        // java.nio.channels.UnresolvedAddressException instead of
+        // UnknownHostException; the connect stage applies only when no
+        // unresolved-address cause is present in the chain
+        if (throwable instanceof ConnectException
+        && hasUnresolvedAddressCause(throwable))
+            return NetworkRequestStage.DNS_RESOLVE;
 
         if (throwable instanceof ConnectException
         || throwable instanceof NoRouteToHostException
@@ -604,6 +628,32 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         // CharConversionException, SocketException, ClosedChannelException, ...) carry
         // no stage of their own: they are reported at the caller's context stage
         return null;
+    }
+
+    // walks the cause chain below [throwable] (depth-capped like the
+    // classifyFailure walk) looking for the java.net.http DNS signature:
+    // ConnectException caused — possibly through intermediate wrappers —
+    // by java.nio.channels.UnresolvedAddressException
+    private boolean hasUnresolvedAddressCause(
+        Throwable throwable
+    ) {
+        try {
+            Throwable current = throwable == null ? null : throwable.getCause();
+            int depth = 0;
+            while (current != null && depth < 8) {
+                if (current instanceof UnresolvedAddressException)
+                    return true;
+
+                current = current.getCause();
+                depth++;
+            }
+
+            return false;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the failure cause chain for an unresolved address.", e);
+            return false;
+        }
     }
 
     // promotes a quiet per-attempt result into the single consolidated final

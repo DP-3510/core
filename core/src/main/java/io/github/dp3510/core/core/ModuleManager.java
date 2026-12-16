@@ -924,8 +924,11 @@ public class ModuleManager {
             ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was set.");
         }
 
+        // daemon by default: the interactive input loop must not pin JVM
+        // exit on its own; hosts that need the terminal to keep the JVM
+        // alive call initTerminal(false) explicitly
         public static void initTerminal() {
-            initTerminal(false);
+            initTerminal(true);
         }
 
         public static void initTerminal(

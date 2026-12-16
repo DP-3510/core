@@ -73,6 +73,8 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
     // VARIABLES
     private static final long DEFAULT_SAMPLE_INTERVAL_MS = 1000L;
     private static final long MIN_SAMPLE_INTERVAL_MS = 100L;
+    private static final long SCHEDULER_SHUTDOWN_DRAIN_MS = 1000L;
+    private static final long SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS = 1000L;
     private static final int DEFAULT_HISTORY_WINDOW = 300;
     private static final long UNAVAILABLE = -1L;
     private static final PerformanceTuningModule DEFAULT_TUNING_MODULE = new PerformanceTuningModule();
@@ -215,7 +217,7 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
             }
 
             if (schedulerSnapshot != null)
-                schedulerSnapshot.shutdown();
+                shutdownSamplerScheduler(schedulerSnapshot);
 
             // PERF-08: persistence stops with the collector so no flush
             // can fire after the registry reports inactive
@@ -620,6 +622,7 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
                     ((com.sun.management.OperatingSystemMXBean) this.OS_MX_BEAN).getProcessCpuLoad() : -1.0),
                 sanitizeCpuLoad(this.OS_MX_BEAN instanceof com.sun.management.OperatingSystemMXBean ?
                     ((com.sun.management.OperatingSystemMXBean) this.OS_MX_BEAN).getCpuLoad() : -1.0),
+                fetchProcessRssBytes(),
                 pressureState,
                 activeAdaptiveDirectiveCount
             );
@@ -942,6 +945,59 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sanitizing the CPU load reading.", e);
             return -1.0;
+        }
+    }
+
+    // process RSS proxy — com.sun.management.OperatingSystemMXBean exposes
+    // the committed virtual memory size, the closest portable reading to
+    // process RSS; a plain java.lang.management bean on a non-HotSpot JVM
+    // degrades the field to -1
+    private long fetchProcessRssBytes() {
+        try {
+            if (!(this.OS_MX_BEAN instanceof com.sun.management.OperatingSystemMXBean))
+                return UNAVAILABLE;
+
+            return ((com.sun.management.OperatingSystemMXBean) this.OS_MX_BEAN).getCommittedVirtualMemorySize();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching the process RSS for the perf metrics.", e);
+            return UNAVAILABLE;
+        }
+    }
+
+    // bounded drain mirrors ExecutionWorkerPoolModule.shutdown: a live
+    // sampler tick finishes inside the drain window; a hung tick is
+    // interrupted through shutdownNow and given one short bounded wait,
+    // so stop() never returns while leaving an unbounded scheduler behind
+    private void shutdownSamplerScheduler(
+        ScheduledExecutorService scheduler
+    ) {
+        try {
+            scheduler.shutdown();
+
+            if (awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_DRAIN_MS))
+                return;
+
+            ProcessingResult.error(LogStatus.WARNING, "The perf metrics registry sampler did not drain within [" + SCHEDULER_SHUTDOWN_DRAIN_MS + "] ms, forcing shutdownNow.");
+            scheduler.shutdownNow();
+            awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while shutting down the perf metrics registry sampler.", e);
+        }
+    }
+
+    private boolean awaitSchedulerTermination(
+        ScheduledExecutorService scheduler,
+        long timeoutMillis
+    ) {
+        try {
+            return scheduler.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            scheduler.shutdownNow();
+            return false;
         }
     }
 
