@@ -14,6 +14,7 @@ import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.net.Authenticator;
 import java.net.CookieHandler;
@@ -26,6 +27,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import org.junit.jupiter.api.AfterEach;
@@ -66,7 +68,9 @@ public class NetworkSecretsLoaderModuleTest {
     @Test
     public void testTrustEveryOneClientIsUsedAsExplicitFallback() throws Exception {
         startVaultStub();
-        prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient());
+        // the trust-every-one fallback is opt-in: it must be enabled explicitly
+        prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient(),
+            true, true, true);
 
         ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
 
@@ -86,6 +90,69 @@ public class NetworkSecretsLoaderModuleTest {
         assertFalse(ModuleManager.getSecretManager().exist("KEY_STORE_PWD"));
     }
 
+    @Test
+    public void testDisabledTrustEveryOneFallbackIsSkipped() throws Exception {
+        startVaultStub();
+        // the trust-every-one client would succeed if it were attempted, so a
+        // failed load proves the fallback flag excluded it from the chain
+        prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient(),
+            true, true, false);
+
+        ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
+
+        assertFalse(result.getSuccess());
+        assertFalse(ModuleManager.getSecretManager().exist("KEY_STORE_PWD"));
+        assertFalse(ModuleManager.getSecretManager().exist("TRUST_STORE_PWD"));
+    }
+
+    @Test
+    public void testDisabledCustomFallbackIsSkipped() throws Exception {
+        startVaultStub();
+        CountingHttpClient customClient = new CountingHttpClient();
+        prepareModules(customClient, new FailingHttpClient(), HttpClient.newHttpClient(),
+            false, true, true);
+
+        ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
+
+        assertTrue(result.getSuccess());
+        assertEquals(0, customClient.getSendCount());
+        assertEquals("key-secret", new String(ModuleManager.getSecretManager().get("KEY_STORE_PWD").getData()));
+    }
+
+    @Test
+    public void testAllFallbacksDisabledFailsCleanly() throws Exception {
+        startVaultStub();
+        // every client is present and functional, but all fallback flags are off
+        prepareModules(HttpClient.newHttpClient(), HttpClient.newHttpClient(), HttpClient.newHttpClient(),
+            false, false, false);
+
+        ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
+
+        assertFalse(result.getSuccess());
+        assertFalse(ModuleManager.getSecretManager().exist("KEY_STORE_PWD"));
+        assertFalse(ModuleManager.getSecretManager().exist("TRUST_STORE_PWD"));
+    }
+
+    @Test
+    public void testUnconfiguredClientsModuleExcludesTrustEveryOneFallback() throws Exception {
+        startVaultStub();
+        FailingHttpClient customClient = new FailingHttpClient();
+        FailingHttpClient defaultClient = new FailingHttpClient();
+        CountingHttpClient trustEveryOneClient = new CountingHttpClient();
+        // an unconfigured (ARE_SET=false) module applies the secure defaults:
+        // custom+default stay enabled, the insecure trust-every-one fallback is excluded
+        prepareModules(customClient, defaultClient, trustEveryOneClient, unconfiguredClientsModule());
+
+        ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
+
+        assertFalse(result.getSuccess());
+        assertTrue(customClient.getSendCount() > 0, "the custom client must still be tried");
+        assertTrue(defaultClient.getSendCount() > 0, "the default client must still be tried");
+        assertEquals(0, trustEveryOneClient.getSendCount(), "the trust-every-one client must be excluded");
+        assertFalse(ModuleManager.getSecretManager().exist("KEY_STORE_PWD"));
+        assertFalse(ModuleManager.getSecretManager().exist("TRUST_STORE_PWD"));
+    }
+
     private void startVaultStub() throws Exception {
         server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/v1/secret/data/test", new HttpHandler() {
@@ -101,10 +168,87 @@ public class NetworkSecretsLoaderModuleTest {
         server.start();
     }
 
+    // builds a fully configured ClientsModule, then flips ARE_SET to false via
+    // reflection to simulate an unconfigured module for the secure-defaults path
+    private ClientsModule unconfiguredClientsModule() throws Exception {
+        ClientsModule clientsModule = new ClientsModule(
+            5000,
+            "TLSv1.3",
+            true,
+            5000,
+            "TLSv1.3",
+            true,
+            5000,
+            "TLSv1.3",
+            true,
+            30000,
+            ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES,
+            true,
+            true,
+            true
+        );
+
+        Field areSetField = ClientsModule.class.getDeclaredField("ARE_SET");
+        areSetField.setAccessible(true);
+        areSetField.setBoolean(clientsModule, false);
+
+        return clientsModule;
+    }
+
     private void prepareModules(
         HttpClient customClient,
         HttpClient defaultClient,
         HttpClient trustEveryOneClient
+    ) {
+        prepareModules(customClient, defaultClient, trustEveryOneClient,
+            new ClientsModule(
+                5000,
+                "TLSv1.3",
+                true,
+                5000,
+                "TLSv1.3",
+                true,
+                5000,
+                "TLSv1.3",
+                trustEveryOneClient != null,
+                30000
+            )
+        );
+    }
+
+    private void prepareModules(
+        HttpClient customClient,
+        HttpClient defaultClient,
+        HttpClient trustEveryOneClient,
+        boolean customFallbackEnabled,
+        boolean defaultFallbackEnabled,
+        boolean trustEveryOneFallbackEnabled
+    ) {
+        prepareModules(customClient, defaultClient, trustEveryOneClient,
+            new ClientsModule(
+                5000,
+                "TLSv1.3",
+                true,
+                5000,
+                "TLSv1.3",
+                true,
+                5000,
+                "TLSv1.3",
+                trustEveryOneClient != null,
+                30000,
+                ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES,
+                customFallbackEnabled,
+                defaultFallbackEnabled,
+                trustEveryOneFallbackEnabled
+            )
+        );
+    }
+
+    private void prepareModules(
+        HttpClient customClient,
+        HttpClient defaultClient,
+        HttpClient trustEveryOneClient,
+        ClientsModule clientsModule
     ) {
         int port = server.getAddress().getPort();
 
@@ -121,18 +265,7 @@ public class NetworkSecretsLoaderModuleTest {
             "not-set"
         ));
         ModuleManager.setVaultModule(new VaultModule(true, "http", "localhost", port));
-        ModuleManager.setClientsModule(new ClientsModule(
-            5000,
-            "TLSv1.3",
-            true,
-            5000,
-            "TLSv1.3",
-            true,
-            5000,
-            "TLSv1.3",
-            trustEveryOneClient != null,
-            30000
-        ));
+        ModuleManager.setClientsModule(clientsModule);
         ModuleManager.setObjectMapper(new ObjectMapper());
         ModuleManager.setCustomHttpClient(customClient);
         ModuleManager.setDefaultHttpClient(defaultClient);
@@ -143,7 +276,85 @@ public class NetworkSecretsLoaderModuleTest {
         secretManager.put("NTW_VAULT_SECRET_TOKEN", "token".toCharArray());
     }
 
+    // HttpClient stub delegating to a real client while counting send attempts,
+    // used to prove a disabled fallback entry is never tried
+    private static class CountingHttpClient extends HttpClient {
+
+        private final HttpClient delegate = HttpClient.newHttpClient();
+        private final AtomicInteger sendCount = new AtomicInteger();
+
+        public int getSendCount() {
+            return this.sendCount.get();
+        }
+
+        @Override
+        public Optional<CookieHandler> cookieHandler() { return this.delegate.cookieHandler(); }
+
+        @Override
+        public Optional<Duration> connectTimeout() { return this.delegate.connectTimeout(); }
+
+        @Override
+        public Redirect followRedirects() { return this.delegate.followRedirects(); }
+
+        @Override
+        public Optional<ProxySelector> proxy() { return this.delegate.proxy(); }
+
+        @Override
+        public SSLContext sslContext() { return this.delegate.sslContext(); }
+
+        @Override
+        public SSLParameters sslParameters() { return this.delegate.sslParameters(); }
+
+        @Override
+        public Optional<Authenticator> authenticator() { return this.delegate.authenticator(); }
+
+        @Override
+        public Version version() { return this.delegate.version(); }
+
+        @Override
+        public Optional<Executor> executor() { return this.delegate.executor(); }
+
+        @Override
+        public <T> HttpResponse<T> send(
+            HttpRequest request,
+            HttpResponse.BodyHandler<T> responseBodyHandler
+        ) throws IOException, InterruptedException {
+            this.sendCount.incrementAndGet();
+            return this.delegate.send(request, responseBodyHandler);
+        }
+
+        @Override
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(
+            HttpRequest request,
+            HttpResponse.BodyHandler<T> responseBodyHandler
+        ) {
+            this.sendCount.incrementAndGet();
+            return this.delegate.sendAsync(request, responseBodyHandler);
+        }
+
+        @Override
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(
+            HttpRequest request,
+            HttpResponse.BodyHandler<T> responseBodyHandler,
+            HttpResponse.PushPromiseHandler<T> pushPromiseHandler
+        ) {
+            this.sendCount.incrementAndGet();
+            return this.delegate.sendAsync(request, responseBodyHandler, pushPromiseHandler);
+        }
+
+        @Override
+        public WebSocket.Builder newWebSocketBuilder() {
+            return this.delegate.newWebSocketBuilder();
+        }
+    }
+
     private static class FailingHttpClient extends HttpClient {
+
+        private final AtomicInteger sendCount = new AtomicInteger();
+
+        public int getSendCount() {
+            return this.sendCount.get();
+        }
 
         @Override
         public Optional<CookieHandler> cookieHandler() { return Optional.empty(); }
@@ -177,6 +388,7 @@ public class NetworkSecretsLoaderModuleTest {
             HttpRequest request,
             HttpResponse.BodyHandler<T> responseBodyHandler
         ) throws IOException, InterruptedException {
+            this.sendCount.incrementAndGet();
             throw new IOException("simulated TLS failure");
         }
 
@@ -185,6 +397,7 @@ public class NetworkSecretsLoaderModuleTest {
             HttpRequest request,
             HttpResponse.BodyHandler<T> responseBodyHandler
         ) {
+            this.sendCount.incrementAndGet();
             return CompletableFuture.failedFuture(new IOException("simulated TLS failure"));
         }
 
@@ -194,6 +407,7 @@ public class NetworkSecretsLoaderModuleTest {
             HttpResponse.BodyHandler<T> responseBodyHandler,
             HttpResponse.PushPromiseHandler<T> pushPromiseHandler
         ) {
+            this.sendCount.incrementAndGet();
             return CompletableFuture.failedFuture(new IOException("simulated TLS failure"));
         }
 

@@ -24,7 +24,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -44,6 +46,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
+import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -57,6 +60,7 @@ public class NetworkRequestFailureClassificationTest {
     private static final URI TEST_URI = URI.create("http://unit.test/");
 
     private final LxProgressControllerInt originalProgressController = ModuleManager.getTerminalProgressController();
+    private final ClientsModule originalClientsModule = ModuleManager.getClientsModule();
 
     @AfterEach
     public void restoreRuntimeState() {
@@ -64,6 +68,7 @@ public class NetworkRequestFailureClassificationTest {
             ModuleManager.setTerminalProgressController(this.originalProgressController);
         else
             TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
+        ModuleManager.setClientsModule(this.originalClientsModule);
     }
 
     // TESTS
@@ -424,6 +429,100 @@ public class NetworkRequestFailureClassificationTest {
         }
     }
 
+    // ki-04 (D11): the retryable-stage allowlist comes from CLIENTS_MODULE env
+    // config; a stage outside the allowlist fails fast instead of retrying
+    @Test
+    public void testNonAllowlistedFailureStageIsNotRetried() {
+        ModuleManager.setClientsModule(retryClientsModule(0, 0, 0, 0, Set.of("connect")));
+
+        HttpRequest request = HttpRequest.newBuilder(TEST_URI).GET().build();
+        FailingHttpClient client = new FailingHttpClient(new UnknownHostException("unit.test"));
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(client, 3, 0);
+
+        ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertEquals(1, client.sendCount(), "a non-allowlisted stage must fail on the first attempt");
+        String message = sendResult.getMessage();
+        assertTrue(message.contains("[dns-resolve]"), message);
+        assertTrue(message.contains("attempt [1/3]"), message);
+        assertTrue(message.contains("No retry will follow"), message);
+    }
+
+    @Test
+    public void testAllowlistedFailureStageIsRetriedUntilExhaustion() {
+        ModuleManager.setClientsModule(retryClientsModule(0, 0, 0, 0, Set.of("dns-resolve")));
+
+        HttpRequest request = HttpRequest.newBuilder(TEST_URI).GET().build();
+        FailingHttpClient client = new FailingHttpClient(new UnknownHostException("unit.test"));
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(client, 3, 0);
+
+        ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertEquals(3, client.sendCount());
+        assertTrue(sendResult.getMessage().contains("attempt [3/3]"), sendResult.getMessage());
+    }
+
+    // ki-04 (D11): a non-default fixed delay from CLIENTS_MODULE env config is
+    // slept between attempts (two sleeps for three attempts)
+    @Test
+    public void testEnvConfiguredRetryDelayIsAppliedBetweenAttempts() {
+        ModuleManager.setClientsModule(retryClientsModule(150, 0, 0, 0, null));
+
+        HttpRequest request = HttpRequest.newBuilder(TEST_URI).GET().build();
+        FailingHttpClient client = new FailingHttpClient(new ConnectException("Connection refused"));
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(client, 3);
+
+        long startNanos = System.nanoTime();
+        ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 1000);
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000;
+
+        assertFalse(sendResult.getSuccess());
+        assertEquals(3, client.sendCount());
+        assertTrue(elapsedMs >= 250, "expected at least two 150 ms retry sleeps, elapsed [" + elapsedMs + "] ms");
+    }
+
+    // ki-04 (D11): a configured backoff base replaces the fixed delay — the
+    // per-attempt delays grow exponentially (base * 2^(attempt-1))
+    @Test
+    public void testEnvConfiguredBackoffReplacesFixedDelay() {
+        // the huge fixed delay would take ~10 s if it were still applied;
+        // backoff base 60 ms yields ~60 + ~120 ms of sleeps instead
+        ModuleManager.setClientsModule(retryClientsModule(5000, 60, 0, 0, null));
+
+        HttpRequest request = HttpRequest.newBuilder(TEST_URI).GET().build();
+        FailingHttpClient client = new FailingHttpClient(new ConnectException("Connection refused"));
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(client, 3);
+
+        long startNanos = System.nanoTime();
+        ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 1000);
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000;
+
+        assertFalse(sendResult.getSuccess());
+        assertEquals(3, client.sendCount());
+        assertTrue(elapsedMs >= 100, "expected backoff sleeps of ~180 ms total, elapsed [" + elapsedMs + "] ms");
+        assertTrue(elapsedMs < 5000, "the fixed 5000 ms delay must not be applied when backoff is configured, elapsed [" + elapsedMs + "] ms");
+    }
+
+    // builds an ARE_SET ClientsModule carrying only the retry knobs under test;
+    // all client-build flags and timeouts stay at their historical values
+    private ClientsModule retryClientsModule(
+        long retryDelayMs,
+        long retryBackoffBaseMs,
+        long retryBackoffMaxMs,
+        long retryJitterMs,
+        Set<String> retryableStages
+    ) {
+        return new ClientsModule(
+        5000, "TLSv1.3", false,
+        5000, "TLSv1.3", true,
+        5000, "TLSv1.3", false,
+        30000, ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES,
+        true, true, false,
+        retryDelayMs, retryBackoffBaseMs, retryBackoffMaxMs, retryJitterMs, retryableStages);
+    }
+
     // TOOLS
     private ProcessingResult<HttpResponse<String>> sendWithFailure(
         Throwable failure,
@@ -458,9 +557,14 @@ public class NetworkRequestFailureClassificationTest {
     private static class FailingHttpClient extends HttpClient {
 
         private final Throwable failure;
+        private final AtomicInteger sendCount = new AtomicInteger();
 
         FailingHttpClient(Throwable failure) {
             this.failure = failure;
+        }
+
+        public int sendCount() {
+            return this.sendCount.get();
         }
 
         @Override
@@ -468,6 +572,7 @@ public class NetworkRequestFailureClassificationTest {
             HttpRequest request,
             BodyHandler<T> responseBodyHandler
         ) {
+            this.sendCount.incrementAndGet();
             CompletableFuture<HttpResponse<T>> future = new CompletableFuture<>();
             future.completeExceptionally(this.failure);
             return future;

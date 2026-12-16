@@ -122,5 +122,74 @@ public class ModulesDefaultsTest {
         assertFalse(result.getData().BUILD_TRUST_EVERY_ONE_HTTP_CLIENT);
         assertEquals(30000, result.getData().HTTP_REQUESTS_TIME_OUT_MS);
         assertEquals("TLSv1.3", result.getData().DEFAULT_HTTP_CLIENT_TLS_VERSION);
+        assertTrue(result.getData().CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertTrue(result.getData().DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertFalse(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_DELAY_MS);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_JITTER_MS);
+        assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.isEmpty());
+    }
+
+    @Test
+    public void testClientsModuleParsesFallbackFlags() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED", "false");
+        values.put("DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED", "false");
+        values.put("TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED", "true");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertFalse(result.getData().CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertFalse(result.getData().DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertTrue(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED);
+    }
+
+    @Test
+    public void testClientsModuleParsesRetryPolicy() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_REQUESTS_RETRY_DELAY_MS", "250");
+        values.put("HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS", "100");
+        values.put("HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS", "1000");
+        values.put("HTTP_REQUESTS_RETRY_JITTER_MS", "25");
+        values.put("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "connect, TLS_HANDSHAKE");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(250, result.getData().HTTP_REQUESTS_RETRY_DELAY_MS);
+        assertEquals(100, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS);
+        assertEquals(1000, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS);
+        assertEquals(25, result.getData().HTTP_REQUESTS_RETRY_JITTER_MS);
+        // tags are normalized to the lowercase-hyphen NetworkRequestStage form
+        assertEquals(2, result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.size());
+        assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.contains("connect"));
+        assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.contains("tls-handshake"));
+    }
+
+    @Test
+    public void testClientsModuleRejectsNegativeRetryTiming() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_REQUESTS_RETRY_DELAY_MS", "-1");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testClientsModuleRejectsUnknownRetryableStage() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "connect,bogus-stage");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
     }
 }
