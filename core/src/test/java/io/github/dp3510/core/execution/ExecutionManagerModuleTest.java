@@ -744,6 +744,60 @@ public class ExecutionManagerModuleTest {
         assertEquals(0, manager.getActiveRunCount());
     }
 
+    // UNREGISTER TOCTOU (hard-A/B-UNREGISTER-TOCTOU) — a workload
+    // unregistered while its runWorkload is still inside fetchTasks
+    // (invisible to the activeRuns scan) must NOT dispatch: the
+    // admission gate re-validates the registry entry by identity at
+    // activeRuns.put time and discards the built run exactly once,
+    // releasing the reserved in-flight slot (MAX_WORKLOADS=1 proves it)
+    @Test
+    public void testUnregisterDuringRunPreparationDiscardsRun() throws Exception {
+        ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 1));
+        CountDownLatch fetchEntered = new CountDownLatch(1);
+        CountDownLatch fetchRelease = new CountDownLatch(1);
+        BlockingFetchWorkload workload = new BlockingFetchWorkload("wl-unreg-race", fetchEntered, fetchRelease, new FakeTask("unreg-task"));
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-unreg-race", listener).getSuccess());
+
+        ExecutorService callersPool = Executors.newSingleThreadExecutor();
+        Future<ProcessingResult<String>> future = callersPool.submit(new Callable<ProcessingResult<String>>() {
+            @Override
+            public ProcessingResult<String> call() {
+                return manager.runWorkload("wl-unreg-race");
+            }
+        });
+
+        try {
+            assertTrue(fetchEntered.await(10L, TimeUnit.SECONDS), "runWorkload never reached fetchTasks");
+            assertTrue(manager.unregisterWorkload("wl-unreg-race").getSuccess(), "unregister must succeed while the run is still invisible to activeRuns");
+
+            fetchRelease.countDown();
+            ProcessingResult<String> runResult = future.get(30L, TimeUnit.SECONDS);
+
+            assertFalse(runResult.getSuccess(), "the run must be rejected at admission after the unregister");
+            assertEquals(0, manager.getActiveRunCount());
+            assertEquals(1, listener.workloadFinishedCount.get(), "the discarded run must notify consumers exactly once");
+            assertNotNull(listener.workloadResult);
+            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            assertEquals("workload-unregistered", listener.workloadResult.getErrorMessage());
+            assertEquals(0, listener.taskFinishedCount.get(), "no task was ever dispatched");
+
+            // the in-flight slot reserved for the discarded run was
+            // released — with MAX_WORKLOADS=1 a fresh run still admits
+            FakeWorkload followUp = new FakeWorkload("wl-follow-up", new FakeTask("follow-up-task"));
+            assertTrue(manager.registerWorkload(followUp).getSuccess());
+            assertTrue(manager.runWorkloadSync("wl-follow-up").getSuccess());
+            assertTrue(manager.awaitTermination(5000L).getData());
+            assertEquals(0, manager.getActiveRunCount());
+        }
+        finally {
+            fetchRelease.countDown();
+            callersPool.shutdownNow();
+        }
+    }
+
     // SHUTDOWN — a straggler that survives the drain + interrupt
     // escalation is force-finalized and still emits exactly one FAILED
     // onWorkloadFinished (D3/ki-09); its late completion emits nothing
@@ -1320,6 +1374,58 @@ public class ExecutionManagerModuleTest {
             Object data
         ) {
             return ProcessingResult.success(data != null);
+        }
+    }
+
+    // blocks inside fetchTasks until the test releases the latch so
+    // unregisterWorkload can interleave between the registry lookup
+    // and run admission deterministically (hard-A TOCTOU probe)
+    private static class BlockingFetchWorkload implements LxWorkloadInt {
+
+        private final String workloadId;
+        private final CountDownLatch fetchEntered;
+        private final CountDownLatch fetchRelease;
+        private final List<LxTaskInt> tasks;
+
+        public BlockingFetchWorkload(
+            String workloadId,
+            CountDownLatch fetchEntered,
+            CountDownLatch fetchRelease,
+            LxTaskInt... tasks
+        ) {
+            this.workloadId = workloadId;
+            this.fetchEntered = fetchEntered;
+            this.fetchRelease = fetchRelease;
+            this.tasks = new ArrayList<>();
+
+            for (int i = 0; i < tasks.length; i++)
+                this.tasks.add(tasks[i]);
+        }
+
+        @Override
+        public String getWorkloadId() { return this.workloadId; }
+        @Override
+        public String getWorkloadName() { return "Blocking Fetch Workload " + this.workloadId; }
+        @Override
+        public ProcessingResult<List<LxTaskInt>> fetchTasks() {
+            this.fetchEntered.countDown();
+
+            try {
+                if (!this.fetchRelease.await(20L, TimeUnit.SECONDS))
+                    return ProcessingResult.error(LogStatus.WARNING, "fetch release latch timed out.");
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return ProcessingResult.error(LogStatus.WARNING, "interrupted while blocked in fetchTasks.");
+            }
+
+            return ProcessingResult.success(new ArrayList<>(this.tasks));
+        }
+        @Override
+        public LxWorkloadConfigurationInt getConfiguration() { return null; }
+        @Override
+        public ProcessingResult<Boolean> validate() {
+            return ProcessingResult.success(true);
         }
     }
 

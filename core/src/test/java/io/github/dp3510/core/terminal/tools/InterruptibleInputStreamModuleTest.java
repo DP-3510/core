@@ -6,7 +6,9 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,6 +53,30 @@ public class InterruptibleInputStreamModuleTest {
 
         while (System.currentTimeMillis() < deadline) {
             if (inputStream.available() >= expectedBytes)
+                return true;
+
+            Thread.sleep(10);
+        }
+
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<InputStream, ?> fetchSharedStates() throws Exception {
+        Field sharedStatesField = InterruptibleInputStreamModule.class.getDeclaredField("SHARED_STATES");
+        sharedStatesField.setAccessible(true);
+
+        return (Map<InputStream, ?>) sharedStatesField.get(null);
+    }
+
+    private boolean awaitSharedStateEviction(
+        InputStream inputStream,
+        long timeoutMs
+    ) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (!fetchSharedStates().containsKey(inputStream))
                 return true;
 
             Thread.sleep(10);
@@ -347,6 +373,56 @@ public class InterruptibleInputStreamModuleTest {
         assertTrue(readFinished.await(2, TimeUnit.SECONDS));
         assertNull(readFailure.get());
         assertEquals(-1, readResult.get());
+    }
+
+    @Test
+    public void testDeadStreamStateIsEvictedFromSharedStates() throws Exception {
+        PipedInputStream pipedInput = new PipedInputStream();
+        PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
+
+        InterruptibleInputStreamModule inputStream = new InterruptibleInputStreamModule(pipedInput);
+
+        // drive the shared pump to EOF so the state is marked dead
+        pipedOutput.write("x".getBytes(StandardCharsets.UTF_8));
+        pipedOutput.flush();
+        pipedOutput.close();
+
+        assertEquals('x', inputStream.read());
+        assertEquals(-1, inputStream.read());
+
+        // the dead entry must be evicted by the pump thread; the wrapper
+        // itself keeps working because it holds its own STATE reference
+        assertTrue(awaitSharedStateEviction(pipedInput, 2000));
+
+        inputStream.reopen();
+        assertEquals(-1, inputStream.read());
+
+        inputStream.close();
+        pipedInput.close();
+    }
+
+    @Test
+    public void testSharedStatesDoNotGrowAcrossOpenCloseCycles() throws Exception {
+        int baselineSize = fetchSharedStates().size();
+
+        for (int cycle = 0; cycle < 20; cycle++) {
+            InputStream source = new ByteArrayInputStream("cycle".getBytes(StandardCharsets.UTF_8));
+            InterruptibleInputStreamModule inputStream = new InterruptibleInputStreamModule(source);
+
+            while (inputStream.read() != -1) {
+
+            }
+
+            inputStream.close();
+        }
+
+        // pump threads reach EOF asynchronously; wait until every dead entry
+        // created by the cycles is evicted, then the map must not have grown
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline && fetchSharedStates().size() > baselineSize)
+            Thread.sleep(20);
+
+        assertTrue(fetchSharedStates().size() <= baselineSize);
     }
 
     // SUPPORT STREAMS

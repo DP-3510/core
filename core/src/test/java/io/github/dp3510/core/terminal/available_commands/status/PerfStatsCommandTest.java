@@ -129,6 +129,7 @@ public class PerfStatsCommandTest {
         assertTrue(output.contains("THREAD_COUNT"));
         assertTrue(output.contains("UPTIME_MS"));
         assertTrue(output.contains("AVAILABLE_PROCESSORS"));
+        assertTrue(output.contains("PROCESS_RSS_BYTES"));
     }
 
     @Test
@@ -420,6 +421,10 @@ public class PerfStatsCommandTest {
         assertTrue(output.contains("DIRECT_BUFFER_USED"));
         assertTrue(output.contains("ALLOCATION_RATE"));
         assertTrue(output.contains("GC_WINDOW_COLLECTIONS"));
+        // the registry sample row key is "PROCESS_RSS" (the one-shot
+        // System section carries "PROCESS_RSS_BYTES") — the trailing
+        // space keeps the assertion off the longer key
+        assertTrue(output.contains("PROCESS_RSS "));
         assertTrue(output.contains("HISTORY_SAMPLES"));
 
         // sibling GC engine rows

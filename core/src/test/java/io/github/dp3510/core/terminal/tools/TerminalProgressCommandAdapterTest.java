@@ -91,6 +91,33 @@ public class TerminalProgressCommandAdapterTest {
     }
 
     @Test
+    public void testProgressTaskWorkerRunsOnDaemonThread() throws Exception {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
+
+        final boolean[] workerDaemonFlag = new boolean[1];
+
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-daemon-worker", progressController, new LxProgressTaskInt() {
+            @Override
+            public ProcessingResult<Boolean> processing(
+                LxProgressSessionInt progress
+            ) {
+                // the flag is read on the worker thread itself: the
+                // terminal-progress-task-* thread must be a daemon so it can
+                // never pin JVM exit while a command task is still running
+                workerDaemonFlag[0] = Thread.currentThread().isDaemon();
+                return successfulTaskResult();
+            }
+        });
+
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
+        assertTrue(commandController.startCommand("$ test-daemon-worker", adapter).getSuccess());
+        assertTrue(commandController.waitForActiveCommand(3000));
+
+        assertTrue(workerDaemonFlag[0]);
+    }
+
+    @Test
     public void testTaskFailureProducesFailedFinalEmissionNotInterrupted() throws Exception {
         RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
         TerminalProgressControllerModule progressController = buildRecordingController(resolver);

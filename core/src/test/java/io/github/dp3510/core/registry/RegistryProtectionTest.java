@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 // mvn
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -219,7 +220,12 @@ public class RegistryProtectionTest {
         // non-vacuous atomicity proof: while the batch holds MUTATION_LOCK
         // a concurrent mutation can only observe LOCKED (rejected) — if the
         // window were three separate calls the contender could slip a
-        // mutation into the UNLOCKED gap and succeed
+        // mutation into the UNLOCKED gap and succeed. The roles are
+        // inverted on purpose: the BATCH runs on a worker thread and the
+        // TEST thread is the contender, whose first mutation attempt is
+        // unconditional — a starved contender thread can no longer finish
+        // zero loop iterations before batchDone (CI flake 49914080547), so
+        // the LOCKED-gate rejection is deterministic, not timing-dependent
         final RegistryModule root = new RegistryModule("atomic-root", true, RegistryLockState.LOCKED);
         final RegistryUnlockToken token = new RegistryUnlockToken("atomic-root");
 
@@ -228,41 +234,56 @@ public class RegistryProtectionTest {
         for (int i = 0; i < opCount; i++)
             batch.addKeyedRegister("owner", "batch-" + i, "value-" + i);
 
-        final CountDownLatch contenderReady = new CountDownLatch(1);
+        final CountDownLatch batchStarted = new CountDownLatch(1);
         final CountDownLatch batchDone = new CountDownLatch(1);
         final AtomicInteger contenderRejected = new AtomicInteger(0);
         final AtomicInteger contenderApplied = new AtomicInteger(0);
         final AtomicInteger unlockedObserved = new AtomicInteger(0);
+        final AtomicReference<ProcessingResult<Boolean>> batchResult = new AtomicReference<>();
 
-        Thread contender = new Thread(new Runnable() {
+        Thread batchWorker = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    contenderReady.countDown();
-                    while (batchDone.getCount() > 0) {
-                        if (root.getLockState() == RegistryLockState.UNLOCKED)
-                            unlockedObserved.incrementAndGet();
-
-                        ProcessingResult<Boolean> mutation = root.register("intruder", "intruded-" + System.nanoTime(), "v");
-                        if (mutation.getSuccess())
-                            contenderApplied.incrementAndGet();
-                        else if (mutation.getLogStatus() == LogStatus.WARNING)
-                            contenderRejected.incrementAndGet();
-                    }
+                    batchStarted.countDown();
+                    batchResult.set(root.mutateUnlocked(token, batch));
                 }
-                catch (Exception ignored) {
-
+                catch (Throwable t) {
+                    batchResult.set(ProcessingResult.<Boolean>error(LogStatus.EXCEPTION, "Exception while running the atomic mutation batch.", t));
+                }
+                finally {
+                    batchDone.countDown();
                 }
             }
         });
 
-        contender.start();
-        contenderReady.await();
+        batchWorker.start();
+        batchStarted.await();
 
-        ProcessingResult<Boolean> applied = root.mutateUnlocked(token, batch);
-        batchDone.countDown();
-        contender.join(TimeUnit.SECONDS.toMillis(60));
+        // the test thread IS the contender: the do-while guarantees at
+        // least one attempt even if the batch already finished, and every
+        // further attempt continues while the window is open. Each attempt
+        // acquires MUTATION_LOCK, so an attempt landing mid-batch blocks
+        // until the window closes and then observes the restored LOCKED
+        // state — UNLOCKED can never be seen and a mutation can never
+        // succeed at any externally reachable lock state
+        do {
+            if (root.getLockState() == RegistryLockState.UNLOCKED)
+                unlockedObserved.incrementAndGet();
 
+            ProcessingResult<Boolean> mutation = root.register("intruder", "intruded-" + System.nanoTime(), "v");
+            if (mutation.getSuccess())
+                contenderApplied.incrementAndGet();
+            else if (mutation.getLogStatus() == LogStatus.WARNING)
+                contenderRejected.incrementAndGet();
+        }
+        while (batchDone.getCount() > 0);
+
+        batchWorker.join(TimeUnit.SECONDS.toMillis(60));
+
+        assertFalse(batchWorker.isAlive(), "The batch worker must have finished.");
+        ProcessingResult<Boolean> applied = batchResult.get();
+        assertNotNull(applied, "The batch worker must have produced a result.");
         assertTrue(applied.getSuccess(), "Batch failed: " + applied.getMessage());
         assertEquals(0, contenderApplied.get(), "No mutation may land inside the atomic UNLOCK window.");
         assertTrue(contenderRejected.get() > 0, "The contender must have been rejected by the LOCKED gate.");

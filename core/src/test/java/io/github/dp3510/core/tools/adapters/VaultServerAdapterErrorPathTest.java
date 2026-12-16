@@ -25,7 +25,9 @@ import static org.junit.jupiter.api.Assertions.*;
 // catches RuntimeException only — an Error from either the secret
 // store or the scripted transport escapes fetchSecrets entirely instead
 // of becoming a ProcessingResult (ki-16 theme). The finally block still
-// wipes the secret char arrays on the Error path.
+// wipes the secret char arrays on the Error path — including partial state:
+// each local is assigned right after its own get() returns, so an Error on
+// the second get leaves the first secret's array covered by Arrays.fill.
 public class VaultServerAdapterErrorPathTest {
 
     private static final String PATH_KEY = "NTW_VAULT_SECRET_PATH";
@@ -55,11 +57,10 @@ public class VaultServerAdapterErrorPathTest {
 
     // SECRET STORE — an Error thrown by LxSecretStoreInt.get escapes
     // fetchSecrets: the adapter's catch (Exception) does not cover it.
-    // CHARACTERIZATION: the adapter assigns the secretPath/secretToken
-    // locals only AFTER both get() calls return, so an Error on the
-    // second get leaves both locals null and the finally-block wipe
-    // never sees the already-fetched path array — the secret material
-    // stays readable in the caller-owned array (pinned, not fixed)
+    // The adapter assigns each secret local right after its own get()
+    // returns, so an Error on the second get still leaves the already-fetched
+    // path array visible to the finally-block wipe — the wipe runs on the
+    // Error path and zeroes the partial state (B-VAULT-SECRET-WIPE-GAP fixed)
     @Test
     public void testSecretStoreErrorEscapesFetchSecrets() {
         ErrorThrowingSecretStore errorStore = new ErrorThrowingSecretStore();
@@ -77,7 +78,7 @@ public class VaultServerAdapterErrorPathTest {
         assertNotNull(thrown, "an Error from the secret store must escape fetchSecrets — catch (Exception) cannot see it");
         assertEquals("secret-store-error", thrown.getMessage());
         assertTrue(errorStore.pathFetched.get(), "the path secret must have been fetched before the token get failed");
-        assertNotWiped(errorStore.pathChars, "the fetched path secret escapes the finally-block wipe on the Error path — the locals are assigned only after both get() calls return");
+        assertWiped(errorStore.pathChars, "the fetched path secret must be wiped by the finally block even when the second get() throws an Error");
     }
 
     // TRANSPORT — an Error thrown synchronously by HttpClient.sendAsync
@@ -118,12 +119,13 @@ public class VaultServerAdapterErrorPathTest {
     }
 
     // HELPERS
-    private static void assertNotWiped(
+    private static void assertWiped(
         char[] array,
         String message
     ) {
         assertNotNull(array, message);
-        assertEquals('s', array[0], message + " — first char must still be the secret material, got [" + array[0] + "].");
+        for (int i = 0; i < array.length; i++)
+            assertEquals('\0', array[i], message + " — every char must be wiped, index [" + i + "] still holds secret material.");
     }
 
     // minimal LxSecretStoreInt whose get() hands out tracked live arrays

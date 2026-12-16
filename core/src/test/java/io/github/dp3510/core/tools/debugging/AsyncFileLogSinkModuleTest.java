@@ -408,6 +408,95 @@ public class AsyncFileLogSinkModuleTest {
         }
     }
 
+    @Test
+    public void testInterruptedCloseDropsTailInsteadOfWritingAfterDelegateClose() throws Exception {
+        CountDownLatch writerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        AtomicBoolean firstDelegateCall = new AtomicBoolean(true);
+
+        FileLogSinkModule blockingDelegate = new FileLogSinkModule(tempDir, fetchFileLoggingModule()) {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus
+            ) {
+                if (firstDelegateCall.compareAndSet(true, false)) {
+                    writerEntered.countDown();
+                    try {
+                        releaseWriter.await(60, TimeUnit.SECONDS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+
+                super.print(output, errorStream, logStatus);
+            }
+        };
+
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(blockingDelegate);
+
+        // the writer is stuck inside the delegate, so close() blocks in join()
+        sink.print("blocking seed line", false, LogStatus.MESSAGE);
+        assertTrue(writerEntered.await(10, TimeUnit.SECONDS), "writer never reached the delegate");
+
+        for (int i = 0; i < 10; i++)
+            sink.print("queued line " + i, false, LogStatus.MESSAGE);
+
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream capturedErr = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(capturedErr, true));
+
+        Thread closer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                sink.close();
+            }
+        }, "async-sink-interrupted-close-tail");
+        closer.start();
+
+        try {
+            Thread.sleep(500);
+            assertTrue(closer.isAlive(), "close finished before the interrupt could land");
+
+            // the interrupted join reports the tail, then finally closes the
+            // delegate while the writer is still blocked inside it
+            closer.interrupt();
+            closer.join(60000);
+            assertFalse(closer.isAlive(), "close did not return after the interrupt");
+
+            // capture the writer while it is still blocked inside the delegate
+            // print: once releaseWriter fires it drains the dropped tail and
+            // exits within microseconds, so findWriterThread() must run first
+            Thread writerThread = findWriterThread();
+            assertNotNull(writerThread, "file log writer thread not found");
+
+            // releasing the writer lets it resume draining the queue; every
+            // remaining entry must be dropped by the delegateClosed gate
+            // instead of racing delegate.print against the closed delegate
+            releaseWriter.countDown();
+
+            writerThread.join(60000);
+            assertFalse(writerThread.isAlive(), "writer did not exit after draining the dropped tail");
+
+            String failureReport = waitForStreamFailureReport(capturedErr, "delegate was closed while the writer was still draining");
+            assertTrue(failureReport.contains("delegate was closed while the writer was still draining"),
+                "dropped tail was not reported through the stream-failure channel; captured stderr: " + failureReport);
+
+            Path logFile = tempDir.resolve("core.log");
+            String content = Files.exists(logFile)
+                ? new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8)
+                : "";
+            assertFalse(content.contains("queued line"), "queued tail was written after the delegate was closed");
+            assertFalse(content.contains("blocking seed line"), "in-flight line was written after the delegate was closed");
+        }
+        finally {
+            System.setErr(originalErr);
+            releaseWriter.countDown();
+        }
+    }
+
     private Thread findWriterThread() {
         for (Thread thread : Thread.getAllStackTraces().keySet()) {
             if ("file-log-writer".equals(thread.getName()) && thread.isAlive())

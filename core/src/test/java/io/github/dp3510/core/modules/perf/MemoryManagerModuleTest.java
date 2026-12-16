@@ -10,6 +10,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.management.ObjectName;
 // mvn
@@ -232,6 +234,43 @@ public class MemoryManagerModuleTest {
         return memoryManager;
     }
 
+    // parks inside captureSample() until the scheduler interrupt releases
+    // it — the deterministic "hung sampler tick" seam for the bounded
+    // shutdown drain test
+    private static final class BlockingCaptureModule extends MemoryCaptureModule {
+
+        private final CountDownLatch TICK_ENTERED;
+
+        private BlockingCaptureModule(
+            CountDownLatch tickEntered
+        ) {
+            super(
+                new FakeMemoryMXBean(
+                    new MemoryUsage(0L, 10L, 20L, 100L),
+                    new MemoryUsage(0L, 1L, 2L, -1L)
+                ),
+                new ArrayList<>(),
+                new ArrayList<>(),
+                new FakeAllocationProbe(true, true, 100L)
+            );
+            this.TICK_ENTERED = tickEntered;
+        }
+
+        @Override
+        public ProcessingResult<MemorySample> captureSample() {
+            this.TICK_ENTERED.countDown();
+
+            try {
+                new CountDownLatch(1).await();
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+
+            return super.captureSample();
+        }
+    }
+
     private static final class FakeGcMonitoring implements LxGcMonitoringInt {
 
         private GcRequestDecision DECISION;
@@ -432,6 +471,38 @@ public class MemoryManagerModuleTest {
         assertTrue(stopResult.getSuccess());
         assertFalse(memoryManager.isActive());
         assertFalse(memoryManager.stop().getSuccess());
+    }
+
+    // hard-H — a sampler tick parked inside the capture layer must be
+    // interrupted by shutdownNow during stop(); without the bounded
+    // awaitTermination + shutdownNow path the daemon thread survives
+    @Test
+    public void testStopInterruptsHungSamplerTickAndDrainsScheduler() throws Exception {
+        CountDownLatch tickEntered = new CountDownLatch(1);
+        BlockingCaptureModule captureModule = new BlockingCaptureModule(tickEntered);
+        MemoryManagerModule memoryManager = new MemoryManagerModule(buildTuningModule(50L), captureModule, new ArrayList<>());
+
+        // other tests may leak a daemon sampler — track the baseline count
+        int baselineSamplerThreads = countNamedThreadsAlive("perf-memory-manager");
+
+        assertTrue(memoryManager.start().getSuccess());
+
+        // wait until a sampler tick is parked inside the capture layer
+        assertTrue(tickEntered.await(5000L, TimeUnit.MILLISECONDS));
+
+        long stopStartedAt = System.currentTimeMillis();
+        ProcessingResult<Boolean> stopResult = memoryManager.stop();
+        long stopElapsedMillis = System.currentTimeMillis() - stopStartedAt;
+
+        assertTrue(stopResult.getSuccess());
+        // bounded: drain window plus one forced await — stop() must never
+        // hang on a stuck tick
+        assertTrue(stopElapsedMillis < 15000L);
+
+        // shutdownNow interrupted the parked tick; the sampler thread
+        // exits and the alive count returns to the pre-test baseline
+        assertTrue(awaitNamedThreadCountAtMost("perf-memory-manager", baselineSamplerThreads, 5000L));
+        assertFalse(memoryManager.isActive());
     }
 
     @Test
@@ -659,5 +730,42 @@ public class MemoryManagerModuleTest {
                 sample.getBufferPools().clear();
             }
         });
+    }
+
+    // SUPPORT — thread liveness probes for the bounded-shutdown test
+    private boolean awaitNamedThreadCountAtMost(
+        String threadName,
+        int maximumCount,
+        long timeoutMillis
+    ) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (countNamedThreadsAlive(threadName) <= maximumCount)
+                return true;
+
+            try {
+                Thread.sleep(10);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return countNamedThreadsAlive(threadName) <= maximumCount;
+    }
+
+    private int countNamedThreadsAlive(
+        String threadName
+    ) {
+        int count = 0;
+
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (threadName.equals(thread.getName()) && thread.isAlive())
+                count++;
+        }
+
+        return count;
     }
 }

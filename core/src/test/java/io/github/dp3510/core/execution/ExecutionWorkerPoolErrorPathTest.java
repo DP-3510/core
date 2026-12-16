@@ -1,8 +1,10 @@
 package io.github.dp3510.core.execution;
 // java
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -113,6 +115,49 @@ public class ExecutionWorkerPoolErrorPathTest {
 
         ProcessingResult<ExecutionPermitInt> permit = pool.acquirePermit("post-check", 1);
         assertTrue(permit.getSuccess(), "the permit gate must work again after the constraints fault is removed");
+        assertTrue(pool.releasePermit(permit.getData()).getSuccess());
+    }
+
+    // PERMIT GRANT — a Throwable (e.g. OutOfMemoryError) from WorkerPermit
+    // construction AFTER tryAcquire succeeded must release the acquired
+    // semaphore units (hard-A/R-4): with ceiling 1 a leaked unit would
+    // park every later acquisition forever; the gate must recover
+    @Test
+    public void testPermitConstructionErrorReleasesAcquiredUnits() throws Exception {
+        final AtomicBoolean failOnce = new AtomicBoolean(true);
+
+        ExecutionWorkerPoolModule pool = new ExecutionWorkerPoolModule(newExecutionModule(1, 16)) {
+            @Override
+            WorkerPermit createWorkerPermit(
+                String ownerId,
+                int units
+            ) {
+                if (failOnce.compareAndSet(true, false))
+                    throw new StackOverflowError("permit-construction-error");
+
+                return super.createWorkerPermit(ownerId, units);
+            }
+        };
+        CREATED_POOLS.add(pool);
+
+        try {
+            pool.acquirePermit("leak-check", 1);
+            fail("the injected permit-construction Error must propagate");
+        }
+        catch (StackOverflowError expected) {
+            // expected — the Error escapes acquirePermit like the
+            // constraints-gate Error does (catch (Exception) does not
+            // intercept it)
+        }
+
+        // ceiling is 1 — a leaked unit would leave the semaphore empty
+        Field permitsField = ExecutionWorkerPoolModule.class.getDeclaredField("permits");
+        permitsField.setAccessible(true);
+        Semaphore semaphore = (Semaphore) permitsField.get(pool);
+        assertEquals(1, semaphore.availablePermits(), "the acquired units must be released when permit construction fails");
+
+        ProcessingResult<ExecutionPermitInt> permit = pool.acquirePermit("post-check", 1);
+        assertTrue(permit.getSuccess(), "the permit gate must recover after the construction failure");
         assertTrue(pool.releasePermit(permit.getData()).getSuccess());
     }
 

@@ -132,20 +132,15 @@ public class NetworkLoopbackFailureMatrixTest {
     }
 
     // leg (b) — RFC 2606 reserved TLD through the REAL java.net.http
-    // stack. CHARACTERIZATION FINDING: the async send path resolves
-    // hosts inside the selector manager, so an unresolvable name
-    // surfaces as ConnectException caused by
-    // java.nio.channels.UnresolvedAddressException — classified [connect],
-    // NOT [dns-resolve]. The [dns-resolve] stage stays reachable only
-    // through stubbed UnknownHostException injection
-    // (NetworkRequestFailureClassificationTest); whether inferStage
-    // should also map UnresolvedAddressException to DNS_RESOLVE is a
-    // production-taxonomy decision flagged for the hardening backlog.
-    // The environment assumption is verified first so a
-    // wildcard-resolving resolver skips the leg instead of failing
-    // spuriously.
+    // stack. The async send path resolves hosts inside the selector
+    // manager, so an unresolvable name surfaces as ConnectException
+    // caused by java.nio.channels.UnresolvedAddressException; inferStage
+    // maps that signature to the [dns-resolve] stage (the matched cause
+    // is still the ConnectException wrapper). The environment assumption
+    // is verified first so a wildcard-resolving resolver skips the leg
+    // instead of failing spuriously.
     @Test
-    public void testUnresolvableHostSurfacesConnectStageOverRealHttpStack() throws Exception {
+    public void testUnresolvableHostIsClassifiedAsDnsResolveStageOverRealHttpStack() throws Exception {
         boolean hostResolves = true;
 
         try {
@@ -166,7 +161,7 @@ public class NetworkLoopbackFailureMatrixTest {
 
         assertFalse(sendResult.getSuccess());
         String message = sendResult.getMessage();
-        assertTrue(message.contains("[connect]"), message);
+        assertTrue(message.contains("[dns-resolve]"), message);
         assertTrue(message.contains("ConnectException"), message);
         assertTrue(sendResult.getStackTrace() != null && sendResult.getStackTrace().contains("UnresolvedAddressException"),
         "the real DNS failure must surface as ConnectException caused by UnresolvedAddressException: " + sendResult.getStackTrace());

@@ -10,6 +10,7 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.channels.UnresolvedAddressException;
 import java.security.cert.CertificateException;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
@@ -73,6 +74,46 @@ public class NetworkRequestFailureClassificationTest {
         assertFalse(sendResult.getSuccess());
         assertTrue(sendResult.getMessage().contains("[connect]"), sendResult.getMessage());
         assertTrue(sendResult.getMessage().contains("ConnectException"), sendResult.getMessage());
+    }
+
+    // the real java.net.http DNS signature: the selector manager resolves
+    // names off the request thread, so an unresolvable host surfaces as
+    // ConnectException caused by UnresolvedAddressException — that chain
+    // is classified [dns-resolve], while a ConnectException with any other
+    // (or no) cause stays [connect]
+    @Test
+    public void testConnectFailureCausedByUnresolvedAddressIsClassifiedAsDnsResolve() {
+        ConnectException dnsFailure = new ConnectException("Connection failed");
+        dnsFailure.initCause(new UnresolvedAddressException());
+
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(dnsFailure, 1000);
+
+        assertFalse(sendResult.getSuccess());
+        String message = sendResult.getMessage();
+        assertTrue(message.contains("[dns-resolve]"), message);
+        assertTrue(message.contains("ConnectException"), message);
+    }
+
+    @Test
+    public void testConnectFailureWithNestedUnresolvedAddressIsClassifiedAsDnsResolve() {
+        ConnectException dnsFailure = new ConnectException("Connection failed");
+        dnsFailure.initCause(new java.io.IOException("wrapped", new UnresolvedAddressException()));
+
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(dnsFailure, 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertTrue(sendResult.getMessage().contains("[dns-resolve]"), sendResult.getMessage());
+    }
+
+    @Test
+    public void testConnectFailureWithUnrelatedCauseStaysConnect() {
+        ConnectException refused = new ConnectException("Connection refused");
+        refused.initCause(new SocketException("Connection reset"));
+
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(refused, 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertTrue(sendResult.getMessage().contains("[connect]"), sendResult.getMessage());
     }
 
     @Test

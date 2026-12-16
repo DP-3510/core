@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
@@ -340,6 +342,68 @@ public class PerformanceMonitorModuleTest {
         return false;
     }
 
+    // B-STOP-NO-AWAIT regression — the line builder parks the refresh tick
+    // until the scheduler interrupts it; without the bounded
+    // awaitTermination + shutdownNow stop path the daemon thread would
+    // survive stop() forever
+    private static final class GatedLineBuilder extends PerformanceLineBuilderModule {
+
+        private final CountDownLatch TICK_ENTERED = new CountDownLatch(1);
+
+        @Override
+        public ProcessingResult<TerminalFooterLine> build(
+            PerformanceMetrics metrics,
+            int terminalWidth
+        ) {
+            this.TICK_ENTERED.countDown();
+
+            try {
+                new CountDownLatch(1).await();
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+
+            return ProcessingResult.error(LogStatus.WARNING, "The gated metrics line build was interrupted.");
+        }
+    }
+
+    private boolean awaitNamedThreadCountAtMost(
+        String threadName,
+        int maximumCount,
+        long timeoutMillis
+    ) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (countNamedThreadsAlive(threadName) <= maximumCount)
+                return true;
+
+            try {
+                Thread.sleep(10);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return countNamedThreadsAlive(threadName) <= maximumCount;
+    }
+
+    private int countNamedThreadsAlive(
+        String threadName
+    ) {
+        int count = 0;
+
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (threadName.equals(thread.getName()) && thread.isAlive())
+                count++;
+        }
+
+        return count;
+    }
+
     // TESTS
     @Test
     public void testProcessingFailsWithWarningWhenNoTerminalIsInstalled() {
@@ -407,6 +471,44 @@ public class PerformanceMonitorModuleTest {
 
         // stopping an already stopped monitor is reported, not thrown
         assertFalse(monitor.stop().getSuccess());
+        this.startedMonitor = null;
+    }
+
+    @Test
+    public void testStopInterruptsHungRefreshTickAndDrainsScheduler() throws Exception {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        ConsoleControllerModule consoleController = installedConsoleController(outputCapture);
+
+        TerminalModule terminal = new TerminalModule(true);
+        TestSupport.installConsoleController(terminal, consoleController);
+        ModuleManager.setTerminal(terminal);
+
+        GatedLineBuilder gatedLineBuilder = new GatedLineBuilder();
+        PerformanceMonitorModule monitor = new PerformanceMonitorModule(gatedLineBuilder);
+        this.startedMonitor = monitor;
+
+        // other tests may leak a daemon refresh thread — track the
+        // baseline count so the assertion targets this monitor's thread
+        int baselineRefreshThreads = countNamedThreadsAlive("perf-monitor-refresh");
+
+        assertTrue(monitor.start().getSuccess());
+
+        // wait until the first refresh tick is parked inside the gated builder
+        assertTrue(gatedLineBuilder.TICK_ENTERED.await(3000L, TimeUnit.MILLISECONDS));
+
+        long stopStartedAt = System.currentTimeMillis();
+        ProcessingResult<Boolean> stopResult = monitor.stop();
+        long stopElapsedMillis = System.currentTimeMillis() - stopStartedAt;
+
+        assertTrue(stopResult.getSuccess());
+        // bounded: drain window plus one forced await — stop() must never
+        // hang on a stuck tick
+        assertTrue(stopElapsedMillis < 15000L);
+
+        // shutdownNow interrupted the parked tick; this monitor's scheduler
+        // thread exits and the alive count returns to the pre-test baseline
+        assertTrue(awaitNamedThreadCountAtMost("perf-monitor-refresh", baselineRefreshThreads, 5000L));
+
         this.startedMonitor = null;
     }
 
@@ -649,7 +751,7 @@ public class PerformanceMonitorModuleTest {
             memorySample,
             7L, 70L, 2L, 20L, 1.5, 30L, 4L,
             11, 5, 9,
-            60000L, "RegistryVM", 1.5, 8, 0.42, 0.77,
+            60000L, "RegistryVM", 1.5, 8, 0.42, 0.77, 6543L,
             MemoryPressureState.WARNING, 3
         );
     }

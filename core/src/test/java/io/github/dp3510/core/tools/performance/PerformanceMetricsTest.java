@@ -54,6 +54,10 @@ public class PerformanceMetricsTest {
         assertTrue(metrics.AVAILABLE_PROCESSORS >= 1);
         assertCpuLoadWithinRange(metrics.PROCESS_CPU_LOAD);
         assertCpuLoadWithinRange(metrics.SYSTEM_CPU_LOAD);
+
+        // process RSS is -1 only on JVMs without the com.sun.management
+        // OS bean; the HotSpot CI/dev JVM always reports a positive size
+        assertTrue(metrics.PROCESS_RSS_BYTES > 0L);
     }
 
     @Test
@@ -96,7 +100,7 @@ public class PerformanceMetricsTest {
             memorySample,
             7L, 70L, 2L, 20L, 1.5, 30L, 4L,
             11, 5, 9,
-            60000L, "RegistryVM", 1.5, 8, 0.42, 0.77,
+            60000L, "RegistryVM", 1.5, 8, 0.42, 0.77, 4321L,
             MemoryPressureState.WARNING, 3
         );
 
@@ -124,6 +128,7 @@ public class PerformanceMetricsTest {
         assertEquals(8, metrics.AVAILABLE_PROCESSORS);
         assertEquals(0.42, metrics.PROCESS_CPU_LOAD);
         assertEquals(0.77, metrics.SYSTEM_CPU_LOAD);
+        assertEquals(4321L, metrics.PROCESS_RSS_BYTES);
     }
 
     @Test
@@ -133,7 +138,7 @@ public class PerformanceMetricsTest {
             null,
             -1L, -1L, -1L, -1L, -1.0, -1L, 0L,
             3, 1, 4,
-            1000L, "BareVM", -1.0, 4, -1.0, -1.0,
+            1000L, "BareVM", -1.0, 4, -1.0, -1.0, -1L,
             null, -1
         );
 
@@ -146,6 +151,7 @@ public class PerformanceMetricsTest {
         assertEquals(-1.0, metrics.ALLOCATION_RATE_BYTES_PER_SEC);
         assertEquals(-1L, metrics.GC_COLLECTION_COUNT);
         assertEquals("BareVM", metrics.VM_NAME);
+        assertEquals(-1L, metrics.PROCESS_RSS_BYTES);
     }
 
     @Test
