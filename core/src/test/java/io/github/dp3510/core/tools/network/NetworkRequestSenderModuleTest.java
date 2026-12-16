@@ -187,6 +187,39 @@ public class NetworkRequestSenderModuleTest {
         assertArrayEquals(payload, sendResult.getData().body().readAllBytes());
     }
 
+    // ki-13/D13: a request carrying the Vault token header addresses a
+    // secret-store coordinate — the URI path is redacted from the sanitized
+    // log target while scheme, host and port are kept for diagnostics
+    @Test
+    public void testVaultTokenRequestRedactsPathInLogTarget() {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8080/v1/secret/data/prod"))
+        .header("X-Vault-Token", "vault-token")
+        .GET()
+        .build();
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(
+            new RespondingHttpClient(new ByteArrayInputStream("ok".getBytes(StandardCharsets.UTF_8))), 1, 0);
+
+        ProcessingResult<HttpResponse<InputStream>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofInputStream(), 5000);
+
+        assertTrue(sendResult.getSuccess(), sendResult.getMessage());
+        String message = sendResult.getMessage();
+        assertTrue(message.contains("target [http://127.0.0.1:8080/***]"), message);
+        assertFalse(message.contains("secret/data"), message);
+        assertFalse(message.contains("vault-token"), message);
+    }
+
+    @Test
+    public void testRequestWithoutVaultTokenKeepsFullPathInLogTarget() {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8080/v1/secret/data/prod")).GET().build();
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(
+            new RespondingHttpClient(new ByteArrayInputStream("ok".getBytes(StandardCharsets.UTF_8))), 1, 0);
+
+        ProcessingResult<HttpResponse<InputStream>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofInputStream(), 5000);
+
+        assertTrue(sendResult.getSuccess(), sendResult.getMessage());
+        assertTrue(sendResult.getMessage().contains("target [http://127.0.0.1:8080/v1/secret/data/prod]"), sendResult.getMessage());
+    }
+
     // HttpClient stub whose sendAsync completes with a canned HttpResponse
     // carrying the given InputStream body, to exercise the body-read window
     private static class RespondingHttpClient extends HttpClient {

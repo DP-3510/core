@@ -46,6 +46,12 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // [body-read] for the body window)
 public class NetworkRequestSenderModule implements LxNetworkClientInt {
 
+    // requests carrying this header address a secret store (Vault): the URI
+    // path embeds the secret-store coordinate, so it is redacted from every
+    // sanitized log target — scheme, host and port are kept for diagnostics
+    private static final String SECRET_STORE_TOKEN_HEADER = "X-Vault-Token";
+    private static final String REDACTED_URI_PATH = "/***";
+
     private HttpClient client;
     private int maxAttempts = 5;
 
@@ -277,7 +283,9 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         long timeout
     ) {
         String uri = request == null ? null : request.uri().toString();
-        String target = sanitizeUri(uri);
+        boolean redactPath = request != null
+        && request.headers().firstValue(SECRET_STORE_TOKEN_HEADER).isPresent();
+        String target = sanitizeUri(uri, redactPath);
         HttpClient effectiveClient = resolveClient();
         if (!checkBeforeProcessing(uri, request, effectiveClient, timeout))
             return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because validations did not pass.");
@@ -721,9 +729,12 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     }
 
     // strips userinfo and query/fragment so secrets never reach log messages or
-    // progress names; keeps scheme, host, port and path (the endpoint identity)
+    // progress names; keeps scheme, host, port and path (the endpoint identity),
+    // except for secret-store requests where the path is replaced by a redaction
+    // marker because it embeds the secret-store coordinate
     private String sanitizeUri(
-        String uri
+        String uri,
+        boolean redactPath
     ) {
         try {
             if (uri == null)
@@ -752,17 +763,18 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             }
 
             if (parsedUri.getPath() != null && !parsedUri.getPath().isEmpty())
-                sanitized.append(parsedUri.getPath());
+                sanitized.append(redactPath ? REDACTED_URI_PATH : parsedUri.getPath());
 
             return sanitized.toString();
         }
         catch (URISyntaxException e) {
-            return scrubRawUri(uri);
+            return scrubRawUri(uri, redactPath);
         }
     }
 
     private String scrubRawUri(
-        String uri
+        String uri,
+        boolean redactPath
     ) {
         try {
             String scrubbed = uri;
@@ -785,6 +797,12 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                 int userInfoEnd = scrubbed.lastIndexOf('@', authorityEnd - 1);
                 if (userInfoEnd >= authorityStart)
                     scrubbed = scrubbed.substring(0, authorityStart) + scrubbed.substring(userInfoEnd + 1);
+
+                if (redactPath) {
+                    pathStart = scrubbed.indexOf('/', authorityStart);
+                    if (pathStart >= 0)
+                        scrubbed = scrubbed.substring(0, pathStart) + REDACTED_URI_PATH;
+                }
             }
 
             return scrubbed;

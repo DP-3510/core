@@ -2,6 +2,7 @@ package io.github.dp3510.core.loaders.remote.secrets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -151,6 +152,17 @@ public class NetworkSecretsLoaderModuleTest {
         assertEquals(0, trustEveryOneClient.getSendCount(), "the trust-every-one client must be excluded");
         assertFalse(ModuleManager.getSecretManager().exist("KEY_STORE_PWD"));
         assertFalse(ModuleManager.getSecretManager().exist("TRUST_STORE_PWD"));
+    }
+
+    // ki-13/D13: the Vault [/data/data] JsonNode must stay method-local — the
+    // loader keeps no field that retains the secret-bearing response beyond
+    // execute()
+    @Test
+    public void testLoaderRetainsNoVaultJsonNode() {
+        for (Field field : NetworkSecretsLoaderModule.class.getDeclaredFields()) {
+            assertNotEquals(JsonNode.class, field.getType(),
+                "NetworkSecretsLoaderModule must not retain the Vault JsonNode in field [" + field.getName() + "].");
+        }
     }
 
     private void startVaultStub() throws Exception {

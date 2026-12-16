@@ -16,8 +16,6 @@ import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 
 public class NetworkSecretsLoaderModule implements LxExecutableInt {
 
-    private JsonNode dataNode;
-
     private ProcessingResult<JsonNode> fetchSecrets(LxSecretStoreInt secretManager) {
         VaultServerAdapterModule vaultServerAdapter = new VaultServerAdapterModule();
 
@@ -93,13 +91,14 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         return false;
     }
 
+    // validates the [/data/data] node only; the JsonNode stays method-local in
+    // execute() so the secret-bearing Vault response never outlives the call
     private ProcessingResult<Boolean> readResponse(JsonNode dataNode) {
         try {
             if (dataNode == null || dataNode.isMissingNode()) {
                 return ProcessingResult.error(LogStatus.ERROR, "The Vault response does not contain the [/data/data] node.");
             }
 
-            this.dataNode = dataNode;
             return ProcessingResult.success(LogStatus.INFO, "The Vault response contains secret data.", true);
         }
         catch (Exception e) {
@@ -116,11 +115,13 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         return value.asString();
     }
 
-    private ProcessingResult<Boolean> putSecrets() {
+    private ProcessingResult<Boolean> putSecrets(
+        JsonNode dataNode
+    ) {
         LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
 
-        String keyStorePassword = requireText(this.dataNode, "KEY_STORE_PWD");
-        String trustStorePassword = requireText(this.dataNode, "TRUST_STORE_PWD");
+        String keyStorePassword = requireText(dataNode, "KEY_STORE_PWD");
+        String trustStorePassword = requireText(dataNode, "TRUST_STORE_PWD");
 
         if (keyStorePassword == null || trustStorePassword == null)
             return ProcessingResult.error(LogStatus.ERROR, "Failed to store network secrets because the Vault response is incomplete.");
@@ -160,7 +161,7 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
             if (!readResponseResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the Vault response is invalid.");
 
-            ProcessingResult<Boolean> putSecretsResult = putSecrets();
+            ProcessingResult<Boolean> putSecretsResult = putSecrets(fetchSecretResult.getData());
             if (!putSecretsResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because storing them failed.");
 
