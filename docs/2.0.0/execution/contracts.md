@@ -208,7 +208,7 @@ checkpoint time); cancelling a task token leaves siblings untouched.
 | `getCancellationReason()` | null until cancellation was requested; first reason wins (idempotent) |
 | `checkpoint(String location)` | **pure hot-path** cooperative check — returns `true` to continue, `false` once cancelled; records the location; MUST NOT allocate/log per call; safe for per-batch/per-cycle loops |
 | `requestCancellation(String reason)` | idempotent; single-arg escalates via `Thread.interrupt()` on tracked threads (`interruptThreads=true`) |
-| `requestCancellation(String reason, boolean interruptThreads)` | `interruptThreads=true` interrupts tracked threads — for long ops stuck in I/O; cooperative polling remains the primary mechanism |
+| `requestCancellation(String reason, boolean interruptThreads)` | `interruptThreads=true` interrupts tracked threads — for long ops stuck in I/O; cooperative polling remains the primary mechanism. Engine task-run worker threads are tracked automatically for the duration of their run; foreign token implementations are not tracked and stay cooperative-only |
 | `awaitCheckpoint(long timeoutMillis)` | parks until a checkpoint fires on THIS token, self/ancestor cancellation, or timeout. `timeoutMillis <= 0` = single non-parking check. Results: `success`+`data=true` → checkpoint fired; `success`+`data=false` → timeout; `success=false` (WARNING) → cancelled/interrupted (interrupt flag restored) |
 | `getParentToken()` | parent in the hierarchy; null for root tokens |
 | `registerCheckpoint(LxCancellationCheckpointInt)` | engine-internal hook notified at checkpoint locations; implementations must not block |
@@ -245,6 +245,10 @@ listener exceptions are caught, logged via
 `ProcessingResult.error(LogStatus.EXCEPTION, ...)`, and never propagated — a
 throwing listener must not kill the pool thread or mask the run outcome.
 Register via `LxExecutionManagerInt.addRunListener(workloadRunIdOrWorkloadId, listener)`.
+A run force-finalized by shutdown drain claims its finished notification
+**without** firing `onWorkloadFinished` — shutdown-drained runs produce no
+workload-level terminal event (see
+[multi-task-and-cancellation.md](multi-task-and-cancellation.md#drain-and-shutdown-behavior)).
 
 ### Result snapshots (`execution/models/` — data carriers, not `Int` contracts)
 
@@ -263,6 +267,15 @@ Immutable lifecycle snapshot (`runId`, `state`, `reason`, `createdAtNanos`,
 `stateChangedAtNanos`, `finishedAtNanos`) returned by
 `fetchWorkloadStates()`; `isTerminal()` is true for `COMPLETED`, `STOPPED`,
 `FAILED`.
+
+**State-track authority:** `fetchWorkloadStates()` snapshots — driven by the
+validated `LifecycleControllerModule` transition table — are the authoritative
+lifecycle view. The `state` fields on the engine-internal `WorkloadRun`/`TaskRun`
+models are volatile diagnostic tracks with public setters and can diverge from
+the controller in rare races (e.g. a cancelled run can report `STOPPED` through
+`snapshots` while `run.getState()` still reads `COMPLETED`). Consumers should
+read lifecycle through `fetchWorkloadStates()`/listeners, not the model
+fields — see [known-issues.md](../known-issues.md).
 
 ## `LxExecutionManagerInt` — the engine entry point
 

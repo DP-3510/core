@@ -63,6 +63,22 @@ Per series:
 Snapshot queries: `fetchSeriesSnapshot(scopeKey)`,
 `fetchAllSeriesSnapshots()` → `WorkloadMetricSnapshot`.
 
+**Retention:** `closeScope` evicts the series from the registry after
+`recordScopeClosed` has persisted the final scope-summary snapshot — per-task
+scope keys are unique per run, so keeping closed series would grow the map
+without bound. Consequences:
+
+- closed scopes are **non-queryable** — `fetchSeriesSnapshot` /
+  `fetchAllSeriesSnapshots` report not-found for them (previously a closed
+  series stayed queryable until unregistered);
+- the scope-summary record is still appended to the task's `.perf.log`
+  through `recordScopeClosed` **before** eviction — persisted data is
+  unaffected;
+- only *this* series instance is removed (`remove(key, series)`), so a late
+  record that already recreated the key keeps its fresh open series;
+- workload-level data is unaffected — workload scopes record their own
+  counters and close on their own `workloadRunId` key.
+
 ## Engine-facing facade (PERF-10)
 
 `PerfMetricsFacade` is the single call surface the execution engine uses
@@ -125,7 +141,9 @@ Display stays interactive-only and degrades gracefully:
   rows listing up to 10 active directives) and a **"Workload metrics"**
   table (scope, task, elements, in-flight, workers, tasks done, avg/last
   task ms, elements/sec, tasks/min, GC-correlated pauses, OPEN/CLOSED —
-  capped at 25 rows). Missing or inactive engines render `MISSING`/
+  capped at 25 rows; closed scopes are evicted on close, so the table
+  effectively lists open scopes only). Missing or inactive engines render
+  `MISSING`/
   `INACTIVE`/`UNAVAILABLE` rows instead of failing.
 - **Footer**: `PerformanceLineBuilderModule` gained `[alloc …]` and
   `[direct …]` segments fed by `PerformanceMetrics` (which now captures

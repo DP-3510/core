@@ -140,6 +140,14 @@ rendering, network egress, the registry itself). Everything else may be replaced
 by upper layers via `replaceModule`/`replaceAdditionalModule`; reserved
 fixed-root keys cannot be overridden (rejected with `LogStatus.WARNING`).
 
+The guards are enforced on every path, including the composition-root
+`storeFixedRootModule` variants: they accept only fixed-root type/key pairs
+and reject a `null` module instead of clearing an entry — fixed roots cannot
+be removed through the registry at all. `LxProgressControllerInt` is a
+fixed-root *type* as well as the `terminal-progress-controller` keyed entry,
+so `ModuleManager.setTerminalProgressController(...)` writes both atomically
+through the 3-arg store and typed/keyed lookups can never desynchronize.
+
 ## ModuleManager evolution
 
 `ModuleManagerModule` implements `LxModuleRegistryInt` and owns both registries

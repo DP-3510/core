@@ -2,10 +2,26 @@
 
 `io.github.dp3510.core.lifecycle.ShutdownControllerModule` — replaceable process-shutdown boundary.
 
-`shutdown(status)` first stops an active `PerformanceMonitorModule`, then finishes the active
-`FileLoggingControllerModule` (gracefully archiving the run folder), and only then invokes the shutdown
-handler. By default the handler delegates to `System.exit(status)`. Embedded applications can
-install a custom handler so `$ terminate` does not forcibly kill the host process:
+`shutdown(status)` runs an ordered sequence where **every step has its own failure isolation** —
+a `RuntimeException` or failed `ProcessingResult` from one step is logged and never skips the
+remaining steps or JVM exit:
+
+1. **Execution drain** — `LxExecutionManagerInt.requestGlobalShutdown(EXECUTION_MODULE_SHUTDOWN_DRAIN_MS)`
+   (skipped quietly when no execution manager was ever initialized). Best-effort by design.
+2. **Performance monitor stop** — `ModuleManager.getPerformanceMonitor()`.
+3. **Perf-module stop** — `ModuleManager.getPerfModule()`; ordered before file logging so in-flight
+   perf summaries can still be flushed to the log pipeline.
+4. **File-logging stop** — `ModuleManager.getFileLoggingControllerModule()`, gracefully archiving
+   the run folder.
+5. **Shutdown handler** — invoked unconditionally as the last isolated step; by default it
+   delegates to `System.exit(status)`.
+
+A step counts as failed when it throws, returns no result, or returns a non-`WARNING` failure —
+`WARNING`-level results are expected-but-unusual and stay non-fatal. The aggregate result is
+`ProcessingResult.error` when any step failed, `success` otherwise; the handler runs either way.
+
+Embedded applications can install a custom handler so `$ terminate` does not forcibly kill the
+host process:
 
 ```java
 ShutdownControllerModule.setShutdownHandler(new ShutdownHandler() {

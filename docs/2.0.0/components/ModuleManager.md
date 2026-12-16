@@ -102,6 +102,23 @@ Type-keyed registration avoids cast errors and accidental key differences. Strin
 when multiple objects of the same class must coexist or when the key is part of a cross-repository
 contract.
 
+## Fixed-root registry guards
+
+Four fixed-root keys and their typed entries are reserved for the composition root (see
+[architecture/module-orientation.md](../architecture/module-orientation.md#fixed-vs-replaceable-boundary)).
+The guards are enforced, not just documented:
+
+- `replaceModule`/`removeModule`/`addModule` and the keyed equivalents **reject** mutations of
+  fixed-root types and keys with `LogStatus.WARNING` and no state change.
+- `storeFixedRootModule(Class, String, T)` — the composition-root store — validates that both the
+  type and the key belong to the fixed-root sets and **rejects a null module**: fixed roots can no
+  longer be cleared through the registry. `LxProgressControllerInt` is itself a fixed-root type, so
+  `setTerminalProgressController(...)`/`initTerminalProgressController()` write the typed and keyed
+  `terminal-progress-controller` entries atomically through the 3-arg store.
+- Because the concrete `ModuleManagerModule` is itself reachable via
+  `getModule(ModuleManagerModule.class)`, these rejections apply to every caller — there is no
+  unguarded bypass left.
+
 ## Runtime status
 
 `CoreRuntimeStatus.capture()` reads the registry and runtime tools into an immutable operational

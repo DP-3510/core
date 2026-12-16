@@ -95,6 +95,18 @@ Remote cause [ConnectException: Connection refused]. Retry scheduled in [500] ms
   Retrying immediately.
   ```
 
+- **Body size limit** uses the same grammar with a synthetic local cause when
+  the buffered body exceeds `HTTP_RESPONSE_MAX_BODY_BYTES` (default 1 GiB):
+
+  ```text
+  HTTP request failed at stage [body-read], attempt [1/5], target [https://example.com/big].
+  Local cause [response-body-size-limit: the response body exceeded the configured maximum of [1073741824] bytes; [1200000000] bytes were received before the limit was hit].
+  Retrying immediately.
+  ```
+
+  The partial body is always discarded — a truncated body is never returned as
+  a success. Like other body-read failures this result carries no stack trace.
+
 - **Interrupt during retry sleep** produces a plain error (no stage tag):
   `The thread was interrupted before retrying the HTTP request for target
   [<target>] at attempt [<N>/<maxAttempts>].`

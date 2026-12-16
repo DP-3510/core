@@ -207,6 +207,13 @@ should check `Thread.currentThread().isInterrupted()`. Commands can additionally
 flag. Commands waiting inside `ModuleManager.getScanner().nextLine()` are unblocked by the interruption
 bridge.
 
+Command dispatch is hardened against `Throwable`: an `Error` thrown by a command's `processing()`
+(for example `OutOfMemoryError` inside `$ gc`) is caught on the `terminal-command-<name>` thread,
+logged via `ProcessingResult.error(LogStatus.EXCEPTION, ...)`, and the thread's cleanup
+(active-command state, scanner bridge) still runs — the error never escapes unlogged and kills the
+thread silently. The terminal input loop applies the same catch, so an `Error` raised while routing
+input cannot kill `terminal-thread` either; commands remain accepted afterwards.
+
 ### Progress output
 
 Long-running commands and bootstrap steps can render a reusable progress line through the core progress

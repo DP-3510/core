@@ -74,6 +74,50 @@ and the project uses semantic versioning once published.
 - `CommandSetter` is now `CommandSetterModule` with grouped command registration; new commands
   include `$ exe-stats`, `$ exe-status`, `$ log-sessions` and the interactive `$ log-audit`.
 - Repository re-licensed from Apache License 2.0 to the MIT License.
+- `EXECUTION_MODULE_MAX_WORKLOADS` ceiling semantics are now enforced atomically: a positive
+  value is a hard ceiling (overshooting `runWorkload` calls are rejected), and `<= 0` in a
+  programmatically built `ExecutionModule` means unlimited concurrent workloads — previously
+  `0` rejected every run. The env builder still requires `>= 1`, so unlimited is reachable only
+  programmatically.
+- Cancellation interrupt escalation is now functional: engine task-run worker threads register on
+  their cancellation token, so `requestCancellation(reason)` and the shutdown escalation phase
+  actually interrupt tracked threads. Previously the tracking machinery was never wired and
+  escalation was inert. Cooperative polling remains the primary mechanism; tasks ignoring
+  interrupts are unaffected.
+- Closed perf metric scopes are evicted from `PerfMetricsRegistryModule` on `closeScope` after
+  the scope-summary is persisted — closed scopes are no longer queryable via
+  `fetchSeriesSnapshot`/`fetchAllSeriesSnapshots` (they previously stayed queryable until
+  unregistered). This bounds registry growth for per-task scope keys.
+- Fixed-root module registry is hardened: `storeFixedRootModule` validates fixed-root
+  type/key pairs and rejects `null` modules instead of clearing fixed-root entries;
+  `LxProgressControllerInt` is now a fixed-root type whose typed and keyed
+  `terminal-progress-controller` entries are written atomically. Consumer calls that previously
+  mutated or cleared fixed roots through the registry are now rejected with `WARNING`.
+
+### Fixed
+
+- `ExecutionCancellationToken.checkpointVersion` increments are now atomic — `awaitCheckpoint`
+  waiters can no longer miss a checkpoint under concurrent `checkpoint()` bursts.
+- `ExecutionManagerModule` run admission is atomic and post-registration escapes roll back the
+  capacity slot, `activeRuns` entry, and completion latch without leaking slots or firing consumer
+  notifications.
+- `SecretManagerModule.put` zeroes the previously stored secret on rotation, and all
+  fetch/mutate paths are serialized so `get`/`use`/`useAndClear` can never return a partially
+  zeroed array.
+- HTTP response bodies are bounded by the new `HTTP_RESPONSE_MAX_BODY_BYTES` env variable
+  (`ClientsModule`, default 1 GiB). Exceeding the cap fails the request with a `body-read`-stage
+  `response-body-size-limit` error; the partial body is discarded and never returned as success.
+- `GcControllerModule` rate-limit check-and-record (cooldown, window size, allow-time recording)
+  now runs inside one lock — concurrent `evaluateGcRequest` callers can no longer exceed
+  `PERF_GC_REQUEST_MAX_PER_WINDOW` or bypass `PERF_GC_REQUEST_COOLDOWN_MS`.
+- Terminal command dispatch and the terminal input loop now catch `Throwable`: an `Error` thrown
+  by a command's `processing()` is logged and cleaned up on the command thread instead of killing
+  it unlogged, and an `Error` in input routing can no longer kill `terminal-thread`. No
+  `ProcessingResult` is constructed inside `COMMAND_LOCK`.
+- `ShutdownControllerModule.shutdown` isolates every step (execution drain, performance monitor,
+  perf module, file logging, shutdown handler): a failing step can no longer skip the remaining
+  cleanup or JVM exit, and the aggregate result reports the failure. `WARNING`-level step results
+  stay non-fatal.
 
 ## [1.5.1] - Unreleased
 

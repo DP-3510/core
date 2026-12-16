@@ -21,3 +21,17 @@ secretManager.clear();                      // zeroes everything
 
 Prefer `use()` / `useAndClear()` over `get()` — they are no-ops for missing keys and keep the
 `char[]` handling centralized.
+
+## Storage and wipe semantics
+
+All access to a stored `char[]` is serialized on the secrets map monitor, so a stored array is
+never zeroed while a copy is being made and `get`/`use`/`useAndClear` always return a fully
+populated copy or a not-found error — never a partially cleared array.
+
+- `put(key, secret)` stores a defensive copy and **zeroes the previously stored array** —
+  rotating a secret leaves no live copy of the old material in the heap.
+- `remove(key)`, `clear()`, and `useAndClear(key, action)` zero the removed array inside the
+  lock before releasing it; the action still runs outside the lock on the private copy, which
+  is zeroed afterwards.
+- `get(key)` copies inside the lock and builds its result after release; `use(key, action)`
+  hands the action a private copy — the stored array is never exposed or mutated.

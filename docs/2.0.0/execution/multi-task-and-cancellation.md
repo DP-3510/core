@@ -65,6 +65,13 @@ global root token (ExecutionCancellationTokenModule)
 - `requestCancellation(reason, interruptThreads=true)` additionally calls
   `Thread.interrupt()` on tracked threads — escalation for long ops stuck in
   I/O. Interrupt is never the primary mechanism; cooperative polling is.
+  Engine task-run worker threads register on their task cancellation token
+  for the duration of `processTask`/`processCycle` execution, so the
+  single-arg `requestCancellation(reason)` and the shutdown escalation phase
+  genuinely interrupt in-flight engine work. Tokens that are not the
+  engine's concrete `ExecutionCancellationToken` (foreign
+  `LxCancellationTokenInt` implementations) stay untracked — they remain
+  cooperative-only.
 - `awaitCheckpoint(timeoutMillis)` parks a long operation until the next
   checkpoint, cancellation, or timeout — use it instead of `Thread.sleep` inside
   blocking consumer calls.
@@ -111,9 +118,18 @@ returning success — the engine checkpoints between every unit of work.
 - `requestGlobalShutdown(drainTimeoutMillis)` transitions every active run
   `RUNNING → STOP_REQUESTED → STOPPING`, cancels tokens **without** interrupt
   first (cooperative drain), awaits termination, escalates
-  `interruptThreads=true` for stragglers, then shuts the worker pool
-  (`shutdown` → `awaitTermination` → `shutdownNow`). Idempotent — safe to call
-  twice; shutdown never hangs past the budget.
+  `interruptThreads=true` for stragglers — engine task-run worker threads are
+  tracked, so the escalation really does interrupt them — then shuts the
+  worker pool (`shutdown` → `awaitTermination` → `shutdownNow`). Idempotent —
+  safe to call twice; shutdown never hangs past the budget. Tasks that ignore
+  interrupts are unaffected: cancellation stays cooperative and there is no
+  isolation for unresponsive task code.
+- Shutdown finalization is **silent at workload level**: `forceFinalizeRun`
+  claims the once-only finished notification *without* firing it, so a run
+  drained by shutdown does **not** produce an `onWorkloadFinished` listener
+  event. A straggler worker that completes after force-finalize can still
+  deliver its `onTaskRunFinished` — a documented straggler-notification
+  limitation (see [known-issues.md](../known-issues.md)).
 - `LxExecutionManagerInt.awaitTermination(timeoutMillis)` blocks until every
   active run is terminal or the timeout elapses.
 - The resolved per-workload `shutdownTimeoutMillis` (clamped by
@@ -122,7 +138,12 @@ returning success — the engine checkpoints between every unit of work.
 - `ShutdownControllerModule.shutdown(int)` invokes
   `requestGlobalShutdown(EXECUTION_MODULE_SHUTDOWN_DRAIN_MS)` as its first
   step — execution drains before performance monitor and file logging stop.
-  Additionally, the first `runWorkload` registers an `execution-shutdown-hook`
+  Each subsequent step (performance monitor stop, perf-module stop,
+  file-logging stop, shutdown handler) runs in its own failure isolation, so
+  a failing step can never skip the remaining cleanup or JVM exit; a
+  `WARNING`-level step result is expected-but-unusual and does not count as
+  a failure. Additionally, the first `runWorkload` registers an
+  `execution-shutdown-hook`
   JVM shutdown hook that force-finalizes any straggler task progress sessions
   when the JVM exits mid-run.
 - All engine worker threads are **daemon** threads
