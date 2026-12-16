@@ -20,6 +20,7 @@ import io.github.dp3510.core.terminal.tools.TerminalInputStreamModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 
 public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppableInt {
 
@@ -338,6 +339,11 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
                 String input = scanner.nextLine();
                 processTerminalInput(input);
+            }
+            catch (OutOfMemoryError oom) {
+                // ki-10/D4: bounded emergency report — the command loop
+                // survives an OOM instead of the terminal thread dying
+                RuntimeDegradedModeModule.reportOutOfMemory("processing terminal input", oom);
             }
             catch (Throwable t) {
                 ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while processing terminal command.", t);

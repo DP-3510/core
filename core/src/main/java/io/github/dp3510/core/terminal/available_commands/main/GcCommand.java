@@ -8,6 +8,7 @@ import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 import io.github.dp3510.core.tools.performance.PerformanceMetrics;
 
 public class GcCommand implements LxNonInteractiveCommandInt {
@@ -44,6 +45,9 @@ public class GcCommand implements LxNonInteractiveCommandInt {
 
             Output.printSection("Garbage collection", outputRows);
             ProcessingResult.success(LogStatus.MESSAGE, "Garbage collection invoked, freed heap [" + freedHeapText + "].", freedHeapBytes);
+        }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("processing [GcCommand]", oom);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [GcCommand].", e);

@@ -27,6 +27,7 @@ public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
             coreRows.put("MAIN_MODULE_CORE_AUTO_START", status.CORE_AUTO_START);
             coreRows.put("CORE_STATE", status.CORE_STATE);
             coreRows.put("CORE_STATE_MESSAGE", status.CORE_STATE_MESSAGE);
+            coreRows.put("OUT_OF_MEMORY_DETECTED", status.OUT_OF_MEMORY_DETECTED);
             coreRows.put("CREATED_AT", status.CREATED_AT);
 
             LinkedHashMap<String, Object> applicationRows = new LinkedHashMap<>();

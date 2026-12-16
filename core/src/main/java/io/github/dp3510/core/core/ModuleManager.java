@@ -94,6 +94,26 @@ public class ModuleManager {
         registry().resetForTests();
 
         APP_VERSION = "not-set";
+        OUT_OF_MEMORY_DETECTED = false;
+    }
+
+    // Degraded-mode flag (ki-10 / D4): set on the first caught
+    // OutOfMemoryError by RuntimeDegradedModeModule.reportOutOfMemory;
+    // shed guards on the observability hot paths read it as a single
+    // allocation-free volatile read. Not a latch — there is no reset
+    // path in production; a JVM that survived one OOM stays degraded.
+    private static volatile boolean OUT_OF_MEMORY_DETECTED = false;
+
+        // Getters
+    public static boolean isOutOfMemoryDetected() {
+        return OUT_OF_MEMORY_DETECTED;
+    }
+
+        // Setters
+    public static void setOutOfMemoryDetected(
+        boolean outOfMemoryDetected
+    ) {
+        OUT_OF_MEMORY_DETECTED = outOfMemoryDetected;
     }
 
     // Environment

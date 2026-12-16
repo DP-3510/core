@@ -213,6 +213,17 @@ public class ProcessingResult<T> {
         return new ProcessingResult<>(false, logStatus, message, null, data, false, true);
     }
 
+    // quiet throwable variant — captures the stack trace into the result
+    // payload without emitting console/file output; used by the OOM
+    // emergency reporter where the normal emitting path may itself fail
+    public static <T> ProcessingResult<T> errorWithoutOutput(
+        LogStatus logStatus,
+        String message,
+        Throwable throwable
+    ) {
+        return new ProcessingResult<>(false, logStatus, message, parseStackTrace(throwable), null, false, true);
+    }
+
     // TOOLS
     private static String parseStackTrace(Throwable throwable) {
         return ExceptionDiagnostics.build(throwable);
