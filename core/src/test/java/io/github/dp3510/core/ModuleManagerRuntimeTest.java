@@ -8,6 +8,9 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
+import io.github.dp3510.core.registry.RegistryManagerModule;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
@@ -168,6 +171,83 @@ public class ModuleManagerRuntimeTest {
         CoreRuntimeStatus restoredStatus = CoreRuntimeStatus.capture();
         assertTrue(restoredStatus.MAIN_MODULE_AVAILABLE);
         assertEquals(defaultMainModule.CORE_VERSION, restoredStatus.CORE_VERSION);
+    }
+
+    // ur-17 gap G-3 — ModuleManager.registerConsumerRegistryStore defensive
+    // no-op branches: null arg, root-flagged store, missing manager,
+    // already-registered idempotent skip and the exception swallow path
+    // were only covered on the happy path (RBMT)
+    @Test
+    public void testRegisterConsumerRegistryStoreNoOpBranches() {
+        ModuleManager.resetForTests();
+
+        RegistryModule store = new RegistryModule("mat07-consumer-store", false);
+
+        // no bootstrap manager installed -> the call is a silent no-op
+        ModuleManager.registerConsumerRegistryStore(store);
+        assertNull(ModuleManager.getRegistryManager());
+
+        // install a fresh manager under the reserved fixed-root key — the
+        // same slot RegistryBootstrapModule populates during bootstrap
+        RegistryManagerModule manager = new RegistryManagerModule();
+        ((ModuleManagerModule) ModuleManager.getModuleRegistry()).storeFixedRootModule(ModuleManagerModule.REGISTRY_MANAGER_KEY, manager);
+
+        // null arg and root-flagged stores are rejected before any lookup
+        ModuleManager.registerConsumerRegistryStore(null);
+        ModuleManager.registerConsumerRegistryStore(new RegistryModule("mat07-root-store", true));
+        assertNull(manager.getRegistry("mat07-root-store"));
+
+        // the non-root consumer store self-registers lazily
+        ModuleManager.registerConsumerRegistryStore(store);
+        assertSame(store, manager.getRegistry("mat07-consumer-store"));
+        assertEquals(1, manager.getRegistryIds().size());
+
+        // a second call hits the already-registered skip branch — still
+        // exactly one registration, no error surfaced
+        ModuleManager.registerConsumerRegistryStore(store);
+        assertEquals(1, manager.getRegistryIds().size());
+
+        // a different store instance carrying an already-registered id is
+        // skipped the same way
+        ModuleManager.registerConsumerRegistryStore(new RegistryModule("mat07-consumer-store", false));
+        assertSame(store, manager.getRegistry("mat07-consumer-store"));
+        assertEquals(1, manager.getRegistryIds().size());
+
+        // the exception swallow path: a store whose isRoot() throws must
+        // not propagate — the facade catches and only logs
+        RegistryModule throwingStore = new RegistryModule("mat07-throwing-store", false) {
+            @Override
+            public boolean isRoot() {
+                throw new RuntimeException("probe failure on purpose");
+            }
+        };
+
+        ModuleManager.registerConsumerRegistryStore(throwingStore);
+        assertNull(manager.getRegistry("mat07-throwing-store"));
+    }
+
+    // ur-17 gap G-3 (continued) — consumer stores keep self-registering
+    // AFTER the bootstrap phase completes: that lazy post-bootstrap path
+    // is the designed behaviour for modules created after the window
+    // closed (secret store, terminal command registry, ...)
+    @Test
+    public void testRegisterConsumerRegistryStoreAfterBootstrapCompletion() {
+        ModuleManager.resetForTests();
+
+        ProcessingResult<RegistryManagerModule> created = RegistryManagerModule.createWithRootRegistry("mat07-g3-root");
+        assertTrue(created.getSuccess());
+        RegistryManagerModule manager = created.getData();
+
+        assertTrue(manager.completeBootstrap().getSuccess());
+        assertEquals(RegistryBootstrapPhase.COMPLETED, manager.getBootstrapPhase());
+
+        ((ModuleManagerModule) ModuleManager.getModuleRegistry()).storeFixedRootModule(ModuleManagerModule.REGISTRY_MANAGER_KEY, manager);
+
+        RegistryModule store = new RegistryModule("mat07-post-bootstrap-store", false);
+        ModuleManager.registerConsumerRegistryStore(store);
+
+        assertSame(store, manager.getRegistry("mat07-post-bootstrap-store"),
+            "A non-root consumer store must still self-register after bootstrap COMPLETED.");
     }
 
     @Test

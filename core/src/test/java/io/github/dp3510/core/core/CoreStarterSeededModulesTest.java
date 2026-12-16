@@ -7,6 +7,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
+import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.ExecutionModule;
@@ -15,6 +16,8 @@ import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.PerformanceModule;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -124,6 +127,50 @@ public class CoreStarterSeededModulesTest {
         ).processingWithResult();
 
         assertTrue(result.getSuccess(), "The basic bootstrap never reaches the secret paths, got [" + result.getMessage() + "].");
+    }
+
+    // mat-07 partial-bootstrap-failure coverage: the existing failure
+    // tests all die inside "building basic modules"; this one fails LATER
+    // — an invalid TLS_VERSION rejects the NETWORK_MODULE build inside
+    // "building additional modules", after BASIC_STARTED — and must
+    // still land lifecycle FAILED with the registry bootstrap window
+    // left open (completeBootstrap only runs on the success path), then
+    // a clean retry must bootstrap fully
+    @Test
+    public void testLateBootstrapFailureLeavesFailedStateAndOpenRegistryWindow() {
+        Map<String, String> values = baseValues(true);
+        values.put("TLS_VERSION", "TLSv1.0");
+
+        ProcessingResult<Boolean> result = new CoreStarterModule(
+            "mat07-late-bootstrap-failure",
+            EnvironmentModule.of(values)
+        ).processingWithResult();
+
+        assertFalse(result.getSuccess());
+        assertEquals(LogStatus.ERROR, result.getLogStatus());
+        assertNotNull(result.getMessage());
+        assertTrue(result.getMessage().contains("building additional modules"), "The failure must name the additional-modules step, got [" + result.getMessage() + "]");
+        assertEquals(CoreLifecycleState.FAILED, ModuleManager.getCoreLifecycleStatus().getState());
+
+        // the registry bootstrap window opened before module building and
+        // only closes on the success path — a mid-bootstrap failure must
+        // leave the phase IN_PROGRESS, never silently COMPLETED
+        LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
+        assertNotNull(registryManager, "The registry manager must be installed before the failing step.");
+        assertEquals(RegistryBootstrapPhase.IN_PROGRESS, registryManager.getBootstrapPhase());
+
+        // a retry after the test reset must bootstrap cleanly — the
+        // failed run leaves no poisoned static state behind
+        ModuleManager.resetForTests();
+
+        ProcessingResult<Boolean> retry = new CoreStarterModule(
+            "mat07-late-bootstrap-retry",
+            EnvironmentModule.of(baseValues(true))
+        ).processingWithResult();
+
+        assertTrue(retry.getSuccess(), "The retry bootstrap must succeed, got [" + retry.getMessage() + "]");
+        assertEquals(CoreLifecycleState.STARTED, ModuleManager.getCoreLifecycleStatus().getState());
+        assertEquals(RegistryBootstrapPhase.COMPLETED, ModuleManager.getRegistryManager().getBootstrapPhase());
     }
 
     @Test

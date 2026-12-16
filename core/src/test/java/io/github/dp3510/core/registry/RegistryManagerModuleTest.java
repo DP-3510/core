@@ -1,0 +1,179 @@
+package io.github.dp3510.core.registry;
+// java
+import java.util.ArrayList;
+import java.util.List;
+// mvn
+import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
+import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class RegistryManagerModuleTest {
+
+    @Test
+    public void testBootstrapPhaseTransitionsExactlyOnce() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+
+        assertEquals(RegistryBootstrapPhase.IN_PROGRESS, manager.getBootstrapPhase());
+
+        ProcessingResult<RegistryBootstrapPhase> completed = manager.completeBootstrap();
+        assertTrue(completed.getSuccess());
+        assertEquals(RegistryBootstrapPhase.COMPLETED, completed.getData());
+        assertEquals(RegistryBootstrapPhase.COMPLETED, manager.getBootstrapPhase());
+
+        // double completion is rejected with WARNING
+        ProcessingResult<RegistryBootstrapPhase> second = manager.completeBootstrap();
+        assertFalse(second.getSuccess());
+        assertEquals(LogStatus.WARNING, second.getLogStatus());
+        assertEquals(RegistryBootstrapPhase.COMPLETED, manager.getBootstrapPhase());
+    }
+
+    @Test
+    public void testRegistryRegistrationEnumerationAndRequire() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+        RegistryModule first = new RegistryModule("first", false);
+        RegistryModule second = new RegistryModule("second", false);
+
+        assertTrue(manager.registerRegistry(first).getSuccess());
+        assertTrue(manager.registerRegistry(second).getSuccess());
+
+        assertSame(first, manager.getRegistry("first"));
+        assertSame(second, manager.getRegistry("second"));
+        assertNull(manager.getRegistry("missing"));
+
+        ProcessingResult<LxRegistryInt> required = manager.requireRegistry("first");
+        assertTrue(required.getSuccess());
+        assertSame(first, required.getData());
+
+        assertFalse(manager.requireRegistry("missing").getSuccess());
+        assertFalse(manager.requireRegistry("").getSuccess());
+
+        // registration order is preserved
+        List<String> ids = new ArrayList<>(manager.getRegistryIds());
+        assertEquals("first", ids.get(0));
+        assertEquals("second", ids.get(1));
+        assertEquals(2, ids.size());
+
+        // duplicate registry id is rejected
+        ProcessingResult<Boolean> duplicate = manager.registerRegistry(new RegistryModule("first", false));
+        assertFalse(duplicate.getSuccess());
+        assertEquals(LogStatus.WARNING, duplicate.getLogStatus());
+        assertSame(first, manager.getRegistry("first"));
+
+        // unregister of an unknown id is an error result (registry unknown)
+        ProcessingResult<Boolean> absent = manager.unregisterRegistry("missing");
+        assertFalse(absent.getSuccess());
+        assertEquals(LogStatus.ERROR, absent.getLogStatus());
+
+        assertTrue(manager.unregisterRegistry("second").getSuccess());
+        assertNull(manager.getRegistry("second"));
+        assertFalse(manager.getRegistryIds().contains("second"));
+    }
+
+    @Test
+    public void testNullRegistryArgs() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+
+        assertFalse(manager.registerRegistry(null).getSuccess());
+        assertFalse(manager.unregisterRegistry(null).getSuccess());
+        assertFalse(manager.unregisterRegistry("").getSuccess());
+        assertFalse(manager.requireRegistry(null).getSuccess());
+        assertNull(manager.getRegistry(null));
+    }
+
+    @Test
+    public void testRootRegistryLifecycle() {
+        ProcessingResult<RegistryManagerModule> created = RegistryManagerModule.createWithRootRegistry("root-registry");
+        assertTrue(created.getSuccess());
+
+        RegistryManagerModule manager = created.getData();
+        LxRegistryInt root = manager.getRootRegistry();
+        assertNotNull(root);
+        assertTrue(root.isRoot());
+        assertEquals("root-registry", root.getRegistryId());
+        assertSame(root, manager.getRegistry("root-registry"));
+
+        // a second root is rejected even during IN_PROGRESS
+        ProcessingResult<Boolean> secondRoot = manager.registerRegistry(new RegistryModule("other-root", true));
+        assertFalse(secondRoot.getSuccess());
+        assertEquals(LogStatus.WARNING, secondRoot.getLogStatus());
+        assertSame(root, manager.getRootRegistry());
+
+        // non-root registries join freely during bootstrap
+        assertTrue(manager.registerRegistry(new RegistryModule("worker", false)).getSuccess());
+
+        // after bootstrap the root set is closed: root registration rejected
+        assertTrue(manager.completeBootstrap().getSuccess());
+        assertFalse(manager.registerRegistry(new RegistryModule("late-root", true)).getSuccess());
+        assertTrue(manager.registerRegistry(new RegistryModule("late-worker", false)).getSuccess());
+
+        // root unregister while the root is LOCKED is rejected (D-UR-2)
+        root.requestLock();
+        ProcessingResult<Boolean> lockedUnregister = manager.unregisterRegistry("root-registry");
+        assertFalse(lockedUnregister.getSuccess());
+        assertEquals(LogStatus.WARNING, lockedUnregister.getLogStatus());
+        assertSame(root, manager.getRootRegistry());
+
+        // ur-04: the no-arg contract UNLOCK is rejected on a root registry —
+        // unlocking requires a RegistryUnlockToken bound to its id
+        assertFalse(root.requestUnlock().getSuccess());
+        assertEquals(LogStatus.WARNING, root.requestUnlock().getLogStatus());
+        assertEquals(RegistryLockState.LOCKED, root.getLockState());
+
+        ProcessingResult<RegistryUnlockToken> tokenResult = manager.issueUnlockToken("root-registry");
+        assertTrue(tokenResult.getSuccess());
+        assertTrue(((RegistryModule) root).requestUnlock(tokenResult.getData()).getSuccess());
+        assertEquals(RegistryLockState.UNLOCKED, root.getLockState());
+
+        // once the root itself is UNLOCKED the manager honors its lock
+        // state; the unregister atomically consumes the UNLOCKED state, so
+        // the removed root is left LOCKED (ur-04 TOCTOU fix)
+        assertTrue(manager.unregisterRegistry("root-registry").getSuccess());
+        assertNull(manager.getRootRegistry());
+        assertNull(manager.getRegistry("root-registry"));
+        assertEquals(RegistryLockState.LOCKED, root.getLockState());
+    }
+
+    @Test
+    public void testRootUnregisterAllowedDuringBootstrapWindow() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+        RegistryModule root = new RegistryModule("bootstrap-root", true, RegistryLockState.LOCKED);
+
+        assertTrue(manager.registerRegistry(root).getSuccess());
+        assertSame(root, manager.getRootRegistry());
+
+        // IN_PROGRESS is the initial availability window: unregistration is
+        // allowed even while the root registry reports LOCKED
+        assertTrue(manager.unregisterRegistry("bootstrap-root").getSuccess());
+        assertNull(manager.getRootRegistry());
+    }
+
+    @Test
+    public void testNonRootUnregisterAfterBootstrap() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+        RegistryModule worker = new RegistryModule("worker", false);
+
+        assertTrue(manager.registerRegistry(worker).getSuccess());
+        assertTrue(manager.completeBootstrap().getSuccess());
+
+        // non-root unregistration stays allowed after bootstrap
+        assertTrue(manager.unregisterRegistry("worker").getSuccess());
+        assertNull(manager.getRegistry("worker"));
+    }
+
+    @Test
+    public void testCreateWithRootRegistryValidation() {
+        assertFalse(RegistryManagerModule.createWithRootRegistry(null).getSuccess());
+        assertFalse(RegistryManagerModule.createWithRootRegistry("").getSuccess());
+
+        ProcessingResult<RegistryManagerModule> created = RegistryManagerModule.createWithRootRegistry("root");
+        assertTrue(created.getSuccess());
+        assertEquals(RegistryBootstrapPhase.IN_PROGRESS, created.getData().getBootstrapPhase());
+        assertNotNull(created.getData().getRootRegistry());
+    }
+}

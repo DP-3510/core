@@ -130,6 +130,31 @@ public class ModulesDefaultsTest {
         assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS);
         assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_JITTER_MS);
         assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.isEmpty());
+        assertEquals(ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES, result.getData().HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
+    }
+
+    // ur-15 / DEV-003: the aggregate in-flight body budget is env-configurable
+    @Test
+    public void testClientsModuleParsesAggregateMaxBodyBytes() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", "268435456");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(268435456L, result.getData().HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
+    }
+
+    @Test
+    public void testClientsModuleRejectsNonPositiveAggregateMaxBodyBytes() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", "0");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
     }
 
     @Test

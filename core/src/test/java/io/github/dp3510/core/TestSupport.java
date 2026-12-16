@@ -1,13 +1,13 @@
 package io.github.dp3510.core;
 // java
 import java.lang.reflect.Field;
-import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
@@ -147,9 +147,11 @@ public final class TestSupport {
 
     // fixed roots cannot be cleared through the public registry API since
     // fix-11 (D7 option a); tests that must observe the absent state remove
-    // both registry entries reflectively — restore via the public setters
-    // when the captured original was not null, or repeat this call when the
-    // original state was absent
+    // both registry entries through the universal store backing the module
+    // registry (ur-05) — restore via the public setters when the captured
+    // original was not null, or repeat this call when the original state
+    // was absent. The store leaves REMOVED tombstones, which every read
+    // path already treats as absent
     public static void uninstallFixedRootModule(
         Class<?> type,
         String key
@@ -159,13 +161,12 @@ public final class TestSupport {
             if (registry == null)
                 return;
 
-            Field typedModulesField = ModuleManagerModule.class.getDeclaredField("TYPED_MODULES");
-            typedModulesField.setAccessible(true);
-            ((Map<?, ?>) typedModulesField.get(registry)).remove(type);
+            RegistryModule store = registry.getRegistryStore();
+            if (store.exists(type))
+                store.remove(type);
 
-            Field additionalModulesField = ModuleManagerModule.class.getDeclaredField("ADDITIONAL_MODULES");
-            additionalModulesField.setAccessible(true);
-            ((Map<?, ?>) additionalModulesField.get(registry)).remove(key);
+            if (store.exists(key))
+                store.remove(key);
         }
         catch (Exception e) {
             throw new IllegalStateException("Cannot uninstall fixed root module [" + key + "].", e);
