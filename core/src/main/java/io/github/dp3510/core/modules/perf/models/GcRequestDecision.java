@@ -3,9 +3,14 @@ package io.github.dp3510.core.modules.perf.models;
 // mvn
 // own
 
-// immutable verdict of one explicit-GC request evaluation (sections/08 §2.2)
-// — every allow/deny decision is logged and metered by the implementation;
-// reason is a human-readable explanation of the verdict
+/**
+ * Immutable verdict of one explicit-GC request evaluation
+ * (sections/08 §2.2) — every allow/deny decision is logged and metered by
+ * the implementation; {@code reason} is a human-readable explanation of
+ * the verdict.
+ *
+ * @since 2.0.0-beta
+ */
 public final class GcRequestDecision {
 
     // VARIABLES

@@ -42,6 +42,8 @@ import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
@@ -83,6 +85,50 @@ public class ModuleManager {
 
     public static ModuleFactoryRegistry getModuleFactoryRegistry() {
         return registry().getModuleFactoryRegistry();
+    }
+
+    // Universal registry manager (ur-03): stored as the keyed additional
+    // module ModuleManagerModule.REGISTRY_MANAGER_KEY — a reserved
+    // fixed-root key — when the core starter opens the registry bootstrap
+    // phase; null before that
+    public static LxRegistryManagerInt getRegistryManager() {
+        Object registryManager = getAdditionalModules(ModuleManagerModule.REGISTRY_MANAGER_KEY);
+        if (registryManager instanceof LxRegistryManagerInt)
+            return (LxRegistryManagerInt) registryManager;
+
+        return null;
+    }
+
+    // ur-07: consumer-owned NON-ROOT registry stores (terminal commands,
+    // the secret store, ...) self-register with the registry-of-registries
+    // lazily on first use — their owning module instances are created both
+    // inside and after the core bootstrap window, so registration cannot
+    // live in the bootstrap wiring alone. No-op while the bootstrap manager
+    // is not open, the store carries the root flag, or the store id is
+    // already registered; the check+register pair runs under the store's
+    // own monitor so concurrent first-uses cannot double-register (a lost
+    // race degrades to the manager's rejection log, never to a wrong store)
+    public static void registerConsumerRegistryStore(
+        LxRegistryInt registryStore
+    ) {
+        try {
+            if (registryStore == null || registryStore.isRoot())
+                return;
+
+            LxRegistryManagerInt registryManager = getRegistryManager();
+            if (registryManager == null)
+                return;
+
+            synchronized (registryStore) {
+                if (registryManager.getRegistry(registryStore.getRegistryId()) != null)
+                    return;
+
+                registryManager.registerRegistry(registryStore);
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the consumer registry store.", e);
+        }
     }
 
     // TEST SUPPORT — test-scoped only, not a production API: restores the

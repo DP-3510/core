@@ -74,6 +74,14 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
     private volatile long metricsLogIntervalMs;
     private volatile long lastMetricsFileWriteAtMs;
 
+    // ur-08b disposition: seriesByScope + scopeOrder stay consumer-side
+    // concurrency structures, NOT a universal-registry store — every
+    // metric write is quiet-path (a RegistryModule register/replace would
+    // emit a ProcessingResult log per new scope, violating the
+    // per-record silence contract) and FIFO eviction at
+    // MAX_TRACKED_SCOPES has no store equivalent. Documented in
+    // plan/universal-registry/research/ur-08-disposition.md
+
     // CONSTRUCTORS
     public ExecutionMetricsRegistryModule(
 

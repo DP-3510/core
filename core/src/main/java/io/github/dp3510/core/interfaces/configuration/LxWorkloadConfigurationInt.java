@@ -3,7 +3,13 @@ package io.github.dp3510.core.interfaces.configuration;
 // mvn
 // own
 
-// workload-level configuration — defaults for all aspects; attached via
-// LxWorkloadInt.getConfiguration(), may be absent (null) entirely
+/**
+ * Workload-level configuration — defaults for all aspects of an
+ * {@link LxExecutionConfigurationInt}. Attached via
+ * {@code LxWorkloadInt.getConfiguration()}; may be absent ({@code null})
+ * entirely.
+ *
+ * @since 2.0.0-beta
+ */
 public interface LxWorkloadConfigurationInt extends LxExecutionConfigurationInt {
 }

@@ -22,6 +22,16 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
     // descendant, so the list order doubles as the root->leaf stack order;
     // final sessions are removed lazily on the next registry access so the
     // registry never leaks completed sessions
+    //
+    // ur-08c disposition: NOT-A-REGISTRY (concurrency structure, documented
+    // in plan/universal-registry/research/ur-08-disposition.md). SESSIONS is
+    // an ordered live-session stack, not a named-key store: sessions are
+    // resolved by object identity and by max depth, the lazy purge needs a
+    // real removal (a RegistryModule remove() leaves a REMOVED tombstone
+    // that retains the session payload for the registry lifetime — a RAM
+    // leak on this hot path), and every access must stay serialized on
+    // CONTROLLER_LOCK for parent-resolution atomicity. No consumer
+    // RegistryModule store is registered for this list.
     private final List<ProgressSession> SESSIONS;
 
     // every session this controller spawns shares the one composite display;

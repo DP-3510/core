@@ -29,6 +29,7 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
     private static final long DEFAULT_CONNECTION_TIMEOUT_MS = 5000;
     private static final long DEFAULT_REQUEST_TIMEOUT_MS = 30000;
     private static final long DEFAULT_MAX_RESPONSE_BODY_BYTES = ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
+    private static final long DEFAULT_AGGREGATE_MAX_BODY_BYTES = ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
     private static final String DEFAULT_TLS_VERSION = "TLSv1.3";
 
     private boolean isSupportedTlsVersion(
@@ -144,6 +145,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         environment.parseLong("HTTP_REQUESTS_TIME_OUT_MS", DEFAULT_REQUEST_TIMEOUT_MS);
         ProcessingResult<Long> httpResponseMaxBodyBytesResult =
         environment.parseLong("HTTP_RESPONSE_MAX_BODY_BYTES", DEFAULT_MAX_RESPONSE_BODY_BYTES);
+        ProcessingResult<Long> httpResponseAggregateMaxBodyBytesResult =
+        environment.parseLong("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", DEFAULT_AGGREGATE_MAX_BODY_BYTES);
 
         ProcessingResult<Long> httpRequestsRetryDelayMsResult =
         environment.parseLong("HTTP_REQUESTS_RETRY_DELAY_MS", 0);
@@ -173,6 +176,7 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
 
             !httpRequestsTimeOutMsResult.getSuccess() ||
             !httpResponseMaxBodyBytesResult.getSuccess() ||
+            !httpResponseAggregateMaxBodyBytesResult.getSuccess() ||
 
             !httpRequestsRetryDelayMsResult.getSuccess() ||
             !httpRequestsRetryBackoffBaseMsResult.getSuccess() ||
@@ -191,6 +195,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         if (!validatePositiveLong("HTTP_REQUESTS_TIME_OUT_MS", httpRequestsTimeOutMsResult.getData()))
             return null;
         if (!validatePositiveLong("HTTP_RESPONSE_MAX_BODY_BYTES", httpResponseMaxBodyBytesResult.getData()))
+            return null;
+        if (!validatePositiveLong("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", httpResponseAggregateMaxBodyBytesResult.getData()))
             return null;
 
         if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_DELAY_MS", httpRequestsRetryDelayMsResult.getData()))
@@ -238,7 +244,9 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             httpRequestsRetryBackoffBaseMsResult.getData(),
             httpRequestsRetryBackoffMaxMsResult.getData(),
             httpRequestsRetryJitterMsResult.getData(),
-            retryableFailureStages
+            retryableFailureStages,
+
+            httpResponseAggregateMaxBodyBytesResult.getData()
         );
     }
 

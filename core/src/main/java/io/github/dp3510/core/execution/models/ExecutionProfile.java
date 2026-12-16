@@ -5,9 +5,18 @@ package io.github.dp3510.core.execution.models;
 import io.github.dp3510.core.interfaces.execution.LxCycleTerminationConditionInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
 
-// immutable resolved execution profile for one (workload, task) pair —
-// produced once per task per run by the configuration resolver; same inputs
-// always produce an equal profile (determinism requirement)
+/**
+ * Immutable resolved execution profile for one {@code (workload, task)}
+ * pair — produced once per task per run by the configuration resolver
+ * ({@code ConfigurationResolverInt}); same inputs always produce an
+ * equal profile (determinism requirement).
+ *
+ * <p>This is the engine-side implementation of the consumer-facing read
+ * contract {@link LxExecutionProfileInt}; all values are post-clamp
+ * resolutions of the task/workload/global configuration hierarchy.
+ *
+ * @since 2.0.0-beta
+ */
 public final class ExecutionProfile implements LxExecutionProfileInt {
 
     // VARIABLES

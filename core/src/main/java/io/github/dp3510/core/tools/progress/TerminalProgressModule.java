@@ -483,6 +483,8 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             TerminalFooterLine finalMessageLine = fetchFinalMessageLine(finalState, footerLineResult);
             String finalColoredLine = finalMessageLine == null ? buildEmergencyFinalLine(finalState) : finalMessageLine.getColoredText();
 
+            // ANSI final line stays stream-level (ur-12): it must not be escaped by
+            // Output.format; the file route gets the same line via the flattened print below
             System.out.println(finalColoredLine);
             LogOutputModule.getInstance().print(finalColoredLine, false, null, false);
 

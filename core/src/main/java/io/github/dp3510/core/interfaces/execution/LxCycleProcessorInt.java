@@ -4,13 +4,25 @@ package io.github.dp3510.core.interfaces.execution;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
-// consumer-supplied per-cycle processor; the Execution Cycle itself is a
-// Core-owned concept — whether a task loops cycles at all is decided by its
-// resolved cycle configuration (maxCycles, cycleIntervalMillis,
-// maxDurationMillis, terminationCondition)
+/**
+ * Consumer-supplied per-cycle processor. The Execution Cycle itself is a
+ * Core-owned concept — whether a task loops cycles at all is decided by
+ * its resolved cycle configuration ({@code maxCycles},
+ * {@code cycleIntervalMillis}, {@code maxDurationMillis},
+ * {@code terminationCondition}).
+ *
+ * @since 2.0.0-beta
+ */
 public interface LxCycleProcessorInt {
 
-    // context is task-scoped; the cycle object itself is cycle-scoped
+    /**
+     * Processes one execution cycle.
+     *
+     * @param cycle the cycle-scoped context object
+     * @param context the task-scoped execution context
+     * @return {@code true} when the cycle completed; an error
+     *         {@link ProcessingResult} on failure
+     */
     public ProcessingResult<Boolean> processCycle(
         LxExecutionCycleInt cycle,
         LxExecutionContextInt context

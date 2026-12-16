@@ -45,6 +45,20 @@ public class ExecutionSchedulerModule implements ExecutionSchedulerInt {
     // VARIABLES
     private final List<ExecutionStrategyInt> strategies;
     private final List<TaskSchedulerInt> taskSchedulers;
+    // ur-08a NOT-A-REGISTRY (see plan/universal-registry/research/
+    // ur-08-disposition.md): these three maps are ONE diagnostic
+    // bookkeeping unit — a per-task-run/run-churn projection written on
+    // the task terminal hot path and read only through the mark*/fetch*
+    // SPI surface (ki-12: no production consumers; lifecycle truth is
+    // LxExecutionManagerInt.fetchWorkloadStates). A RegistryModule store
+    // would (a) leave a REMOVED tombstone per task run retaining entries
+    // for the registry lifetime — unbounded growth on exactly the churn
+    // profile the lazy releaseWorkload purge exists to avoid — (b) emit a
+    // ProcessingResult log line per mark/put/remove on the per-task hot
+    // path, and (c) break the cross-map consistency the unit relies on
+    // (taskRunStates + taskRunWorkloads share taskRunId keys;
+    // scheduledRuns' putIfAbsent guards exactly-once listener attach).
+    // CHM + putIfAbsent is the correct concurrency structure here.
     private final ConcurrentHashMap<String, TaskRunState> taskRunStates;
     private final ConcurrentHashMap<String, String> taskRunWorkloads;
     private final ConcurrentHashMap<String, Boolean> scheduledRuns;

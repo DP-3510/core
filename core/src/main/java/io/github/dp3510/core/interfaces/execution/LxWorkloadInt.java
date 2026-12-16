@@ -6,23 +6,47 @@ import java.util.List;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
 
-// consumer-submitted top-level execution unit; a workload is a definition,
-// not a thread — submitting registers it, running is a separate explicit act
+/**
+ * Consumer-submitted top-level execution unit; a workload is a definition,
+ * not a thread — submitting registers it, running is a separate explicit
+ * act ({@link LxExecutionManagerInt#runWorkload}).
+ *
+ * @since 2.0.0-beta
+ */
 public interface LxWorkloadInt {
 
-    // unique kebab/dot id, used in logs, progress names, module keys
+    /**
+     * @return the unique kebab/dot id, used in logs, progress names and
+     *         module keys
+     */
     public String getWorkloadId();
 
-    // human-readable name
+    /**
+     * @return the human-readable workload name
+     */
     public String getWorkloadName();
 
-    // tasks in declared order; called ONCE PER runWorkload invocation —
-    // a fresh list each run (the task set may differ between runs; never cached by the engine)
+    /**
+     * Called ONCE PER {@code runWorkload} invocation — a fresh list each
+     * run (the task set may differ between runs; never cached by the
+     * engine).
+     *
+     * @return the tasks in declared execution order; an error
+     *         {@link ProcessingResult} when the task list cannot be built
+     */
     public ProcessingResult<List<LxTaskInt>> fetchTasks();
 
-    // may return null -> resolver falls through to defaults
+    /**
+     * @return the workload-level configuration, or {@code null} — the
+     *         resolver then falls through to defaults
+     */
     public LxWorkloadConfigurationInt getConfiguration();
 
-    // consumer-side validation; the engine calls it before run
+    /**
+     * Consumer-side validation; the engine calls it before running.
+     *
+     * @return {@code true} when the workload definition is valid; an error
+     *         {@link ProcessingResult} describing the problem otherwise
+     */
     public ProcessingResult<Boolean> validate();
 }

@@ -14,6 +14,7 @@ import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 
 public class CoreStarterModule {
 
@@ -88,6 +89,18 @@ public class CoreStarterModule {
             ModuleManager.setEnvironment(currentEnvironment);
             bootstrapProgressModule.advance();
 
+            // ur-03 (spec section 16): open the registry bootstrap window
+            // before any module building; the phase closes after the last
+            // core registration step below, ahead of upper-layer starters
+            RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+            ProcessingResult<LxRegistryManagerInt> registryManagerResult = registryBootstrap.processing();
+
+            if (!registryManagerResult.getSuccess()) {
+                ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while opening the registry bootstrap phase.");
+                bootstrapProgressModule.completeFailed();
+                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while opening the registry bootstrap phase. Core startup was stopped.");
+            }
+
             ModuleBuilderControllerModule moduleBuilderController = new ModuleBuilderControllerModule();
 
             ProcessingResult<Boolean> basicModuleResult = moduleBuilderController.buildBasicModules(currentEnvironment);
@@ -142,6 +155,9 @@ public class CoreStarterModule {
             bootstrapProgressModule.advance();
 
             if (!coreAutoStart) {
+                // basic bootstrap only: no further core registrations will
+                // run, so the registry bootstrap window closes here
+                registryBootstrap.completeBootstrap();
                 bootstrapProgressModule.skipFullBootstrapUnits();
                 bootstrapProgressModule.completeNormally();
                 return ProcessingResult.success(LogStatus.MESSAGE, "Core basic bootstrap completed. Full bootstrap is disabled.", true);
@@ -246,6 +262,17 @@ public class CoreStarterModule {
                 bootstrapProgressModule.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while assembling the perf module. Core startup was stopped.");
             }
+
+            // ur-03 (spec section 16): every seedDefaults/fixed-root store
+            // and module build is done — close the registry bootstrap window
+            // before upper layers register their modules. A repeated starter
+            // run hits the idempotent WARNING rejection inside
+            // completeBootstrap; that is non-fatal because the post-bootstrap
+            // root LOCK enforcement is owned by ur-04, not this step. Any
+            // other non-success is practically unreachable (the manager was
+            // opened earlier in this method; only an exception path fails)
+            // and is logged by the discarded ProcessingResult, never fatal
+            registryBootstrap.completeBootstrap();
 
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.STARTED, "Core bootstrap completed successfully.");
             bootstrapProgressModule.completeNormally();

@@ -10,6 +10,18 @@ import java.util.Set;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
+/**
+ * Immutable {@link LxEnvironmentInt} implementation backed by an
+ * unmodifiable copy of a {@code Map<String, String>} — the canonical
+ * environment snapshot used across the codebase.
+ *
+ * <p>Construct via {@link #system()} (wraps {@code System.getenv()}) or
+ * {@link #of(Map)} (custom values, e.g. tests). All reads are
+ * null-safe; {@code with}/{@code withAll} return new instances and track
+ * overridden keys.
+ *
+ * @since 2.0.0-beta
+ */
 public final class EnvironmentModule implements LxEnvironmentInt {
 
     private final Map<String, String> values;

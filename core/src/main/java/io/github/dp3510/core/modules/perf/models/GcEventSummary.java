@@ -3,14 +3,20 @@ package io.github.dp3510.core.modules.perf.models;
 // mvn
 // own
 
-// immutable summary of one GC notification event (sections/08 §2.1/§2.3) —
-// JVM-wide data only; a GC event is never attributable to a specific
-// task/workload, consumers get temporal correlation hints only.
-// memoryUsedBeforeBytes/memoryUsedAfterBytes are the sum of used bytes
-// across ALL memory pools reported by GcInfo (heap + non-heap), not a
-// heap-only reading; reclaimedBytesEstimate is the before-minus-after
-// delta clamped at zero — an estimate, allocations during the pause make
-// it approximate.
+/**
+ * Immutable summary of one GC notification event (sections/08 §2.1/§2.3) —
+ * JVM-wide data only; a GC event is never attributable to a specific
+ * task/workload, consumers get temporal correlation hints only.
+ *
+ * <p>{@code memoryUsedBeforeBytes}/{@code memoryUsedAfterBytes} are the
+ * sum of used bytes across ALL memory pools reported by {@code GcInfo}
+ * (heap + non-heap), not a heap-only reading;
+ * {@code reclaimedBytesEstimate} is the before-minus-after delta clamped
+ * at zero — an estimate, allocations during the pause make it
+ * approximate.
+ *
+ * @since 2.0.0-beta
+ */
 public final class GcEventSummary {
 
     // VARIABLES

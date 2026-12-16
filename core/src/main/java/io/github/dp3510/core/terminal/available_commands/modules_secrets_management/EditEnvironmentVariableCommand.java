@@ -17,6 +17,7 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
     @Override
     public void processing() {
         try {
+            // interactive prompts stay on System.out by design (ur-12 stream-level-only)
             System.out.println("Environment variable editor. Type [quit] to cancel.");
 
             editEnvironmentVariable(ModuleManager.getScanner());

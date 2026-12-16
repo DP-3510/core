@@ -6,10 +6,14 @@ import java.util.List;
 // mvn
 // own
 
-// immutable outcome of one AdaptivePolicyEngine evaluation
-// (sections/08 §3.4) — the emitted directives plus the oscillation-freeze
-// bookkeeping flags so the owning module can log the freeze transition
-// exactly once per trigger
+/**
+ * Immutable outcome of one {@code AdaptivePolicyEngine} evaluation
+ * (sections/08 §3.4) — the emitted directives plus the oscillation-freeze
+ * bookkeeping flags so the owning module can log the freeze transition
+ * exactly once per trigger.
+ *
+ * @since 2.0.0-beta
+ */
 public final class AdaptiveEvaluationResult {
 
     // VARIABLES

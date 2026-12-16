@@ -4,10 +4,15 @@ import java.nio.file.Path;
 // mvn
 // own
 
-// describes one level-1 app-session directory under the file logging base
-// directory for the audit commands: identity, parsed start timestamp, the
-// number of finalized date-session children, whether an in-progress
-// date-session exists, and bounded *.log file statistics
+/**
+ * Describes one level-1 app-session directory under the file logging
+ * base directory for the audit commands: identity, parsed start
+ * timestamp, the number of finalized date-session children, whether an
+ * in-progress date-session exists, and bounded {@code *.log} file
+ * statistics.
+ *
+ * @since 2.0.0-beta
+ */
 public class LogAuditSessionInfo {
 
     // VARIABLES

@@ -4,18 +4,39 @@ package io.github.dp3510.core.interfaces.configuration;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
-// parallelism wishes aspect — requests are clamped by the composed ceiling
-// formula; preferredWorkerCount is a hint only, never authoritative
+/**
+ * Parallelism wishes aspect of an {@link LxExecutionConfigurationInt}.
+ * Requests are clamped by the composed ceiling formula when resolved;
+ * {@code preferredWorkerCount} is a hint only, never authoritative.
+ *
+ * @since 2.0.0-beta
+ */
 public interface LxConcurrencyConfigurationInt {
 
-    // 0 = unspecified — falls through to the workload level, then core defaults
+    /**
+     * @return the maximum number of tasks processed in parallel;
+     *         {@code 0} means unspecified — falls through to the workload
+     *         level, then core defaults
+     */
     public int getMaxParallelTasks();
 
-    // 0 = unspecified
+    /**
+     * @return the maximum number of subtasks processed in parallel;
+     *         {@code 0} means unspecified
+     */
     public int getMaxParallelSubtasks();
 
-    // 0 = no preference; hint only, never authoritative
+    /**
+     * @return the preferred worker pool size; {@code 0} means no
+     *         preference; hint only, never authoritative
+     */
     public int getPreferredWorkerCount();
 
+    /**
+     * Validates this aspect. Validators log their own concrete failure
+     * through {@link ProcessingResult} and then return {@code false}.
+     *
+     * @return {@code true} when the aspect values are valid
+     */
     public ProcessingResult<Boolean> validate();
 }

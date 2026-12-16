@@ -21,6 +21,7 @@ public class ClearCommand implements LxNonInteractiveCommandInt {
                 return;
             }
 
+            // ANSI clear sequence is terminal control on the stream, not a log event (ur-12 stream-level-only)
             System.out.print("\033[H\033[2J\033[3J");
             System.out.flush();
         }

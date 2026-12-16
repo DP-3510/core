@@ -5,12 +5,40 @@ import java.time.format.DateTimeFormatter;
 // mvn
 // own
 import io.github.dp3510.core.modules.DebuggingModule;
-import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.tools.Output;
 
+/**
+ * Universal operation-result contract of the codebase: carries a
+ * {@code success} flag, a {@link LogStatus}, a message, an optional
+ * stack trace and an optional typed {@code data} payload.
+ *
+ * <p><b>Side effect on construction:</b> unless created through a
+ * {@code *WithoutOutput} factory or with {@code outputSuppressed}, the
+ * constructor immediately emits the log line through the log event
+ * pipeline (generation -> interception -> processing -> routing, ur-11)
+ * to the console and/or file sinks (subject to the per-status toggles
+ * in {@code DebuggingModule}/{@code FileLoggingModule}). Constructing a
+ * result without using it is therefore the normal way to log — see the
+ * coding style guide. {@code *WithDataOutput} variants additionally
+ * append a formatted rendering of {@link #getData()} to the emitted
+ * line.
+ *
+ * <p>Factory families: {@code success*} ({@code success=true}),
+ * {@code error*} ({@code success=false}), {@code *WithDataOutput}
+ * (emit the data payload), {@code *WithoutOutput} (quiet — no console
+ * or file emission; used by bulk processors and emergency paths).
+ * Throwable-taking overloads capture the stack trace via
+ * {@link ExceptionDiagnostics} into {@link #getStackTrace()}.
+ *
+ * <p>Thread safety: instances are effectively immutable after
+ * construction (except the lazily built {@link #getLog()} cache);
+ * construction performs I/O through the logging sinks.
+ *
+ * @param <T> the payload type carried in {@link #getData()}
+ * @since 1.5.0
+ */
 public class ProcessingResult<T> {
-    
+
     private static final String RESET  = "\u001B[0m";
     
     private static final String GREEN  = "\u001B[32m";          // INFO
@@ -23,12 +51,24 @@ public class ProcessingResult<T> {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
     
+    /**
+     * Severity/status of a {@link ProcessingResult}; also selects the
+     * console color and the per-status output toggles.
+     *
+     * @since 1.5.0
+     */
     public enum LogStatus {
-        INFO, 
+        /** Routine operation result. */
+        INFO,
+        /** Milestone/progress message for the operator. */
         MESSAGE,
+        /** Authentication/permission denial. */
         SECURITY,
-        WARNING, 
-        ERROR, 
+        /** Expected-but-unusual condition (not found, unsupported). */
+        WARNING,
+        /** Failed precondition or step. */
+        ERROR,
+        /** Caught exception (always paired with a throwable). */
         EXCEPTION
     }
     
@@ -84,8 +124,7 @@ public class ProcessingResult<T> {
         if (outputSuppressed)
             return;
 
-        tryOutPut();
-        tryOutPutWithStackTrace();
+        emitLogEvent();
     }
     
     // GETTERS
@@ -248,19 +287,6 @@ public class ProcessingResult<T> {
         return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
     }
 
-    private boolean isOutPutEnabled() {
-        DebuggingModule debuggingModule = fetchDebuggingModule();
-        switch (logStatus) {
-            case INFO:      return debuggingModule.INFO_OUT_PUT;
-            case MESSAGE:   return debuggingModule.MESSAGE_OUT_PUT;
-            case SECURITY:  return debuggingModule.SECURITY_OUT_PUT;
-            case WARNING:   return debuggingModule.WARNING_OUT_PUT;
-            case ERROR:     return debuggingModule.ERROR_OUT_PUT;
-            case EXCEPTION: return debuggingModule.EXCEPTION_OUT_PUT;
-            default:        return false;
-        }
-    }
-
     private DebuggingModule fetchDebuggingModule() {
         DebuggingModule debuggingModule = ModuleManager.getDebuggingModule();
         if (debuggingModule == null)
@@ -269,54 +295,14 @@ public class ProcessingResult<T> {
         return debuggingModule;
     }
 
-    private void tryOutPut() {
-        if (stackTrace != null)
-            return;
-        if (!isOutPutEnabled() && !isFileOutPutEnabled())
-            return;
+    // ur-11: emission is routed through the log event pipeline — the
+    // structured LogEvent (built with this result's own createdAt so the
+    // routed line stays byte-identical) enters interception ->
+    // processing -> routing inside LogOutputModule; per-status console/
+    // file gating is the processor+router policy, not decided here
+    private void emitLogEvent() {
+        LogEvent<T> event = new LogEvent<>(this.createdAt, this.logStatus, this.success, this.message, null, this.data, this.stackTrace, this.dataOutput);
 
-        printOutput(null);
-    }
-
-    private void tryOutPutWithStackTrace() {
-        if (stackTrace == null)
-            return;
-        if (!isOutPutEnabled() && !isFileOutPutEnabled())
-            return;
-
-        printOutput(stackTrace);
-    }
-
-    private boolean isFileOutPutEnabled() {
-        FileLoggingModule fileLoggingModule = ModuleManager.getFileLoggingModule();
-        if (fileLoggingModule == null || !fileLoggingModule.FILE_LOGGING_ENABLED)
-            return false;
-
-        switch (logStatus) {
-            case INFO:      return fileLoggingModule.FILE_LOGGING_INFO_OUT_PUT;
-            case MESSAGE:   return fileLoggingModule.FILE_LOGGING_MESSAGE_OUT_PUT;
-            case SECURITY:  return fileLoggingModule.FILE_LOGGING_SECURITY_OUT_PUT;
-            case WARNING:   return fileLoggingModule.FILE_LOGGING_WARNING_OUT_PUT;
-            case ERROR:     return fileLoggingModule.FILE_LOGGING_ERROR_OUT_PUT;
-            case EXCEPTION: return fileLoggingModule.FILE_LOGGING_EXCEPTION_OUT_PUT;
-            default:        return false;
-        }
-    }
-
-    private void printOutput(
-        String stackTrace
-    ) {
-        StringBuilder outputBuilder = new StringBuilder();
-        outputBuilder.append(getLog());
-
-        if (stackTrace != null)
-            outputBuilder.append(stackTrace);
-
-        if (this.dataOutput) {
-            String formattedData = Output.format("data", this.data);
-            outputBuilder.append("\n\t").append(formattedData.replace("\n", "\n\t"));
-        }
-
-        LogOutputModule.getInstance().print(outputBuilder.toString(), logStatus == LogStatus.ERROR || logStatus == LogStatus.EXCEPTION || logStatus == LogStatus.SECURITY, logStatus, isOutPutEnabled());
+        LogOutputModule.getInstance().emitEvent(event);
     }
 }

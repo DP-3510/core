@@ -15,6 +15,7 @@ public class EnvVarInspectCommand implements LxCommandInt {
     @Override
     public void processing() {
         try {
+            // interactive prompts stay on System.out by design (ur-12 stream-level-only)
             System.out.println("Environment variable inspector. Type [quit] to cancel.");
 
             inspectEnvironmentVariable(ModuleManager.getScanner());

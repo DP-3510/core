@@ -3,9 +3,13 @@ package io.github.dp3510.core.modules.perf.models;
 // mvn
 // own
 
-// immutable direct/mapped buffer pool reading (sections/08 §1.1) — one
-// BufferPoolMXBean snapshot; the name distinguishes "direct" from "mapped"
-// pools and capacity/used counters are bytes
+/**
+ * Immutable direct/mapped buffer pool reading (sections/08 §1.1) — one
+ * {@code BufferPoolMXBean} snapshot; the name distinguishes "direct"
+ * from "mapped" pools and capacity/used counters are bytes.
+ *
+ * @since 2.0.0-beta
+ */
 public final class BufferPoolSample {
 
     // VARIABLES

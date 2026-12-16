@@ -3,6 +3,13 @@ package io.github.dp3510.core.tools.progress;
 // mvn
 // own
 
+/**
+ * Immutable carrier of the message prefixes used to build a progress
+ * session's final line for each terminal outcome — consumed by
+ * {@code LxProgressContextualCompletionInt}.
+ *
+ * @since 2.0.0-beta
+ */
 public final class TerminalProgressFinalMessageContext {
 
     // VARIABLES

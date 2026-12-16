@@ -58,7 +58,16 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // active inside a GC pause window get lastGcCorrelation + pause count.
 // Lock discipline (T-0002): SERIES_LOCK/HISTORY_LOCK guard only raw
 // collections and counters — every ProcessingResult is constructed after
-// the monitor release.
+// the monitor release. ur-08b disposition: SERIES and HISTORY stay
+// consumer-side concurrency structures, NOT universal-registry stores —
+// record methods are quiet-path per task/batch (a store mutation always
+// emits a ProcessingResult log), LinkedHashMap insertion order is
+// observable via fetchAllSeriesSnapshots, and closeScope needs a
+// value-conditional remove (SERIES.remove(key, series)) that
+// RegistryModule.remove(key) cannot express. See
+// plan/universal-registry/research/ur-08-disposition.md.
+// ur-09: per-level concurrency contract —
+// plan/universal-registry/research/concurrency-model.md
 public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableInt, LxStoppableInt {
 
     // VARIABLES

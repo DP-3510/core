@@ -5,15 +5,30 @@ package io.github.dp3510.core.interfaces.execution;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.interfaces.configuration.LxTaskConfigurationInt;
 
-// schedulable unit inside a workload; executed through the LxTaskProcessorInt
-// role — a task object may itself implement it
+/**
+ * Schedulable unit inside a {@link LxWorkloadInt}; executed through the
+ * {@link LxTaskProcessorInt} role — a task object may itself implement it.
+ *
+ * @since 2.0.0-beta
+ */
 public interface LxTaskInt {
 
-    // unique within the workload
+    /**
+     * @return the task id, unique within the workload
+     */
     public String getTaskId();
 
-    // may return null -> resolver falls through to workload/defaults
+    /**
+     * @return the task-level configuration, or {@code null} — the
+     *         resolver then falls through to workload/defaults
+     */
     public LxTaskConfigurationInt getConfiguration();
 
+    /**
+     * Consumer-side validation; the engine calls it before running.
+     *
+     * @return {@code true} when the task definition is valid; an error
+     *         {@link ProcessingResult} describing the problem otherwise
+     */
     public ProcessingResult<Boolean> validate();
 }

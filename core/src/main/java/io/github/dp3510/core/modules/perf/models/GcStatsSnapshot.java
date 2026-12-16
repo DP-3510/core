@@ -8,9 +8,14 @@ import java.util.Map;
 // mvn
 // own
 
-// immutable rolling-window GC statistics snapshot (sections/08 §2.3) —
-// JVM-wide aggregates only; GC events are never attributable to a specific
-// task/workload, correlation is temporal via the metrics registry
+/**
+ * Immutable rolling-window GC statistics snapshot (sections/08 §2.3) —
+ * JVM-wide aggregates only; GC events are never attributable to a
+ * specific task/workload, correlation is temporal via the metrics
+ * registry.
+ *
+ * @since 2.0.0-beta
+ */
 public final class GcStatsSnapshot {
 
     // VARIABLES

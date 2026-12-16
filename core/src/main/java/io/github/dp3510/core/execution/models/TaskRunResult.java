@@ -3,8 +3,13 @@ package io.github.dp3510.core.execution.models;
 // mvn
 // own
 
-// contract-level immutable snapshot of one finished task run — the only run
-// data consumers ever see (delivered via LxExecutionListenerInt)
+/**
+ * Contract-level immutable snapshot of one finished task run — the only
+ * run data consumers ever see (delivered via
+ * {@code LxExecutionListenerInt#onTaskRunFinished}).
+ *
+ * @since 2.0.0-beta
+ */
 public final class TaskRunResult {
 
     // VARIABLES

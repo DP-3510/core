@@ -275,7 +275,14 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // OWNER TOKEN REGISTRY — engine wiring binds each dispatch owner
     // (workload run id) to its LxCancellationTokenInt so the permit wait
     // loop can checkpoint during resource acquisition (sections/05 §5.4);
-    // concrete-class helpers, not part of the WorkerPoolInt SPI
+    // concrete-class helpers, not part of the WorkerPoolInt SPI.
+    // ur-08b disposition: ownerTokens stays a plain ConcurrentHashMap —
+    // it is a hot-path concurrency structure (lock-free get on every
+    // permit wait slice), NOT a named registry; a RegistryModule store
+    // would serialize every waiter on one MUTATION_LOCK monitor and its
+    // mutation ops emit ProcessingResult logs the quiet wait loop must
+    // not produce. Recorded in plan/universal-registry/research/
+    // ur-08-disposition.md
     public ProcessingResult<Boolean> registerOwnerToken(
         String ownerId,
         LxCancellationTokenInt token
@@ -326,7 +333,9 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // cooperative-cancellation checkpoints during resource acquisition.
     // T-0002 discipline: the synchronized block contains ONLY the quiet
     // live-ceiling read, the grant math and tryAcquire — every
-    // ProcessingResult is constructed AFTER the monitor is released
+    // ProcessingResult is constructed AFTER the monitor is released.
+    // ur-09: per-level concurrency contract —
+    // plan/universal-registry/research/concurrency-model.md
     private ProcessingResult<ExecutionPermitInt> acquirePermitUnits(
         String ownerId,
         int demand
@@ -403,17 +412,39 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // the task, release in finally; a permit failure (cancel/shutdown)
     // still runs the task — its own cancellation checkpoints produce the
     // terminal CANCELLED notification, preserving exactly-once completion;
-    // throwable is recorded, never propagated into silent thread death
+    // throwable is recorded, never propagated into silent thread death.
+    // ki-16/R-1: an Error escaping the permit gate must NOT skip task.run()
+    // — the slot's remainingTaskRuns counter is consumed only inside the
+    // task body (runTaskRunAndNotify finally), so the task always runs
+    // with permitHeld=false after a gate failure, same convention as a
+    // refused acquisition; its own Throwable isolation still guarantees
+    // the terminal notification and the slot decrement
     private void runSubmittedTask(
         ExecutionTask task
     ) {
         try {
-            ProcessingResult<ExecutionPermitInt> permitResult = acquirePermit(task.getOwnerId() == null || task.getOwnerId().isEmpty() ? this.poolId : task.getOwnerId(), 1);
-            boolean permitHeld = permitResult.getSuccess();
+            ProcessingResult<ExecutionPermitInt> permitResult = null;
+            boolean permitHeld = false;
 
-            // permit failure (owner cancel / pool shutdown) still runs the
-            // task: its own cancellation checkpoints produce the terminal
-            // notification, preserving exactly-once completion semantics
+            try {
+                permitResult = acquirePermit(task.getOwnerId() == null || task.getOwnerId().isEmpty() ? this.poolId : task.getOwnerId(), 1);
+                permitHeld = permitResult.getSuccess();
+            }
+            catch (OutOfMemoryError oom) {
+                // bounded emergency report (ki-10/D4) — the task still
+                // runs below: runTaskRunAndNotify consumes the slot in
+                // its finally even under memory pressure, so skipping
+                // the run would leak remainingTaskRuns forever
+                RuntimeDegradedModeModule.reportOutOfMemory("acquiring execution permit for submitted task [" + task.getDescription() + "]", oom);
+            }
+            catch (Throwable t) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while acquiring execution permit for submitted task [" + task.getDescription() + "]; running the task without a permit.", t);
+            }
+
+            // permit failure (owner cancel / pool shutdown / gate Error)
+            // still runs the task: its own cancellation checkpoints
+            // produce the terminal notification, preserving
+            // exactly-once completion semantics
             try {
                 task.run();
             }
@@ -427,15 +458,15 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 ProcessingResult.error(LogStatus.EXCEPTION, "Execution worker failed while running task [" + task.getDescription() + "].", t);
             }
             finally {
-                if (permitHeld)
+                if (permitHeld && permitResult != null)
                     releasePermit(permitResult.getData());
             }
         }
         catch (OutOfMemoryError oom) {
             RuntimeDegradedModeModule.reportOutOfMemory("running submitted execution task [" + task.getDescription() + "]", oom);
         }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running submitted execution task [" + task.getDescription() + "].", e);
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while running submitted execution task [" + task.getDescription() + "].", t);
         }
     }
 

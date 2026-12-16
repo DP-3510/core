@@ -1,9 +1,8 @@
 package io.github.dp3510.core.core;
 // java
 import java.net.http.HttpClient;
-import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
@@ -14,12 +13,27 @@ import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.modules.*;
+import io.github.dp3510.core.registry.RegistryModule;
+import io.github.dp3510.core.registry.RegistryMutationBatch;
 import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
+// ur-05 (spec section 11): the module registry now runs ON the universal
+// registry system — the typed (Class-keyed) and keyed (String-keyed)
+// module entries are stored in a dedicated NON-ROOT RegistryModule
+// (MODULE_STORE, consumer-owned lock domain kept UNLOCKED for the process
+// lifetime because module registration legitimately continues after the
+// core bootstrap window closes). The universal store provides the
+// storage, the single-monitor locking, the REMOVED tombstones and the
+// per-entry metadata (owner/registeredAtMicros/state); every former store
+// path now emits its registry-op ProcessingResult through it. The
+// TYPED_MODULES/ADDITIONAL_MODULES semantics — fixed-root guards, the
+// putIfAbsent/update-only replace contracts, the silent fixed-root
+// storeModule skip and the null-module typed remove — are preserved on
+// this facade, which remains the LxModuleRegistryInt implementation
 public final class ModuleManagerModule implements LxModuleRegistryInt {
 
     // VARIABLES
@@ -27,23 +41,43 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     public static final String TERMINAL_KEY = "terminal";
     public static final String TERMINAL_PROGRESS_CONTROLLER_KEY = "terminal-progress-controller";
     public static final String NETWORK_REQUEST_SENDER_KEY = "network-request-sender";
+    // ur-03: the universal registry manager slot — a fixed root so consumer
+    // add/replace/remove through the keyed registry is rejected with WARNING
+    // and only the composition-root bootstrap path can populate it
+    public static final String REGISTRY_MANAGER_KEY = "registry-manager";
+
+    private static final String MODULE_STORE_ID = "core-module-registry";
+    private static final String OWNER_MODULE_REGISTRY = "core-module-registry";
 
     private static final Set<String> FIXED_ROOT_KEYS = Set.of(
         MODULE_REGISTRY_KEY,
         TERMINAL_KEY,
         TERMINAL_PROGRESS_CONTROLLER_KEY,
-        NETWORK_REQUEST_SENDER_KEY
+        NETWORK_REQUEST_SENDER_KEY,
+        REGISTRY_MANAGER_KEY
     );
 
-    private final ConcurrentHashMap<Class<?>, Object> TYPED_MODULES;
-    private final ConcurrentHashMap<String, Object> ADDITIONAL_MODULES;
+    // ur-06 (DEV-002 closure): the fixed-root type<->key CORRESPONDENCE is
+    // declared as one pair table — the 3-arg storeFixedRootModule accepts
+    // only a (type, key) pair listed here, so a fixed-root type can no
+    // longer be written under a different fixed-root key. Every pair value
+    // is a member of FIXED_ROOT_KEYS; REGISTRY_MANAGER_KEY stays in
+    // FIXED_ROOT_KEYS but has no typed counterpart — it is a keyed-only
+    // fixed root populated through the 2-arg overload by the bootstrap path
+    private static final Map<Class<?>, String> FIXED_ROOT_PAIRS = Map.of(
+        ModuleManagerModule.class, MODULE_REGISTRY_KEY,
+        TerminalModule.class, TERMINAL_KEY,
+        LxProgressControllerInt.class, TERMINAL_PROGRESS_CONTROLLER_KEY,
+        LxNetworkClientInt.class, NETWORK_REQUEST_SENDER_KEY
+    );
+
+    private final RegistryModule MODULE_STORE;
     private final BuilderRegistry BUILDER_REGISTRY;
     private final ModuleFactoryRegistry MODULE_FACTORY_REGISTRY;
 
     // CONSTRUCTORS
     public ModuleManagerModule() {
-        this.TYPED_MODULES = new ConcurrentHashMap<>();
-        this.ADDITIONAL_MODULES = new ConcurrentHashMap<>();
+        this.MODULE_STORE = new RegistryModule(MODULE_STORE_ID, false);
         this.BUILDER_REGISTRY = new BuilderRegistry();
         this.MODULE_FACTORY_REGISTRY = new ModuleFactoryRegistry();
 
@@ -53,6 +87,11 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     // GETTERS & SETTERS
     public BuilderRegistry getBuilderRegistry() { return this.BUILDER_REGISTRY; }
     public ModuleFactoryRegistry getModuleFactoryRegistry() { return this.MODULE_FACTORY_REGISTRY; }
+
+    // ur-05: the universal-registry store backing the typed/keyed module
+    // entries; a NON-ROOT consumer-owned registry that the bootstrap wiring
+    // registers with the registry-of-registries
+    public RegistryModule getRegistryStore() { return this.MODULE_STORE; }
 
     // VALIDATORS
     public boolean isFixedRootKey(
@@ -67,14 +106,34 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         }
     }
 
+    // ur-06: a fixed-root type is exactly a type declared in FIXED_ROOT_PAIRS
     private boolean isFixedRootType(
         Class<?> type
     ) {
         try {
-            return type == ModuleManagerModule.class || type == TerminalModule.class || type == LxNetworkClientInt.class || type == LxProgressControllerInt.class;
+            return type != null && FIXED_ROOT_PAIRS.containsKey(type);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking fixed root type.", e);
+            return false;
+        }
+    }
+
+    // ur-06: the (type, key) pair must be declared in FIXED_ROOT_PAIRS —
+    // independent membership in the fixed-root type set and the fixed-root
+    // key set is NOT sufficient (DEV-002)
+    private boolean isFixedRootPair(
+        Class<?> type,
+        String key
+    ) {
+        try {
+            return type != null
+                && key != null
+                && FIXED_ROOT_PAIRS.containsKey(type)
+                && FIXED_ROOT_PAIRS.get(type).equals(key);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking fixed root pair.", e);
             return false;
         }
     }
@@ -134,7 +193,12 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (!validateTypedArgs(type, module))
                 return false;
 
-            return this.TYPED_MODULES.putIfAbsent(type, module) == null;
+            // putIfAbsent semantics: an existing ACTIVE entry rejects
+            // silently, exactly like the former ConcurrentHashMap
+            if (this.MODULE_STORE.exists(type))
+                return false;
+
+            return this.MODULE_STORE.register(OWNER_MODULE_REGISTRY, type, module).getSuccess();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while adding typed module [" + type.getName() + "].", e);
@@ -155,7 +219,15 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
             }
 
-            return this.TYPED_MODULES.replace(type, module) != null;
+            // the universal replace() is an upsert; the update-only
+            // semantics of the former ConcurrentHashMap.replace (absent
+            // entry -> false without a log) are kept by checking existence
+            // first — a lost race degrades to the upsert, never to a wrong
+            // rejection
+            if (!this.MODULE_STORE.exists(type))
+                return false;
+
+            return this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, type, module).getSuccess();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while replacing typed module [" + type.getName() + "].", e);
@@ -170,11 +242,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (type == null)
                 return null;
 
-            Object module = this.TYPED_MODULES.get(type);
-            if (module == null)
-                return null;
-
-            return type.cast(module);
+            return this.MODULE_STORE.get(type);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching typed module.", e);
@@ -194,7 +262,10 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
             }
 
-            return this.TYPED_MODULES.remove(type) != null;
+            if (!this.MODULE_STORE.exists(type))
+                return false;
+
+            return this.MODULE_STORE.remove(type).getSuccess();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while removing typed module.", e);
@@ -206,7 +277,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         Class<?> type
     ) {
         try {
-            return type != null && this.TYPED_MODULES.containsKey(type);
+            return type != null && this.MODULE_STORE.exists(type);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking typed module.", e);
@@ -215,7 +286,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     }
 
     public Set<Class<?>> getTypedModuleTypes() {
-        return new LinkedHashSet<>(this.TYPED_MODULES.keySet());
+        return this.MODULE_STORE.getRegisteredTypes();
     }
 
     public <T> ProcessingResult<T> requireModule(
@@ -250,7 +321,10 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
             }
 
-            return this.ADDITIONAL_MODULES.putIfAbsent(key, module) == null;
+            if (this.MODULE_STORE.exists(key))
+                return false;
+
+            return this.MODULE_STORE.register(OWNER_MODULE_REGISTRY, key, module).getSuccess();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while adding keyed module [" + key + "].", e);
@@ -271,12 +345,12 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
             }
 
-            if (!this.ADDITIONAL_MODULES.containsKey(key)) {
+            if (!this.MODULE_STORE.exists(key)) {
                 ProcessingResult.error(LogStatus.WARNING, "The keyed module [" + key + "] is not registered.");
                 return false;
             }
 
-            return this.ADDITIONAL_MODULES.replace(key, module) != null;
+            return this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, key, module).getSuccess();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while replacing keyed module [" + key + "].", e);
@@ -291,7 +365,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (key == null)
                 return null;
 
-            return this.ADDITIONAL_MODULES.get(key);
+            return this.MODULE_STORE.get(key);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching keyed module [" + key + "].", e);
@@ -311,10 +385,10 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
             }
 
-            if (!this.ADDITIONAL_MODULES.containsKey(key))
+            if (!this.MODULE_STORE.exists(key))
                 return false;
 
-            return this.ADDITIONAL_MODULES.remove(key) != null;
+            return this.MODULE_STORE.remove(key).getSuccess();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while removing keyed module [" + key + "].", e);
@@ -326,7 +400,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         String key
     ) {
         try {
-            return key != null && this.ADDITIONAL_MODULES.containsKey(key);
+            return key != null && this.MODULE_STORE.exists(key);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking keyed module [" + key + "].", e);
@@ -335,7 +409,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     }
 
     public Set<String> getModuleKeys() {
-        return new LinkedHashSet<>(this.ADDITIONAL_MODULES.keySet());
+        return this.MODULE_STORE.getRegisteredKeys();
     }
 
     public ProcessingResult<Object> requireModule(
@@ -345,7 +419,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (key == null || key.isEmpty())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot require keyed module because variable [key] is null or empty.");
 
-            Object module = this.ADDITIONAL_MODULES.get(key);
+            Object module = this.MODULE_STORE.get(key);
             if (module == null)
                 return ProcessingResult.error(LogStatus.ERROR, "The required keyed module [" + key + "] is not registered.");
 
@@ -358,8 +432,13 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
 
     // FIXED ROOT REGISTRATION (composition root only)
     // bypasses the fixed-root guards so the bootstrap can populate the reserved
-    // typed class and keyed entry atomically; only fixed-root type/key pairs are
-    // accepted and a null module is rejected instead of clearing the entries
+    // typed class and keyed entry; only a (type, key) pair declared in
+    // FIXED_ROOT_PAIRS is accepted (ur-06) and a null module is rejected
+    // instead of clearing the entries.
+    // Atomicity (ur-05/ur-06 implementer choice): the typed+keyed pair is
+    // written as ONE RegistryMutationBatch inside a single MUTATION_LOCK
+    // hold via mutateUnlocked — an observer can never see the typed entry
+    // without the keyed entry (the former two-map put pair was not atomic)
     public <T> void storeFixedRootModule(
         Class<T> type,
         String key,
@@ -369,8 +448,8 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (type == null || key == null)
                 return;
 
-            if (!isFixedRootType(type) || !isFixedRootKey(key)) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module [" + key + "] with type [" + type.getName() + "] cannot be stored.");
+            if (!isFixedRootPair(type, key)) {
+                ProcessingResult.error(LogStatus.WARNING, "The fixed root module pair [type " + type.getName() + ", key " + key + "] is not declared and cannot be stored.");
                 return;
             }
 
@@ -379,8 +458,11 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return;
             }
 
-            this.TYPED_MODULES.put(type, module);
-            this.ADDITIONAL_MODULES.put(key, module);
+            RegistryMutationBatch batch = new RegistryMutationBatch();
+            batch.addTypedReplace(OWNER_MODULE_REGISTRY, type, module);
+            batch.addKeyedReplace(OWNER_MODULE_REGISTRY, key, module);
+
+            this.MODULE_STORE.mutateUnlocked(null, batch);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing fixed root module [" + key + "].", e);
@@ -405,7 +487,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return;
             }
 
-            this.ADDITIONAL_MODULES.put(key, module);
+            this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, key, module);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing fixed root module [" + key + "].", e);
@@ -421,10 +503,16 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (type == null || isFixedRootType(type))
                 return;
 
-            if (module == null)
-                this.TYPED_MODULES.remove(type);
-            else
-                this.TYPED_MODULES.put(type, module);
+            if (module == null) {
+                // the universal remove() rejects absent entries with an
+                // ERROR result; the former ConcurrentHashMap.remove was
+                // silent, so existence is checked first to preserve it
+                if (this.MODULE_STORE.exists(type))
+                    this.MODULE_STORE.remove(type);
+            }
+            else {
+                this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, type, module);
+            }
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing typed module.", e);
@@ -442,7 +530,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             if (type == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot require keyed module [" + key + "] because variable [type] is null.");
 
-            Object module = this.ADDITIONAL_MODULES.get(key);
+            Object module = this.MODULE_STORE.get(key);
             if (module == null)
                 return ProcessingResult.error(LogStatus.ERROR, "The required keyed module [" + key + "] is not registered.");
 
@@ -458,27 +546,19 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
 
     // TEST SUPPORT — test-scoped only, not a production API: clears every
     // typed and keyed entry (seeded modules, fixed roots, and consumer
-    // registrations alike), drops consumer-registered builders and module
-    // factories, and re-seeds the post-construction defaults, so tests do
-    // not fight static registry state left by earlier classes.
+    // registrations alike) through the universal store's test-only clear —
+    // no REMOVED tombstones or per-entry registry-op logs survive the
+    // reset — drops consumer-registered builders and module factories,
+    // and re-seeds the post-construction defaults, so tests do not fight
+    // static registry state left by earlier classes.
     // Production code must never call this; it is not part of
     // LxModuleRegistryInt and is absent from the consumer contract docs;
     // see known-issues.md.
     public void resetForTests() {
         try {
-            this.TYPED_MODULES.clear();
-            this.ADDITIONAL_MODULES.clear();
-
-            // the builder and factory registries are empty at construction
-            // and hold no seeded entries, so the reset drains them through
-            // their public removal API
-            String[] builderKeys = this.BUILDER_REGISTRY.getBuilderKeys().toArray(new String[0]);
-            for (int i = 0; i < builderKeys.length; i++)
-                this.BUILDER_REGISTRY.removeBuilder(builderKeys[i]);
-
-            String[] factoryKeys = this.MODULE_FACTORY_REGISTRY.getFactoryKeys().toArray(new String[0]);
-            for (int i = 0; i < factoryKeys.length; i++)
-                this.MODULE_FACTORY_REGISTRY.removeFactory(factoryKeys[i]);
+            this.MODULE_STORE.clearForTests();
+            this.BUILDER_REGISTRY.getRegistryStore().clearForTests();
+            this.MODULE_FACTORY_REGISTRY.getRegistryStore().clearForTests();
 
             seedDefaults();
 
@@ -492,24 +572,33 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     // INTERNAL
     // the single seed block shared by the constructor and the test-scoped
     // reset: populates the default typed modules plus the self-registration
-    // under the typed class and the reserved fixed-root key
+    // under the typed class and the reserved fixed-root key as ONE atomic
+    // batch on the universal store. applySeedBatch (not mutateUnlocked) is
+    // used deliberately: seeding runs while this registry is still under
+    // construction and a ProcessingResult log write would recurse through
+    // ModuleManager.getDebuggingModule -> registry() -> constructor; the
+    // batch is well-formed by construction so the skipped log emission is
+    // safe and entry metadata is still recorded
     private void seedDefaults() {
         // seed default modules (moved from the former ModuleManager static block)
-        this.TYPED_MODULES.put(LxEnvironmentInt.class, EnvironmentModule.system());
-        this.TYPED_MODULES.put(MainModule.class, new MainModule());
-        this.TYPED_MODULES.put(DebuggingModule.class, new DebuggingModule());
-        this.TYPED_MODULES.put(FileLoggingModule.class, new FileLoggingModule());
-        this.TYPED_MODULES.put(PerformanceModule.class, new PerformanceModule());
-        this.TYPED_MODULES.put(ExecutionModule.class, new ExecutionModule());
-        this.TYPED_MODULES.put(CoreLifecycleStatus.class, new CoreLifecycleStatus(CoreLifecycleState.NOT_STARTED, "Core was not started."));
-        this.TYPED_MODULES.put(LxSecretStoreInt.class, new SecretManagerModule());
-        this.TYPED_MODULES.put(HttpClientModules.class, new HttpClientModules());
+        RegistryMutationBatch seedBatch = new RegistryMutationBatch();
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxEnvironmentInt.class, EnvironmentModule.system());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, MainModule.class, new MainModule());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, DebuggingModule.class, new DebuggingModule());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, FileLoggingModule.class, new FileLoggingModule());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, PerformanceModule.class, new PerformanceModule());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, ExecutionModule.class, new ExecutionModule());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, CoreLifecycleStatus.class, new CoreLifecycleStatus(CoreLifecycleState.NOT_STARTED, "Core was not started."));
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxSecretStoreInt.class, new SecretManagerModule());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, HttpClientModules.class, new HttpClientModules());
 
         // self-hosting registration: the registry registers itself under its
         // typed class and the reserved fixed-root key before any facade call
         // can fetch it
-        this.TYPED_MODULES.put(ModuleManagerModule.class, this);
-        this.ADDITIONAL_MODULES.put(MODULE_REGISTRY_KEY, this);
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, ModuleManagerModule.class, this);
+        seedBatch.addKeyedReplace(OWNER_MODULE_REGISTRY, MODULE_REGISTRY_KEY, this);
+
+        this.MODULE_STORE.applySeedBatch(seedBatch);
     }
 
     // INTERNAL TYPES

@@ -12,6 +12,12 @@ public class ClientsModule implements LxConfigurableInt {
     // all realistic responses while bounding peer-driven heap exhaustion
     public static final long DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES = 1073741824L;
 
+    // safe default for HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES (ur-15 / DEV-003):
+    // 1 GiB of concurrently buffered response bodies across ALL in-flight reads;
+    // the per-response cap above stays the per-request bound, this aggregate
+    // ceiling bounds total buffered memory under concurrency (decision D-UR-4)
+    public static final long DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES = 1073741824L;
+
     public final long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
     public final String CUSTOM_HTTP_CLIENT_TLS_VERSION;
     public final boolean BUILD_CUSTOM_HTTP_CLIENT;
@@ -29,6 +35,7 @@ public class ClientsModule implements LxConfigurableInt {
 
     public final long HTTP_REQUESTS_TIME_OUT_MS;
     public final long HTTP_RESPONSE_MAX_BODY_BYTES;
+    public final long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
 
     // retry policy for NetworkRequestSenderModule; all-zero timing values and an
     // empty stage set reproduce the historical fixed-delay/retry-everything behavior
@@ -57,6 +64,7 @@ public class ClientsModule implements LxConfigurableInt {
         
         this.HTTP_REQUESTS_TIME_OUT_MS = 0;
         this.HTTP_RESPONSE_MAX_BODY_BYTES = 0;
+        this.HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES = 0;
 
         this.HTTP_REQUESTS_RETRY_DELAY_MS = 0;
         this.HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS = 0;
@@ -184,7 +192,9 @@ public class ClientsModule implements LxConfigurableInt {
             0,
             0,
             0,
-            null
+            null,
+
+            DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES
         );
     }
 
@@ -212,7 +222,9 @@ public class ClientsModule implements LxConfigurableInt {
         long HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
         long HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
         long HTTP_REQUESTS_RETRY_JITTER_MS,
-        Set<String> HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES
+        Set<String> HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+        long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES
     ) {
         this.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS = CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
         this.CUSTOM_HTTP_CLIENT_TLS_VERSION = CUSTOM_HTTP_CLIENT_TLS_VERSION;
@@ -231,6 +243,7 @@ public class ClientsModule implements LxConfigurableInt {
         
         this.HTTP_REQUESTS_TIME_OUT_MS = HTTP_REQUESTS_TIME_OUT_MS;
         this.HTTP_RESPONSE_MAX_BODY_BYTES = HTTP_RESPONSE_MAX_BODY_BYTES;
+        this.HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES = HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
 
         this.HTTP_REQUESTS_RETRY_DELAY_MS = HTTP_REQUESTS_RETRY_DELAY_MS;
         this.HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS = HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS;

@@ -44,6 +44,7 @@ import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -80,13 +81,30 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     private static final long ABANDON_INTERRUPT_GRACE_MILLIS = 250L;
     private static final String ABANDON_ESCALATION_REASON = "cancellation-abandon-escalation";
     private static final String ABANDON_FINALIZE_REASON = "cancellation-abandoned";
+    // ur-08a: the workload registry runs on a dedicated NON-ROOT
+    // universal-registry store (own MUTATION_LOCK domain, consumer-owned
+    // and never LOCKed because workload registration legitimately
+    // continues after the core bootstrap window closes)
+    private static final String WORKLOAD_REGISTRY_ID = "core-execution-workload-registry";
+    private static final String OWNER_EXECUTION_MANAGER = "execution-manager-module";
 
     // VARIABLES
     private final WorkerPoolInt workerPool;
     private final ExecutionSchedulerInt scheduler;
     private final CycleControllerInt cycleController;
     private final ConfigurationResolverInt configurationResolver;
-    private final ConcurrentHashMap<String, RegisteredWorkload> registeredWorkloads;
+    // ur-08a: registeredWorkloads migrated onto the universal registry —
+    // workload registrations are long-lived named entries (register once,
+    // explicit unregister), the true-registry profile. activeRuns stays a
+    // ConcurrentHashMap ON PURPOSE (NOT-A-REGISTRY, see
+    // plan/universal-registry/research/ur-08-disposition.md): every
+    // finalized run would leave a REMOVED tombstone retaining the whole
+    // ActiveWorkloadRun graph for the registry lifetime — an unbounded
+    // leak on the run-churn path — and the map participates in the
+    // admission/finalization concurrency protocol (atomic conditional
+    // remove, live values() sweeps coordinated with the inFlightRuns CAS
+    // counter), which is a concurrency structure, not a named registry
+    private final RegistryModule workloadRegistry;
     private final ConcurrentHashMap<String, ActiveWorkloadRun> activeRuns;
     private final AtomicLong runSequence;
     private final AtomicInteger inFlightRuns;
@@ -107,7 +125,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         this.scheduler = scheduler;
         this.cycleController = cycleController;
         this.configurationResolver = configurationResolver;
-        this.registeredWorkloads = new ConcurrentHashMap<>();
+        this.workloadRegistry = new RegistryModule(WORKLOAD_REGISTRY_ID, false);
         this.activeRuns = new ConcurrentHashMap<>();
         this.runSequence = new AtomicLong(0L);
         this.inFlightRuns = new AtomicInteger(0);
@@ -119,8 +137,17 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     }
 
     // GETTERS & SETTERS — diagnostic surface only, not part of the SPI
-    public int getRegisteredWorkloadCount() { return this.registeredWorkloads.size(); }
+    public int getRegisteredWorkloadCount() { return this.workloadRegistry.getRegisteredKeys().size(); }
     public int getActiveRunCount() { return this.activeRuns.size(); }
+
+    // ur-08a: the universal-registry store backing the workload registry;
+    // a NON-ROOT consumer-owned registry that self-registers with the
+    // registry-of-registries on first use. DANGEROUS-USE CONTRACT
+    // (ur-16 hardening note): direct register/replace/remove calls bypass
+    // the validation and duplicate guards this module applies —
+    // test/bootstrap inspection only; production code must go through
+    // LxExecutionManagerInt
+    public RegistryModule getRegistryStore() { return this.workloadRegistry; }
     public boolean isShutdownHookRegistered() { return this.shutdownHookRegistered.get(); }
     public boolean isAbandonWatchdogRunning() { return this.abandonWatchdogRunning.get(); }
 
@@ -192,10 +219,12 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             if (!validateWorkloadId(workloadId))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
+            ensureWorkloadRegistryRegistered();
+
             if (this.shutdownInitiated.get())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot register workload [" + workloadId + "], global shutdown was already requested.");
 
-            if (this.registeredWorkloads.containsKey(workloadId))
+            if (this.workloadRegistry.exists(workloadId))
                 return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is already registered.");
 
             ProcessingResult<Boolean> workloadValidation = workload.validate();
@@ -205,8 +234,19 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             RegisteredWorkload registered = new RegisteredWorkload(workload);
 
-            if (this.registeredWorkloads.putIfAbsent(workloadId, registered) != null)
-                return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is already registered.");
+            // register() rejects an existing ACTIVE entry atomically under
+            // the store monitor — the putIfAbsent race-loser path maps to
+            // the same "already registered" error; a non-duplicate
+            // rejection (LOCKED store) is reported with the store's own
+            // status instead of being misreported as a duplicate
+            ProcessingResult<Boolean> registerResult = this.workloadRegistry.register(OWNER_EXECUTION_MANAGER, workloadId, registered);
+
+            if (!registerResult.getSuccess()) {
+                if (this.workloadRegistry.exists(workloadId))
+                    return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is already registered.");
+
+                return ProcessingResult.error(registerResult.getLogStatus(), "Cannot register workload [" + workloadId + "], the workload registry store rejected the mutation.");
+            }
 
             return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] registered for execution.", workloadId);
         }
@@ -223,6 +263,8 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             if (!validateWorkloadId(workloadId))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot unregister workload, validations are not passed.");
 
+            ensureWorkloadRegistryRegistered();
+
             for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
                 if (workloadId.equals(activeRun.getWorkloadId())) {
                     ProcessingResult.error(LogStatus.WARNING, "Cannot unregister workload [" + workloadId + "], run [" + activeRun.getRun().getRunId() + "] is still active.");
@@ -230,10 +272,21 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 }
             }
 
-            RegisteredWorkload removed = this.registeredWorkloads.remove(workloadId);
+            // the universal keyed remove() rejects an absent entry and
+            // returns no payload, so the entry is fetched first; a
+            // concurrent removal between the fetch and the remove leaves
+            // the desired end state (workload gone) and still reports
+            // success — only a still-present entry makes the store
+            // rejection a real failure
+            RegisteredWorkload removed = this.workloadRegistry.get(workloadId, RegisteredWorkload.class);
 
             if (removed == null)
                 return ProcessingResult.error(LogStatus.WARNING, "Workload [" + workloadId + "] is not registered.");
+
+            ProcessingResult<Boolean> removeResult = this.workloadRegistry.remove(workloadId);
+
+            if (!removeResult.getSuccess() && this.workloadRegistry.exists(workloadId))
+                return ProcessingResult.error(removeResult.getLogStatus(), "Cannot unregister workload [" + workloadId + "], the workload registry store rejected the removal.");
 
             return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] unregistered.", true);
         }
@@ -256,6 +309,8 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             if (!validateWorkloadId(workloadId))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload, validations are not passed.");
 
+            ensureWorkloadRegistryRegistered();
+
             ExecutionModule executionModule = fetchExecutionModule();
 
             if (!executionModule.EXECUTION_MODULE_ENABLED)
@@ -264,7 +319,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             if (this.shutdownInitiated.get())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], global shutdown was already requested.");
 
-            RegisteredWorkload registered = this.registeredWorkloads.get(workloadId);
+            RegisteredWorkload registered = this.workloadRegistry.get(workloadId, RegisteredWorkload.class);
 
             if (registered == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Workload [" + workloadId + "] is not registered.");
@@ -708,6 +763,8 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             if (!validateListener(listener))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot add run listener, validations are not passed.");
 
+            ensureWorkloadRegistryRegistered();
+
             ActiveWorkloadRun activeRun = this.activeRuns.get(workloadRunId);
 
             if (activeRun != null) {
@@ -715,7 +772,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 return ProcessingResult.success(LogStatus.INFO, "Run listener added to active workload run [" + workloadRunId + "].", workloadRunId);
             }
 
-            RegisteredWorkload registered = this.registeredWorkloads.get(workloadRunId);
+            RegisteredWorkload registered = this.workloadRegistry.get(workloadRunId, RegisteredWorkload.class);
 
             if (registered != null) {
                 registered.addListener(listener);
@@ -1292,6 +1349,20 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     }
 
     // TOOLS — ModuleManager quiet fetches (never requireModule on run paths)
+    // ur-08a: the workload registry self-registers with the
+    // registry-of-registries lazily on first use — the manager instance
+    // may be created inside or after the core bootstrap window;
+    // registration is idempotent and a no-op while the bootstrap manager
+    // is not open (ur-07 pattern)
+    private void ensureWorkloadRegistryRegistered() {
+        try {
+            ModuleManager.registerConsumerRegistryStore(this.workloadRegistry);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the workload registry store.", e);
+        }
+    }
+
     private ExecutionModule fetchExecutionModule() {
         try {
             ExecutionModule executionModule = ModuleManager.getExecutionModule();

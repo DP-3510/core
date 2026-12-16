@@ -7,11 +7,17 @@ import java.util.Map;
 // own
 import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 
-// immutable per-workload runtime performance profile (sections/07 §4) —
-// carries performance INTENT (hints), never policy; the execution resolver
-// composes it with task/workload config, core defaults and the app-level
-// perf ceilings via applyComposedClamp. Value object: same fields always
-// produce an equal profile.
+/**
+ * Immutable per-workload runtime performance profile
+ * (sections/07 §4) — carries performance INTENT (hints), never policy;
+ * the execution resolver composes it with task/workload config, core
+ * defaults and the app-level perf ceilings via
+ * {@code applyComposedClamp}. Value object: same fields always produce
+ * an equal profile. This is the built-in implementation of
+ * {@link LxWorkloadPerformanceProfileInt}.
+ *
+ * @since 2.0.0-beta
+ */
 public final class WorkloadPerformanceProfile implements LxWorkloadPerformanceProfileInt {
 
     // VARIABLES

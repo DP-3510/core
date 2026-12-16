@@ -15,6 +15,7 @@ public class LoadNetworkSecretsCommand implements LxCommandInt {
             new DataLoadControllerModule().loadEnvSecrets();
             new DataLoadControllerModule().loadRemoteSecrets();
 
+            // command banner stays on the stream (ur-12 stream-level-only)
             System.out.println("\n=== Network secret loading was invoked ===\n");
         }
         catch (Exception e) {

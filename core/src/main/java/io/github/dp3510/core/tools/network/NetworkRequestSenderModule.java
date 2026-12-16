@@ -147,6 +147,28 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         }
     }
 
+    // the aggregate in-flight body budget (ur-15 / DEV-003) comes from
+    // CLIENTS_MODULE when configured; a missing module or a non-positive value
+    // falls back to the safe framework default, same resolution contract as
+    // the per-response cap above
+    private long resolveAggregateMaxBodyBytes() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            if (clientsModule == null)
+                return ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
+
+            long configuredAggregateMaxBodyBytes = clientsModule.HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
+            if (configuredAggregateMaxBodyBytes <= 0)
+                return ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
+
+            return configuredAggregateMaxBodyBytes;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the aggregate HTTP response body budget.", e);
+            return ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
+        }
+    }
+
     // resolved retry policy for one send; constructor-provided values (>= 0)
     // take precedence over CLIENTS_MODULE environment values, which in turn
     // fall back to the historical defaults (0 ms fixed delay, every stage
@@ -294,9 +316,10 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         // when no progress controller is available (headless runs)
         LxProgressSessionInt progress = startRequestProgress(target);
         long maxResponseBodyBytes = resolveMaxResponseBodyBytes();
+        long aggregateMaxBodyBytes = resolveAggregateMaxBodyBytes();
         ProcessingResult<HttpResponse<T>> sendResult = null;
         try {
-            sendResult = sendWithRetries(request, bodyHandler, effectiveClient, target, timeout, maxResponseBodyBytes, progress);
+            sendResult = sendWithRetries(request, bodyHandler, effectiveClient, target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, progress);
         }
         catch (RuntimeException e) {
             sendResult = ProcessingResult.error(LogStatus.EXCEPTION, "Unexpected runtime exception while sending the HTTP request for target [" + target + "].", e);
@@ -315,6 +338,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         String target,
         long timeout,
         long maxResponseBodyBytes,
+        long aggregateMaxBodyBytes,
         LxProgressSessionInt progress
     ) {
         for (int i = 0; i < maxAttempts; i++) {
@@ -334,7 +358,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                 HttpResponse<T> response = responseFuture.get(timeout, TimeUnit.MILLISECONDS);
 
                 // stream bodies are read here, under stall timeout
-                AttemptOutcome<HttpResponse<T>> bufferedOutcome = tryToBufferStreamBody(response, target, timeout, maxResponseBodyBytes, attempt, maxAttempts, willRetry);
+                AttemptOutcome<HttpResponse<T>> bufferedOutcome = tryToBufferStreamBody(response, target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, attempt, maxAttempts, willRetry);
                 ProcessingResult<HttpResponse<T>> bufferedResponseResult = bufferedOutcome.result;
                 if (!bufferedResponseResult.getSuccess()) {
                     // the interrupt flag survives into the classified [interrupted] result;
@@ -818,6 +842,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         String target,
         long timeout,
         long maxResponseBodyBytes,
+        long aggregateMaxBodyBytes,
         int attempt,
         int maxAttempts,
         boolean willRetry
@@ -828,7 +853,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             if (!(response.body() instanceof InputStream))
                 return new AttemptOutcome<>(ProcessingResult.successWithoutOutput(LogStatus.INFO, "The response body is not a stream; buffering is not needed for target [" + target + "].", response), null);
 
-            AttemptOutcome<byte[]> bodyResult = readStreamBody((InputStream) response.body(), target, timeout, maxResponseBodyBytes, attempt, maxAttempts, willRetry);
+            AttemptOutcome<byte[]> bodyResult = readStreamBody((InputStream) response.body(), target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, attempt, maxAttempts, willRetry);
             if (!bodyResult.result.getSuccess())
                 return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(bodyResult.result.getLogStatus(), "The response body stream could not be read; " + bodyResult.result.getMessage()), bodyResult.stage);
 
@@ -846,11 +871,12 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         String target,
         long timeout,
         long maxResponseBodyBytes,
+        long aggregateMaxBodyBytes,
         int attempt,
         int maxAttempts,
         boolean willRetry
     ) {
-        HttpResponseBodyReaderModule bodyReader = new HttpResponseBodyReaderModule(bodyStream, maxResponseBodyBytes);
+        HttpResponseBodyReaderModule bodyReader = new HttpResponseBodyReaderModule(bodyStream, maxResponseBodyBytes, aggregateMaxBodyBytes);
         // the retry note reflects the same stage gate the retry loop applies
         boolean retryAllowed = willRetry && isRetryableStage(NetworkRequestStage.BODY_READ);
         try {
@@ -886,6 +912,15 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                     return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.ERROR,
                     buildFailureMessage(NetworkRequestStage.BODY_READ.getTag(),
                     "Local cause [response-body-size-limit: the response body exceeded the configured maximum of [" + maxResponseBodyBytes + "] bytes; [" + bodyReader.getReadBytes() + "] bytes were received before the limit was hit]",
+                    target, attempt, maxAttempts, retryAllowed)), NetworkRequestStage.BODY_READ);
+
+                // the aggregate budget rejection is an expected-under-load
+                // condition, so the consolidated final result carries WARNING
+                // status instead of ERROR
+                if (bodyReader.getAggregateBudgetExceeded())
+                    return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.WARNING,
+                    buildFailureMessage(NetworkRequestStage.BODY_READ.getTag(),
+                    "Local cause [aggregate-body-budget: the aggregate in-flight response-body budget of [" + aggregateMaxBodyBytes + "] bytes was exhausted; [" + bodyReader.getReadBytes() + "] bytes were received before the rejection]",
                     target, attempt, maxAttempts, retryAllowed)), NetworkRequestStage.BODY_READ);
 
                 return classifyFailure(NetworkRequestStage.BODY_READ, bodyReader.getException(), target, attempt, maxAttempts, willRetry);

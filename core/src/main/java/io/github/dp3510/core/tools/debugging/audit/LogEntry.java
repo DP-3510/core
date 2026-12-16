@@ -4,6 +4,14 @@ package io.github.dp3510.core.tools.debugging.audit;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
+/**
+ * Mutable parsed representation of one log record produced by
+ * {@code LxLogLineParserInt} and consumed by
+ * {@code LxLogAuditVisitorInt} during log audits. Continuation lines are
+ * folded into {@code continuationCount} by the reader.
+ *
+ * @since 2.0.0-beta
+ */
 public class LogEntry {
 
     // VARIABLES

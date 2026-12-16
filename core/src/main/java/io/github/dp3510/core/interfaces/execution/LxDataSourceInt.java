@@ -4,24 +4,58 @@ package io.github.dp3510.core.interfaces.execution;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
-// consumer-implemented role interface for the actual dataset; the engine
-// treats the loaded data as an opaque Object — consumers cast it back inside
-// their own processor
+/**
+ * Consumer-implemented role interface for the actual dataset. The engine
+ * treats the loaded data as an opaque {@code Object} — consumers cast it
+ * back inside their own processor.
+ *
+ * @since 2.0.0-beta
+ */
 public interface LxDataSourceInt {
 
+    /**
+     * @return the source identifier matching
+     *         {@code LxDataConfigurationInt.getSourceId()}
+     */
     public String getSourceId();
 
-    // raw dataset object (type is the consumer's; engine treats it as opaque)
+    /**
+     * Loads the raw dataset.
+     *
+     * @return the dataset object (type is the consumer's; the engine
+     *         treats it as opaque); an error {@link ProcessingResult} on
+     *         load failure
+     */
     public ProcessingResult<Object> load();
 
-    // for COPY_PER_TASK — produces this task's own copy of the source data
+    /**
+     * For {@code COPY_PER_TASK} data strategies: produces this task's own
+     * copy of the source data.
+     *
+     * @param source the shared source data object
+     * @return the task-local copy; an error {@link ProcessingResult} on
+     *         failure
+     */
     public ProcessingResult<Object> copyData(
         Object source
     );
 
-    // for RELOAD_PER_TASK — implementations may delegate to load()
+    /**
+     * For {@code RELOAD_PER_TASK} data strategies; implementations may
+     * delegate to {@link #load()}.
+     *
+     * @return the reloaded dataset object; an error
+     *         {@link ProcessingResult} on failure
+     */
     public ProcessingResult<Object> reload();
 
+    /**
+     * Consumer-side validation of the loaded dataset.
+     *
+     * @param data the loaded dataset object
+     * @return {@code true} when the data is usable; an error
+     *         {@link ProcessingResult} describing the problem otherwise
+     */
     public ProcessingResult<Boolean> validateSource(
         Object data
     );

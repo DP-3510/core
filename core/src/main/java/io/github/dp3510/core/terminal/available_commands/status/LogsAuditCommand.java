@@ -279,6 +279,7 @@ public class LogsAuditCommand implements LxCommandInt {
             }
 
             for (int attempt = 1; attempt <= MAX_SELECTION_ATTEMPTS; attempt++) {
+                // selection prompt stays on the stream (ur-12 stream-level-only)
                 System.out.print("Select " + selectionLabel + " [1-" + optionCount + "] or 'cancel': ");
 
                 ProcessingResult<String> inputResult = readSelectionInput(scanner);
