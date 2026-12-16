@@ -113,7 +113,7 @@ compose `TerminalProgressCommandAdapter`. Live progress sessions form a nestable
 other sessions are live attaches to the innermost non-final session as a child — so layer sessions may
 overlap, though `core-bootstrap` always completes before terminal startup and never nests under later
 work. See
-[../../docs/2.0.0/components/TerminalProgress.md](../../docs/2.0.0/components/TerminalProgress.md) for the
+[../../docs/core/terminal/TerminalProgress.md](../../docs/core/terminal/TerminalProgress.md) for the
 contract, color semantics, renderer fallback behavior, and limitations.
 
 ## Mixed old/new artifact warning

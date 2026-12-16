@@ -16,6 +16,8 @@ services:
       - ./core-env/clients.env
       - ./core-env/vault.env
       - ./core-env/secrets.env
+      - ./core-env/execution.env
+      - ./core-env/performance.env
 #      - ./add-env/infr.env
 #      - ./add-env/add.env
 #      - ./add-env/shared.env  # optional operator-created shared env file

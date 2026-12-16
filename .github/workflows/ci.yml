@@ -5,6 +5,10 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
+  # mat-10b (D27): weekly vulnerability scan. The schedule only runs the
+  # vulnerability-scan job — verify/docs skip schedule events below.
+  schedule:
+    - cron: '0 5 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -14,6 +18,8 @@ jobs:
   verify:
     name: Verify core
     runs-on: ubuntu-latest
+    # Schedule events exist only for the vulnerability-scan job (D27).
+    if: github.event_name != 'schedule'
 
     steps:
       - name: Checkout
@@ -56,9 +62,103 @@ jobs:
           path: core/target/site/jacoco/
           if-no-files-found: ignore
 
-# Trigger scope intentionally remains limited to pushes to main, pull requests targeting main, and
-# manual dispatch. Internal purpose branches such as impr are not exposed in public CI without an
-# explicit maintainer decision. Verify such branches locally before review with:
+  docs:
+    name: Documentation checks
+    runs-on: ubuntu-latest
+    # Schedule events exist only for the vulnerability-scan job (D27).
+    if: github.event_name != 'schedule'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install doc-check tooling
+        # tools/docs/package-lock.json pins markdownlint-cli2 and
+        # @mermaid-js/mermaid-cli; the latter pulls puppeteer/Chrome for
+        # headless mermaid rendering.
+        run: npm ci --prefix tools/docs
+
+      - name: Run documentation checks
+        # markdownlint + internal link check + mermaid syntax check +
+        # freshness lint (check-freshness.py, doc-07b).
+        # Blocking per decision D25: any violation fails this required job.
+        run: bash tools/docs/check-docs.sh
+
+  vulnerability-scan:
+    name: Vulnerability scan
+    runs-on: ubuntu-latest
+    # OWASP dependency-check downloads NVD feeds and can take tens of
+    # minutes on a cold cache; Trivy itself finishes in ~1-2 minutes.
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Trivy filesystem vulnerability scan
+        # D27 primary lane (mat-10b): Trivy needs no secrets — its
+        # vulnerability DB is public — so it is safe on fork pull
+        # requests. It covers every dependency surface in the repo:
+        # Maven (core/pom.xml), npm (tools/docs lockfile), IaC,
+        # Dockerfiles and GitHub Actions themselves.
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+          # HIGH,CRITICAL matches the mat-10 dep-check failBuildOnCVSS=7
+          # threshold. Unfixed CVEs are reported but do not fail the job —
+          # an unfixable transitive CVE must not permanently block CI.
+          ignore-unfixed: true
+          # Fail on push/schedule/dispatch; pull_request runs are
+          # report-only so a newly disclosed CVE cannot break unrelated
+          # PRs (forks also lack the NVD_API_KEY secret below).
+          exit-code: ${{ github.event_name != 'pull_request' && '1' || '0' }}
+
+      - name: Check NVD API key availability
+        id: nvd-key
+        run: |
+          if [ -n "${NVD_API_KEY}" ]; then
+            echo "available=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "available=false" >> "${GITHUB_OUTPUT}"
+            echo "NVD_API_KEY secret is not set; skipping OWASP dependency-check lane."
+          fi
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+      - name: Set up Java 21
+        # The Maven dep-check lane runs only on schedule/dispatch (never
+        # on pull_request) and only when the NVD_API_KEY repo secret
+        # exists — dependency-check-maven 13.x fails without it.
+        if: steps.nvd-key.outputs.available == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: OWASP dependency-check scan
+        if: steps.nvd-key.outputs.available == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        # Reuses the mat-10 opt-in security-scan profile
+        # (failBuildOnCVSS=7). Tests are skipped: the scan only needs
+        # dependency resolution, not test execution.
+        run: mvn -B -ntp -f core/pom.xml verify -Psecurity-scan -Dmaven.test.skip=true
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+# Trigger scope intentionally remains limited to pushes to main/dev, pull requests targeting
+# main/dev, a weekly schedule (Mondays 05:00 UTC — runs only the vulnerability-scan job per
+# D27; verify/docs skip schedule events), and manual dispatch. Internal purpose branches
+# such as impr are not exposed in public CI without an explicit maintainer decision.
+# Verify such branches locally before review with:
 #
 #   git diff --check
 #   mvn -B -ntp -f core/pom.xml clean verify
