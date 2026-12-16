@@ -66,7 +66,10 @@ public class LogEventRouterModuleTest {
         }
 
         assertEquals(statuses.length, routeSink.LINES.size(), "Every routed event must reach the named sink exactly once.");
-        assertEquals(statuses.length, this.console.LINES.size(), "Every routed event must still reach the console sink exactly once.");
+        // the console sink is the shared LogOutputModule singleton's sink:
+        // unrelated ambient log traffic from other threads can land in it,
+        // so the assertion counts only this test's marker lines
+        assertEquals(statuses.length, this.console.countMarkerLines("mat07-route-line-"), "Every routed event must still reach the console sink exactly once.");
 
         for (int i = 0; i < statuses.length; i++) {
             RecordedLine line = routeSink.LINES.get(i);
@@ -91,7 +94,7 @@ public class LogEventRouterModuleTest {
 
         assertTrue(this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-after-unregister", null, null, null, false)).getSuccess());
         assertEquals(1, routeSink.LINES.size(), "An unregistered route must not receive later events.");
-        assertEquals(2, this.console.LINES.size(), "The console route must keep receiving every event.");
+        assertEquals(2, this.console.countMarkerLines("mat07-"), "The console route must keep receiving every event.");
     }
 
     @Test
@@ -135,8 +138,10 @@ public class LogEventRouterModuleTest {
         assertTrue(result.getSuccess(), "A failing route sink must not fail the route() result.");
         assertEquals(1, goodSink.LINES.size(), "The remaining route sinks must still receive the line.");
         assertTrue(goodSink.LINES.get(0).text.contains("mat07-failure-isolation"));
-        assertEquals(1, this.console.LINES.size(), "The console dispatch must be unaffected by the route failure.");
-        assertTrue(this.console.LINES.get(0).errorStream, "An ERROR event must reach the console on the error stream.");
+        assertEquals(1, this.console.countMarkerLines("mat07-failure-isolation"), "The console dispatch must be unaffected by the route failure.");
+        RecordedLine consoleLine = this.console.findMarkerLine("mat07-failure-isolation");
+        assertNotNull(consoleLine, "The routed line must reach the console sink.");
+        assertTrue(consoleLine.errorStream, "An ERROR event must reach the console on the error stream.");
     }
 
     @Test
@@ -155,7 +160,7 @@ public class LogEventRouterModuleTest {
         // no route was registered by the rejected calls — a route() still
         // succeeds and reaches only the console sink
         assertTrue(this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-validation", null, null, null, false)).getSuccess());
-        assertEquals(1, this.console.LINES.size());
+        assertEquals(1, this.console.countMarkerLines("mat07-validation"));
     }
 
     // INNER CLASSES
@@ -200,6 +205,36 @@ public class LogEventRouterModuleTest {
             LogStatus logStatus
         ) {
             this.LINES.add(new RecordedLine(output, errorStream, logStatus));
+        }
+
+        // the console sink observes the shared LogOutputModule singleton,
+        // so ambient log traffic from unrelated producers/threads may be
+        // recorded alongside this test's lines — assertions must count
+        // only their own message markers (same approach as
+        // LogEventPipelineConcurrencyTest.countMarkerLines)
+        public int countMarkerLines(
+            String marker
+        ) {
+            int count = 0;
+            for (int i = 0; i < this.LINES.size(); i++) {
+                RecordedLine line = this.LINES.get(i);
+                if (line.text != null && line.text.contains(marker))
+                    count++;
+            }
+
+            return count;
+        }
+
+        public RecordedLine findMarkerLine(
+            String marker
+        ) {
+            for (int i = 0; i < this.LINES.size(); i++) {
+                RecordedLine line = this.LINES.get(i);
+                if (line.text != null && line.text.contains(marker))
+                    return line;
+            }
+
+            return null;
         }
 
     }
