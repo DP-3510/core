@@ -121,9 +121,9 @@ never reported as the cause.
 |-----------------------------|---------------|
 | `INTERRUPTED` | `InterruptedException` |
 | `TIMEOUT` | `TimeoutException`, `HttpTimeoutException`, `SocketTimeoutException` |
-| `DNS_RESOLVE` | `UnknownHostException` |
+| `DNS_RESOLVE` | `UnknownHostException`, `UnresolvedAddressException`, `ConnectException` whose cause chain contains `UnresolvedAddressException` (the real `java.net.http` DNS signature) |
 | `TLS_HANDSHAKE` | `SSLException`, `CertificateException` |
-| `CONNECT` | `ConnectException`, `NoRouteToHostException`, `PortUnreachableException` |
+| `CONNECT` | `ConnectException` (any other cause), `NoRouteToHostException`, `PortUnreachableException` |
 | `BODY_READ` | body-window context (stall, size cap, stream errors) |
 | `UNKNOWN` / context stage | unmatched `IOException` subtypes and unclassified failures |
 

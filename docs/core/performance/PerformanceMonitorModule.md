@@ -19,11 +19,13 @@ second through the `ConsoleControllerModule` metrics-line slot.
 | Garbage collection | `GC_COLLECTION_COUNT`, `GC_COLLECTION_TIME_MS` (summed over all collectors) |
 | Threads | `THREAD_COUNT`, `DAEMON_THREAD_COUNT`, `PEAK_THREAD_COUNT` |
 | Runtime | `UPTIME_MS`, `START_TIME_MS`, `VM_NAME` |
-| System | `SYSTEM_LOAD_AVERAGE`, `AVAILABLE_PROCESSORS`, `PROCESS_CPU_LOAD`, `SYSTEM_CPU_LOAD` |
+| System | `SYSTEM_LOAD_AVERAGE`, `AVAILABLE_PROCESSORS`, `PROCESS_CPU_LOAD`, `SYSTEM_CPU_LOAD`, `PROCESS_RSS_BYTES` |
 
 `CAPTURED_AT` records the capture timestamp. `PROCESS_CPU_LOAD` and `SYSTEM_CPU_LOAD` are
 read through `com.sun.management.OperatingSystemMXBean`; when the JVM does not expose them
-they stay `-1.0` and render as `n/a`.
+they stay `-1.0` and render as `n/a`. `PROCESS_RSS_BYTES` is the committed virtual memory
+size from the same `com.sun.management` bean (the closest portable proxy to process RSS);
+it stays `-1` and renders as `n/a` on JVMs that do not provide it.
 
 ## The metrics line
 
@@ -32,7 +34,7 @@ they stay `-1.0` and render as `n/a`.
 terminal width:
 
 ```text
-perf [cpu 3.2%] [sys 11.4%] [load 0.75] [heap 112M/2.0G] [nonheap 88M] [gc 12/340ms] [thr 24] [up 00:12:03] [OpenJDK 64-Bit Server VM]
+perf [cpu 3.2%] [sys 11.4%] [load 0.75] [heap 112M/2.0G] [nonheap 88M] [alloc 4.2M/s] [direct 12M] [rss 1.8G] [gc 12/340ms] [thr 24] [up 00:12:03] [OpenJDK 64-Bit Server VM]
 ```
 
 The `cpu`, `sys`, `load` (system load average divided by available processors), and `heap`

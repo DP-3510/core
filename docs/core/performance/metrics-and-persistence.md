@@ -23,7 +23,9 @@ Each tick appends an immutable `PerfSample`
   (ΔThreadMXBean), allocated total;
 - GC collection count/time with **window deltas**, average/max pause,
   recent-event count;
-- thread count, process/system CPU load, uptime;
+- thread count, process/system CPU load, **process RSS** (committed
+  virtual memory size via `com.sun.management.OperatingSystemMXBean`,
+  `-1` on non-HotSpot JVMs), uptime;
 - memory-pressure state (`NORMAL`/`WARNING`/`CRITICAL`), active adaptive
   directive count — pulled live from the sibling engines each tick; a
   missing engine degrades that group to `-1`/`null`.
@@ -107,7 +109,8 @@ config produces **zero writes**. Each flush emits, per line:
 Line formats are `key=value` records:
 
 - `[perf-metrics] heapUsedMB=… heapPct=… directUsedMB=… allocRateMBps=…
-  gcCount=… gcAvgPauseMs=… pressure=… directives=… uptimeMs=…` — one JVM
+  gcCount=… gcAvgPauseMs=… processRssMB=… pressure=… directives=…
+  uptimeMs=…` — one JVM
   sample line per flush;
 - `[perf-workload] scope=… workload=… task=… tasks=… inFlight=… elements=…
   avgTaskMs=… tasksPerMin=… elementsPerSec=… workers=active/allocated…
@@ -136,7 +139,7 @@ Display stays interactive-only and degrades gracefully:
   `AllStatusCommand` — it prints a one-shot stats section. PERF-09 extended
   it with a **"Perf module"** section (metrics-registry state + latest
   `PerfSample` rows: memory pressure, direct buffer, allocation rate,
-  per-pool/buffer-pool breakdowns, GC window stats, active directive count,
+  process RSS, per-pool/buffer-pool breakdowns, GC window stats, active directive count,
   history size; GC-monitoring rows from `fetchGcStatsSnapshot()`; adaptive
   rows listing up to 10 active directives) and a **"Workload metrics"**
   table (scope, task, elements, in-flight, workers, tasks done, avg/last
@@ -145,10 +148,11 @@ Display stays interactive-only and degrades gracefully:
   effectively lists open scopes only). Missing or inactive engines render
   `MISSING`/
   `INACTIVE`/`UNAVAILABLE` rows instead of failing.
-- **Footer**: `PerformanceLineBuilderModule` gained `[alloc …]` and
-  `[direct …]` segments fed by `PerformanceMetrics` (which now captures
-  direct-buffer used and allocation rate); width-aware `~` truncation is
-  unchanged. The footer refresh stays at 1000 ms.
+- **Footer**: `PerformanceLineBuilderModule` gained `[alloc …]`,
+  `[direct …]` and `[rss …]` segments fed by `PerformanceMetrics` (which
+  now captures direct-buffer used, allocation rate and process RSS);
+  width-aware `~` truncation is unchanged. The footer refresh stays at
+  1000 ms.
 - **`$ gc`**: unconditional operator `System.gc()` with before/after heap
   report — bypasses the GC request policy entirely (see
   [gc-control.md](gc-control.md)).

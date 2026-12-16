@@ -47,14 +47,23 @@ The send loop catches only specific types — there is no blanket
 `CompletionException` from `sendAsync` are **transport wrappers**: the
 classifier unwraps the cause chain and never reports the wrapper itself.
 
+Note on the real DNS signature: `java.net.http` resolves host names inside
+its selector manager, so an unresolvable host surfaces as
+`ConnectException` **caused by** `java.nio.channels.UnresolvedAddressException`
+rather than `UnknownHostException`. A `ConnectException` is therefore
+classified `dns-resolve` only when `UnresolvedAddressException` is actually
+present in its cause chain (depth-capped like the outer walk); every other
+`ConnectException` stays `connect`.
+
 | Exception type(s) | Inferred stage | Scope |
 |-------------------|----------------|-------|
 | `InterruptedException` | `interrupted` | local |
 | `java.util.concurrent.TimeoutException` (the `future.get` deadline) | `timeout` | local |
 | `HttpTimeoutException`, `SocketTimeoutException` | `timeout` | remote |
-| `UnknownHostException` | `dns-resolve` | remote |
+| `UnknownHostException`, `UnresolvedAddressException` | `dns-resolve` | remote |
 | `SSLException`, `CertificateException` (incl. `SSLHandshakeException`, `SSLPeerUnverifiedException`, `SSLProtocolException`) | `tls-handshake` | remote |
-| `ConnectException`, `NoRouteToHostException`, `PortUnreachableException` | `connect` | remote |
+| `ConnectException` **caused by** `UnresolvedAddressException` anywhere in its cause chain | `dns-resolve` | remote |
+| `ConnectException` (any other cause), `NoRouteToHostException`, `PortUnreachableException` | `connect` | remote |
 | Other `IOException` (`EOFException`, `ProtocolException`, `CharConversionException`, `SocketException`, `ClosedChannelException`, …) | caller context: `[unknown]` in the send window, `[body-read]` in the body window | remote |
 | Anything else | `[unknown]` (send) / `[body-read]` (body) with `LogStatus.EXCEPTION` | unclassified |
 

@@ -42,6 +42,17 @@ values, Jackson intermediates, `System.getenv`) — see
 [operations/known-issues.md](../operations/known-issues.md) "Secret material in immutable
 strings".
 
+Related trust boundary: `NetworkRequestSenderModule` failure results embed the
+deepest cause's `getMessage()` verbatim, and the consolidated final result is
+emitted to the configured console/file sinks. Only the request target is
+sanitized (Vault requests get the `/***` path marker) — exception message text
+is consumer/peer-controlled, so a custom `HttpClient`, TLS peer, or
+`BodyHandler` that embeds secret material in an exception message will have it
+propagated into logs. Core never places its own managed secrets (the
+`X-Vault-Token` value, the secret-store path) into these messages; arbitrary
+exception text cannot be scrubbed exhaustively, so treat echoed cause messages
+as untrusted log content.
+
 ## Bootstrap load order
 
 `CoreStarterModule.processing` invokes the loaders through
@@ -153,6 +164,31 @@ secrets, and `$ rm-sec` removes secrets — all registered in
 - `SslSetterModule` (Spring `WebServerFactoryCustomizer`) consumes
   `KEY_STORE_PWD`/`TRUST_STORE_PWD` via `use()`; `mTLS_ENABLED` maps to
   `Ssl.ClientAuth.NEED`.
+
+## Trust boundaries
+
+Core trusts its secret inputs at face value — there is no content validation
+anywhere in the pipeline:
+
+- **Environment variables are trusted wholesale.** The env loaders
+  (`NetworkSecretsEnvLoaderModule`, `VaultSecretsEnvLoaderModule`) store
+  `environment.parseCharArray(...)` output verbatim — any non-empty env value
+  becomes the secret; there are no format, length, or entropy checks. Whoever
+  controls the process environment controls the stored secrets.
+- **Vault responses are trusted as secret material.** `VaultServerAdapterModule.fetchSecrets`
+  reads the entire response body with `HttpResponse.BodyHandlers.ofString()`
+  (no size cap), requires only HTTP 200, and returns the `/data/data` `JsonNode`.
+  `NetworkSecretsLoaderModule` validates only that the node exists and that
+  each required key is a non-empty string (`requireText`) — response size,
+  unexpected keys, and value content are unchecked. A compromised or
+  misconfigured Vault server (or a MITM on an `http://` endpoint, see
+  `VAULT_PROTOCOL`) can therefore inject arbitrary secret material.
+- **`SecretAction` callbacks are synchronous and unbounded.** `use()` /
+  `useAndClear()` invoke `action.execute(secretCopy)` on the calling thread;
+  a blocking callback holds that thread until it returns. The callback runs
+  *outside* the store monitor (`SECRET_LOCK`), so it does not stall other
+  store operations — but it can stall whatever called `use()`, including
+  bootstrap or an HTTP request path.
 
 ## Diagrams
 

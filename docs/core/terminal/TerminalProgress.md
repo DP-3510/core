@@ -278,7 +278,7 @@ If session creation itself fails the task is not run and an error is returned.
 
 For `$` commands that must honor `$ interrupt`, compose the task through
 `TerminalProgressCommandAdapter` (in `io.github.dp3510.core.terminal.tools`) and register the adapter
-as the command. It implements `LxInterruptibleCommandInt`: it runs the task on a worker thread,
+as the command. It implements `LxInterruptibleCommandInt`: it runs the task on a daemon worker thread,
 detects interruption through the existing interrupt hook and join path, marks progress interrupted,
 and finalizes **before** command cleanup — without changing `$ interrupt` controller mechanics.
 

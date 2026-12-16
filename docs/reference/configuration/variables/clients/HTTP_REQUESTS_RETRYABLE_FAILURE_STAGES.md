@@ -36,8 +36,8 @@ Valid stage tags (see `NetworkRequestStage`):
 | Tag | Failure class |
 |-----|---------------|
 | `validation` | request precondition failures |
-| `dns-resolve` | `UnknownHostException` |
-| `connect` | `ConnectException`, `NoRouteToHostException`, `PortUnreachableException` |
+| `dns-resolve` | `UnknownHostException`, `UnresolvedAddressException`, `ConnectException` caused by `UnresolvedAddressException` |
+| `connect` | `ConnectException` (without an `UnresolvedAddressException` cause), `NoRouteToHostException`, `PortUnreachableException` |
 | `tls-handshake` | `SSLException`, `CertificateException` |
 | `request-write` | request transmission failures |
 | `response-headers` | response header reception failures |

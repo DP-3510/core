@@ -49,8 +49,9 @@ the absence of Windows/macOS parity claims, are documented in [platform support]
 `TerminalModule.stop()` closes the session input stream — `terminal/tools/InterruptibleInputStreamModule`, which
 `TerminalInputStreamModule` also delegates to — so the blocked console read wakes, the read loop exits,
 and the `terminal-thread` terminates; `stopAndWait(timeoutMs)` joins it within the timeout. The
-terminal thread is non-daemon by default, so the JVM stays alive while the terminal runs;
-daemon-terminal creation is available through `ModuleManager.initTerminal(true)`.
+terminal thread is a daemon by default, so it never pins JVM exit on its own;
+hosts that want the terminal to keep the JVM alive create it through
+`ModuleManager.initTerminal(false)` or `new TerminalModule(false)`.
 
 ## Command interruption is cooperative
 
@@ -114,7 +115,12 @@ Core stores secrets as `char[]` and clears every mutable copy it controls:
 - requests carrying the `X-Vault-Token` header have their URI **path** replaced
   by a `/***` marker in every sanitized log target (`NetworkRequestSenderModule`),
   so the secret-store coordinate never reaches INFO logs; scheme, host and port
-  are kept for diagnostics.
+  are kept for diagnostics;
+- HTTP failure results echo the deepest cause's `getMessage()` verbatim into the
+  consolidated result that reaches console/file sinks — only the sanitized
+  target is redacted, so exception text from custom `HttpClient` implementations,
+  TLS peers, or `BodyHandler`s is untrusted log content (see
+  [core/secrets-management.md](../core/secrets-management.md) trust boundary).
 
 Strings created by Vault JSON parsing, TLS APIs, or external systems cannot always
 be erased reliably on the JVM — immutable `String`s cannot be cleared. These
@@ -189,6 +195,19 @@ here is the contract.
 - **`EXECUTION_MODULE_MAX_WORKLOADS` env cannot express unlimited.** `<= 0` means unlimited only
   for a programmatically constructed `ExecutionModule`; `ExecutionModuleBuilder` rejects env
   values below `1`.
+- **Worker-pool shutdown is manager-owned.** `ExecutionWorkerPoolModule.shutdown(...)` is part of
+  the public `WorkerPoolInt` SPI but its only intended caller is
+  `ExecutionManagerModule.requestGlobalShutdown`, which cancels the active runs, escalates
+  interruption, drains, and then force-finalizes every still-tracked `ActiveWorkloadRun`.
+  Calling `shutdown(...)` directly stops the pool while the manager's `activeRuns` entries stay
+  open/orphaned until some later `forceFinalizeRun` path runs — submissions are rejected
+  afterwards. Do not drive the pool directly; shut the engine down through the manager.
+- **Permits are not enforced on the cancel/shutdown task-run path.** In
+  `ExecutionWorkerPoolModule.runSubmittedTask`, a failed `acquirePermit` (owner cancel, pool
+  shutdown, or a gate `Error`) still runs the submitted task with `permitHeld=false` — a
+  deliberate exactly-once-completion choice so the task's own cancellation checkpoints deliver
+  the terminal notification. The concurrency ceiling is therefore unenforced for that run: the
+  worker slot is bounded by the executor's worker count, not by the permit gate.
 
 ### Registry and lifecycle
 
