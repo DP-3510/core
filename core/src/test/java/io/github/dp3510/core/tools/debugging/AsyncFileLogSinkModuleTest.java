@@ -1,0 +1,461 @@
+package io.github.dp3510.core.tools.debugging;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+public class AsyncFileLogSinkModuleTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    public void testCloseDrainsQueuedLinesInEnqueueOrder() throws Exception {
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(new FileLogSinkModule(tempDir, fetchFileLoggingModule()));
+
+        int lineCount = 200;
+        for (int i = 0; i < lineCount; i++)
+            sink.print("ordered line " + i, false, LogStatus.MESSAGE);
+
+        sink.close();
+
+        String[] lines = readLogLines();
+        assertEquals(lineCount, lines.length);
+        for (int i = 0; i < lineCount; i++)
+            assertEquals("ordered line " + i, lines[i]);
+    }
+
+    @Test
+    public void testConcurrentPrintsPreservePerProducerOrderWithoutLoss() throws Exception {
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(new FileLogSinkModule(tempDir, fetchFileLoggingModule()));
+
+        int producerCount = 8;
+        int linesPerProducer = 250;
+        Thread[] producers = new Thread[producerCount];
+
+        for (int p = 0; p < producerCount; p++) {
+            final int producerIndex = p;
+            producers[p] = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    for (int i = 0; i < linesPerProducer; i++)
+                        sink.print("producer " + producerIndex + " line " + i, false, LogStatus.MESSAGE);
+                }
+            }, "async-sink-producer-" + p);
+            producers[p].start();
+        }
+
+        for (int p = 0; p < producerCount; p++) {
+            producers[p].join(60000);
+            assertFalse(producers[p].isAlive(), "producer " + p + " did not finish enqueueing");
+        }
+
+        sink.close();
+
+        String[] lines = readLogLines();
+        assertEquals(producerCount * linesPerProducer, lines.length);
+
+        // every producer's lines must appear consecutively in its own order;
+        // interleaving between producers is allowed, reordering is not
+        int[] lastLineIndex = new int[producerCount];
+        Arrays.fill(lastLineIndex, -1);
+
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            int producerIndex = Integer.parseInt(line.substring("producer ".length(), line.indexOf(' ', "producer ".length())));
+            int lineIndex = Integer.parseInt(line.substring(line.lastIndexOf(' ') + 1));
+
+            assertEquals(lastLineIndex[producerIndex] + 1, lineIndex, "producer " + producerIndex + " line order broken at file line " + i);
+            lastLineIndex[producerIndex] = lineIndex;
+        }
+
+        for (int p = 0; p < producerCount; p++)
+            assertEquals(linesPerProducer - 1, lastLineIndex[p], "producer " + p + " lost lines");
+    }
+
+    @Test
+    public void testFullQueueAppliesBackpressureToProducer() throws Exception {
+        CountDownLatch writerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        AtomicBoolean firstDelegateCall = new AtomicBoolean(true);
+
+        FileLogSinkModule blockingDelegate = new FileLogSinkModule(tempDir, fetchFileLoggingModule()) {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus
+            ) {
+                if (firstDelegateCall.compareAndSet(true, false)) {
+                    writerEntered.countDown();
+                    try {
+                        releaseWriter.await(60, TimeUnit.SECONDS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+
+                super.print(output, errorStream, logStatus);
+            }
+        };
+
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(blockingDelegate);
+
+        // the writer takes the seed entry and blocks inside the delegate, so
+        // nothing drains the queue from here on
+        sink.print("blocking seed line", false, LogStatus.MESSAGE);
+        assertTrue(writerEntered.await(10, TimeUnit.SECONDS), "writer never reached the delegate");
+
+        // fill the bounded queue while the writer is stuck
+        for (int i = 0; i < AsyncFileLogSinkModule.QUEUE_CAPACITY; i++)
+            sink.print("queued line " + i, false, LogStatus.MESSAGE);
+
+        AtomicBoolean producerFinished = new AtomicBoolean(false);
+        Thread producer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                sink.print("overflow line", false, LogStatus.MESSAGE);
+                producerFinished.set(true);
+            }
+        }, "async-sink-backpressure-probe");
+        producer.start();
+
+        // queue is full and the writer is still blocked: the next put must wait
+        Thread.sleep(500);
+        assertFalse(producerFinished.get(), "producer was not blocked by the full queue");
+        assertTrue(producer.isAlive());
+
+        releaseWriter.countDown();
+        producer.join(60000);
+        assertTrue(producerFinished.get(), "producer did not finish after the writer was released");
+
+        sink.close();
+
+        String content = readLogContent();
+        assertTrue(content.contains("blocking seed line"));
+        assertTrue(content.contains("queued line " + (AsyncFileLogSinkModule.QUEUE_CAPACITY - 1)));
+        assertTrue(content.contains("overflow line"));
+    }
+
+    @Test
+    public void testWriterSurvivesDelegateFailureAndKeepsDraining() throws Exception {
+        AtomicInteger failuresRemaining = new AtomicInteger(2);
+
+        FileLogSinkModule flakyDelegate = new FileLogSinkModule(tempDir, fetchFileLoggingModule()) {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus
+            ) {
+                if (failuresRemaining.getAndDecrement() > 0)
+                    throw new RuntimeException("injected delegate failure");
+
+                super.print(output, errorStream, logStatus);
+            }
+        };
+
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(flakyDelegate);
+
+        sink.print("lost line 1", false, LogStatus.MESSAGE);
+        sink.print("lost line 2", false, LogStatus.MESSAGE);
+        sink.print("surviving line", false, LogStatus.MESSAGE);
+        sink.close();
+
+        String content = readLogContent();
+        assertFalse(content.contains("lost line"));
+        assertTrue(content.contains("surviving line"));
+    }
+
+    @Test
+    public void testPrintAfterCloseIsIgnored() throws Exception {
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(new FileLogSinkModule(tempDir, fetchFileLoggingModule()));
+
+        sink.print("before close line", false, LogStatus.MESSAGE);
+        sink.close();
+        sink.print("after close line", false, LogStatus.MESSAGE);
+
+        String content = readLogContent();
+        assertTrue(content.contains("before close line"));
+        assertFalse(content.contains("after close line"));
+    }
+
+    @Test
+    public void testEntryEnqueuedConcurrentlyWithCloseIsWrittenOrReported() throws Exception {
+        CountDownLatch writerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        AtomicBoolean firstDelegateCall = new AtomicBoolean(true);
+
+        FileLogSinkModule blockingDelegate = new FileLogSinkModule(tempDir, fetchFileLoggingModule()) {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus
+            ) {
+                if (firstDelegateCall.compareAndSet(true, false)) {
+                    writerEntered.countDown();
+                    try {
+                        releaseWriter.await(60, TimeUnit.SECONDS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+
+                super.print(output, errorStream, logStatus);
+            }
+        };
+
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(blockingDelegate);
+
+        // the writer takes the seed entry and blocks inside the delegate
+        sink.print("blocking seed line", false, LogStatus.MESSAGE);
+        assertTrue(writerEntered.await(10, TimeUnit.SECONDS), "writer never reached the delegate");
+
+        // fill the bounded queue so the racing producer blocks inside put()
+        for (int i = 0; i < AsyncFileLogSinkModule.QUEUE_CAPACITY; i++)
+            sink.print("queued line " + i, false, LogStatus.MESSAGE);
+
+        AtomicBoolean producerFinished = new AtomicBoolean(false);
+        Thread producer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                sink.print("racing close line", false, LogStatus.MESSAGE);
+                producerFinished.set(true);
+            }
+        }, "async-sink-close-race-producer");
+        producer.start();
+
+        Thread.sleep(500);
+        assertFalse(producerFinished.get(), "producer was not blocked by the full queue");
+
+        // capture the stream-failure channel: a line that loses the race with
+        // close must be reported here when the writer cannot write it
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream capturedErr = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(capturedErr, true));
+
+        Thread closer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                sink.close();
+            }
+        }, "async-sink-close-race-closer");
+        closer.start();
+
+        try {
+            releaseWriter.countDown();
+
+            producer.join(60000);
+            assertTrue(producerFinished.get(), "producer did not finish enqueueing");
+            closer.join(60000);
+            assertFalse(closer.isAlive(), "close did not finish draining");
+
+            String content = readLogContent();
+            if (!content.contains("racing close line")) {
+                // the entry was withdrawn after the close marker: the drop must
+                // be reported through the stream-failure channel, never
+                // silently lost; stderr stays captured while the asynchronous
+                // failure reporter drains its queue
+                String failureReport = waitForStreamFailureReport(capturedErr, "dropped a log line");
+                assertTrue(failureReport.contains("dropped a log line"),
+                    "racing entry was neither written nor reported; captured stderr: " + failureReport);
+            }
+        }
+        finally {
+            System.setErr(originalErr);
+        }
+    }
+
+    @Test
+    public void testInterruptedWriterStillDrainsQueuedEntries() throws Exception {
+        CountDownLatch writerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        AtomicBoolean firstDelegateCall = new AtomicBoolean(true);
+
+        FileLogSinkModule blockingDelegate = new FileLogSinkModule(tempDir, fetchFileLoggingModule()) {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus
+            ) {
+                if (firstDelegateCall.compareAndSet(true, false)) {
+                    writerEntered.countDown();
+                    try {
+                        releaseWriter.await(60, TimeUnit.SECONDS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+
+                super.print(output, errorStream, logStatus);
+            }
+        };
+
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(blockingDelegate);
+
+        sink.print("blocking seed line", false, LogStatus.MESSAGE);
+        assertTrue(writerEntered.await(10, TimeUnit.SECONDS), "writer never reached the delegate");
+
+        int queuedCount = 50;
+        for (int i = 0; i < queuedCount; i++)
+            sink.print("queued before interrupt " + i, false, LogStatus.MESSAGE);
+
+        // interrupt the writer while it is blocked inside the delegate; the
+        // interrupt surfaces on the next queue.take() and must not abandon
+        // the entries that are still queued
+        Thread writerThread = findWriterThread();
+        assertNotNull(writerThread, "file log writer thread not found");
+        writerThread.interrupt();
+
+        Thread.sleep(500);
+        releaseWriter.countDown();
+
+        sink.close();
+
+        String[] lines = readLogLines();
+        assertEquals(queuedCount + 1, lines.length);
+        assertEquals("blocking seed line", lines[0]);
+        for (int i = 0; i < queuedCount; i++)
+            assertEquals("queued before interrupt " + i, lines[i + 1]);
+    }
+
+    @Test
+    public void testInterruptedCloseReportsPossiblyUndrainedQueue() throws Exception {
+        CountDownLatch writerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        AtomicBoolean firstDelegateCall = new AtomicBoolean(true);
+
+        FileLogSinkModule blockingDelegate = new FileLogSinkModule(tempDir, fetchFileLoggingModule()) {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus
+            ) {
+                if (firstDelegateCall.compareAndSet(true, false)) {
+                    writerEntered.countDown();
+                    try {
+                        releaseWriter.await(60, TimeUnit.SECONDS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+
+                super.print(output, errorStream, logStatus);
+            }
+        };
+
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(blockingDelegate);
+
+        // the writer is stuck inside the delegate, so close() blocks in join()
+        sink.print("blocking seed line", false, LogStatus.MESSAGE);
+        assertTrue(writerEntered.await(10, TimeUnit.SECONDS), "writer never reached the delegate");
+
+        for (int i = 0; i < 10; i++)
+            sink.print("queued line " + i, false, LogStatus.MESSAGE);
+
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream capturedErr = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(capturedErr, true));
+
+        Thread closer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                sink.close();
+            }
+        }, "async-sink-interrupted-close");
+        closer.start();
+
+        try {
+            Thread.sleep(500);
+            assertTrue(closer.isAlive(), "close finished before the interrupt could land");
+
+            // interrupting the joining thread must surface a summary report
+            // that the queued tail may not be fully drained
+            closer.interrupt();
+            closer.join(60000);
+            assertFalse(closer.isAlive(), "close did not return after the interrupt");
+
+            String failureReport = waitForStreamFailureReport(capturedErr, "may not be fully drained");
+            assertTrue(failureReport.contains("may not be fully drained"),
+                "interrupted close did not report the possibly undrained queue; captured stderr: " + failureReport);
+        }
+        finally {
+            System.setErr(originalErr);
+            releaseWriter.countDown();
+        }
+    }
+
+    private Thread findWriterThread() {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if ("file-log-writer".equals(thread.getName()) && thread.isAlive())
+                return thread;
+        }
+
+        return null;
+    }
+
+    private String waitForStreamFailureReport(
+        ByteArrayOutputStream capturedErr,
+        String expectedMessage
+    ) throws InterruptedException {
+        // the failure reporter drains its queue on a daemon thread, so poll
+        // briefly for the asynchronously printed report
+        for (int i = 0; i < 100; i++) {
+            String captured = capturedErr.toString();
+            if (captured.contains(expectedMessage))
+                return captured;
+
+            Thread.sleep(100);
+        }
+
+        return capturedErr.toString();
+    }
+
+    private String[] readLogLines() throws IOException {
+        return readLogContent().split("\\R");
+    }
+
+    private String readLogContent() throws IOException {
+        return new String(Files.readAllBytes(tempDir.resolve("core.log")), StandardCharsets.UTF_8);
+    }
+
+    private FileLoggingModule fetchFileLoggingModule() {
+        return new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log",
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+    }
+}

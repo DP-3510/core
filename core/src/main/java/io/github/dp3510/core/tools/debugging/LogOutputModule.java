@@ -196,6 +196,9 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
             LxLogSinkInt fileSink = FILE_SINK;
             if (fileSink != null) {
                 try {
+                    // AsyncFileLogSinkModule turns this into a queue enqueue
+                    // that applies backpressure when the queue is full; the
+                    // blocking file I/O runs on its own writer thread
                     fileSink.print(output, errorStream, logStatus);
                 }
                 catch (Exception e) {

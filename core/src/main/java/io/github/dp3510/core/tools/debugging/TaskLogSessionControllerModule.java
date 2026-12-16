@@ -168,7 +168,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
             if (alreadyActive)
                 return ProcessingResult.success(LogStatus.INFO, "Task file logging is already active.", true);
             if (!directoryReady)
-                return ProcessingResult.success(LogStatus.WARNING, "Cannot prepare the task logs directory, task file logging stays inactive.", false);
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot prepare the task logs directory, task file logging stays inactive.", false);
 
             return ProcessingResult.success(LogStatus.MESSAGE, "Task file logging was started in directory [" + tasksDirectory.toString() + "].", true);
         }

@@ -197,6 +197,27 @@ public class TaskLogSessionControllerModuleTest {
     }
 
     @Test
+    public void testStartWithUncreatableTasksDirectoryReportsErrorWarning() throws Exception {
+        TaskLogSessionControllerModule controller = new TaskLogSessionControllerModule();
+        controller.setModule(fetchFileLoggingModule(true));
+
+        // a regular file where the tasks directory should be makes
+        // Files.createDirectories fail inside start(); the start did NOT
+        // happen, so the result is a refused operation: error(WARNING)
+        // with a false payload (D16 convention)
+        Path blocker = tempDir.resolve("tasks-blocker");
+        Files.write(blocker, "not a directory".getBytes(StandardCharsets.UTF_8));
+
+        ProcessingResult<Boolean> startResult = controller.start(blocker);
+
+        assertFalse(startResult.getSuccess());
+        assertFalse(startResult.getData());
+        assertEquals(LogStatus.WARNING, startResult.getLogStatus());
+        assertFalse(controller.isActive());
+        assertFalse(controller.taskStarted(new TaskLogTaskContext("task-fail", "task-fail", "workload-1", 0, 0, null)).getData());
+    }
+
+    @Test
     public void testTaskApiIsReentrantSafeThroughTheLogSink() throws Exception {
         // T-0002 rule: no ProcessingResult may be constructed while
         // TASK_LOG_LOCK is held. the re-entrant sink fires inside
