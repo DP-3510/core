@@ -3,10 +3,14 @@ package io.github.dp3510.core.modules.perf.models;
 // mvn
 // own
 
-// immutable point-in-time copy of one named WorkloadMetricSeries timer
-// (sections/09 §2.2) — total/count/last/EWMA(α=0.25) duration stats for a
-// free-form dot-name metric such as "cycle.duration.nanos" or
-// "queue.wait.nanos" recorded through the PERF-10 facade
+/**
+ * Immutable point-in-time copy of one named {@code WorkloadMetricSeries}
+ * timer (sections/09 §2.2) — total/count/last/EWMA(α=0.25) duration
+ * stats for a free-form dot-name metric such as {@code "cycle.duration.nanos"}
+ * or {@code "queue.wait.nanos"} recorded through the PERF-10 facade.
+ *
+ * @since 2.0.0-beta
+ */
 public final class MetricTimerSnapshot {
 
     // VARIABLES

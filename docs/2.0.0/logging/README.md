@@ -2,8 +2,12 @@
 
 Core's persistent logging writes every enabled `ProcessingResult` entry — console- and file-side —
 into a **two-level directory tree** below `FILE_LOGGING_BASE_DIRECTORY`, plus per-task files under
-`tasks/` when the execution engine runs workloads. This section is the map; each page links to the
-canonical component and usage documentation instead of duplicating it.
+`tasks/` when the execution engine runs workloads. Since `2.0.0-beta` every emitted entry first
+travels the log event pipeline inside `LogOutputModule` (interceptors → processor → router); see
+[components/ProcessingResult.md](../components/ProcessingResult.md#emission-pipeline-200-beta) and
+[components/LogOutputModule.md](../components/LogOutputModule.md#event-pipeline-200-beta). This
+section is the map; each page links to the canonical component and usage documentation instead of
+duplicating it.
 
 | Page | Covers |
 |------|--------|

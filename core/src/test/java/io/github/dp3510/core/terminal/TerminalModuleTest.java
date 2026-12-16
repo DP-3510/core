@@ -2,12 +2,16 @@ package io.github.dp3510.core.terminal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.modules.FileLoggingModule;
-import io.github.dp3510.core.interfaces.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -19,6 +23,7 @@ import java.nio.file.Path;
 import java.util.Scanner;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -63,7 +68,7 @@ public class TerminalModuleTest {
         assertNotNull(terminal.fetchCommand("$ vlt-stats"));
         assertNotNull(terminal.fetchCommand("$ cli-stats"));
         assertNotNull(terminal.fetchCommand("$ sec-stats"));
-        assertNotNull(terminal.fetchCommand("$ allsec-stats"));
+        assertNull(terminal.fetchCommand("$ allsec-stats"));
         assertNotNull(terminal.fetchCommand("$ prf-stats"));
         assertNotNull(terminal.fetchCommand("$ mod-stats"));
         assertNotNull(terminal.fetchCommand("$ log-sessions"));
@@ -413,11 +418,47 @@ public class TerminalModuleTest {
     }
 
     @Test
+    public void testTerminalThreadIsDaemonByDefaultAndHonorsExplicitOptOut() throws Exception {
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule defaultTerminal = new TerminalModule();
+        TerminalModule nonDaemonTerminal = new TerminalModule(false);
+
+        try {
+            System.setIn(terminalInput);
+
+            // the default constructor must produce a daemon terminal thread:
+            // an interactive input loop never pins JVM exit on its own
+            assertTrue(defaultTerminal.start().getSuccess());
+            Thread defaultThread = findThreadByName("terminal-thread");
+            assertNotNull(defaultThread);
+            assertTrue(defaultThread.isDaemon());
+            assertTrue(defaultTerminal.stopAndWait(2000));
+
+            // the explicit opt-out still produces a non-daemon thread for
+            // hosts that want the terminal to keep the JVM alive
+            assertTrue(nonDaemonTerminal.start().getSuccess());
+            Thread nonDaemonThread = findThreadByName("terminal-thread");
+            assertNotNull(nonDaemonThread);
+            assertFalse(nonDaemonThread.isDaemon());
+            assertTrue(nonDaemonTerminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            defaultTerminal.stopAndWait(2000);
+            nonDaemonTerminal.stopAndWait(2000);
+            terminalOutput.close();
+        }
+    }
+
+    @Test
     public void testInitTerminalRegistersFixedRootEntry() {
         TerminalModule originalTerminal = ModuleManager.fetchTerminal();
 
         try {
-            ModuleManager.setTerminal(null);
+            TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
             assertNull(ModuleManager.fetchTerminal());
             assertFalse(ModuleManager.existAdditionalModules(ModuleManagerModule.TERMINAL_KEY));
 
@@ -438,8 +479,62 @@ public class TerminalModuleTest {
             assertSame(terminal, ModuleManager.getAdditionalModules(ModuleManagerModule.TERMINAL_KEY));
         }
         finally {
-            ModuleManager.setTerminal(originalTerminal);
+            if (originalTerminal != null)
+                ModuleManager.setTerminal(originalTerminal);
+            else
+                TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
         }
+    }
+
+    @Test
+    public void testSetConsoleControllerIsSafelyPublishedAcrossThreads() throws Exception {
+        TerminalModule terminal = new TerminalModule(true);
+
+        ConsoleControllerModule firstController = new ConsoleControllerModule(
+            new PrintStream(new ByteArrayOutputStream()),
+            new PrintStream(new ByteArrayOutputStream()),
+            new ByteArrayInputStream(new byte[0])
+        );
+        ConsoleControllerModule secondController = new ConsoleControllerModule(
+            new PrintStream(new ByteArrayOutputStream()),
+            new PrintStream(new ByteArrayOutputStream()),
+            new ByteArrayInputStream(new byte[0])
+        );
+
+        terminal.setConsoleController(firstController);
+
+        final AtomicBoolean stopReading = new AtomicBoolean(false);
+        final AtomicReference<Throwable> publicationFailure = new AtomicReference<>();
+
+        // the terminal thread reads consoleController without synchronization,
+        // so a concurrent reader must never observe a stale null after the
+        // first publication
+        Thread readerThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    while (!stopReading.get()) {
+                        if (terminal.fetchConsoleController() == null) {
+                            publicationFailure.set(new AssertionError("Console controller read back as null after publication."));
+                            return;
+                        }
+                    }
+                }
+                catch (Throwable t) {
+                    publicationFailure.set(t);
+                }
+            }
+        });
+        readerThread.start();
+
+        for (int swap = 0; swap < 2000; swap++)
+            terminal.setConsoleController(swap % 2 == 0 ? firstController : secondController);
+
+        stopReading.set(true);
+        readerThread.join(2000);
+
+        assertNull(publicationFailure.get());
+        assertNotNull(terminal.fetchConsoleController());
     }
 
     @Test
@@ -449,7 +544,88 @@ public class TerminalModuleTest {
         assertFalse(terminal.invokeCommand("$ missing-test-command").getSuccess());
     }
 
+    @Test
+    public void testTerminalLoopSurvivesErrorThrownDuringInputProcessing() throws Exception {
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        // the file-logging seam inside processTerminalInput throws an
+        // Error once; the terminal loop must log it and keep reading input
+        final AtomicBoolean failOnce = new AtomicBoolean(true);
+        FileLoggingControllerModule failingController = new FileLoggingControllerModule(new FileLoggingModule()) {
+            @Override
+            public ProcessingResult<Boolean> recordTerminalSessionInput(
+                String input,
+                String inputKind
+            ) {
+                if (failOnce.compareAndSet(true, false))
+                    throw new InjectedTerminalError("injected terminal session input error");
+
+                return ProcessingResult.success(LogStatus.INFO, "Terminal session capture is not active.", false);
+            }
+        };
+        ModuleManager.setFileLoggingControllerModule(failingController);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final CountDownLatch commandRan = new CountDownLatch(1);
+
+        try {
+            terminal.placeCommand("$ survive-error-test-command", new LxCommandInt() {
+                @Override
+                public void processing() {
+                    commandRan.countDown();
+                }
+            });
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // this line triggers the injected Error before command dispatch
+            terminalOutput.write("junk-line\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            // the loop must survive and still accept and dispatch the next command
+            terminalOutput.write("$ survive-error-test-command\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            assertTrue(commandRan.await(3, TimeUnit.SECONDS));
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            ModuleManager.setFileLoggingControllerModule(null);
+        }
+    }
+
     // TOOLS
+    private Thread findThreadByName(
+        String threadName
+    ) {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (threadName.equals(thread.getName()) && thread.isAlive())
+                return thread;
+        }
+
+        return null;
+    }
+
+    private static class InjectedTerminalError extends Error {
+
+        private static final long serialVersionUID = 1L;
+
+        InjectedTerminalError(
+            String message
+        ) {
+            super(message);
+        }
+    }
+
     private boolean waitForSessionContent(
         Path sessionFile,
         String expectedContent,

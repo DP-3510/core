@@ -2,19 +2,27 @@ package io.github.dp3510.core.execution.models;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCycleTerminationConditionInt;
-import io.github.dp3510.core.interfaces.LxDataSourceInt;
+import io.github.dp3510.core.interfaces.execution.LxCycleTerminationConditionInt;
+import io.github.dp3510.core.interfaces.execution.LxDataSourceInt;
 
-// core-defaults level of the hierarchical configuration resolution
-// (task > workload > core defaults > global constraints — section 04 §4.4):
-// a compiled-in default for EVERY resolvable key so resolution never fails on
-// absence. Per-key trailing comments document the clamp direction against the
-// global ExecutionModule constraints: "min"/"max" = the resolved value is
-// clamped by that global key, "override" = the global value wins
-// unconditionally, "none" = no global key constrains the value, "validate" =
-// the value is checked, never clamped. Object-valued keys without a
-// meaningful scalar default resolve to null. Consumed by the configuration
-// resolver (EXE-05); this table is data only — no logic.
+/**
+ * Core-defaults level of the hierarchical configuration resolution
+ * (task &gt; workload &gt; core defaults &gt; global constraints —
+ * section 04 §4.4): a compiled-in default for EVERY resolvable key so
+ * resolution never fails on absence.
+ *
+ * <p>Per-key trailing comments document the clamp direction against the
+ * global {@code ExecutionModule} constraints: {@code "min"}/
+ * {@code "max"} = the resolved value is clamped by that global key,
+ * {@code "override"} = the global value wins unconditionally,
+ * {@code "none"} = no global key constrains the value,
+ * {@code "validate"} = the value is checked, never clamped.
+ * Object-valued keys without a meaningful scalar default resolve to
+ * {@code null}. Consumed by the configuration resolver (EXE-05); this
+ * table is data only — no logic.
+ *
+ * @since 2.0.0-beta
+ */
 public final class ExecutionDefaults {
 
     // BATCH — LxBatchConfigurationInt aspect

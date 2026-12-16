@@ -9,14 +9,14 @@ import java.util.Arrays;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 // own
-import io.github.dp3510.core.interfaces.LxNetworkClientInt;
-import io.github.dp3510.core.interfaces.LxRemoteSecretsSourceInt;
+import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsSourceInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.network.NetworkRequestSenderModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 
 
 public class VaultServerAdapterModule implements LxRemoteSecretsSourceInt {
@@ -56,10 +56,13 @@ public class VaultServerAdapterModule implements LxRemoteSecretsSourceInt {
         char[] secretToken = null;
 
         try {
+            // each local is assigned right after its own get() returns so the
+            // finally-block wipe sees partial state: a throwable from the second
+            // get() still leaves the first secret's char[] covered by Arrays.fill
             ProcessingResult<char[]> secretPathResult = secretManager.get(fullPathKey);
-            ProcessingResult<char[]> secretTokenResult = secretManager.get(tokenKey);
-
             secretPath = secretPathResult.getSuccess() ? secretPathResult.getData() : null;
+
+            ProcessingResult<char[]> secretTokenResult = secretManager.get(tokenKey);
             secretToken = secretTokenResult.getSuccess() ? secretTokenResult.getData() : null;
 
             if (secretPath == null || secretPath.length == 0)

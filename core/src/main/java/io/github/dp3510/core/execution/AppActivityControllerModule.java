@@ -4,10 +4,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxAppActivityInt;
-import io.github.dp3510.core.interfaces.LxAppActivityListenerInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityListenerInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -143,7 +143,7 @@ public class AppActivityControllerModule implements LxAppActivityInt, LxStartabl
             ListenerEntry removedEntry = this.LISTENERS.remove(subscriptionId);
 
             if (removedEntry == null)
-                return ProcessingResult.success(LogStatus.WARNING, "The app-activity subscription [" + subscriptionId + "] was not found.", false);
+                return ProcessingResult.error(LogStatus.WARNING, "The app-activity subscription [" + subscriptionId + "] was not found.", false);
 
             return ProcessingResult.success(LogStatus.INFO, "The app-activity subscription [" + subscriptionId + "] was removed.", true);
         }

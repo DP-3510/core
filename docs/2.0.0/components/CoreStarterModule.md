@@ -27,8 +27,8 @@ checked. Failure updates the core lifecycle status to `FAILED`, logs a clear err
 instead of continuing with a partial core state.
 
 Since `2.0.0-beta-01-SNAPSHOT` bootstrap renders a `core-bootstrap` progress session through
-`CoreBootstrapProgressModule` (`io.github.dp3510.core.core`): a 13-unit step-mode bar covering the
-basic and full bootstrap milestones. When `MAIN_MODULE_CORE_AUTO_START=false`, the six full-bootstrap units are
+`CoreBootstrapProgressModule` (`io.github.dp3510.core.core`): a 14-unit step-mode bar covering the
+basic and full bootstrap milestones. When `MAIN_MODULE_CORE_AUTO_START=false`, the seven full-bootstrap units are
 recorded as skipped and completion still reaches 100%. The session always finalizes exactly once —
 completed, failed, or interrupted — and emits one final colored `ProcessingResult` line. Because the
 terminal starts only after core startup, bootstrap uses the pre-terminal renderer: best-effort

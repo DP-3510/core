@@ -2,17 +2,16 @@ package io.github.dp3510.core.terminal;
 // java
 import java.io.InputStream;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Scanner;
-import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCommandControllerInt;
-import io.github.dp3510.core.interfaces.LxCommandInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
-import io.github.dp3510.core.interfaces.LxTerminalInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.setters.CommandSetterModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.InterruptibleInputStreamModule;
@@ -20,26 +19,39 @@ import io.github.dp3510.core.terminal.tools.TerminalInputStreamModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 
 public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppableInt {
 
     // VARIABLES
     private static final String INPUT_PROMPT = "> ";
+    // ur-07: the command registry runs on a dedicated NON-ROOT
+    // universal-registry store (own MUTATION_LOCK domain, consumer-owned
+    // and never LOCKed because command registration legitimately continues
+    // after the core bootstrap window closes)
+    private static final String COMMAND_STORE_ID = "core-terminal-command-registry";
+    private static final String OWNER_TERMINAL_COMMANDS = "terminal-module";
 
-    private final Map<String, LxCommandInt> COMMAND_PER_CLASS_MAP;
+    private final RegistryModule COMMAND_REGISTRY;
     private final LxCommandControllerInt COMMAND_CONTROLLER;
     private final boolean daemonThread;
 
-    private ConsoleControllerModule consoleController;
+    // volatile: the terminal thread reads consoleController/terminalScanner
+    // without synchronization while start()/stop() mutate them on the caller
+    // thread, so every cross-thread field needs a safe-publication guarantee
+    private volatile ConsoleControllerModule consoleController;
     private volatile boolean terminalEnabled;
-    private Thread terminalThread;
-    private Scanner terminalScanner;
+    private volatile Thread terminalThread;
+    private volatile Scanner terminalScanner;
     private InputStream terminalInputStream;
 
     // CONSTRUCTORS
+    // the terminal thread is a daemon by default: an interactive input loop
+    // must never pin JVM exit on its own; hosts that need the old behavior
+    // pass daemonThread=false explicitly (or initTerminal(false))
     @SuppressWarnings("this-escape")
     public TerminalModule() {
-        this(false);
+        this(true);
     }
 
     @SuppressWarnings("this-escape")
@@ -54,7 +66,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         boolean daemonThread,
         LxCommandControllerInt commandController
     ) {
-        COMMAND_PER_CLASS_MAP = new ConcurrentHashMap<>();
+        COMMAND_REGISTRY = new RegistryModule(COMMAND_STORE_ID, false);
         COMMAND_CONTROLLER = commandController == null ? new TerminalCommandControllerModule(daemonThread) : commandController;
         this.daemonThread = daemonThread;
 
@@ -74,6 +86,15 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     public boolean fetchTerminalEnabled() { return this.terminalEnabled; }
 
     public LxCommandControllerInt fetchCommandController() { return this.COMMAND_CONTROLLER; }
+
+    // ur-07: the universal-registry store backing the command registry; a
+    // NON-ROOT consumer-owned registry that self-registers with the
+    // registry-of-registries on the first command mutation. DANGEROUS-USE
+    // CONTRACT (ur-16 hardening note): direct register/replace/remove calls
+    // bypass the exists-guards and normalization this module applies —
+    // test/bootstrap inspection only; production code must go through the
+    // LxCommandControllerInt methods
+    public RegistryModule getRegistryStore() { return this.COMMAND_REGISTRY; }
 
     void setConsoleController(
         ConsoleControllerModule consoleController
@@ -106,7 +127,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         if (normalizedCommandName == null)
             return null;
 
-        return COMMAND_PER_CLASS_MAP.get(normalizedCommandName);
+        return this.COMMAND_REGISTRY.get(normalizedCommandName, LxCommandInt.class);
     }
 
     @Override
@@ -119,7 +140,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             if (normalizedCommandName == null || implementation == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Invalid input arguments.");
 
-            COMMAND_PER_CLASS_MAP.putIfAbsent(normalizedCommandName, implementation);
+            ModuleManager.registerConsumerRegistryStore(this.COMMAND_REGISTRY);
+
+            // putIfAbsent semantics: an existing entry is kept silently —
+            // the exists pre-check preserves it and a lost race degrades to
+            // the store's WARNING rejection, never to a wrong overwrite
+            if (!this.COMMAND_REGISTRY.exists(normalizedCommandName))
+                this.COMMAND_REGISTRY.register(OWNER_TERMINAL_COMMANDS, normalizedCommandName, implementation);
 
             return ProcessingResult.success(LogStatus.INFO, "The terminal command [" + normalizedCommandName + "] was placed.", true);
         }
@@ -138,7 +165,14 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             if (normalizedCommandName == null || implementation == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Invalid input arguments.");
 
-            COMMAND_PER_CLASS_MAP.replace(normalizedCommandName, implementation);
+            ModuleManager.registerConsumerRegistryStore(this.COMMAND_REGISTRY);
+
+            // the universal replace() is an upsert; the update-only
+            // ConcurrentHashMap.replace semantics (absent name -> nothing
+            // stored) are kept by the exists pre-check, and the success
+            // result is still reported unconditionally exactly like before
+            if (this.COMMAND_REGISTRY.exists(normalizedCommandName))
+                this.COMMAND_REGISTRY.replace(OWNER_TERMINAL_COMMANDS, normalizedCommandName, implementation);
 
             return ProcessingResult.success(LogStatus.INFO, "The terminal command [" + normalizedCommandName + "] was replaced.", true);
         }
@@ -156,7 +190,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             if (normalizedCommandName == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Invalid input arguments.");
 
-            COMMAND_PER_CLASS_MAP.remove(normalizedCommandName);
+            ModuleManager.registerConsumerRegistryStore(this.COMMAND_REGISTRY);
+
+            // the universal remove() rejects an absent entry with an ERROR
+            // result; the former ConcurrentHashMap.remove was silent, so
+            // existence is checked first to preserve it
+            if (this.COMMAND_REGISTRY.exists(normalizedCommandName))
+                this.COMMAND_REGISTRY.remove(normalizedCommandName);
 
             return ProcessingResult.success(LogStatus.INFO, "The terminal command [" + normalizedCommandName + "] was removed.", true);
         }
@@ -314,6 +354,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             return;
         }
 
+        // terminal lifecycle and input prompt stay on the stream (ur-12 stream-level-only)
         System.out.println("Terminal enabled.");
 
         Scanner scanner = terminalScanner;
@@ -339,8 +380,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 String input = scanner.nextLine();
                 processTerminalInput(input);
             }
-            catch (Exception e) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal command.", e);
+            catch (OutOfMemoryError oom) {
+                // ki-10/D4: bounded emergency report — the command loop
+                // survives an OOM instead of the terminal thread dying
+                RuntimeDegradedModeModule.reportOutOfMemory("processing terminal input", oom);
+            }
+            catch (Throwable t) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while processing terminal command.", t);
             }
         }
     }
@@ -379,6 +425,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 return;
             }
 
+            // invalid-input feedback is interactive stream output, not a log event (ur-12 stream-level-only)
             if (trimmedInput.isEmpty())
                 System.out.println("Input is empty.");
             else

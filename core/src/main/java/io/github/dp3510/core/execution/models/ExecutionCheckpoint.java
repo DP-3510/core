@@ -2,7 +2,7 @@ package io.github.dp3510.core.execution.models;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxExecutionCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionCheckpointInt;
 
 // engine-produced in-run checkpoint payload (OQ-4.5: opaque Object payload +
 // String checkpointType discriminator; in-run resume only, restart-resume is

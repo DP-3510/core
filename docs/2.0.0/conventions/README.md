@@ -10,6 +10,7 @@ instead of restating the rules.
 | `$` command naming | [command-naming.md](command-naming.md) | Rules R1–R10, scope codes, full registry of built-in commands, rename log |
 | Coding style | [coding-style-pointer.md](coding-style-pointer.md) | Pointer to the repository `STYLE_GUIDE.md` — no duplication here |
 | Progress vs `MESSAGE` reporting | [../usage/progress-and-messages.md](../usage/progress-and-messages.md) | When to emit a progress bar vs a `LogStatus.MESSAGE` milestone |
+| `success`/`error` under `WARNING` | [result-statuses.md](result-statuses.md) | `error(WARNING)` = refused/failed/missing target; `success(WARNING)` = end-state reached but degraded |
 
 ## Notes
 

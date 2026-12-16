@@ -33,7 +33,11 @@ the transition lock is released and must not block or throw.
 
 `fetchWorkloadStates()` returns immutable `WorkloadStateSnapshot`s
 (`runId`, `state`, `reason`, timestamps); `isTerminal()` covers `COMPLETED`,
-`STOPPED`, `FAILED`.
+`STOPPED`, `FAILED`. These snapshots — driven by the validated transition
+table — are the authoritative lifecycle view; the engine-internal run models
+no longer keep a divergent `state` mirror (`getState()` derives from the bound
+lifecycle controller since ki-12 / D6 — see
+[known-issues.md](../known-issues.md)).
 
 ## Cancellation model
 
@@ -65,6 +69,13 @@ global root token (ExecutionCancellationTokenModule)
 - `requestCancellation(reason, interruptThreads=true)` additionally calls
   `Thread.interrupt()` on tracked threads — escalation for long ops stuck in
   I/O. Interrupt is never the primary mechanism; cooperative polling is.
+  Engine task-run worker threads register on their task cancellation token
+  for the duration of `processTask`/`processCycle` execution, so the
+  single-arg `requestCancellation(reason)` and the shutdown escalation phase
+  genuinely interrupt in-flight engine work. Tokens that are not the
+  engine's concrete `ExecutionCancellationToken` (foreign
+  `LxCancellationTokenInt` implementations) stay untracked — they remain
+  cooperative-only.
 - `awaitCheckpoint(timeoutMillis)` parks a long operation until the next
   checkpoint, cancellation, or timeout — use it instead of `Thread.sleep` inside
   blocking consumer calls.
@@ -96,7 +107,7 @@ cancel tokens only).
 
 | API | Scope | Semantics |
 |-----|-------|-----------|
-| `LxExecutionManagerInt.requestWorkloadCancellation(workloadRunId, reason)` | one run | accepts a workload **run id** or a workload id; propagates to the workload token and all task tokens; gated by `EXECUTION_MODULE_CANCELLATION_ENABLED` (when `false`, local cancels are rejected — global shutdown still works) |
+| `LxExecutionManagerInt.requestWorkloadCancellation(workloadRunId, reason)` | one run | accepts a workload **run id** or a workload id; propagates to the workload token and all task tokens; gated by `EXECUTION_MODULE_CANCELLATION_ENABLED` (when `false`, local cancels are rejected — global shutdown still works); reports that cancellation was *requested* — the opt-in [abandon watchdog](#abandon-watchdog-opt-in) finalizes unresponsive runs asynchronously |
 | `LxWorkloadContextInt.requestWorkloadTermination(reason)` | one run, from inside workload code | cooperative stop of remaining tasks; requires non-empty reason; delegates to the manager |
 | `LxExecutionCycleInt.requestEarlyTermination(reason)` | one cycle loop | ends the loop after the current cycle with outcome `TERMINATED` |
 | `LxExecutionManagerInt.requestGlobalShutdown(drainTimeoutMillis)` | everything | idempotent drain: `STOP_REQUESTED` on all active runs → cooperative token cancel → bounded wait → interrupt escalation → worker-pool shutdown; never hangs past drain + escalation budget |
@@ -106,14 +117,78 @@ Task-level cancellation from inside `processTask`/`processCycle`: call
 `context.getTaskCancellationToken().requestCancellation(reason)` or simply stop
 returning success — the engine checkpoints between every unit of work.
 
+## Abandon watchdog (opt-in)
+
+Cancellation is cooperative, and hard-killing a stuck task is provably
+impossible: `Thread.stop` is forbidden, executor isolation cannot kill a
+running thread, and foreign `LxCancellationTokenInt` implementations cannot be
+tracked at all. For operators who need a bound anyway,
+`EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` (default `0` = **disabled**)
+enables a bounded **abandon**:
+
+- Every cooperative cancel entry point — `requestWorkloadCancellation`, the
+  global-shutdown and `IS_APP_ACTIVE` deactivation waves, `FAIL_FAST` sibling
+  cancels, and workload-initiated termination — stamps the run's first cancel
+  time. `requestWorkloadCancellation` keeps its contract: it reports that
+  cancellation was *requested*; abandon is asynchronous.
+- When the opt-in timeout is `> 0`, the first timed cancellation lazily
+  creates ONE daemon thread (`execution-abandon-watchdog`, never pinned to
+  JVM exit) that polls active runs every 100 ms. It allocates nothing on the
+  hot path and stops on global shutdown.
+- For each run whose cancel age exceeds the timeout and which is not yet
+  finalized, the watchdog first escalates
+  `workloadToken.requestCancellation(reason, interruptThreads=true)` once,
+  waits a short grace (250 ms), then calls the **same** `forceFinalizeRun`
+  used by shutdown — the run reaches a terminal `FAILED` outcome with reason
+  `cancellation-abandoned` and exactly one `onWorkloadFinished`.
+- Exactly-once is preserved by the shared CAS claims: the zombie worker's
+  late completion loses `trySetTerminalOutcome`,
+  `tryClaimTerminalNotification` and `tryClaimFinishedNotification`, so it
+  emits **no** post-finalize events.
+
+Residual hazards of an abandoned run (opt-in only): the zombie keeps its pool
+worker thread and permit until it exits — the effective concurrency ceiling is
+reduced; shared-data strategies (`SharedMutableDataStrategyModule`) may
+observe writes after the run is declared dead; progress sessions and metrics
+are already finalized. With the default `0` none of this exists — no watchdog
+thread is created and behavior is identical to the cooperative-only model.
+See [known-issues.md](../known-issues.md) for the remaining documented
+limitations.
+
 ## Drain and shutdown behavior
 
 - `requestGlobalShutdown(drainTimeoutMillis)` transitions every active run
   `RUNNING → STOP_REQUESTED → STOPPING`, cancels tokens **without** interrupt
   first (cooperative drain), awaits termination, escalates
-  `interruptThreads=true` for stragglers, then shuts the worker pool
-  (`shutdown` → `awaitTermination` → `shutdownNow`). Idempotent — safe to call
-  twice; shutdown never hangs past the budget.
+  `interruptThreads=true` for stragglers — engine task-run worker threads are
+  tracked, so the escalation really does interrupt them — then shuts the
+  worker pool (`shutdown` → `awaitTermination` → `shutdownNow`). Idempotent —
+  safe to call twice; shutdown never hangs past the budget, and the abandon
+  watchdog is stopped up front because shutdown owns its own bounded
+  escalation + force-finalize. Tasks that ignore interrupts are unaffected by
+  the cooperative phases: cancellation stays cooperative and there is no
+  thread isolation for unresponsive task code — the opt-in
+  [abandon watchdog](#abandon-watchdog-opt-in) is the only bounded escape and
+  it applies outside shutdown (see
+  [known-issues.md](../known-issues.md)).
+- Shutdown finalization notifies **exactly once at workload level**:
+  `forceFinalizeRun` records the forced `FAILED`/`shutdown-drain-exceeded`
+  outcome on every still-open task slot through the atomic first-wins
+  terminal-outcome claim, then emits the single `onWorkloadFinished` —
+  shutdown-drained runs DO produce a workload-level terminal event. The same
+  up-front claim covers every task slot's terminal notification, so a
+  straggler worker that completes after force-finalize delivers **no**
+  `onTaskRunFinished` — no post-finalize task events escape. Runs rejected
+  at admission or escaping dispatch unwind through the same claim +
+  synthesized `FAILED` result, so every built run reaches exactly one
+  `onWorkloadFinished`. Exactly-once holds, but the delivered result may
+  differ: both the force-finalize notify and a straggler `fireWorkloadFinished`
+  race on the same `WorkloadRun.tryClaimFinishedNotification` CAS, so a
+  straggler completing concurrently can win and deliver the
+  honestly-aggregated result (e.g. `COMPLETED`/`CANCELLED`) instead of the
+  synthesized `FAILED`/`shutdown-drain-exceeded` outcome (see
+  [known-issues.md](../known-issues.md) for the remaining documented
+  limitations).
 - `LxExecutionManagerInt.awaitTermination(timeoutMillis)` blocks until every
   active run is terminal or the timeout elapses.
 - The resolved per-workload `shutdownTimeoutMillis` (clamped by
@@ -122,7 +197,12 @@ returning success — the engine checkpoints between every unit of work.
 - `ShutdownControllerModule.shutdown(int)` invokes
   `requestGlobalShutdown(EXECUTION_MODULE_SHUTDOWN_DRAIN_MS)` as its first
   step — execution drains before performance monitor and file logging stop.
-  Additionally, the first `runWorkload` registers an `execution-shutdown-hook`
+  Each subsequent step (performance monitor stop, perf-module stop,
+  file-logging stop, shutdown handler) runs in its own failure isolation, so
+  a failing step can never skip the remaining cleanup or JVM exit; a
+  `WARNING`-level step result is expected-but-unusual and does not count as
+  a failure. Additionally, the first `runWorkload` registers an
+  `execution-shutdown-hook`
   JVM shutdown hook that force-finalizes any straggler task progress sessions
   when the JVM exits mid-run.
 - All engine worker threads are **daemon** threads

@@ -7,7 +7,7 @@ import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;

@@ -2,7 +2,7 @@ package io.github.dp3510.core.terminal.available_commands.main;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
@@ -21,6 +21,7 @@ public class ClearCommand implements LxNonInteractiveCommandInt {
                 return;
             }
 
+            // ANSI clear sequence is terminal control on the stream, not a log event (ur-12 stream-level-only)
             System.out.print("\033[H\033[2J\033[3J");
             System.out.flush();
         }

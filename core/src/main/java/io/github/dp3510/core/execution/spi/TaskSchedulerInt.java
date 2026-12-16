@@ -5,20 +5,37 @@ import java.util.List;
 // own
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskSchedulingMode;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
-// engine SPI — task-level scheduling inside a workload run (sibling role of
-// ExecutionStrategyInt, sections/04 §4.6); implemented only by built-in
-// scheduler modules in execution/, consumed by the execution
-// scheduler/manager. NOT a consumer contract.
-// Async contract: scheduleTasks returns once work is ACCEPTED for
-// execution, not when it finishes — per-task completion is reported through
-// the LxExecutionListenerInt callbacks registered on the WorkloadRun
+/**
+ * Engine SPI — task-level scheduling inside a workload run (sibling role
+ * of {@link ExecutionStrategyInt}, sections/04 §4.6); implemented only
+ * by built-in scheduler modules in {@code execution/}, consumed by the
+ * execution scheduler/manager. NOT a consumer contract.
+ *
+ * <p><b>Async contract:</b> {@link #scheduleTasks} returns once work is
+ * ACCEPTED for execution, not when it finishes — per-task completion is
+ * reported through the {@code LxExecutionListenerInt} callbacks
+ * registered on the {@code WorkloadRun}.
+ *
+ * @since 2.0.0-beta
+ */
 public interface TaskSchedulerInt {
 
+    /**
+     * @return the {@link TaskSchedulingMode} this scheduler implements
+     */
     public TaskSchedulingMode getMode();
 
+    /**
+     * Schedules the task runs of one workload run.
+     *
+     * @param taskRuns the task runs to schedule, in declared order
+     * @param workloadContext the workload-scoped execution context
+     * @return {@code true} when work was accepted; an error
+     *         {@link ProcessingResult} on failure
+     */
     public ProcessingResult<Boolean> scheduleTasks(
         List<TaskRun> taskRuns,
         LxWorkloadContextInt workloadContext

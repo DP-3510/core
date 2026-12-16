@@ -10,10 +10,10 @@ import java.util.concurrent.TimeUnit;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.CleanupPoint;
 import io.github.dp3510.core.modules.perf.models.GcRequestContext;
@@ -52,6 +52,8 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
 
     // VARIABLES
     private static final long DEFAULT_SAMPLE_INTERVAL_MS = 5000L;
+    private static final long SCHEDULER_SHUTDOWN_DRAIN_MS = 1000L;
+    private static final long SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS = 1000L;
     private static final PerformanceTuningModule DEFAULT_TUNING_MODULE = new PerformanceTuningModule();
 
     private final Object LIFECYCLE_LOCK;
@@ -157,7 +159,7 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
             }
 
             if (schedulerSnapshot != null)
-                schedulerSnapshot.shutdown();
+                shutdownSamplerScheduler(schedulerSnapshot);
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The memory manager module was stopped.", true);
         }
@@ -546,6 +548,42 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sweeping the temp resources.", e);
+        }
+    }
+
+    // bounded drain mirrors ExecutionWorkerPoolModule.shutdown: a live
+    // sample tick finishes inside the drain window; a hung tick is
+    // interrupted through shutdownNow and given one short bounded wait,
+    // so stop() never returns while leaving an unbounded scheduler behind
+    private void shutdownSamplerScheduler(
+        ScheduledExecutorService scheduler
+    ) {
+        try {
+            scheduler.shutdown();
+
+            if (awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_DRAIN_MS))
+                return;
+
+            ProcessingResult.error(LogStatus.WARNING, "The memory manager sampler did not drain within [" + SCHEDULER_SHUTDOWN_DRAIN_MS + "] ms, forcing shutdownNow.");
+            scheduler.shutdownNow();
+            awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while shutting down the memory manager sampler.", e);
+        }
+    }
+
+    private boolean awaitSchedulerTermination(
+        ScheduledExecutorService scheduler,
+        long timeoutMillis
+    ) {
+        try {
+            return scheduler.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            scheduler.shutdownNow();
+            return false;
         }
     }
 

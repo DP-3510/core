@@ -2,9 +2,9 @@ package io.github.dp3510.core.tools.progress;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxProgressTaskInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressTaskInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

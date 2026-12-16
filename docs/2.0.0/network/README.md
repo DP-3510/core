@@ -30,7 +30,7 @@ from the registry:
 
 ```java
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 
 LxNetworkClientInt networkClient = ModuleManager.getNetworkClient();
 ```
@@ -68,9 +68,13 @@ configuration:
 | Setting | Source | Effect |
 |---------|--------|--------|
 | `HTTP_REQUESTS_TIME_OUT_MS` | env → `CLIENTS_MODULE` | Default timeout for the two-argument `trySend` (default `30000` ms) — see [arguments/clients/HTTP_REQUESTS_TIME_OUT_MS.md](../arguments/clients/HTTP_REQUESTS_TIME_OUT_MS.md) |
+| `HTTP_RESPONSE_MAX_BODY_BYTES` | env → `CLIENTS_MODULE` | Cap on buffered `InputStream` response bodies (default `1073741824` = 1 GiB); exceeding it fails the attempt at stage `[body-read]` — see [arguments/clients/HTTP_RESPONSE_MAX_BODY_BYTES.md](../arguments/clients/HTTP_RESPONSE_MAX_BODY_BYTES.md) |
+| `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` | env → `CLIENTS_MODULE` | Aggregate cap on concurrently buffered response bodies across all in-flight reads (default `1073741824` = 1 GiB, ur-15 / DEV-003); an exhausted budget rejects the read at stage `[body-read]` with WARNING status — see [arguments/clients/HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md](../arguments/clients/HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md) |
+| `HTTP_REQUESTS_RETRY_DELAY_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`, `HTTP_REQUESTS_RETRY_JITTER_MS` | env → `CLIENTS_MODULE` | Retry timing policy: fixed delay, exponential backoff base/cap, random jitter — all default `0` (immediate retry, historical behavior) — see [arguments/clients/HTTP_REQUESTS_RETRY_DELAY_MS.md](../arguments/clients/HTTP_REQUESTS_RETRY_DELAY_MS.md) and siblings |
+| `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | env → `CLIENTS_MODULE` | Allowlist of `NetworkRequestStage` tags eligible for retry; empty (default) retries every classified stage — see [arguments/clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](../arguments/clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
 | `CUSTOM_HTTP_CLIENT_*` / `DEFAULT_HTTP_CLIENT_*` / `TRUST_EVERY_ONE_HTTP_CLIENT_*` | env → `CLIENTS_MODULE` | Which shared `HttpClient` the no-arg sender resolves per send, in that priority order |
 | `SSL_ENABLED`, `TLS_VERSION`, `mTLS_ENABLED`, `KEY_STORE_*`, `TRUST_STORE_*` | env → `NETWORK_MODULE` | TLS/mTLS material applied to the shared clients — see [arguments/network/](../arguments/network/) |
-| `maxAttempts`, `retryDelayMs` | constructor only | Retry budget (default `5`, delay default `0` ms) — see [components/NetworkRequestSenderModule.md](../components/NetworkRequestSenderModule.md) |
+| `maxAttempts`, `retryDelayMs` (+ backoff/jitter/stage-set constructor args) | constructor only | Retry budget and per-instance policy overrides (default `5` attempts); constructor values take precedence over the env policy — see [components/NetworkRequestSenderModule.md](../components/NetworkRequestSenderModule.md) |
 
 ## Behaviour notes
 
@@ -78,10 +82,17 @@ configuration:
   `CompletableFuture.get(timeout)` covers headers *and* stream-body buffering.
   A stream body is aborted only when **no bytes arrive** for a whole timeout
   window — slow-but-progressing downloads keep their budget.
-- **Retries.** Every classified failure retries until `maxAttempts` is
-  exhausted, sleeping `retryDelayMs` between attempts (`0` = immediate). An
-  interrupted send never retries; the thread interrupt flag is restored before
-  the `[interrupted]` result returns.
+- **Retries.** Classified failures retry until `maxAttempts` is exhausted or the
+  failure's stage is outside the `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
+  allowlist (empty allowlist = every stage retryable, the historical
+  behavior). The delay between attempts is the fixed
+  `HTTP_REQUESTS_RETRY_DELAY_MS`, replaced by exponential backoff
+  (`HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS` doubling per failed attempt, capped
+  by `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`) when a backoff base is configured,
+  plus up to `HTTP_REQUESTS_RETRY_JITTER_MS` of random jitter — all resolved
+  per send from `CLIENTS_MODULE`, with constructor-supplied values taking
+  precedence. An interrupted send never retries; the thread interrupt flag is
+  restored before the `[interrupted]` result returns.
 - **Bodies.** `InputStream` bodies are fully buffered into a replayable
   `BufferedHttpResponse` before the result is returned, so consumers can read
   the body without holding the connection open.

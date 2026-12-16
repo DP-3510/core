@@ -6,6 +6,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.management.MBeanNotificationInfo;
 import javax.management.Notification;
 import javax.management.NotificationEmitter;
@@ -130,6 +136,48 @@ public class GcControllerModuleTest {
         return new GcEventSummary(timestampMillis, collectorName, pauseKind, durationMillis, reclaimedBytes, 1000L, 400L);
     }
 
+    // fires [threadCount] evaluateGcRequest calls released by a shared
+    // start latch and returns how many were allowed — deterministic
+    // post-fix because the rate-limit check-and-record is atomic
+    private int countAllowedConcurrentEvaluations(
+        GcControllerModule controller,
+        int threadCount
+    ) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+
+        try {
+            CountDownLatch startLatch = new CountDownLatch(1);
+            List<Future<Boolean>> futures = new ArrayList<>();
+
+            for (int i = 0; i < threadCount; i++) {
+                futures.add(executor.submit(new Callable<Boolean>() {
+                    @Override
+                    public Boolean call() throws Exception {
+                        startLatch.await();
+
+                        ProcessingResult<GcRequestDecision> result = controller.evaluateGcRequest(manualContext());
+
+                        return result.getSuccess() && result.getData().isAllowed();
+                    }
+                }));
+            }
+
+            startLatch.countDown();
+
+            int allowedCount = 0;
+
+            for (int i = 0; i < futures.size(); i++) {
+                if (futures.get(i).get(30L, TimeUnit.SECONDS).booleanValue())
+                    allowedCount++;
+            }
+
+            return allowedCount;
+        }
+        finally {
+            executor.shutdown();
+        }
+    }
+
     // TESTS — policy gates
     @Test
     public void testPolicyDeniesWhenExplicitGcDisabledByConfig() {
@@ -213,6 +261,37 @@ public class GcControllerModuleTest {
         assertTrue(thirdResult.getData().getReason().contains("window"));
     }
 
+    @Test
+    public void testConcurrentEvaluateGcRequestNeverExceedsMaxPerWindow() throws Exception {
+        Map<String, String> values = explicitGcEnabledValues();
+        // cooldown off so only the window limit gates the race; the
+        // window floor is 60 s so all concurrent calls land inside it
+        values.put("PERF_GC_REQUEST_COOLDOWN_MS", "0");
+        values.put("PERF_GC_REQUEST_MAX_PER_WINDOW", "3");
+        GcControllerModule controller = new GcControllerModule(buildTuningModule(values), false, new ArrayList<>(), 0, 0);
+
+        int allowedCount = countAllowedConcurrentEvaluations(controller, 16);
+
+        // check-and-record is atomic: exactly the window limit allows,
+        // never more — pre-fix concurrent evaluators could all pass the
+        // size check before any of them recorded
+        assertEquals(3, allowedCount);
+    }
+
+    @Test
+    public void testConcurrentEvaluateGcRequestRespectsCooldown() throws Exception {
+        Map<String, String> values = explicitGcEnabledValues();
+        values.put("PERF_GC_REQUEST_COOLDOWN_MS", "60000");
+        values.put("PERF_GC_REQUEST_MAX_PER_WINDOW", "0");
+        GcControllerModule controller = new GcControllerModule(buildTuningModule(values), false, new ArrayList<>(), 0, 0);
+
+        int allowedCount = countAllowedConcurrentEvaluations(controller, 16);
+
+        // the cooldown read and the allowed-request recording share one
+        // critical section: exactly one concurrent request may pass
+        assertEquals(1, allowedCount);
+    }
+
     // TESTS — automatic triggers
     @Test
     public void testAutomaticRequestRequiresTriggerCondition() {
@@ -281,6 +360,36 @@ public class GcControllerModuleTest {
         ProcessingResult<GcRequestDecision> result = controller.evaluateGcRequest(null);
 
         assertFalse(result.getSuccess());
+    }
+
+    // hard-H — the cooldown/window bookkeeping runs on monotonic
+    // nanoTime: the recorded timestamp is a nanoTime reading (never the
+    // MIN_VALUE sentinel once a request is allowed) and a denied request
+    // must not move it
+    @Test
+    public void testAllowedRequestRecordsMonotonicTimestampOnlyOnAllow() {
+        Map<String, String> values = explicitGcEnabledValues();
+        values.put("PERF_GC_REQUEST_COOLDOWN_MS", "0");
+        values.put("PERF_GC_REQUEST_MAX_PER_WINDOW", "0");
+        GcControllerModule controller = new GcControllerModule(buildTuningModule(values), false, new ArrayList<>(), 0, 0);
+
+        // nothing recorded yet — the sentinel, not a clock reading
+        assertEquals(Long.MIN_VALUE, controller.getLastAllowedRequestTimeNanos());
+
+        assertTrue(controller.evaluateGcRequest(manualContext()).getData().isAllowed());
+
+        long recordedNanos = controller.getLastAllowedRequestTimeNanos();
+        assertNotEquals(Long.MIN_VALUE, recordedNanos);
+        // a nanoTime-scale reading: it must sit inside a plausible
+        // monotonic window around the current nanoTime()
+        assertTrue(Math.abs(System.nanoTime() - recordedNanos) < TimeUnit.DAYS.toNanos(1L));
+
+        // a denied request (explicit GC off by default config) leaves
+        // the recorded timestamp untouched
+        GcControllerModule deniedController = new GcControllerModule(buildTuningModule(new HashMap<>()), false, new ArrayList<>(), 0, 0);
+
+        assertFalse(deniedController.evaluateGcRequest(manualContext()).getData().isAllowed());
+        assertEquals(Long.MIN_VALUE, deniedController.getLastAllowedRequestTimeNanos());
     }
 
     // TESTS — monitoring capture + snapshot

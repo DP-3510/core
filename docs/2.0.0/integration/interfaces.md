@@ -15,7 +15,7 @@ Used by upper-layer application starters. A layer starter first starts the lower
 its own modules and commands.
 
 ```java
-import io.github.dp3510.core.interfaces.LxAppStarterInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppStarterInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -53,7 +53,7 @@ the inherited `execute()` bridges it to `ProcessingResult<Boolean>` for non-term
 Command implementations should catch exceptions and report failures through `ProcessingResult`.
 
 ```java
-import io.github.dp3510.core.interfaces.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import java.util.Scanner;
 

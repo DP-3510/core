@@ -78,7 +78,7 @@ expl/
 
 The four files in [environment/](environment/) are alternative starting points, not files that core reads by
 itself. Choose one scenario, or merge several intentionally after checking every variable in the
-[arguments reference](../docs/2.0.0/arguments/README.md). The generic copy shape is:
+[arguments reference](../docs/reference/configuration/variables/README.md). The generic copy shape is:
 
 ```bash
 cp expl/environment/basic-bootstrap.env.example <deployment-dir>/basic-bootstrap.env
@@ -88,7 +88,7 @@ Replace `<deployment-dir>` with the consuming application's private deployment d
 filename with the selected template, edit only the copy, and then supply those variables through the selected
 runtime mechanism. When Docker Compose is used, prefer the copy workflow documented in
 [docker/java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
-[Docker guide](../docs/2.0.0/integration/docker-java-21.md).
+[Docker guide](../docs/guides/integration/docker-java-21.md).
 
 ### `environment/basic-bootstrap.env.example`
 
@@ -121,7 +121,7 @@ comments.
 
 Copy/adapt it only after choosing a writable base directory owned by one application instance. Adapt
 `FILE_LOGGING_BASE_DIRECTORY`, `FILE_LOGGING_MODE`, the combined filename, and per-status output toggles. Read
-the [platform-support guide](../docs/2.0.0/platform-support.md) before relying on the `current-run` folder,
+the [platform-support guide](../docs/operations/platform-support.md) before relying on the `current-run` folder,
 date-index archive names, platform limitations, container volume permissions, or multi-instance behavior.
 
 ### `environment/vault-mtls.env.example`
@@ -170,7 +170,7 @@ template. Core has no standalone executable image; the template is for a consumi
 core as a library.
 
 Use it together with the real template under `docker/java-21/` and the detailed
-[Docker guide](../docs/2.0.0/integration/docker-java-21.md). The concrete adaptation workflow is: copy the
+[Docker guide](../docs/guides/integration/docker-java-21.md). The concrete adaptation workflow is: copy the
 template into the consuming application's deployment workspace, copy `.env.example` to `.env`, copy
 `add-env/add.env.example` to `add-env/add.env`, copy `add-env/infr.env.example` to `add-env/infr.env`, copy
 each `core-env/*.env.example` to the matching `core-env/*.env`, edit only those copies, and then run Docker
@@ -261,7 +261,7 @@ nonzero when the example fails.
 Copy/adapt it when an application needs synchronous progress output for bootstrap-style work. The runner
 owns session start and exactly-once finalization (interrupted, failed, or completed); `$` commands that
 must honor `$ interrupt` should instead compose through `TerminalProgressCommandAdapter`. See
-[../docs/2.0.0/components/TerminalProgress.md](../docs/2.0.0/components/TerminalProgress.md) for the full
+[../docs/core/terminal/TerminalProgress.md](../docs/core/terminal/TerminalProgress.md) for the full
 progress contract, renderer behavior, and limitations.
 
 ### `consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java`
@@ -303,31 +303,31 @@ them. Rebuild them with the consumer verification command or remove them with Ma
 
 ## Suggested operator workflow
 
-1. Read the [integration guide](../docs/2.0.0/integration/README.md) and
-   [migration guide](../docs/2.0.0/migration.md) before choosing coordinates, imports, Spring integration, or
+1. Read the [integration guide](../docs/guides/integration/README.md) and
+   [migration guide](../docs/guides/migration.md) before choosing coordinates, imports, Spring integration, or
    dependency versions.
 2. Choose one environment scenario from `expl/environment/` and copy it into private deployment configuration.
-3. Validate every variable against the [arguments reference](../docs/2.0.0/arguments/README.md). Supply real
+3. Validate every variable against the [arguments reference](../docs/reference/configuration/variables/README.md). Supply real
    secrets only through the approved protected mechanism.
 4. If Vault is used, compare the private Vault deployment with
    [vault-expectations.md](vault/vault-expectations.md) and the KV-v2 shape in
    [network-secret.example.json](vault/network-secret.example.json).
 5. If Docker is used, adapt the consuming-application template according to
    [java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
-   [Docker guide](../docs/2.0.0/integration/docker-java-21.md).
+   [Docker guide](../docs/guides/integration/docker-java-21.md).
 6. Create or migrate the consumer using the downstream artifacts, then install core locally and run the
    canonical consumer verification commands above.
-7. Check platform constraints in the [platform-support guide](../docs/2.0.0/platform-support.md), especially
+7. Check platform constraints in the [platform-support guide](../docs/operations/platform-support.md), especially
    terminal raw mode, file-logging filenames, filesystem permissions, and container TTY behavior.
 8. Before any release decision, read [RELEASING.md](../RELEASING.md). The examples do not authorize or perform
    publication.
 
 ## Related documentation
 
-- [Core documentation index](../docs/2.0.0/README.md)
-- [Environment arguments reference](../docs/2.0.0/arguments/README.md)
-- [Integration guide](../docs/2.0.0/integration/README.md)
-- [Migration guide](../docs/2.0.0/migration.md)
-- [Platform-support guide](../docs/2.0.0/platform-support.md)
-- [Docker Java 21 guide](../docs/2.0.0/integration/docker-java-21.md)
+- [Core documentation index](../docs/README.md)
+- [Environment arguments reference](../docs/reference/configuration/variables/README.md)
+- [Integration guide](../docs/guides/integration/README.md)
+- [Migration guide](../docs/guides/migration.md)
+- [Platform-support guide](../docs/operations/platform-support.md)
+- [Docker Java 21 guide](../docs/guides/integration/docker-java-21.md)
 - [Release runbook](../RELEASING.md)

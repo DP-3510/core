@@ -6,10 +6,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCancellationCheckpointInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -32,7 +33,7 @@ public class ExecutionCancellationToken implements LxCancellationTokenInt {
     private volatile String cancellationReason;
 
     private volatile String lastCheckpointLocation;
-    private volatile long checkpointVersion;
+    private final AtomicLong checkpointVersion;
 
     private final Set<Thread> trackedThreads;
     private final List<LxCancellationCheckpointInt> checkpoints;
@@ -52,7 +53,7 @@ public class ExecutionCancellationToken implements LxCancellationTokenInt {
         this.cancellationReason = null;
 
         this.lastCheckpointLocation = null;
-        this.checkpointVersion = 0L;
+        this.checkpointVersion = new AtomicLong(0L);
 
         this.trackedThreads = Collections.newSetFromMap(new ConcurrentHashMap<Thread, Boolean>());
         this.checkpoints = new CopyOnWriteArrayList<>();
@@ -120,7 +121,7 @@ public class ExecutionCancellationToken implements LxCancellationTokenInt {
             // hot path: reference stores + volatile counter only — MUST NOT
             // allocate or log per call; safe for per-batch/per-cycle loops
             this.lastCheckpointLocation = location;
-            this.checkpointVersion++;
+            this.checkpointVersion.incrementAndGet();
 
             if (this.awaitCheckpointCount > 0) {
                 synchronized (this.awaitLock) {
@@ -220,14 +221,14 @@ public class ExecutionCancellationToken implements LxCancellationTokenInt {
             synchronized (this.awaitLock) {
                 // capture the version BEFORE registering as a waiter so a
                 // checkpoint racing the entry is still detected by the loop
-                long observedVersion = this.checkpointVersion;
+                long observedVersion = this.checkpointVersion.get();
                 this.awaitCheckpointCount++;
                 try {
                     while (true) {
                         if (this.isCancellationRequested())
                             return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "Cancellation requested while awaiting checkpoint on token [" + this.tokenId + "].", false);
 
-                        if (this.checkpointVersion != observedVersion)
+                        if (this.checkpointVersion.get() != observedVersion)
                             return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Checkpoint observed while awaiting token [" + this.tokenId + "].", true);
 
                         long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());

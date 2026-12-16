@@ -102,6 +102,57 @@ public class FileLogSinkModuleTest {
         assertTrue(content.contains("pending close line 2"));
     }
 
+    @Test
+    public void testCoreStatusWritesToCoreDotLogInPerTypeMode() throws Exception {
+        // PER_TYPE names the CORE file core.log (logStatus.name().toLowerCase()
+        // + ".log"); the CORE toggle defaults on, so the milestone line lands
+        // in its own file and nowhere else
+        FileLogSinkModule sink = new FileLogSinkModule(tempDir, fetchFileLoggingModule(FileLoggingModule.MODE_PER_TYPE));
+
+        sink.print("core milestone entry", false, LogStatus.CORE);
+        sink.print("message entry", false, LogStatus.MESSAGE);
+        sink.close();
+
+        String coreContent = new String(Files.readAllBytes(tempDir.resolve("core.log")), StandardCharsets.UTF_8);
+        assertTrue(coreContent.contains("core milestone entry"));
+        assertFalse(coreContent.contains("message entry"));
+
+        String messageContent = new String(Files.readAllBytes(tempDir.resolve("message.log")), StandardCharsets.UTF_8);
+        assertTrue(messageContent.contains("message entry"));
+        assertFalse(messageContent.contains("core milestone entry"));
+    }
+
+    @Test
+    public void testCoreStatusIsDroppedWhenCoreFileToggleDisabled() throws Exception {
+        FileLoggingModule module = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "combined.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+
+        FileLogSinkModule sink = new FileLogSinkModule(tempDir, module);
+
+        sink.print("dropped core milestone", false, LogStatus.CORE);
+        sink.print("kept message entry", false, LogStatus.MESSAGE);
+        sink.close();
+
+        String content = new String(Files.readAllBytes(tempDir.resolve("combined.log")), StandardCharsets.UTF_8);
+        assertFalse(content.contains("dropped core milestone"));
+        assertTrue(content.contains("kept message entry"));
+    }
+
     private FileLoggingModule fetchFileLoggingModule(
         String mode
     ) {

@@ -4,11 +4,14 @@ import java.lang.reflect.Field;
 import java.util.concurrent.ScheduledExecutorService;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.tools.performance.PerformanceMonitorModule;
 import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRendererModule;
 
@@ -139,6 +142,34 @@ public final class TestSupport {
         }
         catch (Exception e) {
             throw new IllegalStateException("Cannot terminate interactive renderer session.", e);
+        }
+    }
+
+    // fixed roots cannot be cleared through the public registry API since
+    // fix-11 (D7 option a); tests that must observe the absent state remove
+    // both registry entries through the universal store backing the module
+    // registry (ur-05) — restore via the public setters when the captured
+    // original was not null, or repeat this call when the original state
+    // was absent. The store leaves REMOVED tombstones, which every read
+    // path already treats as absent
+    public static void uninstallFixedRootModule(
+        Class<?> type,
+        String key
+    ) {
+        try {
+            ModuleManagerModule registry = ModuleManager.getModule(ModuleManagerModule.class);
+            if (registry == null)
+                return;
+
+            RegistryModule store = registry.getRegistryStore();
+            if (store.exists(type))
+                store.remove(type);
+
+            if (store.exists(key))
+                store.remove(key);
+        }
+        catch (Exception e) {
+            throw new IllegalStateException("Cannot uninstall fixed root module [" + key + "].", e);
         }
     }
 

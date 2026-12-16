@@ -6,11 +6,16 @@ import java.util.Map;
 // mvn
 // own
 
-// immutable point-in-time copy of one WorkloadMetricSeries (sections/09
-// §2.2) — what the registry's snapshot query API returns to display
-// (PERF-09) and persistence (PERF-08) consumers. Rates are the last
-// completed window's derived values (-1 until the first roll produces a
-// positive window); GC correlation fields are temporal hints only.
+/**
+ * Immutable point-in-time copy of one {@code WorkloadMetricSeries}
+ * (sections/09 §2.2) — what the registry's snapshot query API returns to
+ * display (PERF-09) and persistence (PERF-08) consumers. Rates are the
+ * last completed window's derived values ({@code -1} until the first
+ * roll produces a positive window); GC correlation fields are temporal
+ * hints only.
+ *
+ * @since 2.0.0-beta
+ */
 public final class WorkloadMetricSnapshot {
 
     // VARIABLES

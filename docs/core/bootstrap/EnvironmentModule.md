@@ -1,0 +1,82 @@
+# EnvironmentModule
+
+`io.github.dp3510.core.tools.EnvironmentModule` — immutable injectable configuration source and typed
+environment parser.
+
+```java
+EnvironmentModule processEnvironment = EnvironmentModule.system();
+EnvironmentModule isolated = EnvironmentModule.of(values);
+EnvironmentModule overlaid = isolated.with("MAIN_MODULE_CORE_AUTO_START", "false");
+```
+
+## Source API
+
+- `get(key)` returns a raw value or `null`;
+- `isSet(key)` returns true when the value exists and is not empty;
+- `with(key, value)` returns an immutable overlaid copy;
+- `withAll(map)` returns an immutable copy with multiple overrides;
+- `asMap()` returns the immutable backing map;
+- `isOverridden(key)` reports whether the value came from an overlay (`with`, `withAll`,
+  `ModuleManager.setEnvironmentVariable`) rather than the underlying source;
+- `fetchOverriddenKeys()` returns the set of overridden keys.
+
+Override tracking lets inspection commands such as `$ env` and `$ env-var` mark variables edited at
+runtime without comparing values.
+
+All environment configuration builders accept an `LxEnvironmentInt` (implemented by `EnvironmentModule`)
+through their constructor and expose `build()` via `LxBuildableInt`, so tests and upper layers do not
+need to mutate process environment variables — for example
+`new DebuggingModuleBuilder(environment).build()`. `CoreStarterModule` and `CoreBootstrapModule`
+also accept one.
+
+During bootstrap the selected `LxEnvironmentInt` is also passed through `DataLoadControllerModule` into
+`NetworkSecretsEnvLoaderModule` and `VaultSecretsEnvLoaderModule`, so `KEY_STORE_PWD`, `TRUST_STORE_PWD`,
+`NTW_VAULT_SECRET_PATH`, and `NTW_VAULT_SECRET_TOKEN` can be supplied programmatically without
+process environment variables. No-argument runtime entry points read the runtime environment stored in
+`ModuleManager`; since 1.5.0 `$ env-edit` can update existing values in that module.
+
+## Runtime environment module
+
+Since 1.5.0, bootstrap stores the selected `LxEnvironmentInt` in `ModuleManager`. The process environment
+itself cannot be changed inside a running JVM, so terminal edits update this runtime module instead.
+`ModuleManager.setEnvironmentVariable(name, value)` overlays one value immutably, and
+`ModuleManager.getEnvironment()` exposes the current immutable runtime source. Core builders and
+loaders use this source by default so `$ rb-modules` and secret reload operations observe edits.
+Upper layers should do the same when they rebuild or reload their own environment-driven modules.
+
+## Typed parsing API
+
+`EnvironmentModule` delegates validation to `Parse` but removes repeated raw `System.getenv` plumbing:
+
+```java
+EnvironmentModule environment = EnvironmentModule.system();
+
+ProcessingResult<Boolean> featureEnabled =
+    environment.parseBoolean("FEATURE_ENABLED", false);
+ProcessingResult<Integer> workerCount =
+    environment.parseInt("WORKER_COUNT", 4);
+ProcessingResult<Integer> appPort =
+    environment.parsePort("MAIN_MODULE_APP_PORT", 8080);
+ProcessingResult<Long> timeoutMs =
+    environment.parseLong("TIMEOUT_MS", 30000);
+ProcessingResult<String> mode =
+    environment.parseString("APP_MODE", "standalone");
+ProcessingResult<char[]> secret =
+    environment.parseCharArray("APP_SECRET");
+```
+
+Available methods:
+
+- `parseString(key)` / `parseString(key, defaultValue)`
+- `parseCharArray(key)`
+- `parseInt(key)` / `parseInt(key, defaultValue)`
+- `parsePort(key)` / `parsePort(key, defaultValue)`
+- `parseLong(key)` / `parseLong(key, defaultValue)`
+- `parseBoolean(key)` / `parseBoolean(key, defaultValue)`
+
+No-default methods fail when the value is missing, empty, or invalid. Default methods use the default
+only when the value is missing or empty; invalid supplied values still fail validation. This preserves
+core's explicit `ProcessingResult` error model while reducing repeated infrastructure code in upper
+layers.
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

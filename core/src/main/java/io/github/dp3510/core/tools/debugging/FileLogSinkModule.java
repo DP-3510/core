@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 
 public class FileLogSinkModule implements LxLogSinkInt, AutoCloseable {
 
@@ -131,6 +131,7 @@ public class FileLogSinkModule implements LxLogSinkInt, AutoCloseable {
             return false;
 
         switch (logStatus) {
+            case CORE:
             case ERROR:
             case EXCEPTION:
             case SECURITY:  return true;
@@ -157,6 +158,7 @@ public class FileLogSinkModule implements LxLogSinkInt, AutoCloseable {
         LogStatus logStatus
     ) {
         switch (logStatus) {
+            case CORE:      return currentModule.FILE_LOGGING_CORE_OUT_PUT;
             case INFO:      return currentModule.FILE_LOGGING_INFO_OUT_PUT;
             case MESSAGE:   return currentModule.FILE_LOGGING_MESSAGE_OUT_PUT;
             case SECURITY:  return currentModule.FILE_LOGGING_SECURITY_OUT_PUT;

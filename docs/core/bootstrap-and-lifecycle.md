@@ -1,0 +1,201 @@
+# Core bootstrap and lifecycle
+
+**Source:** `io.github.dp3510.core.core`, `io.github.dp3510.core.lifecycle`, `io.github.dp3510.core.execution`, `io.github.dp3510.core.loaders` — `CoreBootstrapModule`, `CoreStarterModule`, `CoreBootstrapProgressModule`, `CoreRuntimeStatus`, `CoreVersion`, `ShutdownControllerModule`, `AppActivityControllerModule`
+**API surface:** `LxStartableInt`, `LxStoppableInt`, `LxExecutableInt`, `LxAppStarterInt` (`io.github.dp3510.core.interfaces.lifecycle`); internal — no dedicated public bootstrap contract
+**Audience:** consumers, contributors
+
+## Purpose
+
+`CoreBootstrapModule` is the L0 entry point: its `Builder` collects an optional
+app version, an environment override, and whether to start the terminal, then
+`start()` runs `CoreStarterModule.processing`, the ordered bootstrap sequence
+that builds every config module, loads secrets, builds the HTTP clients,
+assembles the perf module, and drives the core lifecycle state machine to
+`STARTED`. `ShutdownControllerModule` runs the reverse sequence exactly once
+per JVM. Per-class pages:
+[bootstrap/CoreBootstrapModule.md](bootstrap/CoreBootstrapModule.md),
+[bootstrap/CoreStarterModule.md](bootstrap/CoreStarterModule.md),
+[bootstrap/ShutdownControllerModule.md](bootstrap/ShutdownControllerModule.md),
+[bootstrap/CoreRuntimeStatus.md](bootstrap/CoreRuntimeStatus.md).
+
+## Boot sequence
+
+`CoreStarterModule.processing(environment)` executes these steps in order;
+every step failure sets `CoreLifecycleStatus` to `FAILED` and returns an
+`ERROR`/`EXCEPTION` `ProcessingResult` — core never half-starts:
+
+1. `validateSeededModules` — the seeded `LxEnvironmentInt` must be registered
+   (it is the one module bootstrap cannot rebuild).
+2. `initTerminalProgressController()` + `CoreBootstrapProgressModule.start()` —
+   the 14-unit bootstrap progress bar (fixed root
+   `terminal-progress-controller`).
+3. `ModuleManager.setEnvironment(...)` → `RegistryBootstrapModule.processing()`
+   opens the registry bootstrap window (ur-03 — module-registry stores and
+   fixed roots are still mutable) → `buildBasicModules` →
+   `buildBasicToolsWithResult` (ObjectMapper, Scanner, progress controller).
+4. `initAppActivity()` — `IS_APP_ACTIVE` watchdog (`AppActivityControllerModule`).
+5. File logging start via `FileLoggingControllerModule`; missing
+   `FileLoggingModule` fails bootstrap.
+6. `setCoreLifecycleStatus(BASIC_STARTED)` + `"<=== L0 CORE STARTED ===>"`.
+7. `MAIN_MODULE.CORE_AUTO_START` gate — when `false` (the default), remaining
+   units are skipped and bootstrap returns success with "Full bootstrap is
+   disabled."
+8. `buildAdditionalModules` (`vault-module`, `network-module`, `clients-module`).
+9. SSL guard: `SSL_ENABLED` requires a registered `LxSecretStoreInt`.
+10. `loadEnvSecrets()` → build `DEFAULT_HTTP_CLIENT` → build
+    `TRUST_EVERY_ONE_HTTP_CLIENT` → conditional early `CUSTOM_HTTP_CLIENT`
+    (when `BUILD_CUSTOM_HTTP_CLIENT`, SSL on, and store passwords already
+    present) → `loadRemoteSecrets()` → `buildHttpClientsWithResult()` →
+    `initNetworkClient()`.
+11. `assemblePerfModuleWithResult()` — perf constraints, metrics registry,
+    memory manager, GC controller, adaptive engine, coordinator.
+12. `registryBootstrap.completeBootstrap()` closes the registry window →
+    `setCoreLifecycleStatus(STARTED)` +
+    `"<=== L0 CORE LAYER LOGS ENDS HERE ===>"`. On the
+    `CORE_AUTO_START=false` exit the same `completeBootstrap()` runs before the
+    early success return.
+
+Steps 10–11 detail: see [secrets-management.md](secrets-management.md) and
+[http-clients.md](http-clients.md).
+
+## Usage
+
+```java
+import io.github.dp3510.core.core.CoreBootstrapModule;
+
+// minimal — system environment, no terminal
+CoreBootstrapModule.builder().start();
+
+// full — app version, env overrides, terminal
+CoreBootstrapModule.builder()
+    .appVersion("1.4.0")
+    .property("MAIN_MODULE_APP_NAME", "my-app")
+    .startTerminal(true)
+    .build()
+    .start();
+```
+
+`Builder.property(key, value)` applies `environment.with(key, value)` — an
+immutable override tracked by `isOverridden` (see
+[environment-and-module-builders.md](environment-and-module-builders.md)).
+Upper layers (`L1AppStarter`, `L2AppStarter`) call the same `start()` after
+registering their own modules — the `<=== Lx NAME STARTED ===>` banner
+convention brackets each layer.
+
+## Lifecycle states
+
+`CoreLifecycleState` (`lifecycle/`): `NOT_STARTED` → `BASIC_STARTED` →
+`STARTED`, with `FAILED`, `SHUTTING_DOWN`, `TERMINATED` as the exit paths.
+`CoreLifecycleStatus` is an immutable snapshot (state + message +
+`ZonedDateTime`) replaced on every transition via
+`ModuleManager.setCoreLifecycleStatus`; `$ rtm-stats` and
+`CoreRuntimeStatus.capture()` expose it.
+
+Do not confuse this with `LifecycleControllerModule`
+(`execution/LifecycleControllerModule.java`) — that is the **per-run**
+execution state machine (`ExecutionLifecycleState`: REGISTERED → READY →
+RUNNING, with STOP_REQUESTED → STOPPING → STOPPED as the cooperative stop
+path and COMPLETED/FAILED as the terminal outcomes) created per
+workload/task run, not a ModuleManager module.
+
+## Shutdown
+
+`ShutdownControllerModule.shutdown(status)` / `stop()`:
+
+- A static latch guarantees the sequence runs **exactly once**: concurrent
+  callers get an "already in progress" `WARNING` result, later callers get the
+  stored result.
+- Step order (each isolated — one step's failure never skips the rest or the
+  JVM exit): drain execution workloads (`EXECUTION_MODULE_SHUTDOWN_DRAIN_MS`,
+  default `5000` ms, quiet typed fetch so shutdown never lazily builds the
+  engine) → `LxPerformanceMonitorInt.stop()` → `LxPerfModuleInt.stop()` →
+  `FileLoggingControllerModule.stop()` → `SHUTDOWN_HANDLER.shutdown(status)`.
+- `SHUTDOWN_HANDLER` defaults to `System.exit(status)`;
+  `setShutdownHandler(...)` lets embedders substitute (tests, app servers);
+  `resetToDefault()` is test support.
+- `TERMINATED` is reported regardless of step failures; `WARNING` step results
+  are expected-but-unusual and do not fail the sequence.
+
+## Configuration
+
+| Variable / knob | Default | Since | Notes |
+|-----------------|---------|-------|-------|
+| `MAIN_MODULE_CORE_AUTO_START` | `false` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/env/modules/MainModuleBuilder.java`. |
+| `MAIN_MODULE_APP_NAME` | `"not-set"` | 2.0 | Display name in status output. |
+| `MAIN_MODULE_IS_APP_ACTIVE` | `false` | 2.0 | Initial app-activity flag; the watchdog propagates later changes. |
+| `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | `5000` | 2.0 | Shutdown drain budget (see [network-request-sender.md](network-request-sender.md) for the module table). |
+
+`CoreVersion` reads `core-version.properties` (Maven-filtered) with `"unknown"`
+fallback; `ModuleManager.getAppVersion()` is the *application* version set via
+`CoreStarterModule`/`CoreBootstrapModule.appVersion` — the two are distinct.
+
+## Behavior notes
+
+- `processing()` returns `ProcessingResult<Boolean>`; on any step failure the
+  lifecycle is `FAILED` and the bootstrap progress bar completes failed.
+- `CoreBootstrapModule.start()` returns the starter's result; when
+  `startTerminal` is true it additionally requires a non-null `TerminalModule`
+  and calls `terminal.start()`.
+- `CoreRuntimeStatus` (`$ rtm-stats`) captures an immutable operational
+  snapshot: lifecycle state, module availability flags, secret **key names**
+  (never values), typed/keyed module counts, `OUT_OF_MEMORY_DETECTED`.
+- `ModuleManager.isOutOfMemoryDetected()` is a one-way volatile flag set by
+  `RuntimeDegradedModeModule` on the first caught `OutOfMemoryError` — shed
+  guards stay active for the rest of the JVM lifetime.
+
+## Diagrams
+
+Core lifecycle state machine (`lifecycle/CoreLifecycleState.java`; transitions
+are written by `ModuleManager.setCoreLifecycleStatus` during bootstrap and by
+`ShutdownControllerModule` during shutdown):
+
+```mermaid
+stateDiagram-v2
+    [*] --> NOT_STARTED
+    NOT_STARTED --> BASIC_STARTED : basic modules + file logging up
+    BASIC_STARTED --> STARTED : CORE_AUTO_START full bootstrap up
+    NOT_STARTED --> FAILED : bootstrap step failure
+    BASIC_STARTED --> FAILED : bootstrap step failure
+    STARTED --> SHUTTING_DOWN : ShutdownControllerModule.shutdown
+    SHUTTING_DOWN --> TERMINATED : sequence ran to completion
+```
+
+`FAILED` is set on any bootstrap step failure together with a failed
+`completeFailed()` progress session; `TERMINATED` is reported regardless of
+individual shutdown step failures.
+
+Shutdown sequence (`lifecycle/ShutdownControllerModule.java` — the static latch
+makes it run exactly once per JVM; concurrent callers get an in-progress
+`WARNING`, later callers get the stored result):
+
+```mermaid
+flowchart TD
+    A["shutdown(status) claims the once-only latch"] --> B["mark SHUTTING_DOWN"]
+    B --> C["drainExecutionWorkloads: STOP_REQUESTED, cooperative cancel, bounded await EXECUTION_MODULE_SHUTDOWN_DRAIN_MS (5000 ms default), interrupt escalation, pool shutdown"]
+    C --> D["LxPerformanceMonitorInt.stop"]
+    D --> E["LxPerfModuleInt.stop (perf summaries still flush to file logging)"]
+    E --> F["FileLoggingControllerModule.stop"]
+    F --> G["SHUTDOWN_HANDLER.shutdown(status) — default System.exit, replaceable via setShutdownHandler"]
+    G --> H["mark TERMINATED + store result for re-entry callers"]
+    C -.->|step failure isolated| D
+    D -.->|step failure isolated| E
+    E -.->|step failure isolated| F
+    F -.->|step failure isolated| G
+```
+
+## Related
+
+- [bootstrap/CoreBootstrapModule.md](bootstrap/CoreBootstrapModule.md),
+  [bootstrap/CoreStarterModule.md](bootstrap/CoreStarterModule.md),
+  [bootstrap/CoreRuntimeStatus.md](bootstrap/CoreRuntimeStatus.md),
+  [bootstrap/CoreLifecycleStatus.md](bootstrap/CoreLifecycleStatus.md),
+  [bootstrap/LifecycleControllerModule.md](bootstrap/LifecycleControllerModule.md)
+  (note: that page covers the *execution* lifecycle controller)
+- [module-registry.md](module-registry.md), [secrets-management.md](secrets-management.md),
+  [http-clients.md](http-clients.md), [environment-and-module-builders.md](environment-and-module-builders.md)
+- [architecture/README.md](../architecture/README.md) (boot phases),
+  [guides/getting-started.md](../guides/getting-started.md)
+
+---
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

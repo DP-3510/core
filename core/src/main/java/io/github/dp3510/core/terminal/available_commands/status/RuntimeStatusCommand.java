@@ -7,7 +7,7 @@ import java.util.LinkedHashSet;
 // own
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.CoreRuntimeStatus;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.Output;
@@ -27,6 +27,7 @@ public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
             coreRows.put("MAIN_MODULE_CORE_AUTO_START", status.CORE_AUTO_START);
             coreRows.put("CORE_STATE", status.CORE_STATE);
             coreRows.put("CORE_STATE_MESSAGE", status.CORE_STATE_MESSAGE);
+            coreRows.put("OUT_OF_MEMORY_DETECTED", status.OUT_OF_MEMORY_DETECTED);
             coreRows.put("CREATED_AT", status.CREATED_AT);
 
             LinkedHashMap<String, Object> applicationRows = new LinkedHashMap<>();

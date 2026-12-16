@@ -18,8 +18,10 @@ docker/java-21/
 └── core-env/
     ├── clients.env.example
     ├── debugging.env.example
+    ├── execution.env.example
     ├── main.env.example
     ├── network.env.example
+    ├── performance.env.example
     ├── secrets.env.example
     └── vault.env.example
 ```
@@ -42,7 +44,8 @@ done
 ```
 
 This creates `.env`, `add-env/add.env`, `add-env/infr.env`, and the real `core-env/*.env` files used by
-the compose template. Edit the copies, not the tracked `.example` templates. If the optional commented
+the compose template — the glob covers every `core-env/*.env.example`, including `execution.env.example`
+and `performance.env.example`. Edit the copies, not the tracked `.example` templates. If the optional commented
 shared env-file entry is enabled, create that local file deliberately as well.
 
 Never commit operator-created `.env` or `*.env` files, real passwords, Vault tokens, private keys,
@@ -72,4 +75,4 @@ before use.
    ```
 
 The detailed public Docker usage documentation is in
-[../../docs/2.0.0/integration/docker-java-21.md](../../docs/2.0.0/integration/docker-java-21.md).
+[../../docs/guides/integration/docker-java-21.md](../../docs/guides/integration/docker-java-21.md).

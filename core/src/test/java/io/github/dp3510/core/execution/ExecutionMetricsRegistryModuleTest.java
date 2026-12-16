@@ -9,11 +9,11 @@ import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
-import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
-import io.github.dp3510.core.interfaces.LxTaskConfigurationInt;
-import io.github.dp3510.core.interfaces.LxTaskInt;
-import io.github.dp3510.core.interfaces.LxWorkloadConfigurationInt;
-import io.github.dp3510.core.interfaces.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.configuration.LxTaskConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskInt;
+import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -216,7 +216,7 @@ public class ExecutionMetricsRegistryModuleTest {
         assertFalse(registry.fetchMetricsSnapshot(
             ExecutionMetricsRegistryModule.taskScopeKey("run-2", "task-run-1")
         ).getSuccess());
-        assertEquals(0L, registry.getLastMetricsFileWriteAtMs());
+        assertEquals(0L, registry.getLastMetricsFileWriteAtNanos());
     }
 
     @Test
@@ -229,19 +229,21 @@ public class ExecutionMetricsRegistryModuleTest {
         // first record emits immediately (lastWriteAtMs starts at 0, same
         // first-tick-writes semantics as PerformanceMonitor)
         assertTrue(registry.recordTaskCompletion(taskRun, TaskRunOutcome.COMPLETED, 100, 10).getSuccess());
-        long firstWriteAt = registry.getLastMetricsFileWriteAtMs();
-        assertTrue(firstWriteAt > 0);
+        long firstWriteAt = registry.getLastMetricsFileWriteAtNanos();
+        // nanoTime has an arbitrary (possibly negative) origin — the
+        // sentinel contract is "non-zero once written", not "> 0"
+        assertNotEquals(0L, firstWriteAt);
 
         // interval not yet elapsed — the write timestamp must not advance
         assertTrue(registry.recordTaskCompletion(taskRun, TaskRunOutcome.COMPLETED, 100, 10).getSuccess());
-        assertEquals(firstWriteAt, registry.getLastMetricsFileWriteAtMs());
+        assertEquals(firstWriteAt, registry.getLastMetricsFileWriteAtNanos());
 
         // interval 0 disables the file line entirely
         assertTrue(registry.updateMetricsConfiguration(true, 0).getSuccess());
         assertTrue(registry.recordWorkloadCompletion(
             fakeWorkloadRunResult("run-3", WorkloadOutcome.COMPLETED, 1000, 20)
         ).getSuccess());
-        assertEquals(firstWriteAt, registry.getLastMetricsFileWriteAtMs());
+        assertEquals(firstWriteAt, registry.getLastMetricsFileWriteAtNanos());
 
         // a tiny interval lets the next record emit again once the throttle
         // window has passed; poll with a bounded wait so a coarse
@@ -252,7 +254,7 @@ public class ExecutionMetricsRegistryModuleTest {
         for (int attempt = 0; attempt < 200 && !emittedAgain; attempt++) {
             assertTrue(registry.recordTaskCompletion(taskRun, TaskRunOutcome.COMPLETED, 100, 10).getSuccess());
 
-            if (registry.getLastMetricsFileWriteAtMs() > firstWriteAt)
+            if (registry.getLastMetricsFileWriteAtNanos() > firstWriteAt)
                 emittedAgain = true;
             else {
                 try {

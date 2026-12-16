@@ -12,6 +12,7 @@ import java.util.Scanner;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 // own
@@ -21,12 +22,13 @@ import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
@@ -34,6 +36,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule;
 
+@Tag("integration")
 public class CoreStarterModuleProgressTest {
 
     private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
@@ -82,7 +85,10 @@ public class CoreStarterModuleProgressTest {
 
         LogOutputModule.getInstance().resetSink();
 
-        ModuleManager.setTerminalProgressController(originalProgressController);
+        if (originalProgressController != null)
+            ModuleManager.setTerminalProgressController(originalProgressController);
+        else
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
         ModuleManager.setEnvironment(originalEnvironment);
         ModuleManager.setAppVersion(originalAppVersion);
         ModuleManager.setMainModule(originalMainModule);
@@ -312,7 +318,7 @@ public class CoreStarterModuleProgressTest {
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "progress-test");
 
-        ProcessingResult<io.github.dp3510.core.interfaces.LxProgressSessionInt> blockingStartResult = ModuleManager.getTerminalProgressController().startStepProgress("blocking-progress", 3);
+        ProcessingResult<io.github.dp3510.core.interfaces.progress.LxProgressSessionInt> blockingStartResult = ModuleManager.getTerminalProgressController().startStepProgress("blocking-progress", 3);
         assertTrue(blockingStartResult.getSuccess());
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()

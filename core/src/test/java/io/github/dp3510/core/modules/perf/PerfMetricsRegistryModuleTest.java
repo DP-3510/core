@@ -1,9 +1,15 @@
 package io.github.dp3510.core.modules.perf;
 // java
+import java.lang.management.OperatingSystemMXBean;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
@@ -13,13 +19,13 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
 import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxPerfModuleInt;
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
-import io.github.dp3510.core.interfaces.LxWorkloadPerformanceProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.GcEventSummary;
@@ -70,7 +76,7 @@ public class PerfMetricsRegistryModuleTest {
         }
 
         public ProcessingResult<Boolean> registerDirectiveConsumer(
-            io.github.dp3510.core.interfaces.LxAdaptiveDirectiveConsumerInt consumer
+            io.github.dp3510.core.interfaces.performance.LxAdaptiveDirectiveConsumerInt consumer
         ) {
             return ProcessingResult.success("ok", true);
         }
@@ -239,7 +245,49 @@ public class PerfMetricsRegistryModuleTest {
         assertFalse(registry.closeScope("never-seen").getSuccess());
 
         assertTrue(registry.closeScope("auto-scope").getSuccess());
-        assertTrue(registry.fetchSeriesSnapshot("auto-scope").getData().isClosed());
+        // D18: the closed series is evicted — the scope is no longer queryable
+        assertFalse(registry.fetchSeriesSnapshot("auto-scope").getSuccess());
+        assertEquals(0, registry.seriesCount());
+    }
+
+    @Test
+    public void testClosedScopeSeriesAreEvictedSoSeriesCountStaysBounded() {
+        removeSiblingEngines();
+        ModuleManager.setPerformanceTuningModule(buildTuningModule(new HashMap<>()));
+
+        PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule();
+
+        // many unique per-taskRun scope keys — the exact leak shape from
+        // ExecutionTaskLogSupport.taskScopeKey (workloadRunId/taskRunId)
+        int closedScopes = 300;
+
+        for (int i = 0; i < closedScopes; i++) {
+            String scopeKey = "wl-run-" + i + "/task-run-" + i;
+
+            assertTrue(registry.recordElements(scopeKey, 10L).getSuccess());
+            assertTrue(registry.recordTaskLifecycle(scopeKey, "finished", "completed").getSuccess());
+            assertTrue(registry.closeScope(scopeKey).getSuccess());
+        }
+
+        // a workload-level scope (no '/' task segment) evicts on close too
+        assertTrue(registry.recordElements("wl-run-workload", 5L).getSuccess());
+        assertTrue(registry.closeScope("wl-run-workload").getSuccess());
+
+        // a few still-open scopes stay registered and queryable
+        int openScopes = 3;
+
+        for (int i = 0; i < openScopes; i++)
+            assertTrue(registry.recordElements("wl-open/task-" + i, 1L).getSuccess());
+
+        // the map holds ONLY the open scopes — closed series cannot accumulate
+        assertEquals(openScopes, registry.seriesCount());
+        assertEquals(openScopes, registry.fetchAllSeriesSnapshots().getData().size());
+
+        // every closed scope reports not-found on the read paths and a
+        // repeated close is an error, not a silent re-close
+        assertFalse(registry.fetchSeriesSnapshot("wl-run-0/task-run-0").getSuccess());
+        assertFalse(registry.closeScope("wl-run-0/task-run-0").getSuccess());
+        assertTrue(registry.fetchSeriesSnapshot("wl-open/task-0").getSuccess());
     }
 
     @Test
@@ -319,6 +367,224 @@ public class PerfMetricsRegistryModuleTest {
         assertEquals(-1L, staleSnapshot.getLastGcCorrelationEpochMillis());
 
         registry.stop();
+    }
+
+    // B-NO-RSS-METRIC — the sampler reads
+    // com.sun.management.OperatingSystemMXBean.getCommittedVirtualMemorySize
+    // as the process-RSS proxy; a plain java.lang.management bean (the
+    // non-HotSpot shape) must degrade the field to -1
+    @Test
+    public void testSampleReportsUnavailableProcessRssOnPlainOsBean() {
+        removeSiblingEngines();
+        Map<String, String> values = new HashMap<>();
+        values.put("PERF_MONITOR_INTERVAL_MS", "100");
+        ModuleManager.setPerformanceTuningModule(buildTuningModule(values));
+
+        OperatingSystemMXBean plainOsBean = new OperatingSystemMXBean() {
+            @Override
+            public double getSystemLoadAverage() { return -1.0; }
+            @Override
+            public String getArch() { return "test"; }
+            @Override
+            public int getAvailableProcessors() { return 4; }
+            @Override
+            public String getName() { return "test"; }
+            @Override
+            public String getVersion() { return "test"; }
+            @Override
+            public javax.management.ObjectName getObjectName() { return null; }
+        };
+
+        PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule(
+            buildTuningModule(values), null, null, plainOsBean, null
+        );
+        assertTrue(registry.start().getSuccess());
+        registry.sampleTick();
+
+        ProcessingResult<PerfSample> sampleResult = registry.fetchLatestSample();
+        assertTrue(sampleResult.getSuccess());
+        assertEquals(-1L, sampleResult.getData().getProcessRssBytes());
+
+        registry.stop();
+    }
+
+    @Test
+    public void testSampleCapturesCommittedVirtualMemoryAsProcessRss() {
+        removeSiblingEngines();
+        Map<String, String> values = new HashMap<>();
+        values.put("PERF_MONITOR_INTERVAL_MS", "100");
+        ModuleManager.setPerformanceTuningModule(buildTuningModule(values));
+
+        final long expectedRssBytes = 4321L;
+
+        OperatingSystemMXBean sunOsBean = newSunOsBeanProxy(new InvocationHandler() {
+            @Override
+            public Object invoke(
+                Object proxy,
+                Method method,
+                Object[] args
+            ) {
+                if ("getCommittedVirtualMemorySize".equals(method.getName()))
+                    return expectedRssBytes;
+
+                return defaultProxyValue(method.getReturnType());
+            }
+        });
+
+        PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule(
+            buildTuningModule(values), null, null, sunOsBean, null
+        );
+        assertTrue(registry.start().getSuccess());
+        registry.sampleTick();
+
+        ProcessingResult<PerfSample> sampleResult = registry.fetchLatestSample();
+        assertTrue(sampleResult.getSuccess());
+        assertEquals(expectedRssBytes, sampleResult.getData().getProcessRssBytes());
+
+        registry.stop();
+    }
+
+    // B-STOP-NO-AWAIT — a sampler tick parked inside the OS bean must be
+    // interrupted by shutdownNow during stop(); without the bounded
+    // awaitTermination + shutdownNow path the daemon thread survives
+    @Test
+    public void testStopInterruptsHungSamplerTickAndDrainsScheduler() throws Exception {
+        removeSiblingEngines();
+        Map<String, String> values = new HashMap<>();
+        values.put("PERF_MONITOR_INTERVAL_MS", "100");
+        ModuleManager.setPerformanceTuningModule(buildTuningModule(values));
+
+        final CountDownLatch tickEntered = new CountDownLatch(1);
+
+        OperatingSystemMXBean blockingOsBean = newSunOsBeanProxy(new InvocationHandler() {
+            @Override
+            public Object invoke(
+                Object proxy,
+                Method method,
+                Object[] args
+            ) throws Exception {
+                if ("getSystemLoadAverage".equals(method.getName())) {
+                    tickEntered.countDown();
+
+                    try {
+                        new CountDownLatch(1).await();
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+
+                    return -1.0;
+                }
+
+                return defaultProxyValue(method.getReturnType());
+            }
+        });
+
+        PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule(
+            buildTuningModule(values), null, null, blockingOsBean, null
+        );
+
+        // other tests may leak a daemon sampler (e.g. the assembly test
+        // starts one without stopping) — track the baseline count
+        int baselineSamplerThreads = countNamedThreadsAlive("perf-metrics-registry");
+
+        assertTrue(registry.start().getSuccess());
+
+        // wait until a sampler tick is parked inside the OS bean
+        assertTrue(tickEntered.await(5000L, TimeUnit.MILLISECONDS));
+
+        long stopStartedAt = System.currentTimeMillis();
+        ProcessingResult<Boolean> stopResult = registry.stop();
+        long stopElapsedMillis = System.currentTimeMillis() - stopStartedAt;
+
+        assertTrue(stopResult.getSuccess());
+        // bounded: drain window plus one forced await — stop() must never
+        // hang on a stuck tick
+        assertTrue(stopElapsedMillis < 15000L);
+
+        // shutdownNow interrupted the parked tick; this registry's sampler
+        // thread exits and the alive count returns to the pre-test baseline
+        assertTrue(awaitNamedThreadCountAtMost("perf-metrics-registry", baselineSamplerThreads, 5000L));
+        assertFalse(registry.isActive());
+    }
+
+    // SUPPORT
+    private OperatingSystemMXBean newSunOsBeanProxy(
+        InvocationHandler invocationHandler
+    ) {
+        return (OperatingSystemMXBean) Proxy.newProxyInstance(
+            getClass().getClassLoader(),
+            new Class<?>[] { com.sun.management.OperatingSystemMXBean.class },
+            invocationHandler
+        );
+    }
+
+    private static Object defaultProxyValue(
+        Class<?> returnType
+    ) {
+        if (returnType == long.class || returnType == Long.class)
+            return 0L;
+
+        if (returnType == int.class || returnType == Integer.class)
+            return 0;
+
+        if (returnType == double.class || returnType == Double.class)
+            return -1.0;
+
+        if (returnType == boolean.class || returnType == Boolean.class)
+            return false;
+
+        if (returnType == String.class)
+            return "test";
+
+        return null;
+    }
+
+    private boolean awaitNamedThreadCountAtMost(
+        String threadName,
+        int maximumCount,
+        long timeoutMillis
+    ) {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (countNamedThreadsAlive(threadName) <= maximumCount)
+                return true;
+
+            try {
+                Thread.sleep(10);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return countNamedThreadsAlive(threadName) <= maximumCount;
+    }
+
+    private int countNamedThreadsAlive(
+        String threadName
+    ) {
+        int count = 0;
+
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (threadName.equals(thread.getName()) && thread.isAlive())
+                count++;
+        }
+
+        return count;
+    }
+
+    private boolean isNamedThreadAlive(
+        String threadName
+    ) {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (threadName.equals(thread.getName()) && thread.isAlive())
+                return true;
+        }
+
+        return false;
     }
 
     @Test

@@ -96,7 +96,6 @@ Commands are matched case-insensitively. Registered by `CommandSetterModule` in 
 | `$ vlt-stats` | outputs vault module stats |
 | `$ cli-stats` | outputs clients module stats |
 | `$ sec-stats` | outputs secrets status |
-| `$ allsec-stats` | outputs all loaded secrets |
 | `$ prf-stats` | toggles the live performance metrics row |
 | `$ mod-stats` | shows all keys in the additional modules map |
 | `$ log-sessions` | lists auditable root log-session directories |
@@ -206,6 +205,13 @@ should check `Thread.currentThread().isInterrupted()`. Commands can additionally
 `LxInterruptibleCommandInt` when they need to close custom resources or flip a domain-specific stop
 flag. Commands waiting inside `ModuleManager.getScanner().nextLine()` are unblocked by the interruption
 bridge.
+
+Command dispatch is hardened against `Throwable`: an `Error` thrown by a command's `processing()`
+(for example `OutOfMemoryError` inside `$ gc`) is caught on the `terminal-command-<name>` thread,
+logged via `ProcessingResult.error(LogStatus.EXCEPTION, ...)`, and the thread's cleanup
+(active-command state, scanner bridge) still runs — the error never escapes unlogged and kills the
+thread silently. The terminal input loop applies the same catch, so an `Error` raised while routing
+input cannot kill `terminal-thread` either; commands remain accepted afterwards.
 
 ### Progress output
 

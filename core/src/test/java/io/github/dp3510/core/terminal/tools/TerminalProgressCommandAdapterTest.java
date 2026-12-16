@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.RecordingTerminalProgressRendererResolver;
 import io.github.dp3510.core.TestSupport;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxProgressTaskInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressTaskInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalCommandControllerModule;
 import io.github.dp3510.core.modules.DebuggingModule;
@@ -88,6 +88,33 @@ public class TerminalProgressCommandAdapterTest {
         assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-normal] failed."));
 
         assertEquals(1, resolver.fetchTotalCommitInvocationCount());
+    }
+
+    @Test
+    public void testProgressTaskWorkerRunsOnDaemonThread() throws Exception {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressControllerModule progressController = buildRecordingController(resolver);
+
+        final boolean[] workerDaemonFlag = new boolean[1];
+
+        TerminalProgressCommandAdapter adapter = new TerminalProgressCommandAdapter("test-daemon-worker", progressController, new LxProgressTaskInt() {
+            @Override
+            public ProcessingResult<Boolean> processing(
+                LxProgressSessionInt progress
+            ) {
+                // the flag is read on the worker thread itself: the
+                // terminal-progress-task-* thread must be a daemon so it can
+                // never pin JVM exit while a command task is still running
+                workerDaemonFlag[0] = Thread.currentThread().isDaemon();
+                return successfulTaskResult();
+            }
+        });
+
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
+        assertTrue(commandController.startCommand("$ test-daemon-worker", adapter).getSuccess());
+        assertTrue(commandController.waitForActiveCommand(3000));
+
+        assertTrue(workerDaemonFlag[0]);
     }
 
     @Test

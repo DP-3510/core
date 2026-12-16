@@ -2,12 +2,12 @@ package io.github.dp3510.core.terminal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.interfaces.LxCommandInt;
-import io.github.dp3510.core.interfaces.LxInterruptibleCommandInt;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxInterruptibleCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.EditEnvironmentVariableCommand;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.Scanner;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -162,6 +163,55 @@ public class TerminalCommandControllerModuleTest {
     }
 
     @Test
+    public void testCommandThreadSurvivesErrorThrownByCommandProcessing() throws Exception {
+        TerminalCommandControllerModule controller = new TerminalCommandControllerModule(true);
+        final CountDownLatch nextCommandRan = new CountDownLatch(1);
+
+        // an Error escaping executeCommand would reach the thread's
+        // uncaught exception handler; post-fix it is caught and logged
+        // inside executeCommand instead
+        Thread.UncaughtExceptionHandler previousHandler = Thread.getDefaultUncaughtExceptionHandler();
+        final AtomicReference<Throwable> uncaughtFromCommandThread = new AtomicReference<>();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(
+                Thread thread,
+                Throwable throwable
+            ) {
+                if (thread.getName().startsWith("terminal-command-"))
+                    uncaughtFromCommandThread.compareAndSet(null, throwable);
+            }
+        });
+
+        try {
+            assertTrue(controller.startCommand("$ error-command", new LxCommandInt() {
+                @Override
+                public void processing() {
+                    throw new InjectedCommandError("injected command processing error");
+                }
+            }).getSuccess());
+
+            // the command thread terminates cleanly and the finally block
+            // clears the active-command state
+            assertTrue(controller.waitForActiveCommand(2000));
+            assertNull(uncaughtFromCommandThread.get());
+            assertFalse(controller.hasActiveInputCommand());
+
+            // a subsequent command still executes on a fresh command thread
+            assertTrue(controller.startCommand("$ next-command", new LxCommandInt() {
+                @Override
+                public void processing() {
+                    nextCommandRan.countDown();
+                }
+            }).getSuccess());
+            assertTrue(nextCommandRan.await(2, TimeUnit.SECONDS));
+        }
+        finally {
+            Thread.setDefaultUncaughtExceptionHandler(previousHandler);
+        }
+    }
+
+    @Test
     public void testEditEnvironmentVariableCommandReadsInputAndUpdatesRuntimeEnvironment() {
         LxEnvironmentInt environment = EnvironmentModule.of(new HashMap<String, String>()).with("TEST_EDIT_ENV", "old-value");
         ModuleManager.setEnvironment(environment);
@@ -174,5 +224,17 @@ public class TerminalCommandControllerModuleTest {
         assertTrue(controller.waitForActiveCommand(2000));
 
         assertEquals("new-value", ModuleManager.getEnvironment().get("TEST_EDIT_ENV"));
+    }
+
+    // TOOLS
+    private static class InjectedCommandError extends Error {
+
+        private static final long serialVersionUID = 1L;
+
+        InjectedCommandError(
+            String message
+        ) {
+            super(message);
+        }
     }
 }

@@ -7,5 +7,7 @@ public enum CoreLifecycleState {
     NOT_STARTED,
     BASIC_STARTED,
     STARTED,
-    FAILED
+    FAILED,
+    SHUTTING_DOWN,
+    TERMINATED
 }

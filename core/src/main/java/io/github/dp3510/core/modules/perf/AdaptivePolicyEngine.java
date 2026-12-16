@@ -6,7 +6,7 @@ import java.util.EnumMap;
 import java.util.List;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirectiveTarget;

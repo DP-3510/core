@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.RecordingTerminalProgressBlockRenderer;
 import io.github.dp3510.core.RecordingTerminalProgressRenderer;
 import io.github.dp3510.core.RecordingTerminalProgressRendererResolver;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererResolverInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererResolverInt;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 

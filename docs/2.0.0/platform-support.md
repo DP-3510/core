@@ -117,6 +117,34 @@ Operational consequences:
 - container usage does not change the Unix-specific `sh`/`stty`/`/dev/tty` implementation;
 - the compose template is for a consuming application JAR, not for core as a standalone server image.
 
+## Out-of-memory behavior
+
+Core has a minimal, honest OOM cut — detection, one bounded emergency report, and
+observability shed — not a full degraded mode:
+
+- the first caught `OutOfMemoryError` flips `ModuleManager.isOutOfMemoryDetected()`; the flag
+  is exposed on the runtime-status surface (`$ runtime-status` /
+  `CoreRuntimeStatus.OUT_OF_MEMORY_DETECTED`);
+- `RuntimeDegradedModeModule.reportOutOfMemory` emits exactly one quiet `EXCEPTION`
+  `ProcessingResult` carrying the stack trace; every later OOM returns a preallocated fallback
+  result, and a secondary failure inside the report itself falls back to a constant
+  `System.err` line — reporting can never allocate unboundedly or die silently;
+- `catch (OutOfMemoryError)` is wired ahead of the existing `catch (Throwable)`/`catch
+  (Exception)` sites on the execution hot paths (worker-pool body, task-run support,
+  processor adapter dispatch, terminal command loop, `$ gc`) so counters, permits and
+  exactly-once terminal claims still release through the existing `finally` discipline;
+- once degraded, shed guards skip non-essential allocations: the
+  `ExecutionTaskLogSupport.emit*` observability bridge, every `PerfMetricsFacade.record*`
+  method, and progress-session creation return early on a single volatile read — no logging,
+  no allocation. Cleanup-oriented facade methods (`requestCleanup`, `sweepTempResources`)
+  deliberately keep working.
+
+Core cannot guarantee survival under true heap exhaustion: the emergency report path is
+bounded but not allocation-free, engine work continues after an OOM, and there is no memory
+reserve or admission freeze (that program is deferred). Operators who prefer fail-fast
+semantics should run the JVM with `-XX:+ExitOnOutOfMemoryError`; for post-mortem analysis
+add `-XX:+HeapDumpOnOutOfMemoryError` (optionally `-XX:HeapDumpPath=<path>`).
+
 ## No parity claim
 
 This initiative does not add Windows or macOS CI and does not redesign filenames, raw-mode terminal

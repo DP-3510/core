@@ -21,7 +21,7 @@ and the project uses semantic versioning once published.
   in `interfaces/`), concrete implementations carry the `Module` suffix, composition-root classes
   moved to the new `io.github.dp3510.core.core` package, and builders/modules are registered in
   `BuilderRegistry`/`ModuleFactoryRegistry` for reconstruction. Deprecated `ModuleManager`
-  plural additional-module APIs, the deprecated `CoreStarter.processing()` overload, and the old
+  plural additional-module APIs, the deprecated `CoreStarterModule.processing()` overload, and the old
   no-arg builder entry points were removed.
 - File logging uses a two-level session tree `<base>/<app-session>/current-run → yyyy.MM.dd-NN`
   for every application; the previous flat layout is no longer produced. Per-task log files live
@@ -35,6 +35,14 @@ and the project uses semantic versioning once published.
 - `LxDataLoadControllerInt` methods now return `ProcessingResult<Boolean>`; loaders implement
   `LxExecutableInt.execute()`. `LxModuleBuilderControllerInt` build methods return
   `ProcessingResult<Boolean>`.
+- The flat `io.github.dp3510.core.interfaces` package is split into role-based subpackages:
+  `interfaces.lifecycle`, `interfaces.commands`, `interfaces.terminal`, `interfaces.progress`,
+  `interfaces.logging`, `interfaces.execution`, `interfaces.configuration`,
+  `interfaces.performance`, `interfaces.modules`, `interfaces.environment`, and
+  `interfaces.network`. All `Lx*Int` contracts (and the `Processing` alias, now in
+  `interfaces.lifecycle`) moved; every importer must update its imports. No forwarding stubs
+  are provided.
+- The `$ allsec-stats` alias was removed; `$ sec-stats` remains the secrets-status command.
 
 ### Added
 
@@ -62,6 +70,74 @@ and the project uses semantic versioning once published.
 - Documentation under `docs/2.0.0/`: execution, performance, logging, network, conventions
   (command naming, module orientation, progress-vs-MESSAGE reporting), migration guide, and
   per-argument reference pages.
+- Test-support hook `ModuleManager.resetForTests()` / `ModuleManagerModule.resetForTests()`:
+  restores the shared module registry to its post-seed state (reusing the constructor's seed
+  block) so tests do not fight static registry state left by earlier classes. Test/embedded
+  use only — not part of `LxModuleRegistryInt` and not a production API.
+- Configurable HTTP request retry policy via five new `ClientsModule` fields and env
+  variables: `HTTP_REQUESTS_RETRY_DELAY_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS`,
+  `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`, `HTTP_REQUESTS_RETRY_JITTER_MS` (all milliseconds,
+  `>= 0`, default `0`) and `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` (comma-separated
+  `NetworkRequestStage` tags; empty means every classified failure stage stays retryable).
+  `NetworkRequestSenderModule` resolves them per send from `ModuleManager.getClientsModule()`;
+  a non-zero backoff base replaces the fixed delay with exponential backoff
+  (`base * 2^(attempt-1)`, capped by the max), jitter adds a random offset, and a non-empty
+  stage allowlist fails non-matching stages fast instead of retrying. All defaults reproduce
+  the previous fixed-delay/retry-everything behavior exactly.
+- Aggregate HTTP response-body budget (ur-15 / DEV-003, decision D-UR-4): new
+  `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` env variable and
+  `ClientsModule` field (long, `> 0`, default `1073741824` = 1 GiB) bounding
+  the sum of concurrently buffered `InputStream` response bodies across **all**
+  in-flight `HttpResponseBodyReaderModule` reads via the shared
+  `HttpResponseBodyBudgetModule` reservation counter (per-chunk acquire before
+  buffering, release on every exit path). The per-response
+  `HTTP_RESPONSE_MAX_BODY_BYTES` cap is unchanged; an exhausted aggregate
+  budget rejects the read at `[body-read]` with local cause
+  `aggregate-body-budget` and WARNING status — the attempt stays retryable
+  under the normal stage policy.
+- Minimal OOM degraded mode (ki-10 / D4): `ModuleManager.isOutOfMemoryDetected()` flips on the
+  first caught `OutOfMemoryError` (exposed via `CoreRuntimeStatus` /
+  `$ runtime-status`); `RuntimeDegradedModeModule.reportOutOfMemory` emits exactly one bounded
+  emergency report with a preallocated `System.err` fallback; `catch (OutOfMemoryError)` is
+  wired ahead of the `Throwable`/`Exception` handlers on the execution and terminal hot paths
+  so counters, permits and exactly-once claims still release; observability shed guards skip
+  `ExecutionTaskLogSupport.emit*`, `PerfMetricsFacade.record*` and progress-session creation
+  while degraded. Full degraded mode (memory reserve, admission freeze) remains future work.
+- Opt-in cancellation abandon watchdog (ki-11 / D5): new
+  `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` env var and
+  `ExecutionModule` field (long, default `0` = disabled — bit-identical
+  status quo). When `> 0`, the lazily created daemon
+  `execution-abandon-watchdog` thread force-finalizes runs that stay
+  unresponsive past the timeout: interrupt escalation
+  (`interruptThreads=true`) → 250 ms grace → the shared `forceFinalizeRun`
+  path with reason `cancellation-abandoned`. Applies to every cooperative
+  cancel entry point including `FAIL_FAST` sibling cancels; exactly-once
+  notification guarantees are preserved (the zombie's late completion emits
+  nothing). New `ExecutionModule` constructor overload keeps the previous
+  12-argument signature source-compatible.
+- Universal registry framework (`io.github.dp3510.core.registry` +
+  `interfaces/registry`, ur-01..ur-08): `LxRegistryInt`, `LxRegistryEntryInt` and
+  `LxRegistryManagerInt` contracts with `RegistryModule`/`RegistryManagerModule`
+  implementations — typed+keyed entries under one monitor, immutable entry
+  metadata, ACTIVE/REMOVED tombstones, UNLOCKED/LOCKED lock states, atomic
+  `RegistryMutationBatch`/`mutateUnlocked`, a bootstrap phase driven by
+  `RegistryBootstrapModule`, root-registry protection gated by the
+  `RegistryUnlockToken` capability, and consumer-owned NON-ROOT stores that
+  self-register through `ModuleManager.registerConsumerRegistryStore`.
+  The module/builder/factory registries, the terminal command registry, the
+  secret store, and the execution workload registry are now backed by dedicated
+  registry stores; all pre-existing public contracts keep their signatures.
+- Log event interception pipeline (`tools/debugging` + `interfaces/logging`,
+  ur-10/ur-11): immutable `LogEvent<T>` model plus the four stage contracts
+  `LxLogEventGeneratorInt`, `LxLogInterceptorInt`, `LxLogProcessorInt` and
+  `LxLogRouterInt` with `LogEventGeneratorModule`/`LogEventProcessorModule`/
+  `LogEventRouterModule`/`LogEventPipelineModule` implementations, hosted by
+  `LogOutputModule` (`emitEvent`, `registerLogInterceptor`,
+  `unregisterLogInterceptor`).
+- Structured registry-operation log events (ur-13): every registry mutation
+  emits one `RegistryOperationEvent` (`RegistryOperationKind`, 12 kinds)
+  through the log pipeline; read paths, seed batches and test-support clears
+  deliberately emit nothing.
 
 ### Changed
 
@@ -74,6 +150,107 @@ and the project uses semantic versioning once published.
 - `CommandSetter` is now `CommandSetterModule` with grouped command registration; new commands
   include `$ exe-stats`, `$ exe-status`, `$ log-sessions` and the interactive `$ log-audit`.
 - Repository re-licensed from Apache License 2.0 to the MIT License.
+- `EXECUTION_MODULE_MAX_WORKLOADS` ceiling semantics are now enforced atomically: a positive
+  value is a hard ceiling (overshooting `runWorkload` calls are rejected), and `<= 0` in a
+  programmatically built `ExecutionModule` means unlimited concurrent workloads — previously
+  `0` rejected every run. The env builder still requires `>= 1`, so unlimited is reachable only
+  programmatically.
+- Cancellation interrupt escalation is now functional: engine task-run worker threads register on
+  their cancellation token, so `requestCancellation(reason)` and the shutdown escalation phase
+  actually interrupt tracked threads. Previously the tracking machinery was never wired and
+  escalation was inert. Cooperative polling remains the primary mechanism; tasks ignoring
+  interrupts are unaffected.
+- Closed perf metric scopes are evicted from `PerfMetricsRegistryModule` on `closeScope` after
+  the scope-summary is persisted — closed scopes are no longer queryable via
+  `fetchSeriesSnapshot`/`fetchAllSeriesSnapshots` (they previously stayed queryable until
+  unregistered). This bounds registry growth for per-task scope keys.
+- Fixed-root module registry is hardened: `storeFixedRootModule` validates fixed-root
+  type/key pairs and rejects `null` modules instead of clearing fixed-root entries;
+  `LxProgressControllerInt` is now a fixed-root type whose typed and keyed
+  `terminal-progress-controller` entries are written atomically. Consumer calls that previously
+  mutated or cleared fixed roots through the registry are now rejected with `WARNING`.
+- Remote Vault secret loading (`NetworkSecretsLoaderModule.fetchSecrets`) now honors three new
+  per-client fallback flags — `CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED` and
+  `DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED` (default `true`), and
+  `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED` (default `false`, secure opt-in). Setting a
+  flag to `false` excludes that client from the fallback chain. Behavior change: the insecure
+  trust-everything client is no longer an implicit fallback — it is only tried when
+  `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` is set explicitly; an unconfigured
+  deployment (missing or non-`ARE_SET` `CLIENTS_MODULE`) also excludes it.
+- Execution run state is now single-sourced (ki-12 / D6): `WorkloadRun.getState()` and
+  `TaskRun.getState()` derive from the bound `LifecycleControllerInt` instead of a volatile
+  mirror field. `setState` was removed from both engine-internal models and
+  `TaskRun.trySetTerminalOutcome` no longer takes a lifecycle-state argument; unbound instances
+  (tests, hand-built descriptors) fall back to the recorded outcome. The scheduler's
+  `taskRunStates` bookkeeping (`ExecutionSchedulerInt.fetch*`/`mark*`) is formally a
+  diagnostic-only projection — lifecycle truth remains `fetchWorkloadStates()` plus listener
+  events.
+- File logging writes are now asynchronous: `FileLoggingControllerModule` installs
+  `AsyncFileLogSinkModule`, an ordered bounded-queue wrapper (capacity 8192, blocking-put
+  backpressure) drained by a dedicated daemon writer thread, so blocking file I/O no longer
+  runs inside `LogOutputModule`'s output lock. Per-file line order is unchanged; orderly
+  shutdown still drains the queue before the run directory is renamed, while a hard JVM kill
+  can now lose the queued-but-unwritten tail.
+- `ProcessingResult` emission is rewired through the log event pipeline
+  (ur-11): the constructor builds a `LogEvent` carrying its own `createdAt`
+  and routes it through interceptors → processor → router inside
+  `LogOutputModule`. Console/file output stays byte-identical and all
+  `*_OUT_PUT`/`FILE_LOGGING_*` toggles keep their semantics; `*WithoutOutput`
+  factories still emit nothing. Interceptor errors drop the event and
+  processor errors suppress it — new failure modes that did not exist when
+  emission was a direct `print` call.
+- Registry stores expose concrete `getRegistryStore()` accessors on
+  `ModuleManagerModule`, `TerminalModule`, `SecretManagerModule`,
+  `ExecutionManagerModule`, `BuilderRegistry` and `ModuleFactoryRegistry`
+  for inspection/test use — they bypass facade guards and secret-lock
+  discipline; production code should use the `Lx*Int` contracts instead.
+- `SecretManagerModule.put("", secret)` is now rejected with an `ERROR`
+  result: the universal keyed store refuses empty keys, where the previous
+  `ConcurrentHashMap` silently stored them (ur-07).
+- `storeFixedRootModule` now validates declared fixed-root type↔key pairs
+  atomically (ur-06, DEV-002): mismatched or undeclared pairs that were
+  previously accepted are rejected with `WARNING`, and the typed+keyed
+  write is a single all-or-nothing `RegistryMutationBatch`.
+- Registry mutations emit one structured `RegistryOperationEvent` log
+  record each (ur-13): routed line text and volume are unchanged, but the
+  event payload type is new for custom `LxLogSinkInt` consumers.
+- Registry-backed stores add log volume on existing paths: terminal
+  command registration now emits the store's `register()` result per
+  `placeCommand` (~30 extra INFO lines at startup), and a duplicate
+  workload registration emits the store's WARNING plus the module's ERROR
+  (two lines where the CHM path emitted one).
+- `SecretManagerModule` mutations now propagate the backing store's
+  result honestly (ur-07): under a LOCKED consumer store `put`/`remove`/
+  `clear` fail with an error and keep the secret ACTIVE (the displaced
+  array is not zeroed), and `useAndClear` on a rejected removal skips the
+  action entirely — previously CHM mutations always reported success.
+  Unreachable through the public API today (consumers cannot lock the
+  store); documented for completeness.
+
+### Fixed
+
+- `ExecutionCancellationToken.checkpointVersion` increments are now atomic — `awaitCheckpoint`
+  waiters can no longer miss a checkpoint under concurrent `checkpoint()` bursts.
+- `ExecutionManagerModule` run admission is atomic and post-registration escapes roll back the
+  capacity slot, `activeRuns` entry, and completion latch without leaking slots or firing consumer
+  notifications.
+- `SecretManagerModule.put` zeroes the previously stored secret on rotation, and all
+  fetch/mutate paths are serialized so `get`/`use`/`useAndClear` can never return a partially
+  zeroed array.
+- HTTP response bodies are bounded by the new `HTTP_RESPONSE_MAX_BODY_BYTES` env variable
+  (`ClientsModule`, default 1 GiB). Exceeding the cap fails the request with a `body-read`-stage
+  `response-body-size-limit` error; the partial body is discarded and never returned as success.
+- `GcControllerModule` rate-limit check-and-record (cooldown, window size, allow-time recording)
+  now runs inside one lock — concurrent `evaluateGcRequest` callers can no longer exceed
+  `PERF_GC_REQUEST_MAX_PER_WINDOW` or bypass `PERF_GC_REQUEST_COOLDOWN_MS`.
+- Terminal command dispatch and the terminal input loop now catch `Throwable`: an `Error` thrown
+  by a command's `processing()` is logged and cleaned up on the command thread instead of killing
+  it unlogged, and an `Error` in input routing can no longer kill `terminal-thread`. No
+  `ProcessingResult` is constructed inside `COMMAND_LOCK`.
+- `ShutdownControllerModule.shutdown` isolates every step (execution drain, performance monitor,
+  perf module, file logging, shutdown handler): a failing step can no longer skip the remaining
+  cleanup or JVM exit, and the aggregate result reports the failure. `WARNING`-level step results
+  stay non-fatal.
 
 ## [1.5.1] - Unreleased
 
@@ -82,14 +259,14 @@ and the project uses semantic versioning once published.
 - Reusable terminal progress output in `io.github.dp3510.core.tools.progress`: percent- and
   step-based sessions with immutable `TerminalProgressState`, interchangeable interactive,
   pre-terminal, and simple renderers selected by environment, a process-wide
-  `TerminalProgressController` registered in `ModuleManager`, `TerminalProgressRunner` for
+  `TerminalProgressControllerModule` registered in `ModuleManager`, `TerminalProgressRunnerModule` for
   synchronous compositions, and `TerminalProgressCommandAdapter` for interruption-aware `$`
   commands. Running progress lines render yellow, completion green, and
   interrupted or failed states red; the final state is emitted exactly once as a colored
   `ProcessingResult` line while file logs keep the plain-text form.
 - Terminal progress sessions gained an optional description and richer live/final output:
   `startProgress(name, description)` and `startStepProgress(name, totalSteps, description)`
-  overloads on `LxTerminalProgressControllerInt` (the original signatures delegate with `null`,
+  overloads on `LxProgressControllerInt` (the original signatures delegate with `null`,
   so existing callers are unaffected), the description renders inside the `DESC` column of the
   same strict progress line and appears in the start and final log messages, a fixed 9-character
   ETA column shows `~HH:MM:SS` while running — computed from the velocity between the last two
@@ -97,7 +274,7 @@ and the project uses semantic versioning once published.
   never underestimates the long-run pace (`~--:--:--` at 0% or 100%, on final or interrupted
   states, and when under a second remains) — and final messages now report
   the elapsed duration (`completed in ...`, `interrupted after ...`, `failed after ...`).
-  `TerminalProgressRunner.processing(name, steps, description, task)` gained a matching
+  `TerminalProgressRunnerModule.processing(name, steps, description, task)` gained a matching
   description overload.
 - Strict fixed-width terminal progress lines: every live and final progress row renders as one
   `NAME(24) [BAR] PCT(13)% ETA(9) DESC(D)` line — the percent always shows exactly 9 decimals
@@ -112,37 +289,37 @@ and the project uses semantic versioning once published.
   environment variable and then prints the same detail view
   (`EditEnvironmentVariableCommand`), and `$ log-audit` audits the core log files of the current
   or latest run (`LogsAuditCommand` plus `tools/debugging/audit/` — log line parser, streaming
-  file reader, per-file and aggregate audit statistics, and `LogAuditTargetResolver` for active
-  and archived run-folder selection). `$ env` and `$ log-audit` implement
-  `LxNonInteractiveCommandInt`; `$ env-var` and `$ env-edit` stay interactive `LxCommandInt`
-  implementations (`quit` cancels).
-- `CoreStarter` bootstrap progress through `CoreBootstrapProgressController`: a 13-unit
+  file reader, per-file and aggregate audit statistics, and `LogAuditTargetResolverModule` for active
+  and archived run-folder selection). `$ env` implements
+  `LxNonInteractiveCommandInt`; `$ log-audit`, `$ env-var`, and `$ env-edit` stay interactive
+  `LxCommandInt` implementations (`quit` cancels).
+- `CoreStarterModule` bootstrap progress through `CoreBootstrapProgressModule`: a 14-unit
   `core-bootstrap` step-mode session with aggregate skipped-step accounting when
   `CORE_AUTO_START=false`, finalized exactly once without changing bootstrap results or terminal
   startup order.
 - Live btop-style performance metrics in the terminal footer through the new
   `io.github.dp3510.core.tools.performance` package: `PerformanceMetrics` captures an
   immutable `java.lang.management` MXBean snapshot (heap, non-heap, garbage collection,
-  threads, uptime, process and system CPU, and load), `PerformanceLineBuilder` renders it
+  threads, uptime, process and system CPU, and load), `PerformanceLineBuilderModule` renders it
   as a width-aware `TerminalFooterLine` whose segments are load-colored green, yellow, or
-  red at `<0.50`, `0.50-0.80`, and `>=0.80` utilization ratios, and `PerformanceMonitor`
+  red at `<0.50`, `0.50-0.80`, and `>=0.80` utilization ratios, and `PerformanceMonitorModule`
   refreshes the row on a 1-second daemon that self-stops when the console streams
-  uninstall. `ConsoleController` gained an independent metrics-line slot with its own
+  uninstall. `ConsoleControllerModule` gained an independent metrics-line slot with its own
   owner lease, composed above the existing progress row and the editable input row; the
   monitor is exposed through `interfaces/LxPerformanceMonitorInt` and the typed
   `ModuleManager` module `PERFORMANCE_MONITOR`. `$ prf-stats` toggles the live row,
   prints a one-shot `Output.printSection` summary in
   non-interactive mode, and is included in `$ all-stats` and `$ help`.
 - Periodic file-log persistence of the live performance stats line: while the monitor is
-  active, `PerformanceMonitor` emits the trimmed plain-text metrics line once on activation
+  active, `PerformanceMonitorModule` emits the trimmed plain-text metrics line once on activation
   and then at most every `PERF_STATS_LOG_INTERVAL_MS` milliseconds. Entries are emitted as
   `LogStatus.INFO` through `ProcessingResult`, so they carry the standard timestamped log
   prefix, reach the file only when `FILE_LOGGING_ENABLED` plus `FILE_LOGGING_INFO_OUT_PUT`
   are enabled, and also reach the console when `INFO_OUT_PUT` is enabled. The new
-  `PerformanceConfigurations` module is built from `PERF_STATS_LOG_ENABLED` (default
+  `PerformanceModule` is built from `PERF_STATS_LOG_ENABLED` (default
   `true`) and `PERF_STATS_LOG_INTERVAL_MS` (default `60000`, must be greater than `0` when
-  enabled) by `PerformanceConfigurationsBuilder`, held as the typed `ModuleManager` module
-  `PERFORMANCE_CONFIGURATIONS`, and the monitor falls back to the defaults when the module
+  enabled) by `PerformanceModuleBuilder`, held as the typed `ModuleManager` module
+  `PERFORMANCE_MODULE`, and the monitor falls back to the defaults when the module
   is absent. Entries are emitted as `LogStatus.INFO` file lines, so they follow file
   logging being enabled and the `FILE_LOGGING_INFO_OUT_PUT` toggle like any other `INFO`
   file entry.
@@ -156,7 +333,7 @@ and the project uses semantic versioning once published.
   shared output boundary, and `terminal/tools/AnsiText` gained `padLeft`, `padRight`, `truncate`,
   and `repeatChars` helpers used by the progress line builder, the performance line builder, and
   the help/env command tables.
-- Runtime-environment override tracking in `Environment`: `isOverridden(key)` reports whether a
+- Runtime-environment override tracking in `EnvironmentModule`: `isOverridden(key)` reports whether a
   variable was supplied through `with(...)`/`setEnvironmentVariable` rather than read from the
   underlying source, and `fetchOverriddenKeys()` returns the overridden key set — used by `$ env`
   and `$ env-var` to mark edited variables.
@@ -171,17 +348,17 @@ and the project uses semantic versioning once published.
   instead of a raw `LogOutput.print(...)`, so each persisted metrics line carries the standard
   `[yyyy-MM-dd] [HH:mm:ss.SSS] [INFO]` log prefix and follows the same toggles as any other `INFO`
   entry: console output under `INFO_OUT_PUT`, file output under `FILE_LOGGING_INFO_OUT_PUT`.
-- `FileLogSink` batches writer flushes: file writers flush after every `FLUSH_EVERY_LINES` (10)
+- `FileLogSinkModule` batches writer flushes: file writers flush after every `FLUSH_EVERY_LINES` (10)
   written entries instead of after every entry, while `ERROR`, `EXCEPTION`, and `SECURITY` entries
   still flush immediately. In `MIXED` mode each target file is written under its own try/catch, so a
   failing file no longer loses the entry in the remaining files, and the ANSI-stripping pattern is
   compiled once instead of per entry.
 - Console footer repaints are emitted as one batched write — cursor-up erase, footer rows, and the
   cursor restore reach the console in a single print+flush — instead of several writes per repaint.
-  `TerminalSessionCaptureController.captureDirectWrite(...)` returns early while capture is
-  inactive, and a manual `ConsoleController.restoreConsole()` now unregisters its JVM restore
+  `TerminalSessionCaptureControllerModule.captureDirectWrite(...)` returns early while capture is
+  inactive, and a manual `ConsoleControllerModule.restoreConsole()` now unregisters its JVM restore
   shutdown hook so the hook cannot restore the console a second time at process exit.
-- The three `ModuleBuilderController` HTTP-client build methods were collapsed into one
+- The three `ModuleBuilderControllerModule` HTTP-client build methods were collapsed into one
   parameterized `buildHttpClient(HttpClientKind)` path, and the duplicated ANSI helpers (colors,
   padding, visible length, repeated characters) across the progress and performance line builders
   moved into the shared `terminal/tools/AnsiText` utility.
@@ -215,29 +392,29 @@ and the project uses semantic versioning once published.
 ### Fixed
 
 - Pre-terminal progress frames no longer corrupt application logs: a
-  `TransientProgressFooterController` wraps `System.out` for the session, erases the bottom-row
+  `TransientProgressFooterControllerModule` wraps `System.out` for the session, erases the bottom-row
   footer before app writes and redraws it after newline-terminated writes, and restores the
   original stream on commit before the enhanced console installs.
-- `Terminal.stop()` now genuinely unblocks the terminal read loop: the scanner source is
+- `TerminalModule.stop()` now genuinely unblocks the terminal read loop: the scanner source is
   interruptible — plain input streams are wrapped into `terminal/tools/InterruptibleInputStream`
-  and `TerminalInputStream` internally delegates to one — so `close()` wakes the blocked read, the
+  and `TerminalInputStreamModule` internally delegates to one — so `close()` wakes the blocked read, the
   loop exits, and `stop()`/`stopAndWait(...)` terminate the `terminal-thread` deterministically
   instead of leaving it parked inside a console read.
 - Footer and metrics owner leases are liveness-checked through the new
   `interfaces/LxTerminalLeaseOwnerInt` contract (`isLeaseOwnerAlive()`): a recorded owner that is
   provably dead has its stale lease reclaimed automatically with a `WARNING`, so a dead progress
   renderer or performance monitor can no longer wedge the console footer.
-- `ShutdownController.shutdown(...)` stops an active `PerformanceMonitor` before finishing file
+- `ShutdownControllerModule.shutdown(...)` stops an active `PerformanceMonitorModule` before finishing file
   logging and invoking the shutdown handler, so the 1-second refresh daemon no longer lingers
   during process shutdown.
-- `HttpRequestSender` no longer dereferences a null request: the `request` null check runs before
+- `NetworkRequestSenderModule` no longer dereferences a null request: the `request` null check runs before
   `request.uri()` is read, and the one-argument timeout overload returns an error result when the
-  `CLIENTS_CONFIGURATIONS` module is absent instead of throwing a `NullPointerException`.
+  `CLIENTS_MODULE` module is absent instead of throwing a `NullPointerException`.
 - ABBA deadlock between the console/output write lock and the terminal-session capture lock is
   fixed: stream-failure reporting now goes through `LogOutput.printStreamFailure(...)`, direct
   capture writes use the non-blocking `captureDirectWriteQuietly(...)` path, and
   `ProcessingResult` construction was moved outside the `WRITE_LOCK`/`INSTALL_LOCK` critical
-  sections in `TransientProgressFooterController`, eliminating the lock-ordering cycle that could
+  sections in `TransientProgressFooterControllerModule`, eliminating the lock-ordering cycle that could
   wedge footer repaints and session capture.
 
 ## [1.5.0] - Unreleased
@@ -249,7 +426,7 @@ and the project uses semantic versioning once published.
 - Renamed every Java package from `core.*` to `io.github.dp3510.core.*`. This is source and binary
   incompatible: old imports must be rewritten and all consumers must be recompiled.
 - Migrated the optional Spring integration surface to the Spring Boot `4.2.0` generation and the
-  optional `spring-boot-starter-webmvc` dependency. Consumers using `SslSetter` must align with a
+  optional `spring-boot-starter-webmvc` dependency. Consumers using `SslSetterModule` must align with a
   compatible Boot 4 line; Boot 3 compatibility is not claimed.
 - Migrated public Jackson-bearing types to Jackson 3 through `tools.jackson.core:jackson-databind`,
   resolved as Boot-managed `3.1.8`. Consumers using `ObjectMapper`, `JsonNode`, Vault parsing, or
@@ -267,7 +444,7 @@ and the project uses semantic versioning once published.
   environment variables; secret-like values are redacted when the current value is shown.
 - `$ interrupt` terminal command and the `LxInterruptibleCommandInt` cooperative interruption
   contract for stopping active command processing without stopping the application.
-- `TerminalCommandController` and `Terminal.invokeCommand(...)` as the programmatic command
+- `TerminalCommandControllerModule` and `TerminalModule.invokeCommand(...)` as the programmatic command
   invocation boundary for future REST/control-plane integrations.
 - `LxNonInteractiveCommandInt` for commands that do not consume terminal input and can run while
   an interactive command is active.
@@ -307,11 +484,11 @@ and the project uses semantic versioning once published.
 
 ### Fixed
 
-- `CoreBootstrap` no longer emits a duplicate `Core bootstrap completed successfully.` message after
-  `CoreStarter` has already reported the same successful startup.
+- `CoreBootstrapModule` no longer emits a duplicate `Core bootstrap completed successfully.` message after
+  `CoreStarterModule` has already reported the same successful startup.
 - Human-readable help labels such as `$ secrets-stats` and `Configurations & secrets management` are
   no longer redacted merely because they contain descriptive plural secret-related words.
-- `SslSetter` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
+- `SslSetterModule` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
   actually require a client certificate instead of only configuring one-way TLS with a truststore.
 - Added a regression test covering the server-side mutual-TLS client authentication mapping.
 - `$ rebuild-conf` now applies a successfully rebuilt file-logging configuration even when an

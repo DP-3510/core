@@ -13,10 +13,10 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.execution.ExecutionManagerModule;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
-import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
-import io.github.dp3510.core.interfaces.LxTaskInt;
-import io.github.dp3510.core.interfaces.LxWorkloadConfigurationInt;
-import io.github.dp3510.core.interfaces.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskInt;
+import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 

@@ -52,6 +52,7 @@ public final class PerformanceMetrics {
     public final int AVAILABLE_PROCESSORS;
     public final double PROCESS_CPU_LOAD;
     public final double SYSTEM_CPU_LOAD;
+    public final long PROCESS_RSS_BYTES;
 
     // CONSTRUCTORS
     private PerformanceMetrics() {
@@ -120,6 +121,7 @@ public final class PerformanceMetrics {
 
         this.PROCESS_CPU_LOAD = processCpuLoad;
         this.SYSTEM_CPU_LOAD = systemCpuLoad;
+        this.PROCESS_RSS_BYTES = captureProcessRssBytes(operatingSystemMXBean);
     }
 
     // PERF-09 — maps the headless PerfMetricsRegistryModule sample onto the
@@ -182,6 +184,7 @@ public final class PerformanceMetrics {
         this.AVAILABLE_PROCESSORS = perfSample.getAvailableProcessors();
         this.PROCESS_CPU_LOAD = perfSample.getProcessCpuLoad();
         this.SYSTEM_CPU_LOAD = perfSample.getSystemCpuLoad();
+        this.PROCESS_RSS_BYTES = perfSample.getProcessRssBytes();
     }
 
     // IMPL
@@ -222,6 +225,24 @@ public final class PerformanceMetrics {
             }
 
             return directBufferUsedBytes;
+        }
+        catch (Exception e) {
+            return UNAVAILABLE_BYTES;
+        }
+    }
+
+    // process RSS proxy — com.sun.management.OperatingSystemMXBean exposes
+    // the committed virtual memory size, the closest portable reading to
+    // process RSS; a plain java.lang.management bean on a non-HotSpot JVM
+    // degrades the field to -1
+    private static long captureProcessRssBytes(
+        OperatingSystemMXBean operatingSystemMXBean
+    ) {
+        try {
+            if (!(operatingSystemMXBean instanceof com.sun.management.OperatingSystemMXBean))
+                return UNAVAILABLE_BYTES;
+
+            return ((com.sun.management.OperatingSystemMXBean) operatingSystemMXBean).getCommittedVirtualMemorySize();
         }
         catch (Exception e) {
             return UNAVAILABLE_BYTES;

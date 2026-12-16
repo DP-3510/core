@@ -11,13 +11,15 @@ import io.github.dp3510.core.execution.models.TaskRunResult;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
-import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
-import io.github.dp3510.core.interfaces.LxTaskInt;
-import io.github.dp3510.core.interfaces.LxTaskProcessorInt;
+import io.github.dp3510.core.execution.spi.LifecycleControllerInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 
 // shared dispatch machinery for the built-in task schedulers and execution
 // strategy modules (sections/04 §4.6): runs one TaskRun to a terminal state,
@@ -44,6 +46,8 @@ public final class TaskRunExecutionSupport {
         TaskRun taskRun,
         AtomicInteger remainingTaskRuns
     ) {
+        ExecutionCancellationToken trackedToken = null;
+
         try {
             if (taskRun == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [taskRun] is null.");
@@ -57,6 +61,17 @@ public final class TaskRunExecutionSupport {
             if (taskRun.getOutcome() != null)
                 return;
 
+            // interrupt escalation wiring (D19 ENABLE): register this
+            // worker thread on the concrete task cancellation token —
+            // trackCurrentThread also registers on every ancestor, so a
+            // workload/global requestCancellation(..., true) or the
+            // shutdown escalation phase reaches this thread; the
+            // LxCancellationTokenInt contract deliberately hides tracking,
+            // so the concrete engine type is resolved here
+            trackedToken = resolveTrackableToken(taskRun);
+            if (trackedToken != null)
+                trackedToken.trackCurrentThread();
+
             TaskRunResult result = executeTaskRun(taskRun);
 
             // exactly-once consumer notification — a concurrent
@@ -65,10 +80,16 @@ public final class TaskRunExecutionSupport {
             if (taskRun.tryClaimTerminalNotification())
                 notifyTaskRunFinished(taskRun.getWorkloadRun(), result);
         }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("running task run", oom);
+        }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running task run.", t);
         }
         finally {
+            if (trackedToken != null)
+                trackedToken.untrackCurrentThread();
+
             completeTaskRunSlot(taskRun == null ? null : taskRun.getWorkloadRun(), remainingTaskRuns);
         }
     }
@@ -85,6 +106,9 @@ public final class TaskRunExecutionSupport {
         try {
             if (remainingTaskRuns != null && remainingTaskRuns.decrementAndGet() == 0)
                 fireWorkloadFinished(run);
+        }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("completing task run slot", oom);
         }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while completing task run slot.", t);
@@ -122,12 +146,6 @@ public final class TaskRunExecutionSupport {
 
             run = taskRun.getWorkloadRun();
 
-            // slot already terminal through its own dispatch path — the
-            // counter slot is still consumed by the finally block, but
-            // the real outcome and its single notification are kept
-            if (taskRun.getOutcome() != null)
-                return;
-
             String dispatchError = (errorMessage == null || errorMessage.isEmpty())
                 ? "Worker pool rejected the task run dispatch."
                 : errorMessage;
@@ -135,10 +153,18 @@ public final class TaskRunExecutionSupport {
             long finishedAtNanos = System.nanoTime();
             long startedAtNanos = taskRun.getStartedAtNanos() > 0L ? taskRun.getStartedAtNanos() : taskRun.getCreatedAtNanos();
 
-            taskRun.setOutcome(TaskRunOutcome.FAILED);
-            taskRun.setState(ExecutionLifecycleState.FAILED);
-            taskRun.setFinishedAtNanos(finishedAtNanos);
-            taskRun.setErrorMessage(dispatchError);
+            // first terminal writer wins — a worker already executing
+            // this slot keeps its recorded outcome; the counter slot is
+            // still consumed by the finally block, but the real outcome
+            // and its single notification are kept (D1)
+            if (!taskRun.trySetTerminalOutcome(
+                TaskRunOutcome.FAILED,
+                finishedAtNanos,
+                dispatchError
+            )) {
+                ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
+                return;
+            }
 
             LxTaskInt task = taskRun.getTask();
 
@@ -148,15 +174,18 @@ public final class TaskRunExecutionSupport {
                 taskRun.getTaskRunId(),
                 task == null ? null : task.getTaskId(),
                 taskRun.getTaskIndex(),
-                TaskRunOutcome.FAILED,
-                finishedAtNanos - startedAtNanos,
+                taskRun.getOutcome(),
+                Math.max(0L, taskRun.getFinishedAtNanos() - startedAtNanos),
                 taskRun.getItemsProcessed(),
-                dispatchError,
-                dispatchError
+                taskRun.getErrorMessage(),
+                taskRun.getErrorMessage()
             );
 
             if (taskRun.tryClaimTerminalNotification())
                 notifyTaskRunFinished(run, result);
+        }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("failing rejected task run dispatch", oom);
         }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while failing rejected task run dispatch.", t);
@@ -178,7 +207,14 @@ public final class TaskRunExecutionSupport {
             long startedAtNanos = System.nanoTime();
 
             taskRun.setStartedAtNanos(startedAtNanos);
-            taskRun.setState(ExecutionLifecycleState.RUNNING);
+
+            // lifecycle RUNNING lives on the bound controller only (D6) —
+            // best-effort: READY -> RUNNING is always legal, unbound
+            // instances (tests) simply skip
+            LifecycleControllerInt taskLifecycle = taskRun.getLifecycle();
+
+            if (taskLifecycle != null)
+                taskLifecycle.transition(ExecutionLifecycleState.RUNNING, "task-running");
 
             TaskRunOutcome outcome = TaskRunOutcome.FAILED;
             String errorMessage = null;
@@ -228,9 +264,19 @@ public final class TaskRunExecutionSupport {
 
             long finishedAtNanos = System.nanoTime();
 
-            taskRun.setFinishedAtNanos(finishedAtNanos);
-            taskRun.setOutcome(outcome);
-            taskRun.setState(toLifecycleState(outcome));
+            // first terminal writer wins — a racing manager-side failure
+            // path (failTaskRunDispatch / shutdown force-finalize) may
+            // have claimed the slot while the task was in flight; on a
+            // lost claim the snapshot must report the RECORDED outcome,
+            // not the locally computed one (D1)
+            boolean outcomeClaimed = taskRun.trySetTerminalOutcome(
+                outcome,
+                finishedAtNanos,
+                errorMessage
+            );
+
+            if (!outcomeClaimed)
+                ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
 
             return new TaskRunResult(
                 taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
@@ -238,39 +284,69 @@ public final class TaskRunExecutionSupport {
                 taskRun.getTaskRunId(),
                 task == null ? null : task.getTaskId(),
                 taskRun.getTaskIndex(),
-                outcome,
-                finishedAtNanos - startedAtNanos,
+                taskRun.getOutcome(),
+                Math.max(0L, taskRun.getFinishedAtNanos() - startedAtNanos),
                 taskRun.getItemsProcessed(),
-                errorMessage,
-                failureResultSummary
+                taskRun.getErrorMessage(),
+                outcomeClaimed ? failureResultSummary : taskRun.getErrorMessage()
             );
+        }
+        catch (OutOfMemoryError oom) {
+            // ki-10/D4: bounded emergency report, then the same FAILED
+            // terminal-claim finalization as any other throwable so the
+            // slot still reaches exactly one terminal outcome
+            RuntimeDegradedModeModule.reportOutOfMemory("executing task run [" + taskRun.getTaskRunId() + "]", oom);
+            return finalizeFailedTaskRun(taskRun, oom);
         }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing task run [" + taskRun.getTaskRunId() + "].", t);
+            return finalizeFailedTaskRun(taskRun, t);
+        }
+    }
 
-            try {
-                taskRun.setOutcome(TaskRunOutcome.FAILED);
-                taskRun.setState(ExecutionLifecycleState.FAILED);
-                taskRun.setFinishedAtNanos(System.nanoTime());
-                taskRun.setErrorMessage("Exception while executing task run.");
-            }
-            catch (Exception inner) {
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing failed task run.", inner);
-            }
+    // shared FAILED terminal-claim finalization for the throwable and
+    // OutOfMemoryError exits of executeTaskRun — first-wins outcome claim
+    // plus the recorded-outcome snapshot; performs no logging itself so
+    // the OOM path does not allocate a second report
+    private static TaskRunResult finalizeFailedTaskRun(
+        TaskRun taskRun,
+        Throwable t
+    ) {
+        boolean outcomeClaimed = false;
 
-            return new TaskRunResult(
-                taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
-                taskRun.getWorkloadRun() == null || taskRun.getWorkloadRun().getWorkload() == null ? null : taskRun.getWorkloadRun().getWorkload().getWorkloadId(),
-                taskRun.getTaskRunId(),
-                taskRun.getTask() == null ? null : taskRun.getTask().getTaskId(),
-                taskRun.getTaskIndex(),
+        try {
+            // same first-wins claim as the normal path — a racing
+            // terminal writer keeps its recorded outcome (D1)
+            outcomeClaimed = taskRun.trySetTerminalOutcome(
                 TaskRunOutcome.FAILED,
-                0L,
-                taskRun.getItemsProcessed(),
-                "Exception while executing task run.",
-                t.getClass().getSimpleName()
+                System.nanoTime(),
+                "Exception while executing task run."
             );
         }
+        catch (Exception inner) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing failed task run.", inner);
+        }
+
+        if (!outcomeClaimed)
+            ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
+
+        TaskRunOutcome recordedOutcome = taskRun.getOutcome();
+        long recordedFinishedAtNanos = taskRun.getFinishedAtNanos();
+        long recordedStartedAtNanos = taskRun.getStartedAtNanos();
+        String recordedErrorMessage = taskRun.getErrorMessage();
+
+        return new TaskRunResult(
+            taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
+            taskRun.getWorkloadRun() == null || taskRun.getWorkloadRun().getWorkload() == null ? null : taskRun.getWorkloadRun().getWorkload().getWorkloadId(),
+            taskRun.getTaskRunId(),
+            taskRun.getTask() == null ? null : taskRun.getTask().getTaskId(),
+            taskRun.getTaskIndex(),
+            recordedOutcome == null ? TaskRunOutcome.FAILED : recordedOutcome,
+            recordedFinishedAtNanos > recordedStartedAtNanos ? recordedFinishedAtNanos - recordedStartedAtNanos : 0L,
+            taskRun.getItemsProcessed(),
+            recordedErrorMessage == null ? "Exception while executing task run." : recordedErrorMessage,
+            outcomeClaimed ? t.getClass().getSimpleName() : recordedErrorMessage
+        );
     }
 
     // fires onTaskRunFinished on every registered listener; per-listener
@@ -364,7 +440,6 @@ public final class TaskRunExecutionSupport {
 
             run.setOutcome(outcome);
             run.setFinishedAtNanos(finishedAtNanos);
-            run.setState(outcome == WorkloadOutcome.COMPLETED ? ExecutionLifecycleState.COMPLETED : outcome == WorkloadOutcome.FAILED ? ExecutionLifecycleState.FAILED : ExecutionLifecycleState.STOPPED);
 
             WorkloadRunResult result = new WorkloadRunResult(
                 run.getRunId(),
@@ -396,6 +471,25 @@ public final class TaskRunExecutionSupport {
     }
 
     // TOOLS
+    // resolves the concrete engine token for worker-thread tracking — the
+    // consumer contract LxCancellationTokenInt deliberately hides
+    // track/untrack, so only engine-created ExecutionCancellationToken
+    // instances are trackable; foreign token implementations simply stay
+    // untracked (cooperative cancellation only)
+    private static ExecutionCancellationToken resolveTrackableToken(
+        TaskRun taskRun
+    ) {
+        try {
+            LxCancellationTokenInt token = taskRun == null ? null : taskRun.getCancellationToken();
+
+            return token instanceof ExecutionCancellationToken ? (ExecutionCancellationToken) token : null;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving trackable cancellation token.", e);
+            return null;
+        }
+    }
+
     private static boolean isCancelled(
         LxCancellationTokenInt token
     ) {
@@ -405,24 +499,6 @@ public final class TaskRunExecutionSupport {
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking cancellation.", e);
             return false;
-        }
-    }
-
-    private static ExecutionLifecycleState toLifecycleState(
-        TaskRunOutcome outcome
-    ) {
-        try {
-            if (outcome == TaskRunOutcome.COMPLETED)
-                return ExecutionLifecycleState.COMPLETED;
-
-            if (outcome == TaskRunOutcome.FAILED)
-                return ExecutionLifecycleState.FAILED;
-
-            return ExecutionLifecycleState.STOPPED;
-        }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while mapping task outcome to lifecycle state.", e);
-            return ExecutionLifecycleState.FAILED;
         }
     }
 }

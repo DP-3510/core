@@ -1,0 +1,199 @@
+package io.github.dp3510.core.interfaces.environment;
+// java
+import java.util.Map;
+import java.util.Set;
+// mvn
+// own
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+
+/**
+ * Typed environment access contract: raw {@code String} lookup plus typed
+ * {@code parseX} accessors backed by {@code tools.debugging.Parse}.
+ *
+ * <p>Implemented by {@code EnvironmentModule}, an immutable snapshot of a
+ * {@code Map<String, String>} (typically {@code System.getenv()}). The
+ * {@code with}/{@code withAll} methods return NEW instances carrying
+ * additional or overridden values — they never mutate the receiver.
+ * Overridden keys are tracked so callers can tell which values came from
+ * a runtime override rather than the underlying environment.
+ *
+ * <p>Parse methods return {@link ProcessingResult}-wrapped values: the
+ * {@code (key)} overloads fail when the key is missing or empty, the
+ * {@code (key, default)} overloads fall back to the default. {@code
+ * parsePort} additionally validates the port range.
+ *
+ * @since 1.5.0
+ */
+public interface LxEnvironmentInt {
+
+    /**
+     * @param key the environment key
+     * @return the raw value, or {@code null} when the key is absent or the
+     *         key itself is {@code null}
+     */
+    public String get(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @return {@code true} when the key has a non-null, non-empty value
+     */
+    public boolean isSet(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @return the parsed string value; an error {@link ProcessingResult}
+     *         when the key is unset
+     */
+    public ProcessingResult<String> parseString(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @param defaultValue value returned when the key is unset
+     * @return the parsed string value or {@code defaultValue}
+     */
+    public ProcessingResult<String> parseString(
+        String key,
+        String defaultValue
+    );
+
+    /**
+     * @param key the environment key
+     * @return the parsed char array (secret-safe form); an error
+     *         {@link ProcessingResult} when the key is unset
+     */
+    public ProcessingResult<char[]> parseCharArray(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @return the parsed integer; an error {@link ProcessingResult} when
+     *         the key is unset or not an integer
+     */
+    public ProcessingResult<Integer> parseInt(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @param defaultValue value returned when the key is unset
+     * @return the parsed integer or {@code defaultValue}
+     */
+    public ProcessingResult<Integer> parseInt(
+        String key,
+        int defaultValue
+    );
+
+    /**
+     * Like {@link #parseInt(String)} but additionally validates the
+     * value is a valid TCP/UDP port.
+     *
+     * @param key the environment key
+     * @return the parsed port; an error {@link ProcessingResult} when the
+     *         key is unset or out of range
+     */
+    public ProcessingResult<Integer> parsePort(
+        String key
+    );
+
+    /**
+     * Like {@link #parsePort(String)} with a default for unset keys.
+     *
+     * @param key the environment key
+     * @param defaultValue value returned when the key is unset
+     * @return the parsed port or {@code defaultValue}
+     */
+    public ProcessingResult<Integer> parsePort(
+        String key,
+        int defaultValue
+    );
+
+    /**
+     * @param key the environment key
+     * @return the parsed long; an error {@link ProcessingResult} when the
+     *         key is unset or not a long
+     */
+    public ProcessingResult<Long> parseLong(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @param defaultValue value returned when the key is unset
+     * @return the parsed long or {@code defaultValue}
+     */
+    public ProcessingResult<Long> parseLong(
+        String key,
+        long defaultValue
+    );
+
+    /**
+     * @param key the environment key
+     * @return the parsed boolean; an error {@link ProcessingResult} when
+     *         the key is unset or not a boolean
+     */
+    public ProcessingResult<Boolean> parseBoolean(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @param defaultValue value returned when the key is unset
+     * @return the parsed boolean or {@code defaultValue}
+     */
+    public ProcessingResult<Boolean> parseBoolean(
+        String key,
+        boolean defaultValue
+    );
+
+    /**
+     * Returns a NEW environment instance with one additional or overridden
+     * value; the receiver is unchanged.
+     *
+     * @param key the key to set
+     * @param value the value to set
+     * @return a new {@link LxEnvironmentInt} carrying the override
+     */
+    public LxEnvironmentInt with(
+        String key,
+        String value
+    );
+
+    /**
+     * Returns a NEW environment instance with all given overrides applied;
+     * the receiver is unchanged.
+     *
+     * @param overrides key/value pairs to apply; {@code null} or empty
+     *        returns an equivalent environment
+     * @return a new {@link LxEnvironmentInt} carrying the overrides
+     */
+    public LxEnvironmentInt withAll(
+        Map<String, String> overrides
+    );
+
+    /**
+     * @return a snapshot map of all environment values
+     */
+    public Map<String, String> asMap();
+
+    /**
+     * @param key the environment key
+     * @return {@code true} when the key's value came from a runtime
+     *         override ({@link #with}/{@link #withAll}) rather than the
+     *         underlying environment
+     */
+    public boolean isOverridden(
+        String key
+    );
+
+    /**
+     * @return the set of keys whose values came from runtime overrides
+     */
+    public Set<String> fetchOverriddenKeys();
+}

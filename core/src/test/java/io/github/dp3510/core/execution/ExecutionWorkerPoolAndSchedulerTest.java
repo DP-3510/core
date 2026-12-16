@@ -24,19 +24,21 @@ import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunState;
 import io.github.dp3510.core.execution.models.TaskSchedulingMode;
+import io.github.dp3510.core.execution.models.WorkloadOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRun;
+import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.execution.spi.ExecutionPermitInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
-import io.github.dp3510.core.interfaces.LxCancellationCheckpointInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
-import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
-import io.github.dp3510.core.interfaces.LxWorkloadConfigurationInt;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
-import io.github.dp3510.core.interfaces.LxWorkloadInt;
-import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -130,7 +132,7 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         @Override
         public String getWorkloadName() { return "Fake Workload"; }
         @Override
-        public ProcessingResult<List<io.github.dp3510.core.interfaces.LxTaskInt>> fetchTasks() {
+        public ProcessingResult<List<io.github.dp3510.core.interfaces.execution.LxTaskInt>> fetchTasks() {
             return ProcessingResult.success(new ArrayList<>());
         }
         @Override
@@ -326,6 +328,35 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         }
     }
 
+    // real pool whose permit gate throws an injected Error on the first
+    // acquisition only — reproduces the ki-16/R-1 slot-leak path without
+    // touching production seams
+    private static class ErrorThrowingPermitPool extends ExecutionWorkerPoolModule {
+
+        private final AtomicBoolean failNext;
+        private final Error injected;
+
+        private ErrorThrowingPermitPool(
+            ExecutionModule executionModule,
+            Error injected
+        ) {
+            super("error-throwing-permit-pool", executionModule);
+            this.failNext = new AtomicBoolean(true);
+            this.injected = injected;
+        }
+
+        @Override
+        public ProcessingResult<ExecutionPermitInt> acquirePermit(
+            String ownerId,
+            int maxConcurrency
+        ) {
+            if (this.failNext.compareAndSet(true, false))
+                throw this.injected;
+
+            return super.acquirePermit(ownerId, maxConcurrency);
+        }
+    }
+
     private static class FakePermit implements ExecutionPermitInt {
 
         private final String ownerId;
@@ -504,6 +535,89 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         assertTrue(pool.shutdown(1000L).getSuccess());
     }
 
+    // POOL — force-stop with still-active workers is a refused clean drain:
+    // error(WARNING) with a false payload (D16 convention)
+    @Test
+    public void shutdownForceStopWithActiveWorkersReportsWarningError() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(1);
+
+        final CountDownLatch workerStarted = new CountDownLatch(1);
+        final CountDownLatch releaseWorker = new CountDownLatch(1);
+
+        pool.submit(new ExecutionTask("force-stop-check", "force-stop-task", new Runnable() {
+            @Override
+            public void run() {
+                workerStarted.countDown();
+                try {
+                    releaseWorker.await();
+                }
+                catch (InterruptedException e) {
+                    // swallow the shutdownNow interrupt so the worker stays
+                    // occupied for the duration of the drain window
+                }
+            }
+        }));
+
+        await(workerStarted);
+
+        // the blocked worker cannot drain inside the tiny window, so the
+        // pool takes the force-stop path and reports error(WARNING)
+        ProcessingResult<Boolean> shutdownResult = pool.shutdown(50L);
+
+        assertFalse(shutdownResult.getSuccess());
+        assertFalse(shutdownResult.getData());
+        assertEquals(LogStatus.WARNING, shutdownResult.getLogStatus());
+
+        releaseWorker.countDown();
+    }
+
+    // POOL — ki-16/R-1: an Error escaping the permit gate must not skip
+    // task.run() — the remainingTaskRuns slot is consumed only inside the
+    // task body, so the task still runs permit-free and the workload
+    // reaches onWorkloadFinished; the worker thread survives
+    @Test
+    public void permitGateErrorStillRunsTaskAndConsumesSlot() throws Exception {
+        ErrorThrowingPermitPool pool = new ErrorThrowingPermitPool(
+            newExecutionModule(2, 16),
+            new StackOverflowError("injected permit-gate failure")
+        );
+
+        try {
+            ParallelTaskSchedulerModule scheduler = new ParallelTaskSchedulerModule(pool);
+
+            WorkloadRun run = newWorkloadRun("run-permit-error", 2, null);
+            FakeListener listener = new FakeListener();
+            run.addListener(listener);
+
+            ProcessingResult<Boolean> result = scheduler.scheduleTasks(run.getTaskRuns(), new FakeWorkloadContext(new FakeCancellationToken()));
+            assertTrue(result.getSuccess());
+
+            // every slot consumed -> workload-finished fired exactly once
+            await(listener.workloadLatch);
+
+            // the injected Error fired only once — the permit gate and
+            // the worker pool are intact afterwards
+            ProcessingResult<ExecutionPermitInt> permit = pool.acquirePermit("post-check", 1);
+            assertTrue(permit.getSuccess());
+            assertTrue(pool.releasePermit(permit.getData()).getSuccess());
+
+            // a follow-up submission still executes on a live worker
+            final CountDownLatch ran = new CountDownLatch(1);
+
+            assertTrue(pool.submit(new ExecutionTask("post-check", "post-task", new Runnable() {
+                @Override
+                public void run() {
+                    ran.countDown();
+                }
+            })).getSuccess());
+
+            await(ran);
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
     // POOL — live perf ceiling tightens NEW acquisitions immediately
     @Test
     public void livePerfCeilingTightensNewAcquisitions() throws Exception {
@@ -639,6 +753,52 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         }
     }
 
+    // SCHEDULER — D6/ki-12 diagnostic projection: the onWorkloadFinished
+    // fold terminates bookkeeping entries still QUEUED/RUNNING (stragglers
+    // whose per-task notification never arrived, e.g. force-finalize)
+    // so fetches never report a live state for a finished run
+    @Test
+    public void schedulerFoldsStragglersToTerminatedOnWorkloadFinished() {
+        IdleWorkerPool pool = new IdleWorkerPool();
+
+        List<io.github.dp3510.core.execution.spi.TaskSchedulerInt> schedulers = new ArrayList<>();
+        schedulers.add(new SequentialTaskSchedulerModule(pool));
+
+        ExecutionSchedulerModule scheduler = new ExecutionSchedulerModule(new ArrayList<io.github.dp3510.core.execution.spi.ExecutionStrategyInt>(), schedulers);
+
+        WorkloadRun run = newWorkloadRun("run-fold", 2, null);
+        FakeWorkloadContext context = new FakeWorkloadContext(new FakeCancellationToken());
+
+        assertTrue(scheduler.scheduleWorkload(run, context).getSuccess());
+
+        String firstId = run.getTaskRuns().get(0).getTaskRunId();
+        String secondId = run.getTaskRuns().get(1).getTaskRunId();
+
+        // one straggler reported RUNNING, the other stays QUEUED — the
+        // idle pool never executes so no per-task notification can fire
+        assertTrue(scheduler.markTaskRunRunning(firstId).getSuccess());
+        assertEquals(TaskRunState.RUNNING, scheduler.fetchTaskRunState(firstId).getData());
+        assertEquals(TaskRunState.QUEUED, scheduler.fetchTaskRunState(secondId).getData());
+
+        // drive the bookkeeping listener directly — the same event the
+        // engine fires through notifyWorkloadFinishedListeners
+        WorkloadRunResult finished = new WorkloadRunResult(
+            "run-fold",
+            "fake-workload",
+            WorkloadOutcome.COMPLETED,
+            0L,
+            2, 2, 0, 0, 0L, null
+        );
+
+        List<LxExecutionListenerInt> listeners = run.getListeners();
+
+        for (int i = 0; i < listeners.size(); i++)
+            listeners.get(i).onWorkloadFinished(finished);
+
+        assertEquals(TaskRunState.TERMINATED, scheduler.fetchTaskRunState(firstId).getData());
+        assertEquals(TaskRunState.TERMINATED, scheduler.fetchTaskRunState(secondId).getData());
+    }
+
     // SCHEDULER — mixed strategies rejected, missing strategy module errors
     @Test
     public void schedulerRejectsMixedStrategiesAndMissingModules() {
@@ -669,5 +829,203 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         // null args -> error
         assertFalse(scheduler.scheduleWorkload(null, new FakeWorkloadContext(new FakeCancellationToken())).getSuccess());
         assertFalse(scheduler.scheduleWorkload(newWorkloadRun("run-null-ctx", 1, null), null).getSuccess());
+    }
+
+    // POOL — shutdown aborts a BLOCKED permit acquisition: the wait loop
+    // checkpoints shutdownFlag on every slice, so a waiter parked on a
+    // saturated ceiling returns WARNING promptly — it can never be granted
+    // a permit after shutdown nor hang forever
+    @Test
+    public void shutdownAbortsWaitingPermitAcquisition() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(1);
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 1, "test requires pool ceiling >= 1");
+
+            ProcessingResult<ExecutionPermitInt> held = pool.acquirePermit("owner-held", 1);
+            assertTrue(held.getSuccess());
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<ProcessingResult<ExecutionPermitInt>> future = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-waiter", 1);
+                    }
+                });
+
+                // deterministic either way: whether the waiter parked
+                // before or after the shutdown flag flipped, the
+                // acquisition must end WARNING with no permit granted
+                pool.shutdown(5000L);
+                assertTrue(pool.isShutdown().getData());
+
+                ProcessingResult<ExecutionPermitInt> result = future.get(15L, TimeUnit.SECONDS);
+                assertFalse(result.getSuccess(), "a permit acquisition racing shutdown must not be granted");
+                assertEquals(LogStatus.WARNING, result.getLogStatus());
+            }
+            finally {
+                waiter.shutdownNow();
+                pool.releasePermit(held.getData());
+            }
+        }
+        finally {
+            pool.shutdown(1000L);
+        }
+    }
+
+    // POOL — force-stop shutdown mid-execution: with a single worker the
+    // first task occupies it and the second stays QUEUED; shutdownNow
+    // drains the queue (the queued task is discarded, never executed) and
+    // interrupts the active worker — both observable without sleeps
+    @Test
+    public void shutdownForceStopDiscardsQueuedTaskAndInterruptsWorker() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(1);
+
+        final CountDownLatch workerStarted = new CountDownLatch(1);
+        final CountDownLatch releaseWorker = new CountDownLatch(1);
+        final CountDownLatch workerDone = new CountDownLatch(1);
+        final AtomicBoolean workerInterrupted = new AtomicBoolean(false);
+        final AtomicBoolean queuedTaskRan = new AtomicBoolean(false);
+
+        pool.submit(new ExecutionTask("force-stop-active", "active-task", new Runnable() {
+            @Override
+            public void run() {
+                workerStarted.countDown();
+                try {
+                    releaseWorker.await();
+                }
+                catch (InterruptedException e) {
+                    workerInterrupted.set(true);
+                }
+                finally {
+                    workerDone.countDown();
+                }
+            }
+        }));
+
+        pool.submit(new ExecutionTask("force-stop-queued", "queued-task", new Runnable() {
+            @Override
+            public void run() {
+                queuedTaskRan.set(true);
+            }
+        }));
+
+        await(workerStarted);
+
+        // the blocked worker cannot drain inside the tiny window, so the
+        // pool takes the force-stop path: shutdownNow interrupts the
+        // worker and drains the still-queued second task
+        ProcessingResult<Boolean> shutdownResult = pool.shutdown(50L);
+
+        assertFalse(shutdownResult.getSuccess());
+        assertFalse(shutdownResult.getData());
+        assertEquals(LogStatus.WARNING, shutdownResult.getLogStatus());
+
+        // join the interrupted worker deterministically, then prove both
+        // mid-execution effects: interrupt observed, queued task discarded
+        await(workerDone);
+        assertTrue(workerInterrupted.get(), "shutdownNow must interrupt the active worker.");
+        assertFalse(queuedTaskRan.get(), "the still-queued task must be discarded by shutdownNow, never executed.");
+
+        releaseWorker.countDown();
+
+        assertTrue(pool.isShutdown().getData());
+        assertFalse(pool.submit(new ExecutionTask("late", "late-task", new Runnable() {
+            @Override
+            public void run() {
+            }
+        })).getSuccess(), "submit after shutdown must fail");
+
+        // second shutdown on the terminated pool is a clean no-op success
+        assertTrue(pool.shutdown(1000L).getSuccess());
+    }
+
+    // POOL — submit racing shutdown (bounded stress loop, labeled): every
+    // submission resolves to either an accepted INFO result or a WARNING
+    // rejection (shutdown flag or full queue) — never ERROR/EXCEPTION —
+    // and once shutdown completes every later submission is rejected
+    @Test
+    public void concurrentSubmitAndShutdownResolvesEveryCall() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(2);
+
+        final int submitters = 6;
+        final int maxSubmitsPerThread = 400;
+        final CountDownLatch start = new CountDownLatch(1);
+        final CountDownLatch firstRoundDone = new CountDownLatch(submitters);
+        final AtomicInteger attempts = new AtomicInteger(0);
+        final AtomicInteger accepted = new AtomicInteger(0);
+        final AtomicInteger rejected = new AtomicInteger(0);
+        final AtomicInteger unexpected = new AtomicInteger(0);
+        final AtomicInteger ranTasks = new AtomicInteger(0);
+
+        Thread[] threads = new Thread[submitters];
+        for (int t = 0; t < threads.length; t++) {
+            final int index = t;
+            threads[t] = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        start.await();
+
+                        for (int i = 0; i < maxSubmitsPerThread; i++) {
+                            if (i == 0)
+                                firstRoundDone.countDown();
+
+                            // stop early once the shutdown flag is visible
+                            // so the bounded loop cannot spin on a dead pool
+                            if (i > 0 && pool.isShutdown().getData())
+                                break;
+
+                            attempts.incrementAndGet();
+
+                            ProcessingResult<Boolean> result = pool.submit(new ExecutionTask("race-" + index, "race-task-" + index + "-" + i, new Runnable() {
+                                @Override
+                                public void run() {
+                                    ranTasks.incrementAndGet();
+                                }
+                            }));
+
+                            if (result.getSuccess())
+                                accepted.incrementAndGet();
+                            else if (result.getLogStatus() == LogStatus.WARNING)
+                                rejected.incrementAndGet();
+                            else
+                                unexpected.incrementAndGet();
+                        }
+                    }
+                    catch (Exception ignored) {
+
+                    }
+                }
+            });
+            threads[t].start();
+        }
+
+        start.countDown();
+
+        // wait until every submitter completed its first submission so the
+        // shutdown genuinely overlaps the submit storm, then shut down —
+        // the generous drain window lets accepted trivial tasks finish
+        assertTrue(firstRoundDone.await(15L, TimeUnit.SECONDS), "timed out waiting for the first submit round");
+        pool.shutdown(5000L);
+
+        for (int t = 0; t < threads.length; t++) {
+            threads[t].join(TimeUnit.SECONDS.toMillis(60));
+            assertFalse(threads[t].isAlive(), "Submitter [" + t + "] did not finish.");
+        }
+
+        assertEquals(0, unexpected.get(), "Submissions must only fail via WARNING rejections (shutdown or full queue).");
+        assertEquals(attempts.get(), accepted.get() + rejected.get(), "Every submission must resolve to exactly one outcome.");
+        assertTrue(attempts.get() > 0, "The race must have executed submissions.");
+        assertTrue(ranTasks.get() <= accepted.get(), "A task can only run when its submission was accepted.");
+        assertTrue(pool.isShutdown().getData());
+
+        assertFalse(pool.submit(new ExecutionTask("late", "late-task", new Runnable() {
+            @Override
+            public void run() {
+            }
+        })).getSuccess(), "Submission after shutdown must be rejected.");
     }
 }

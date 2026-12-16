@@ -16,8 +16,8 @@ import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 
 public class FileLoggingControllerModule implements LxStartableInt, LxStoppableInt, AutoCloseable {
 
@@ -30,7 +30,7 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
 
     private Path runDirectory;
     private String runStartDate;
-    private FileLogSinkModule fileLogSink;
+    private AsyncFileLogSinkModule fileLogSink;
     private TerminalSessionCaptureControllerModule terminalSessionCaptureController;
     private TaskLogSessionControllerModule taskLogSessionController;
     private boolean running;
@@ -91,9 +91,9 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
 
         this.module = module;
 
-        FileLogSinkModule currentFileLogSinkModule = fileLogSink;
-        if (currentFileLogSinkModule != null)
-            currentFileLogSinkModule.setModule(module);
+        AsyncFileLogSinkModule currentFileLogSink = fileLogSink;
+        if (currentFileLogSink != null)
+            currentFileLogSink.setModule(module);
 
         if (taskLogSessionController != null)
             taskLogSessionController.setModule(module);
@@ -131,7 +131,10 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
 
                 Path tasksDirectory = createTasksDirectory(runDirectory);
 
-                fileLogSink = new FileLogSinkModule(runDirectory, module);
+                // the async wrapper keeps the blocking file I/O off the
+                // OUTPUT_LOCK producers; close() drains the queue before the
+                // run directory is renamed for finish
+                fileLogSink = new AsyncFileLogSinkModule(new FileLogSinkModule(runDirectory, module));
                 LogOutputModule.getInstance().setFileSink(fileLogSink);
 
                 running = true;
@@ -402,7 +405,12 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
                 return;
 
             ProcessingResult<Boolean> taskLogStartResult = taskLogSessionController.start(tasksDirectory);
-            if (!taskLogStartResult.getSuccess())
+            // a refused start (error WARNING with data=false) already reported
+            // itself inside the controller; only unexpected failures without
+            // the false payload get the caller-side escalation line, so the
+            // failure stays single-report
+            if (!taskLogStartResult.getSuccess()
+                && !Boolean.FALSE.equals(taskLogStartResult.getData()))
                 ProcessingResult.error(LogStatus.ERROR, "Cannot start task file logging, file logging continues without task logs.");
         }
         catch (Exception e) {

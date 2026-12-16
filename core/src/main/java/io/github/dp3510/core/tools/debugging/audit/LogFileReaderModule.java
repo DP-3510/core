@@ -8,8 +8,8 @@ import java.nio.file.Path;
 // core
 // sdk
 // own
-import io.github.dp3510.core.interfaces.LxLogAuditVisitorInt;
-import io.github.dp3510.core.interfaces.LxLogFileReaderInt;
+import io.github.dp3510.core.interfaces.logging.LxLogAuditVisitorInt;
+import io.github.dp3510.core.interfaces.logging.LxLogFileReaderInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

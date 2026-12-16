@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.Output.OutputStatus;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

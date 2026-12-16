@@ -2,10 +2,10 @@ package io.github.dp3510.core.execution.models;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxDataHandleInt;
-import io.github.dp3510.core.interfaces.LxExecutionCheckpointInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
-import io.github.dp3510.core.interfaces.LxExecutionCycleInt;
+import io.github.dp3510.core.interfaces.execution.LxDataHandleInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionCycleInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

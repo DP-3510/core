@@ -305,9 +305,9 @@ or be composed through the adapter.
 ### Core bootstrap
 
 `CoreStarterModule` drives bootstrap progress through `CoreBootstrapProgressModule`
-(`io.github.dp3510.core.core`), which composes one `STEPS` session named `core-bootstrap` with `13`
-canonical units. When `MAIN_MODULE_CORE_AUTO_START=false`, the six full-bootstrap units are recorded through one
-aggregate `advanceSkippedSteps(6)` call and normal completion still reaches 100%. The bootstrap
+(`io.github.dp3510.core.core`), which composes one `STEPS` session named `core-bootstrap` with `14`
+canonical units. When `MAIN_MODULE_CORE_AUTO_START=false`, the seven full-bootstrap units are recorded through one
+aggregate `advanceSkippedSteps(7)` call and normal completion still reaches 100%. The bootstrap
 session finalizes before the optional terminal startup, so it does not nest under later layer
 sessions; if another session happens to be live when bootstrap starts, the bootstrap bar nests
 under it like any other child. Bootstrap progress is observability: it

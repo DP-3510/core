@@ -3,8 +3,8 @@ package consumer_example;
 // mvn
 // core
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxProgressTaskInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressTaskInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.progress.TerminalProgressRunnerModule;

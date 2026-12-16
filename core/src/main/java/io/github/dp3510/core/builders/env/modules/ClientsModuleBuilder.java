@@ -1,13 +1,16 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.HashSet;
+import java.util.Set;
 // spring
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxBuildableInt;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.tools.network.NetworkRequestStage;
 
 public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
 
@@ -25,6 +28,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
 
     private static final long DEFAULT_CONNECTION_TIMEOUT_MS = 5000;
     private static final long DEFAULT_REQUEST_TIMEOUT_MS = 30000;
+    private static final long DEFAULT_MAX_RESPONSE_BODY_BYTES = ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
+    private static final long DEFAULT_AGGREGATE_MAX_BODY_BYTES = ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
     private static final String DEFAULT_TLS_VERSION = "TLSv1.3";
 
     private boolean isSupportedTlsVersion(
@@ -55,6 +60,58 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         return false;
     }
 
+    private boolean validateNonNegativeLong(
+        String variableName,
+        long value
+    ) {
+        if (value >= 0)
+            return true;
+
+        ProcessingResult.error(LogStatus.ERROR, "Variable [" + variableName + "] must be greater than or equal to zero.");
+        return false;
+    }
+
+    // the stage allowlist accepts NetworkRequestStage tags case-insensitively
+    // ("tls-handshake" or "TLS_HANDSHAKE"); an empty value means every classified
+    // failure stage stays retryable, which is the historical behavior
+    private Set<String> parseRetryableFailureStages(
+        String value
+    ) {
+        try {
+            Set<String> stages = new HashSet<>();
+            if (value == null || value.isBlank())
+                return stages;
+
+            String[] tokens = value.split(",");
+            for (int i = 0; i < tokens.length; i++) {
+                String tag = tokens[i].trim().toLowerCase().replace('_', '-');
+                if (tag.isEmpty())
+                    continue;
+
+                boolean known = false;
+                NetworkRequestStage[] allStages = NetworkRequestStage.values();
+                for (int j = 0; j < allStages.length; j++) {
+                    if (allStages[j].getTag().equals(tag)) {
+                        known = true;
+                        break;
+                    }
+                }
+                if (!known) {
+                    ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES] contains an unknown stage tag [" + tag + "].");
+                    return null;
+                }
+
+                stages.add(tag);
+            }
+
+            return stages;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing variable [HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES].", e);
+            return null;
+        }
+    }
+
     private ClientsModule tryToBuild() {
 
         ProcessingResult<Long> customHttpClientConnectionTimeOutMsResult =
@@ -63,6 +120,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         environment.parseString("CUSTOM_HTTP_CLIENT_TLS_VERSION", DEFAULT_TLS_VERSION);
         ProcessingResult<Boolean> buildCustomHttpClientResult =
         environment.parseBoolean("BUILD_CUSTOM_HTTP_CLIENT", false);
+        ProcessingResult<Boolean> customHttpClientFallbackEnabledResult =
+        environment.parseBoolean("CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED", true);
 
         ProcessingResult<Long> defaultHttpClientConnectionTimeOutMsResult =
         environment.parseLong("DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", DEFAULT_CONNECTION_TIMEOUT_MS);
@@ -70,6 +129,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         environment.parseString("DEFAULT_HTTP_CLIENT_TLS_VERSION", DEFAULT_TLS_VERSION);
         ProcessingResult<Boolean> buildDefaultHttpClientResult =
         environment.parseBoolean("BUILD_DEFAULT_HTTP_CLIENT", true);
+        ProcessingResult<Boolean> defaultHttpClientFallbackEnabledResult =
+        environment.parseBoolean("DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED", true);
 
         ProcessingResult<Long> trustEveryOneHttpClientConnectionTimeOutMsResult =
         environment.parseLong("TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", DEFAULT_CONNECTION_TIMEOUT_MS);
@@ -77,23 +138,51 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         environment.parseString("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION", DEFAULT_TLS_VERSION);
         ProcessingResult<Boolean> buildTrustEveryOneHttpClientResult =
         environment.parseBoolean("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", false);
+        ProcessingResult<Boolean> trustEveryOneHttpClientFallbackEnabledResult =
+        environment.parseBoolean("TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED", false);
 
         ProcessingResult<Long> httpRequestsTimeOutMsResult =
         environment.parseLong("HTTP_REQUESTS_TIME_OUT_MS", DEFAULT_REQUEST_TIMEOUT_MS);
+        ProcessingResult<Long> httpResponseMaxBodyBytesResult =
+        environment.parseLong("HTTP_RESPONSE_MAX_BODY_BYTES", DEFAULT_MAX_RESPONSE_BODY_BYTES);
+        ProcessingResult<Long> httpResponseAggregateMaxBodyBytesResult =
+        environment.parseLong("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", DEFAULT_AGGREGATE_MAX_BODY_BYTES);
+
+        ProcessingResult<Long> httpRequestsRetryDelayMsResult =
+        environment.parseLong("HTTP_REQUESTS_RETRY_DELAY_MS", 0);
+        ProcessingResult<Long> httpRequestsRetryBackoffBaseMsResult =
+        environment.parseLong("HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS", 0);
+        ProcessingResult<Long> httpRequestsRetryBackoffMaxMsResult =
+        environment.parseLong("HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS", 0);
+        ProcessingResult<Long> httpRequestsRetryJitterMsResult =
+        environment.parseLong("HTTP_REQUESTS_RETRY_JITTER_MS", 0);
+        ProcessingResult<String> httpRequestsRetryableFailureStagesResult =
+        environment.parseString("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "");
 
         if (!customHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !customHttpClientTlsVersionResult.getSuccess() ||
             !buildCustomHttpClientResult.getSuccess() ||
+            !customHttpClientFallbackEnabledResult.getSuccess() ||
 
             !defaultHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !defaultHttpClientTlsVersionResult.getSuccess() ||
             !buildDefaultHttpClientResult.getSuccess() ||
+            !defaultHttpClientFallbackEnabledResult.getSuccess() ||
 
             !trustEveryOneHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !trustEveryOneHttpClientTlsVersionResult.getSuccess() ||
             !buildTrustEveryOneHttpClientResult.getSuccess() ||
+            !trustEveryOneHttpClientFallbackEnabledResult.getSuccess() ||
 
-            !httpRequestsTimeOutMsResult.getSuccess()
+            !httpRequestsTimeOutMsResult.getSuccess() ||
+            !httpResponseMaxBodyBytesResult.getSuccess() ||
+            !httpResponseAggregateMaxBodyBytesResult.getSuccess() ||
+
+            !httpRequestsRetryDelayMsResult.getSuccess() ||
+            !httpRequestsRetryBackoffBaseMsResult.getSuccess() ||
+            !httpRequestsRetryBackoffMaxMsResult.getSuccess() ||
+            !httpRequestsRetryJitterMsResult.getSuccess() ||
+            !httpRequestsRetryableFailureStagesResult.getSuccess()
         )
             return null;
 
@@ -105,12 +194,30 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             return null;
         if (!validatePositiveLong("HTTP_REQUESTS_TIME_OUT_MS", httpRequestsTimeOutMsResult.getData()))
             return null;
+        if (!validatePositiveLong("HTTP_RESPONSE_MAX_BODY_BYTES", httpResponseMaxBodyBytesResult.getData()))
+            return null;
+        if (!validatePositiveLong("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", httpResponseAggregateMaxBodyBytesResult.getData()))
+            return null;
+
+        if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_DELAY_MS", httpRequestsRetryDelayMsResult.getData()))
+            return null;
+        if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS", httpRequestsRetryBackoffBaseMsResult.getData()))
+            return null;
+        if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS", httpRequestsRetryBackoffMaxMsResult.getData()))
+            return null;
+        if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_JITTER_MS", httpRequestsRetryJitterMsResult.getData()))
+            return null;
 
         if (!validateTlsVersion("CUSTOM_HTTP_CLIENT_TLS_VERSION", customHttpClientTlsVersionResult.getData()))
             return null;
         if (!validateTlsVersion("DEFAULT_HTTP_CLIENT_TLS_VERSION", defaultHttpClientTlsVersionResult.getData()))
             return null;
         if (!validateTlsVersion("TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION", trustEveryOneHttpClientTlsVersionResult.getData()))
+            return null;
+
+        Set<String> retryableFailureStages =
+        parseRetryableFailureStages(httpRequestsRetryableFailureStagesResult.getData());
+        if (retryableFailureStages == null)
             return null;
 
         return new ClientsModule(
@@ -126,7 +233,20 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             trustEveryOneHttpClientTlsVersionResult.getData(),
             buildTrustEveryOneHttpClientResult.getData(),
 
-            httpRequestsTimeOutMsResult.getData()
+            httpRequestsTimeOutMsResult.getData(),
+            httpResponseMaxBodyBytesResult.getData(),
+
+            customHttpClientFallbackEnabledResult.getData(),
+            defaultHttpClientFallbackEnabledResult.getData(),
+            trustEveryOneHttpClientFallbackEnabledResult.getData(),
+
+            httpRequestsRetryDelayMsResult.getData(),
+            httpRequestsRetryBackoffBaseMsResult.getData(),
+            httpRequestsRetryBackoffMaxMsResult.getData(),
+            httpRequestsRetryJitterMsResult.getData(),
+            retryableFailureStages,
+
+            httpResponseAggregateMaxBodyBytesResult.getData()
         );
     }
 

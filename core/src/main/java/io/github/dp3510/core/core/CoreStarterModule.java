@@ -4,14 +4,17 @@ package io.github.dp3510.core.core;
 // own
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.loaders.DataLoadControllerModule;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
 import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.NetworkModule;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 
 public class CoreStarterModule {
 
@@ -43,6 +46,26 @@ public class CoreStarterModule {
     public String getAppVersion() { return this.APP_VERSION; }
     public LxEnvironmentInt getEnvironment() { return this.environment; }
 
+    // VALIDATORS
+    // the environment is the only seeded module the bootstrap cannot rebuild;
+    // an explicit environment argument re-registers it during processing, so
+    // a null effective environment means the seeded module is gone
+    private ProcessingResult<Boolean> validateSeededModules(
+        LxEnvironmentInt environment
+    ) {
+        try {
+            if (environment == null) {
+                ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed because the seeded module [LxEnvironmentInt] is not registered.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot start core bootstrap because the seeded module [LxEnvironmentInt] is not registered.");
+            }
+
+            return ProcessingResult.success(LogStatus.INFO, "The seeded modules required for core bootstrap are registered.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating seeded modules for core bootstrap.", e);
+        }
+    }
+
     public ProcessingResult<Boolean> processingWithResult() {
         return processing(this.environment);
     }
@@ -54,12 +77,29 @@ public class CoreStarterModule {
         CoreBootstrapProgressModule bootstrapProgressModule = null;
 
         try {
+            ProcessingResult<Boolean> seededModulesResult = validateSeededModules(currentEnvironment);
+
+            if (!seededModulesResult.getSuccess())
+                return seededModulesResult;
+
             ModuleManager.initTerminalProgressController();
             bootstrapProgressModule = new CoreBootstrapProgressModule();
             bootstrapProgressModule.start();
 
             ModuleManager.setEnvironment(currentEnvironment);
             bootstrapProgressModule.advance();
+
+            // ur-03 (spec section 16): open the registry bootstrap window
+            // before any module building; the phase closes after the last
+            // core registration step below, ahead of upper-layer starters
+            RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+            ProcessingResult<LxRegistryManagerInt> registryManagerResult = registryBootstrap.processing();
+
+            if (!registryManagerResult.getSuccess()) {
+                ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while opening the registry bootstrap phase.");
+                bootstrapProgressModule.completeFailed();
+                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while opening the registry bootstrap phase. Core startup was stopped.");
+            }
 
             ModuleBuilderControllerModule moduleBuilderController = new ModuleBuilderControllerModule();
 
@@ -79,7 +119,15 @@ public class CoreStarterModule {
             // already exists at this point, so the watchdog can start now
             ModuleManager.initAppActivity();
 
-            FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(ModuleManager.getFileLoggingModule());
+            FileLoggingModule fileLoggingModule = ModuleManager.getFileLoggingModule();
+
+            if (fileLoggingModule == null) {
+                ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while starting file logging.");
+                bootstrapProgressModule.completeFailed();
+                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed because the seeded module [FileLoggingModule] is not registered. Core startup was stopped.");
+            }
+
+            FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(fileLoggingModule);
             ProcessingResult<Boolean> fileLoggingStartResult = fileLoggingController.start();
             if (!fileLoggingStartResult.getSuccess()) {
                 bootstrapProgressModule.advance();
@@ -92,16 +140,27 @@ public class CoreStarterModule {
 
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.BASIC_STARTED, "Core basic bootstrap completed.");
 
-            ProcessingResult.success(LogStatus.MESSAGE, "<=== L0 CORE STARTED ===>");
+            ProcessingResult.success(LogStatus.CORE, "<=== L0 CORE STARTED ===>");
             bootstrapProgressModule.advance();
 
-            boolean coreAutoStart = ModuleManager.getMainModule().CORE_AUTO_START;
+            MainModule mainModule = ModuleManager.getMainModule();
+
+            if (mainModule == null) {
+                ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed because the seeded module [MainModule] is not registered.");
+                bootstrapProgressModule.completeFailed();
+                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed because the seeded module [MainModule] is not registered. Core startup was stopped.");
+            }
+
+            boolean coreAutoStart = mainModule.CORE_AUTO_START;
             bootstrapProgressModule.advance();
 
             if (!coreAutoStart) {
+                // basic bootstrap only: no further core registrations will
+                // run, so the registry bootstrap window closes here
+                registryBootstrap.completeBootstrap();
                 bootstrapProgressModule.skipFullBootstrapUnits();
                 bootstrapProgressModule.completeNormally();
-                return ProcessingResult.success(LogStatus.MESSAGE, "Core basic bootstrap completed. Full bootstrap is disabled.", true);
+                return ProcessingResult.success(LogStatus.CORE, "Core basic bootstrap completed. Full bootstrap is disabled.", true);
             }
 
             ProcessingResult<Boolean> additionalModuleResult = moduleBuilderController.buildAdditionalModules(currentEnvironment);
@@ -111,6 +170,20 @@ public class CoreStarterModule {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building additional modules.");
                 bootstrapProgressModule.completeFailed();
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building additional modules. Core startup was stopped.");
+            }
+
+            // the secret store is dereferenced by every SSL/Vault secret path
+            // below; verify it before the loaders and client builders use it
+            // instead of failing with an NPE
+            NetworkModule networkModule = ModuleManager.getNetworkModule();
+
+            if (networkModule != null &&
+                networkModule.SSL_ENABLED &&
+                ModuleManager.getSecretManager() == null
+            ) {
+                ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed because the seeded module [LxSecretStoreInt] is not registered.");
+                bootstrapProgressModule.completeFailed();
+                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed because the seeded module [LxSecretStoreInt] is not registered while SSL is enabled. Core startup was stopped.");
             }
 
             DataLoadControllerModule dataLoadController = new DataLoadControllerModule(currentEnvironment);
@@ -144,7 +217,6 @@ public class CoreStarterModule {
             // build CUSTOM_HTTP_CLIENT ahead of remote loading when its secrets are already available,
             // so Vault can be reached through it even when it is the only configured client
             LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
-            NetworkModule networkModule = ModuleManager.getNetworkModule();
             ClientsModule clientsModule = ModuleManager.getClientsModule();
 
             if (clientsModule != null &&
@@ -152,6 +224,7 @@ public class CoreStarterModule {
                 networkModule != null &&
                 networkModule.SSL_ENABLED &&
                 ModuleManager.getCustomHttpClient() == null &&
+                secretManager != null &&
                 secretManager.exist("TRUST_STORE_PWD") &&
                 (!networkModule.mTLS_ENABLED || secretManager.exist("KEY_STORE_PWD"))
             ) {
@@ -190,10 +263,21 @@ public class CoreStarterModule {
                 return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while assembling the perf module. Core startup was stopped.");
             }
 
+            // ur-03 (spec section 16): every seedDefaults/fixed-root store
+            // and module build is done — close the registry bootstrap window
+            // before upper layers register their modules. A repeated starter
+            // run hits the idempotent WARNING rejection inside
+            // completeBootstrap; that is non-fatal because the post-bootstrap
+            // root LOCK enforcement is owned by ur-04, not this step. Any
+            // other non-success is practically unreachable (the manager was
+            // opened earlier in this method; only an exception path fails)
+            // and is logged by the discarded ProcessingResult, never fatal
+            registryBootstrap.completeBootstrap();
+
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.STARTED, "Core bootstrap completed successfully.");
             bootstrapProgressModule.completeNormally();
-            ProcessingResult.success(LogStatus.MESSAGE, "<=== L0 CORE LAYER LOGS ENDS HERE ===>");
-            return ProcessingResult.success(LogStatus.MESSAGE, "Core bootstrap completed successfully.", true);
+            ProcessingResult.success(LogStatus.CORE, "<=== L0 CORE LAYER LOGS ENDS HERE ===>");
+            return ProcessingResult.success(LogStatus.CORE, "Core bootstrap completed successfully.", true);
         }
         catch (Exception e) {
             ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Exception while starting core.");

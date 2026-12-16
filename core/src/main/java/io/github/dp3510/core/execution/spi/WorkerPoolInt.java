@@ -5,40 +5,85 @@ package io.github.dp3510.core.execution.spi;
 import io.github.dp3510.core.execution.models.ExecutionTask;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
-// engine SPI — bounded worker pool for execution dispatch (sections/05
-// §5.3); implemented only by ExecutionWorkerPoolModule, consumed by the
-// strategy/scheduler modules and the execution scheduler. NOT a consumer
-// contract. The pool owns permit gating, daemon worker threads and drain
-// shutdown; submitters only queue ExecutionTask units of work
+/**
+ * Engine SPI — bounded worker pool for execution dispatch (sections/05
+ * §5.3); implemented only by {@code ExecutionWorkerPoolModule}, consumed
+ * by the strategy/scheduler modules and the execution scheduler. NOT a
+ * consumer contract.
+ *
+ * <p>The pool owns permit gating, daemon worker threads and drain
+ * shutdown; submitters only queue {@link ExecutionTask} units of work.
+ *
+ * @since 2.0.0-beta
+ */
 public interface WorkerPoolInt {
 
-    // blocks with cancellation checks until a permit is granted or the wait
-    // is cancelled; the granted count is min(demand, pool ceiling, live perf
-    // ceiling) — see sections/05 §5.3
+    /**
+     * Blocks with cancellation checks until a permit is granted or the
+     * wait is cancelled; the granted count is
+     * {@code min(demand, pool ceiling, live perf ceiling)} — see
+     * sections/05 §5.3.
+     *
+     * @param ownerId the owner/scope id acquiring the permit
+     * @param maxConcurrency the concurrency demand
+     * @return the granted {@link ExecutionPermitInt}; an error
+     *         {@link ProcessingResult} when the wait is cancelled or the
+     *         pool is shut down
+     */
     public ProcessingResult<ExecutionPermitInt> acquirePermit(
         String ownerId,
         int maxConcurrency
     );
 
+    /**
+     * Releases a previously acquired permit.
+     *
+     * @param permit the permit to release
+     * @return {@code true} when released; an error
+     *         {@link ProcessingResult} on invalid permit or double
+     *         release
+     */
     public ProcessingResult<Boolean> releasePermit(
         ExecutionPermitInt permit
     );
 
-    // queues one unit of work; the pool wrapper acquires the permit, runs
-    // the task and releases the permit in finally — outcomes flow back via
-    // LxExecutionListenerInt callbacks, never through the return value
+    /**
+     * Queues one unit of work; the pool wrapper acquires the permit, runs
+     * the task and releases the permit in {@code finally} — outcomes flow
+     * back via {@code LxExecutionListenerInt} callbacks, never through
+     * the return value.
+     *
+     * @param task the {@link ExecutionTask} to run
+     * @return {@code true} when queued; an error {@link ProcessingResult}
+     *         when the pool is shut down or the queue rejects the task
+     */
     public ProcessingResult<Boolean> submit(
         ExecutionTask task
     );
 
+    /**
+     * @return the number of currently active worker threads
+     */
     public ProcessingResult<Integer> getActiveWorkerCount();
 
+    /**
+     * @return the number of queued (not yet started) tasks
+     */
     public ProcessingResult<Integer> getQueuedCount();
 
-    // drain + stop; idempotent
+    /**
+     * Drain + stop; idempotent.
+     *
+     * @param timeoutMillis the drain budget in milliseconds
+     * @return {@code true} when the pool stopped; an error
+     *         {@link ProcessingResult} on failure
+     */
     public ProcessingResult<Boolean> shutdown(
         long timeoutMillis
     );
 
+    /**
+     * @return {@code true} after {@link #shutdown} was initiated
+     */
     public ProcessingResult<Boolean> isShutdown();
 }

@@ -3,6 +3,18 @@ package io.github.dp3510.core.tools.progress;
 // mvn
 // own
 
+/**
+ * Immutable point-in-time snapshot of one terminal progress session —
+ * the value returned by every {@code LxProgressSessionInt} update and
+ * completion method and exposed through
+ * {@code LxProgressControllerInt.fetchActiveState(s)}.
+ *
+ * <p>{@link #isFinal()} reports {@code true} once the session reached a
+ * terminal {@link TerminalProgressStatus} (anything but
+ * {@code RUNNING}).
+ *
+ * @since 2.0.0-beta
+ */
 public final class TerminalProgressState {
 
     // VARIABLES

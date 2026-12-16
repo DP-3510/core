@@ -9,7 +9,7 @@ import java.util.Set;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 
 public final class CoreRuntimeStatus {
@@ -45,6 +45,10 @@ public final class CoreRuntimeStatus {
 
     public final int SECRET_COUNT;
     public final Set<String> SECRET_KEYS;
+
+    // ki-10/D4 — true once an OutOfMemoryError was caught and reported;
+    // observability shed guards are active while set
+    public final boolean OUT_OF_MEMORY_DETECTED;
 
     private CoreRuntimeStatus() {
         this.CREATED_AT = ZonedDateTime.now();
@@ -85,6 +89,8 @@ public final class CoreRuntimeStatus {
             ? Collections.unmodifiableSet(new LinkedHashSet<>(secretManager.keySet()))
             : Collections.emptySet();
         this.SECRET_COUNT = this.SECRET_KEYS.size();
+
+        this.OUT_OF_MEMORY_DETECTED = ModuleManager.isOutOfMemoryDetected();
     }
 
     public static CoreRuntimeStatus capture() {

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 
 public class AllSecretsStatusCommandTest {
@@ -56,7 +56,7 @@ public class AllSecretsStatusCommandTest {
         TerminalModule terminal = new TerminalModule();
 
         assertTrue(terminal.fetchCommand("$ sec-stats") instanceof AllSecretsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ allsec-stats") instanceof AllSecretsStatusCommand);
+        assertNull(terminal.fetchCommand("$ allsec-stats"));
     }
 
     @Test

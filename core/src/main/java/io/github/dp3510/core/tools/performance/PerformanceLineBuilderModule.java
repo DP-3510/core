@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxMetricsLineBuilderInt;
+import io.github.dp3510.core.interfaces.terminal.LxMetricsLineBuilderInt;
 import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -106,6 +106,10 @@ public class PerformanceLineBuilderModule implements LxMetricsLineBuilderInt {
         // a plain capture() reports them as n/a
         lineSegments.add(new LineSegment(" [alloc " + formatAllocationRateText(metrics.ALLOCATION_RATE_BYTES_PER_SEC) + "]", null));
         lineSegments.add(new LineSegment(" [direct " + formatBytesText(metrics.DIRECT_BUFFER_USED_BYTES) + "]", null));
+
+        // process RSS (committed virtual memory) — the -1 sentinel renders
+        // n/a through formatBytesText like the other unavailable readings
+        lineSegments.add(new LineSegment(" [rss " + formatBytesText(metrics.PROCESS_RSS_BYTES) + "]", null));
 
         lineSegments.add(new LineSegment(" [gc " + metrics.GC_COLLECTION_COUNT + "/" + metrics.GC_COLLECTION_TIME_MS + "ms]", null));
         lineSegments.add(new LineSegment(" [thr " + metrics.THREAD_COUNT + "]", null));

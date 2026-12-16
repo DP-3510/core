@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 
 // mirrors the whole terminal session into a dedicated session file inside the
 // file-logging run directory: every byte written to System.out/System.err is

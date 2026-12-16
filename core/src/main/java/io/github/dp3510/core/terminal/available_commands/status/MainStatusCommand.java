@@ -3,7 +3,7 @@ package io.github.dp3510.core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;

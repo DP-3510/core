@@ -4,9 +4,9 @@ package io.github.dp3510.core.loaders.env.secrets;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
-import io.github.dp3510.core.interfaces.LxExecutableInt;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.core.ModuleManager;
 
 public class VaultSecretsEnvLoaderModule implements LxExecutableInt {
@@ -28,6 +28,9 @@ public class VaultSecretsEnvLoaderModule implements LxExecutableInt {
     private ProcessingResult<Boolean> tryToLoad() {
 
         LxSecretStoreInt secretsManager = ModuleManager.getSecretManager();
+
+        if (secretsManager == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot load Vault secret coordinates because the seeded module [LxSecretStoreInt] is not registered.");
 
         ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("NTW_VAULT_SECRET_PATH");
         ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("NTW_VAULT_SECRET_TOKEN");

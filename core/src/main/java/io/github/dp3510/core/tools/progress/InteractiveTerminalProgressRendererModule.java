@@ -3,9 +3,9 @@ package io.github.dp3510.core.tools.progress;
 import java.util.List;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressBlockRendererInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalLeaseOwnerInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressBlockRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;

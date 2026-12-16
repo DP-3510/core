@@ -12,10 +12,10 @@ import java.util.concurrent.TimeUnit;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.GcRequestContext;
 import io.github.dp3510.core.modules.perf.models.GcRequestDecision;
@@ -45,7 +45,13 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
     private static final long DEFAULT_MONITOR_TICK_MS = 1000L;
     private static final long MIN_MONITOR_TICK_MS = 100L;
     private static final long MIN_REQUEST_WINDOW_MS = 60_000L;
+    private static final long SCHEDULER_SHUTDOWN_DRAIN_MS = 1000L;
+    private static final long SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS = 1000L;
     private static final double ALLOCATION_SPIKE_FACTOR = 2.0;
+    // rate-limit bookkeeping sentinel — nanoTime() has an arbitrary
+    // (possibly negative) origin, so "no request recorded yet" is
+    // Long.MIN_VALUE, never a clock reading
+    private static final long NO_ALLOWED_REQUEST_RECORDED = Long.MIN_VALUE;
     private static final PerformanceTuningModule DEFAULT_TUNING_MODULE = new PerformanceTuningModule();
 
     private final Object LIFECYCLE_LOCK;
@@ -53,11 +59,14 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
     private final GcMonitorModule MONITOR;
     private final PerformanceTuningModule PERFORMANCE_TUNING_MODULE;
     private final boolean EXPLICIT_GC_DISABLED;
-    private final ArrayDeque<Long> ALLOWED_REQUEST_TIMES_MILLIS;
+    private final ArrayDeque<Long> ALLOWED_REQUEST_TIMES_NANOS;
 
     private volatile ScheduledExecutorService controllerScheduler;
     private volatile long monitoringStartNanos;
-    private volatile long lastAllowedRequestTimeMillis;
+    // hard-H wall-clock fix — cooldown/window bookkeeping is monotonic
+    // nanoTime, never wall clock: a backward/forward wall-clock step
+    // (NTP sync, manual change) must not stall or burst the rate limits
+    private volatile long lastAllowedRequestTimeNanos;
     private volatile boolean ACTIVE;
 
     // CONSTRUCTORS
@@ -84,11 +93,11 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
         this.PERFORMANCE_TUNING_MODULE = performanceTuningModule;
         this.EXPLICIT_GC_DISABLED = explicitGcDisabled != null ?
             explicitGcDisabled.booleanValue() : resolveExplicitGcDisabled();
-        this.ALLOWED_REQUEST_TIMES_MILLIS = new ArrayDeque<>();
+        this.ALLOWED_REQUEST_TIMES_NANOS = new ArrayDeque<>();
 
         this.controllerScheduler = null;
         this.monitoringStartNanos = -1L;
-        this.lastAllowedRequestTimeMillis = -1L;
+        this.lastAllowedRequestTimeNanos = NO_ALLOWED_REQUEST_RECORDED;
         this.ACTIVE = false;
 
         if (this.EXPLICIT_GC_DISABLED)
@@ -99,6 +108,8 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
     public boolean isActive() { return this.ACTIVE; }
 
     public boolean isExplicitGcDisabled() { return this.EXPLICIT_GC_DISABLED; }
+
+    public long getLastAllowedRequestTimeNanos() { return this.lastAllowedRequestTimeNanos; }
 
     // LIFECYCLE
     public ProcessingResult<Boolean> start() {
@@ -159,7 +170,7 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
             this.MONITOR.unregisterNotifications();
 
             if (schedulerSnapshot != null)
-                schedulerSnapshot.shutdown();
+                shutdownControllerScheduler(schedulerSnapshot);
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The GC controller module was stopped.", true);
         }
@@ -198,7 +209,9 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
                 return ProcessingResult.error(LogStatus.ERROR, "Variable [context] is null.");
 
             PerformanceTuningModule tuningModule = fetchTuningModule();
-            long nowTimeMillis = System.currentTimeMillis();
+            // monotonic clock for the rate-limit windows — wall-clock
+            // steps must not extend or collapse the cooldown/window
+            long nowNanos = System.nanoTime();
 
             // config gates
             if (!tuningModule.PERF_EXPLICIT_GC_ENABLED)
@@ -210,40 +223,60 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
             if (this.EXPLICIT_GC_DISABLED)
                 return denyGcRequest("The JVM runs with [-XX:+DisableExplicitGC]; explicit GC requests are denied.");
 
-            // rate limits
+            // rate limits + automatic trigger + recording — the whole
+            // check-and-record runs inside ONE POLICY_LOCK critical
+            // section so concurrent evaluators cannot exceed the window
+            // limit or bypass the cooldown; the trigger predicate is
+            // pure (context + tuning reads) and is evaluated before the
+            // lock, but its verdict is applied inside it AFTER the
+            // cooldown and window checks, preserving the deny precedence
+            // and the record-only-on-allow semantics
             long cooldownMs = tuningModule.PERF_GC_REQUEST_COOLDOWN_MS;
-
-            if (cooldownMs > 0L && this.lastAllowedRequestTimeMillis >= 0L &&
-                nowTimeMillis - this.lastAllowedRequestTimeMillis < cooldownMs)
-                return denyGcRequest("The GC request cooldown [" + cooldownMs + "] ms has not elapsed since the last allowed request.");
-
             int maxPerWindow = tuningModule.PERF_GC_REQUEST_MAX_PER_WINDOW;
-            boolean windowLimitReached = false;
+            long windowMs = maxPerWindow > 0 ? resolveRequestWindowMs(tuningModule) : 0L;
+            // toNanos saturates on overflow, so extreme config values can
+            // never wrap the comparisons below
+            long cooldownNanos = TimeUnit.MILLISECONDS.toNanos(cooldownMs);
+            long windowNanos = TimeUnit.MILLISECONDS.toNanos(windowMs);
+            String triggerDenyReason = null;
 
-            if (maxPerWindow > 0) {
-                long windowMs = resolveRequestWindowMs(tuningModule);
-                pruneAllowedRequestTimes(nowTimeMillis, windowMs);
-
-                // lock covers only the deque size read — the deny
-                // ProcessingResult is constructed after the monitor
-                // release (T-0002 lock-audit rule)
-                synchronized (this.POLICY_LOCK) {
-                    windowLimitReached = this.ALLOWED_REQUEST_TIMES_MILLIS.size() >= maxPerWindow;
-                }
-
-                if (windowLimitReached)
-                    return denyGcRequest("The GC request limit [" + maxPerWindow + "] per [" + windowMs + "] ms window was reached.");
-            }
-
-            // automatic triggers — manual requests skip this check
             if (context.isAutomatic() && !isTriggerConditionMet(context, tuningModule))
-                return denyGcRequest("No automatic GC trigger condition was met: heap [" + context.getHeapUsedPercent() + "]%, allocation rate [" + context.getAllocationRateBytesPerSec() + "] B/s, cleanup point [" + context.getCleanupPoint() + "].");
+                triggerDenyReason = "No automatic GC trigger condition was met: heap [" + context.getHeapUsedPercent() + "]%, allocation rate [" + context.getAllocationRateBytesPerSec() + "] B/s, cleanup point [" + context.getCleanupPoint() + "].";
 
+            String denyReason = null;
+            boolean allowed = false;
+
+            // the lock covers only deque/cooldown state and plain verdict
+            // data — no ProcessingResult is constructed inside the
+            // monitor (T-0002 lock-audit rule); deny/allow results are
+            // built after the release below
             synchronized (this.POLICY_LOCK) {
-                this.ALLOWED_REQUEST_TIMES_MILLIS.addLast(Long.valueOf(nowTimeMillis));
+                if (cooldownMs > 0L && this.lastAllowedRequestTimeNanos != NO_ALLOWED_REQUEST_RECORDED &&
+                    nowNanos - this.lastAllowedRequestTimeNanos < cooldownNanos)
+                    denyReason = "The GC request cooldown [" + cooldownMs + "] ms has not elapsed since the last allowed request.";
+                else {
+                    if (maxPerWindow > 0) {
+                        while (!this.ALLOWED_REQUEST_TIMES_NANOS.isEmpty() &&
+                            nowNanos - this.ALLOWED_REQUEST_TIMES_NANOS.peekFirst().longValue() > windowNanos)
+                            this.ALLOWED_REQUEST_TIMES_NANOS.pollFirst();
+
+                        if (this.ALLOWED_REQUEST_TIMES_NANOS.size() >= maxPerWindow)
+                            denyReason = "The GC request limit [" + maxPerWindow + "] per [" + windowMs + "] ms window was reached.";
+                    }
+
+                    if (denyReason == null)
+                        denyReason = triggerDenyReason;
+
+                    if (denyReason == null) {
+                        this.ALLOWED_REQUEST_TIMES_NANOS.addLast(Long.valueOf(nowNanos));
+                        this.lastAllowedRequestTimeNanos = nowNanos;
+                        allowed = true;
+                    }
+                }
             }
 
-            this.lastAllowedRequestTimeMillis = nowTimeMillis;
+            if (!allowed)
+                return denyGcRequest(denyReason);
 
             GcRequestDecision decision = GcRequestDecision.allow(
                 context.isAutomatic() ? "Automatic GC request allowed by policy." : "Manual GC request allowed by policy."
@@ -316,19 +349,39 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
         }
     }
 
-    private void pruneAllowedRequestTimes(
-        long nowTimeMillis,
-        long windowMs
+    // bounded drain mirrors ExecutionWorkerPoolModule.shutdown: a live
+    // housekeeping tick finishes inside the drain window; a hung tick is
+    // interrupted through shutdownNow and given one short bounded wait,
+    // so stop() never returns while leaving an unbounded scheduler behind
+    private void shutdownControllerScheduler(
+        ScheduledExecutorService scheduler
     ) {
         try {
-            synchronized (this.POLICY_LOCK) {
-                while (!this.ALLOWED_REQUEST_TIMES_MILLIS.isEmpty() &&
-                    nowTimeMillis - this.ALLOWED_REQUEST_TIMES_MILLIS.peekFirst().longValue() > windowMs)
-                    this.ALLOWED_REQUEST_TIMES_MILLIS.pollFirst();
-            }
+            scheduler.shutdown();
+
+            if (awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_DRAIN_MS))
+                return;
+
+            ProcessingResult.error(LogStatus.WARNING, "The GC controller scheduler did not drain within [" + SCHEDULER_SHUTDOWN_DRAIN_MS + "] ms, forcing shutdownNow.");
+            scheduler.shutdownNow();
+            awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while pruning the allowed GC request times.", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while shutting down the GC controller scheduler.", e);
+        }
+    }
+
+    private boolean awaitSchedulerTermination(
+        ScheduledExecutorService scheduler,
+        long timeoutMillis
+    ) {
+        try {
+            return scheduler.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            scheduler.shutdownNow();
+            return false;
         }
     }
 

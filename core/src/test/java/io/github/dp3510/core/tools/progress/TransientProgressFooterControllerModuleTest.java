@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class TransientProgressFooterControllerModuleTest {

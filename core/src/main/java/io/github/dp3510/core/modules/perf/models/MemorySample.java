@@ -6,14 +6,20 @@ import java.util.List;
 // mvn
 // own
 
-// immutable memory capture sample (sections/08 §1.1–1.2) — one completed
-// MXBean reading produced by MemoryCaptureModule on every
-// PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS tick. Unavailable readings are
-// reported as -1 (allocation counters unsupported/disabled, first-sample
-// rate unknown, no BufferPoolMXBean on the JVM); the per-pool lists are
-// always present, possibly empty. allocationRateBytesPerSec is
-// ΔΣThreadMXBean.getThreadAllocatedBytes over Δt — an approximation of app
-// allocation rate, JVM-wide, not per-workload.
+/**
+ * Immutable memory capture sample (sections/08 §1.1–1.2) — one completed
+ * MXBean reading produced by {@code MemoryCaptureModule} on every
+ * {@code PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS} tick.
+ *
+ * <p>Unavailable readings are reported as {@code -1} (allocation
+ * counters unsupported/disabled, first-sample rate unknown, no
+ * {@code BufferPoolMXBean} on the JVM); the per-pool lists are always
+ * present, possibly empty. {@code allocationRateBytesPerSec} is
+ * {@code ΔΣThreadMXBean.getThreadAllocatedBytes} over {@code Δt} — an
+ * approximation of app allocation rate, JVM-wide, not per-workload.
+ *
+ * @since 2.0.0-beta
+ */
 public final class MemorySample {
 
     // VARIABLES

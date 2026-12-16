@@ -3,10 +3,11 @@ package io.github.dp3510.core.execution.models;
 import java.util.concurrent.atomic.AtomicBoolean;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
-import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
-import io.github.dp3510.core.interfaces.LxTaskInt;
+import io.github.dp3510.core.execution.spi.LifecycleControllerInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 
 // engine-internal task run descriptor — plain internal type, NOT a consumer
 // contract; crosses the consumer boundary only inside TaskRunResult snapshots.
@@ -19,7 +20,7 @@ public final class TaskRun {
     private final LxTaskInt task;
     private final WorkloadRun workloadRun;
     private final long createdAtNanos;
-    private volatile ExecutionLifecycleState state;
+    private volatile LifecycleControllerInt lifecycle;
     private volatile LxExecutionProfileInt profile;
     private volatile LxExecutionContextInt context;
     private volatile LxCancellationTokenInt cancellationToken;
@@ -43,7 +44,6 @@ public final class TaskRun {
         this.task = task;
         this.workloadRun = workloadRun;
         this.createdAtNanos = System.nanoTime();
-        this.state = ExecutionLifecycleState.REGISTERED;
         this.terminalNotificationSent = new AtomicBoolean(false);
         this.observabilityFinishedEmitted = new AtomicBoolean(false);
     }
@@ -54,8 +54,31 @@ public final class TaskRun {
     public LxTaskInt getTask() { return this.task; }
     public WorkloadRun getWorkloadRun() { return this.workloadRun; }
     public long getCreatedAtNanos() { return this.createdAtNanos; }
-    public ExecutionLifecycleState getState() { return this.state; }
-    public void setState(ExecutionLifecycleState state) { this.state = state; }
+    // state is derived, never stored — a bound run reports its
+    // LifecycleControllerInt state (the single authoritative track, D6);
+    // an unbound instance (tests, hand-built descriptors) falls back to
+    // the recorded terminal outcome or REGISTERED. Designed transient
+    // window: between the terminal outcome claim and the listener-driven
+    // lifecycle transition getState() can still report RUNNING — there
+    // are no production readers; lifecycle truth is fetchWorkloadStates()
+    public ExecutionLifecycleState getState() {
+        if (this.lifecycle != null)
+            return this.lifecycle.getState();
+
+        if (this.outcome == TaskRunOutcome.COMPLETED)
+            return ExecutionLifecycleState.COMPLETED;
+
+        if (this.outcome == TaskRunOutcome.FAILED)
+            return ExecutionLifecycleState.FAILED;
+
+        if (this.outcome == null)
+            return ExecutionLifecycleState.REGISTERED;
+
+        return ExecutionLifecycleState.STOPPED;
+    }
+
+    public LifecycleControllerInt getLifecycle() { return this.lifecycle; }
+    public void bindLifecycle(LifecycleControllerInt lifecycle) { this.lifecycle = lifecycle; }
     public LxExecutionProfileInt getProfile() { return this.profile; }
     public void setProfile(LxExecutionProfileInt profile) { this.profile = profile; }
     public LxExecutionContextInt getContext() { return this.context; }
@@ -81,6 +104,34 @@ public final class TaskRun {
     // (EXE-11 review finding 1 hardening, EXE-13)
     public boolean tryClaimTerminalNotification() {
         return this.terminalNotificationSent.compareAndSet(false, true);
+    }
+
+    // first-wins atomic claim of the terminal outcome — the first
+    // terminal writer (worker completion, manager-side dispatch failure
+    // or shutdown force-finalize) records outcome+finished
+    // timestamp+error message as one unit; a second attempt is rejected
+    // so a racing path can never overwrite the recorded terminal state
+    // (D1 last-writer-wins fix). The lifecycle state is NOT written
+    // here — it belongs to the bound LifecycleControllerInt, driven to
+    // terminal by the listener/manager paths (D6). Returns true when
+    // this call claimed the slot; on false the caller must read back
+    // the recorded outcome instead of its locally computed one.
+    // synchronized on the TaskRun monitor — every terminal writer
+    // funnels through this method, so the check-and-set is atomic
+    // without a lock-free CAS field
+    public synchronized boolean trySetTerminalOutcome(
+        TaskRunOutcome outcome,
+        long finishedAtNanos,
+        String errorMessage
+    ) {
+        if (this.outcome != null)
+            return false;
+
+        this.outcome = outcome;
+        this.finishedAtNanos = finishedAtNanos;
+        this.errorMessage = errorMessage;
+
+        return true;
     }
 
     // exactly-once guard for the LOG-06 observability finish emission —

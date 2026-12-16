@@ -1,0 +1,513 @@
+# Migration guide — `1.5.x` → `2.0.0-beta-01-SNAPSHOT`
+
+This guide is the breaking-change reference for consumers upgrading core from the
+`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0-beta-01-SNAPSHOT`.
+
+## Status and scope
+
+- `2.0.0-beta-01-SNAPSHOT` is a development snapshot, not a Maven Central release. Build and install it
+  locally during development; do not write consumer documentation that assumes it can already be
+  downloaded from Maven Central.
+- **There is no backward compatibility.** Every rename, package move, signature change, and removed API
+  listed below is final for the `2.0.0` line: old names do not exist, no deprecation shims or dual
+  packages are provided, and already-compiled `1.5.x` bytecode does not link against `2.0.0`.
+- The migration is core-only. The SDK and infra-plane coordinate, package, dependency, and Spring
+  migration work belongs to their own initiatives; see their repositories' docs.
+- The Maven coordinate did **not** change in this release: consumers already on
+  `io.github.dp-3510:core` keep the same `groupId`/`artifactId` and only bump `<version>`. The Java
+  package root `io.github.dp3510.core` also did not change — but many **sub-packages, class names,
+  method names, environment variables, and terminal commands did**. Appendix A covers consumers still
+  on the pre-`1.5.x` legacy `core.*` / `DP-3510-frameworks:core` line, which must apply **both**
+  migrations.
+
+## Compatibility matrix
+
+| Line | Maven coordinate | Java package root | Consumer effect |
+| --- | --- | --- | --- |
+| `1.5.x` | `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Source/binary identity of the previous line; not compatible with `2.0.0`. |
+| `2.0.0` | `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, env-var and command updates, and recompilation. |
+| Pre-`1.5.x` legacy | `DP-3510-frameworks:core` | `core.*` | Legacy source/binary identity; requires the Appendix A coordinate migration **and** this guide. |
+
+## 1. Version and dependency changes
+
+| Area | `1.5.x` | `2.0.0` | Migration consequence |
+| --- | --- | --- | --- |
+| Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0-beta-01-SNAPSHOT` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
+| Java | Java 21 (build enforces `[21,22)`) | unchanged | Core bytecode still requires a Java 21-or-newer runtime. |
+| Spring Boot | Boot BOM `4.2.0` | unchanged | `SslSetterModule` is compiled against Boot 4 packages; Boot 3 consumers remain incompatible with this surface. |
+| Jackson | `tools.jackson.core:jackson-databind`, effective `3.3.0` via the imported `tools.jackson:jackson-bom:3.3.0` (listed before the Spring Boot BOM, so it wins) | unchanged | `ObjectMapper`/`JsonNode` coupling points are still Jackson 3 types, not Jackson 2. |
+| JUnit | `junit-jupiter` `6.1.3`, test scope | unchanged | Affects consumer test alignment only. |
+
+Because the dependency generation is unchanged, a `1.5.x` consumer does **not** need to realign Spring
+Boot, Jackson, or the JDK — only the core artifact version and the API surface below.
+
+## 2. Package moves
+
+| Old package (`1.5.x`) | New package (`2.0.0`) | Contents |
+| --- | --- | --- |
+| `io.github.dp3510.core.main` | `io.github.dp3510.core.core` | `ModuleManager`, `CoreStarterModule`, `CoreBootstrapModule`, `CoreRuntimeStatus`, `CoreVersion` (the `main/` directory was emptied and removed). |
+| `io.github.dp3510.core.configs` | `io.github.dp3510.core.modules` | The seven module configuration POJOs (`XModule` classes). |
+| `io.github.dp3510.core.builders.env.configurations` | `io.github.dp3510.core.builders.env.modules` | The seven `XModuleBuilder` classes. |
+| `io.github.dp3510.core.terminal.available_commands.configurations_secrets_managment` | `io.github.dp3510.core.terminal.available_commands.modules_secrets_management` | Module/secrets management commands (spelling corrected: `managment` → `management`). |
+| `io.github.dp3510.core.tools.other` | `io.github.dp3510.core.tools.network` | Network adapter classes (`NetworkRequestSenderModule`, `HttpResponseBodyReaderModule`, `BufferedHttpResponse`, `NetworkRequestStage`). |
+| *(new)* | `io.github.dp3510.core.execution` (+ `.models`, `.spi`) | Execution engine modules, models, and internal SPI contracts. |
+| *(new)* | `io.github.dp3510.core.modules.perf` (+ `.models`) | perf-module implementation (`PerfCoordinatorModule`, `MemoryManagerModule`, `GcControllerModule`, `AdaptivePolicyEngineModule`, `PerfMetricsRegistryModule`, …). |
+| *(new)* | `io.github.dp3510.core.core` | Composition-root modules and registries: `ModuleManagerModule`, `BuilderRegistry`, `ModuleFactoryRegistry`. |
+
+Every other package keeps its path; only the class names inside changed (next section).
+
+## 3. Class and type renames
+
+The `2.0.0` module-orientation refactor renamed nearly every service class to the `Module` suffix
+and every configuration POJO from `XConfigurations` to `XModule`. The tables below are the complete
+rename inventory; test classes mirror the same renames (`XTest` → `XModuleTest`).
+
+### 3.1 Configuration POJOs and builders
+
+| `1.5.x` | `2.0.0` |
+| --- | --- |
+| `configs.MainConfigurations` | `modules.MainModule` |
+| `configs.DebuggingConfigurations` | `modules.DebuggingModule` |
+| `configs.FileLoggingConfigurations` | `modules.FileLoggingModule` |
+| `configs.NetworkConfigurations` | `modules.NetworkModule` |
+| `configs.VaultConfigurations` | `modules.VaultModule` |
+| `configs.ClientsConfigurations` | `modules.ClientsModule` |
+| `configs.PerformanceConfigurations` | `modules.PerformanceModule` |
+| `builders.env.configurations.MainConfigurationsBuilder` | `builders.env.modules.MainModuleBuilder` |
+| `builders.env.configurations.DebuggingConfigurationsBuilder` | `builders.env.modules.DebuggingModuleBuilder` |
+| `builders.env.configurations.FileLoggingConfigurationsBuilder` | `builders.env.modules.FileLoggingModuleBuilder` |
+| `builders.env.configurations.NetworkConfigurationsBuilder` | `builders.env.modules.NetworkModuleBuilder` |
+| `builders.env.configurations.VaultConfigurationsBuilder` | `builders.env.modules.VaultModuleBuilder` |
+| `builders.env.configurations.ClientsConfigurationsBuilder` | `builders.env.modules.ClientsModuleBuilder` |
+| `builders.env.configurations.PerformanceConfigurationsBuilder` | `builders.env.modules.PerformanceModuleBuilder` |
+
+Field names inside the POJOs are unchanged; only the type and class names changed. New POJOs
+`modules.PerformanceTuningModule` (perf-module app-level config) and `modules.ExecutionModule`
+(execution engine config) were added with their own `XModuleBuilder`s.
+
+### 3.2 Core root and composition
+
+| `1.5.x` | `2.0.0` |
+| --- | --- |
+| `main.CoreStarter` | `core.CoreStarterModule` |
+| `main.CoreBootstrap` | `core.CoreBootstrapModule` |
+| `main.CoreBootstrapProgressController` | `core.CoreBootstrapProgressModule` |
+| `main.ModuleManager` | `core.ModuleManager` (package move only; see §4 for accessor changes) |
+| `main.CoreRuntimeStatus` | `core.CoreRuntimeStatus` (package move only) |
+| `tools.CoreVersion` | `core.CoreVersion` (package move only) |
+| *(new)* | `core.ModuleManagerModule`, `core.BuilderRegistry`, `core.ModuleFactoryRegistry` |
+
+### 3.3 Setters, terminal, and terminal tools
+
+| `1.5.x` | `2.0.0` |
+| --- | --- |
+| `setters.CommandSetter` | `setters.CommandSetterModule` |
+| `setters.Command_Setter` | **removed** — use `CommandSetterModule` |
+| `setters.SslSetter` | `setters.SslSetterModule` (Spring `@Import` target updated accordingly) |
+| `terminal.Terminal` | `terminal.TerminalModule` |
+| `terminal.TerminalCommandController` | `terminal.TerminalCommandControllerModule` |
+| `terminal.tools.CommandInputStream` | `terminal.tools.CommandInputStreamModule` |
+| `terminal.tools.ConsoleController` | `terminal.tools.ConsoleControllerModule` |
+| `terminal.tools.InterruptibleInputStream` | `terminal.tools.InterruptibleInputStreamModule` |
+| `terminal.tools.SttyCommandExecutor` | `terminal.tools.SttyCommandExecutorModule` |
+| `terminal.tools.TerminalInputStream` | `terminal.tools.TerminalInputStreamModule` |
+| `terminal.tools.TerminalWidthProbe` | `terminal.tools.TerminalWidthProbeModule` |
+
+### 3.4 Debugging, logging sinks, and audit
+
+| `1.5.x` | `2.0.0` |
+| --- | --- |
+| `tools.debugging.LogOutput` | `tools.debugging.LogOutputModule` |
+| `tools.debugging.ConsoleLogSink` | `tools.debugging.ConsoleLogSinkModule` |
+| `tools.debugging.FileLogSink` | `tools.debugging.FileLogSinkModule` |
+| `tools.debugging.FileLoggingController` | `tools.debugging.FileLoggingControllerModule` |
+| `tools.debugging.TerminalSessionCaptureController` | `tools.debugging.TerminalSessionCaptureControllerModule` |
+| `tools.debugging.audit.LogAuditStatistics` | `tools.debugging.audit.LogAuditStatisticsModule` |
+| `tools.debugging.audit.LogAuditTargetResolver` | `tools.debugging.audit.LogAuditTargetResolverModule` |
+| `tools.debugging.audit.LogFileReader` | `tools.debugging.audit.LogFileReaderModule` |
+| `tools.debugging.audit.LogLineParser` | `tools.debugging.audit.LogLineParserModule` |
+| `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.logging.LxLogAuditVisitorInt` (moved to the role-contract package) |
+| *(new)* | `tools.debugging.TaskLogSessionControllerModule`, `tools.debugging.TaskLogTaskContext` (per-task log writer) |
+
+### 3.5 Tools: environment, performance, progress, network, secrets, loaders, lifecycle
+
+| `1.5.x` | `2.0.0` |
+| --- | --- |
+| `tools.Environment` | `tools.EnvironmentModule` |
+| `tools.performance.PerformanceMonitor` | `tools.performance.PerformanceMonitorModule` |
+| `tools.performance.PerformanceLineBuilder` | `tools.performance.PerformanceLineBuilderModule` |
+| `tools.progress.TerminalProgress` | `tools.progress.TerminalProgressModule` |
+| `tools.progress.TerminalProgressController` | `tools.progress.TerminalProgressControllerModule` |
+| `tools.progress.TerminalProgressDisplayController` | `tools.progress.TerminalProgressDisplayControllerModule` |
+| `tools.progress.TerminalProgressLineBuilder` | `tools.progress.TerminalProgressLineBuilderModule` |
+| `tools.progress.TerminalProgressRendererResolver` | `tools.progress.TerminalProgressRendererResolverModule` |
+| `tools.progress.TerminalProgressRunner` | `tools.progress.TerminalProgressRunnerModule` |
+| `tools.progress.TransientProgressFooterController` | `tools.progress.TransientProgressFooterControllerModule` |
+| `tools.progress.SimpleTerminalProgressRenderer` | `tools.progress.SimpleTerminalProgressRendererModule` |
+| `tools.progress.InteractiveTerminalProgressRenderer` | `tools.progress.InteractiveTerminalProgressRendererModule` |
+| `tools.progress.NestedTerminalProgressSessionRenderer` | `tools.progress.NestedTerminalProgressSessionRendererModule` |
+| `tools.progress.PreTerminalProgressRenderer` | `tools.progress.PreTerminalProgressRendererModule` |
+| `tools.other.HttpRequestSender` | `tools.network.NetworkRequestSenderModule` (accessed via `ModuleManager.getNetworkClient()`) |
+| `tools.other.HttpResponseBodyReader` | `tools.network.HttpResponseBodyReaderModule` |
+| `tools.other.BufferedHttpResponse` | `tools.network.BufferedHttpResponse` (package move only) |
+| *(new)* | `tools.network.NetworkRequestStage` (typed failure-stage enum) |
+| `tools.adapters.VaultServerAdapter` | `tools.adapters.VaultServerAdapterModule` |
+| `tools.adapters.VaultServerAddapter` (typo alias) | **removed** — use `VaultServerAdapterModule` |
+| `secrets.SecretManager` | `secrets.SecretManagerModule` |
+| `loaders.DataLoadController` | `loaders.DataLoadControllerModule` |
+| `loaders.env.secrets.NetworkSecretsEnvLoader` | `loaders.env.secrets.NetworkSecretsEnvLoaderModule` |
+| `loaders.env.secrets.VaultSecretsEnvLoader` | `loaders.env.secrets.VaultSecretsEnvLoaderModule` |
+| `loaders.remote.secrets.NetworkSecretsLoader` | `loaders.remote.secrets.NetworkSecretsLoaderModule` |
+| `processing.ProcessingController` | `processing.ProcessingControllerModule` |
+| `lifecycle.ShutdownController` | `lifecycle.ShutdownControllerModule` |
+| `builders.ModuleBuilderController` | `builders.ModuleBuilderControllerModule` |
+
+Terminal command classes (`*Command`) keep their names; only the package of the
+modules/secrets-management group changed (see §2).
+
+## 4. `ModuleManager` accessor renames
+
+`ModuleManager` is still the static facade, but it now delegates to the
+`ModuleManagerModule` registry and returns interface or `Module`-suffixed types.
+
+| `1.5.x` accessor | `2.0.0` accessor |
+| --- | --- |
+| `getMainConfigurations()` / `setMainConfigurations(MainConfigurations)` | `getMainModule()` / `setMainModule(MainModule)` |
+| `getDebuggingConfigurations()` / `setDebuggingConfigurations(DebuggingConfigurations)` | `getDebuggingModule()` / `setDebuggingModule(DebuggingModule)` |
+| `getFileLoggingConfigurations()` / `setFileLoggingConfigurations(FileLoggingConfigurations)` | `getFileLoggingModule()` / `setFileLoggingModule(FileLoggingModule)` |
+| `getNetworkConfigurations()` / `setNetworkConfigurations(NetworkConfigurations)` | `getNetworkModule()` / `setNetworkModule(NetworkModule)` |
+| `getVaultConfigurations()` / `setVaultConfigurations(VaultConfigurations)` | `getVaultModule()` / `setVaultModule(VaultModule)` |
+| `getClientsConfigurations()` / `setClientsConfigurations(ClientsConfigurations)` | `getClientsModule()` / `setClientsModule(ClientsModule)` |
+| `getPerformanceConfigurations()` / `setPerformanceConfigurations(PerformanceConfigurations)` | `getPerformanceModule()` / `setPerformanceModule(PerformanceModule)` |
+| `getFileLoggingController()` / `setFileLoggingController(FileLoggingController)` | `getFileLoggingControllerModule()` / `setFileLoggingControllerModule(FileLoggingControllerModule)` |
+| `getEnvironment()` → `Environment` | `getEnvironment()` → `LxEnvironmentInt` (implemented by `EnvironmentModule`) |
+| `getSecretManager()` → `SecretManager` | `getSecretManager()` → `LxSecretStoreInt` (implemented by `SecretManagerModule`) |
+| `getTerminal()` / `fetchTerminal()` → `Terminal` | `getTerminal()` / `fetchTerminal()` → `TerminalModule` |
+| `getTerminalProgressController()` → `LxTerminalProgressControllerInt` | `getTerminalProgressController()` → `LxProgressControllerInt` |
+
+New accessors added in `2.0.0`:
+
+- `getNetworkClient()` / `initNetworkClient()` / `setNetworkClient(...)` /
+  `getPreferredHttpClient()` — the universal network sender (`LxNetworkClientInt`, fixed root
+  `network-request-sender`).
+- `getPerfModule()` (`LxPerfModuleInt`), `getPerformanceConstraints()`
+  (`LxPerformanceConstraintsInt`), `getPerformanceTuningModule()` /
+  `setPerformanceTuningModule(...)`, `getExecutionModule()` / `setExecutionModule(...)`.
+- `getAppActivity()` (`LxAppActivityInt`), `getExecutionManager()`
+  (`LxExecutionManagerInt`), `getExecutionMetrics()`, `getExecutionCancellationToken()`,
+  `getExecutionWorkerPool()`, `getExecutionScheduler()`, `getExecutionCycleController()`,
+  `getExecutionResolver()`.
+- `getModuleRegistry()` (`LxModuleRegistryInt`), `getBuilderRegistry()`,
+  `getModuleFactoryRegistry()`.
+
+Removed accessors (see §8): the plural void convenience methods
+`addAdditionalModules(String, Object)`, `replaceAdditionalModules(String, Object)`, and
+`removeAdditionalModules(String)`. Use the singular boolean-returning
+`addAdditionalModule` / `replaceAdditionalModule` / `removeAdditionalModule` instead.
+
+## 5. Interface contract changes
+
+### 5.1 Renamed progress interfaces
+
+| `1.5.x` | `2.0.0` |
+| --- | --- |
+| `interfaces.LxTerminalProgressInt` | `interfaces.progress.LxProgressSessionInt` |
+| `interfaces.LxTerminalProgressControllerInt` | `interfaces.progress.LxProgressControllerInt` |
+| `interfaces.LxTerminalProgressTaskInt` | `interfaces.progress.LxProgressTaskInt` |
+| `interfaces.LxTerminalProgressContextualCompletionInt` | `interfaces.progress.LxProgressContextualCompletionInt` |
+
+The method signatures are unchanged apart from the session type name; `ModuleManager.getTerminalProgressController()`
+now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgress(...)` return
+`LxProgressSessionInt`.
+
+### 5.2 Redesigned contracts (same name, new shape)
+
+| Interface | `1.5.x` shape | `2.0.0` shape |
+| --- | --- | --- |
+| `LxCommandInt` | standalone `void processing()` command contract | `extends LxExecutableInt`; `void processing()` kept for terminal dispatch, new default `ProcessingResult<Boolean> execute()` bridges it |
+| `LxDataLoadControllerInt` | `void loadEnvData()`, `void loadRemoteData()`, `void loadEnvSecrets()`, `void loadRemoteSecrets()` | all four return `ProcessingResult<Boolean>` |
+| `LxModuleBuilderControllerInt` | `void buildLxConfigurationModules()`, `void buildLxTools()` | `ProcessingResult<Boolean> buildLxModules()`, `ProcessingResult<Boolean> buildLxTools()` |
+| `LxBuildableInt<T>` | *(did not exist)* | new generic builder contract: `ProcessingResult<T> build()` — implemented by every `XModuleBuilder` and HTTP client builder (replaces each builder's old `processing()` entry point) |
+
+`LxAppStarterInt` is retained as a reserved starter contract but currently has no implementor;
+`Processing` is kept and now `extends` the new `LxProcessingInt`. The full role-interface catalog
+(`LxExecutableInt`, `LxInitializableInt`, `LxStartableInt`, `LxStoppableInt`, `LxConfigurableInt`,
+`LxModuleRegistryInt`, `LxNetworkClientInt`, `LxSecretStoreInt`, the `Lx*ConfigurationInt` family,
+the execution `Lx*Int` contracts, and the `execution/spi/` internal contracts) is documented in
+[architecture/module-orientation.md](../architecture/module-orientation.md).
+
+## 6. Environment variable renames
+
+Env vars are still parsed by the `builders/env/modules/*ModuleBuilder` classes and the env secret
+loaders; the parsing mechanics are unchanged. The rename applied the **minimal-prefix** rule: only
+variables that lacked module identity were renamed — variables already carrying a module or domain
+prefix (`FILE_LOGGING_*`, `VAULT_*`, `KEY_STORE_*`, `TRUST_STORE_*`, `SSL_*`, `TLS_VERSION`,
+`SSL_CONTEXT_NAME`, `HTTP_REQUESTS_TIME_OUT_MS`, `*_HTTP_CLIENT_*`, `BUILD_*_HTTP_CLIENT`,
+`NTW_VAULT_*`) kept their names.
+
+| `1.5.x` env var | `2.0.0` env var | Owner |
+| --- | --- | --- |
+| `INFO_OUT_PUT` | `DEBUGGING_MODULE_INFO_OUT_PUT` | `DebuggingModule` |
+| `MESSAGE_OUT_PUT` | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | `DebuggingModule` |
+| `WARNING_OUT_PUT` | `DEBUGGING_MODULE_WARNING_OUT_PUT` | `DebuggingModule` |
+| `ERROR_OUT_PUT` | `DEBUGGING_MODULE_ERROR_OUT_PUT` | `DebuggingModule` |
+| `EXCEPTION_OUT_PUT` | `DEBUGGING_MODULE_EXCEPTION_OUT_PUT` | `DebuggingModule` |
+| `SECURITY_OUT_PUT` | `DEBUGGING_MODULE_SECURITY_OUT_PUT` | `DebuggingModule` |
+| `TOGGLE_TIME_HOURS` | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | `DebuggingModule` |
+| `APP_NAME` | `MAIN_MODULE_APP_NAME` | `MainModule` |
+| `APP_PORT` | `MAIN_MODULE_APP_PORT` | `MainModule` |
+| `CORE_AUTO_START` | `MAIN_MODULE_CORE_AUTO_START` | `MainModule` |
+| `IS_APP_ACTIVE` | `MAIN_MODULE_IS_APP_ACTIVE` | `MainModule` |
+| `PERF_STATS_LOG_ENABLED` | `PERFORMANCE_MODULE_STATS_LOG_ENABLED` | `PerformanceModule` |
+| `PERF_STATS_LOG_INTERVAL_MS` | `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` | `PerformanceModule` |
+
+New env vars introduced by `2.0.0` (all optional; see `docs/reference/configuration/variables/` for the per-variable
+contract pages):
+
+- `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` — per-task log files.
+- `EXECUTION_MODULE_*` (13 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
+  `MAX_PARALLEL_TASKS_PER_WORKLOAD`, `QUEUE_CAPACITY`, `MAX_CYCLES`, `FAILURE_POLICY`,
+  `SHUTDOWN_DRAIN_MS`, `ACTIVITY_WATCH_INTERVAL_MS`, `CANCELLATION_ENABLED`,
+  `CANCELLATION_ABANDON_TIMEOUT_MS`, `METRICS_ENABLED`,
+  `METRICS_LOG_INTERVAL_MS`) — execution engine.
+- `PERF_*` (35 vars under `arguments/perf-module/`) — perf-module policies: CPU/core ceilings,
+  memory/GC thresholds, adaptive policy, metrics persistence.
+
+Deployment artifacts carrying env literals were updated in the same release:
+`docker/java-21/core-env/*.env.example` and `expl/environment/*.env.example`.
+
+## 7. Terminal command changes
+
+Command names follow the convention registry in
+[reference/conventions/command-naming.md](../reference/conventions/command-naming.md) — that page is the canonical owner;
+this table lists only the `1.5.x` → `2.0.0` deltas.
+
+| `1.5.x` command | `2.0.0` command | Note |
+| --- | --- | --- |
+| `$ rb-config` (`BuildConfigurationsModulesCommand`) | `$ rb-modules` (`BuildModulesCommand`) | Class and package renamed (`modules_secrets_management`); old name removed, no alias. |
+| `$ log-audit` (`LogsAuditCommand`) | `$ log-audit` (same name) | Name unchanged; the workflow changed — it is now the audit half of the `$ log-sessions` + `$ log-audit` pair and interactively picks a session/date-session. |
+
+Commands with **no** `1.5.x` equivalent (new in `2.0.0`):
+
+| Command | Purpose |
+| --- | --- |
+| `$ log-sessions` | Lists auditable root log-session directories (level-1 app-session dirs). |
+| `$ exe-stats` | Execution engine metrics snapshot (registry, worker pool, per-scope series). |
+| `$ exe-status` | Live execution workload run states. |
+
+All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`, `$ clear`,
+`$ gc`, the `*-stats` family, `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ ld-ntw-sec`,
+`$ rm-sec`) keep their `1.5.x` names.
+
+## 8. Removed APIs (no replacement under the old name)
+
+| Removed in `2.0.0` | Replacement |
+| --- | --- |
+| `core.main.CoreStarter.processing()` — deprecated `void` method (`forRemoval`) | `CoreStarterModule.processingWithResult()` or `processing(LxEnvironmentInt)` |
+| `setters.Command_Setter` (deprecated duplicate) | `setters.CommandSetterModule` |
+| `tools.adapters.VaultServerAddapter` (misspelled alias) | `tools.adapters.VaultServerAdapterModule` |
+| `tools.other.HttpRequestSender` class | `ModuleManager.getNetworkClient()` → `LxNetworkClientInt.trySend(...)` |
+| `interfaces.LxTerminalProgressInt` / `LxTerminalProgressControllerInt` / `LxTerminalProgressTaskInt` / `LxTerminalProgressContextualCompletionInt` | `interfaces.progress.LxProgressSessionInt` / `LxProgressControllerInt` / `LxProgressTaskInt` / `LxProgressContextualCompletionInt` (§5.1) |
+| `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.logging.LxLogAuditVisitorInt` |
+| `ModuleManager.addAdditionalModules` / `replaceAdditionalModules` / `removeAdditionalModules` (plural `void` methods) | singular `addAdditionalModule` / `replaceAdditionalModule` / `removeAdditionalModule` returning `boolean` |
+| Builder entry point `processing()` on every `XModuleBuilder`/HTTP client builder | `build()` from `LxBuildableInt<T>` |
+| `LxDataLoadControllerInt` `void` methods, `LxModuleBuilderControllerInt` `void` methods | `ProcessingResult<Boolean>` signatures (§5.2) |
+| Deprecated legacy `void` overloads across loaders/setters (removed per the no-backward-compatability mandate) | the `ProcessingResult`-returning variants |
+
+Deprecated-API note: the `1.5.x` line deliberately preserved deprecated compatibility names during
+the earlier coordinate/package rename (see Appendix A). `2.0.0` removes them — anything listed in
+Appendix A's "preserved deprecated APIs" section no longer exists unless re-listed above as kept.
+
+## 9. New capabilities in `2.0.0`
+
+These are additions, not replacements — consumers can ignore them, but they change defaults worth
+knowing (e.g. per-task logs and the execution engine are env-gated and off by default).
+
+- **Execution engine** (`io.github.dp3510.core.execution`): workloads → tasks → subtasks → cycles
+  with batch/data strategies, schedulers, hierarchical configuration
+  (task > workload > app/module > global constraints), cooperative cancellation, per-task progress
+  bars, per-task logs, and per-task performance records. Consumer contracts are the `LxWorkloadInt` /
+  `LxTaskInt` / `LxSubtaskInt` family in `interfaces/`; the engine façade is
+  `ModuleManager.getExecutionManager()`. Configured via `EXECUTION_MODULE_*` env vars or
+  `ExecutionModule`/`modules.ExecutionModuleBuilder`. Docs: [core/execution/](../core/execution/).
+- **perf-module** (`io.github.dp3510.core.modules.perf`): app-level performance configuration and
+  policies (CPU/core ceilings, memory pressure, GC monitoring, adaptive directives, metrics
+  persistence) at the same layer as the other core modules, plus per-workload runtime profiles
+  (`LxWorkloadPerformanceProfileInt`). Facade: `ModuleManager.getPerfModule()` /
+  `getPerformanceConstraints()`; config POJOs `PerformanceTuningModule` + `PerformanceModule`.
+  Configured via `PERF_*` env vars. Docs: [core/performance/](../core/performance/).
+- **Universal network adapter** (`tools.network`): `NetworkRequestSenderModule` implements
+  `LxNetworkClientInt` behind the fixed root `network-request-sender`, with stage-tagged typed
+  failures (`NetworkRequestStage`: validation, DNS resolve, connect, TLS handshake, request write,
+  response headers, body read, timeout, interrupted) and detailed `ProcessingResult` errors. Docs:
+  [core/network/](../core/network/).
+- **Restructured file logging + per-task logs**: the session root is now a two-level tree
+  (`<base>/<app-session>/<date-session>/`) with an in-progress `current-run` directory, `!`-prefixed
+  recovered sessions, and a `tasks/` subdirectory holding per-task `<task>.log` and
+  `<task>.perf.log` files when the execution engine runs. New audit workflow: `$ log-sessions` lists
+  sessions, `$ log-audit` audits one. Docs: [core/logging/](../core/logging/).
+- **Module orientation**: every class is a module behind a role interface (`Lx...Int` in
+  `interfaces/`; engine-internal SPI contracts in `execution/spi/`), concrete implementations carry
+  the `Module` suffix, composition-root classes live in `core/`, and
+  `BuilderRegistry`/`ModuleFactoryRegistry` enable registry-driven rebuilds. Fixed (non-replaceable)
+  roots: `module-registry`, `registry-manager`, `terminal`,
+  `terminal-progress-controller`, `network-request-sender`.
+  Reference: [architecture/module-orientation.md](../architecture/module-orientation.md).
+
+## 10. Consumer migration checklist (`1.5.x` → `2.0.0`)
+
+1. Bump the dependency version (coordinate unchanged):
+
+   ```xml
+   <dependency>
+       <groupId>io.github.dp-3510</groupId>
+       <artifactId>core</artifactId>
+       <version>2.0.0-beta-01-SNAPSHOT</version>
+   </dependency>
+   ```
+
+2. Build and install the snapshot locally until an approved non-SNAPSHOT release exists.
+3. Rewrite imports for the package moves in §2 (`main` → `core`, `configs` → `modules`,
+   `builders.env.configurations` → `builders.env.modules`,
+   `configurations_secrets_managment` → `modules_secrets_management`, `tools.other` →
+   `tools.network`). The package root `io.github.dp3510.core` is unchanged, so a mechanical
+   `io.github.dp3510.core.` → same-prefix rewrite is **not** needed — only the sub-packages.
+4. Apply the class renames in §3 (`XConfigurations` → `XModule`, service classes → `*Module`,
+   deleted names in §8).
+5. Update `ModuleManager` accessor calls per §4 (config getters/setters, `getSecretManager()` /
+   `getEnvironment()` now return interfaces, `getTerminal()` returns `TerminalModule`).
+6. Update progress-bar code per §5.1 (`LxProgressSessionInt` etc.); update command implementations
+   for the `LxCommandInt`/`LxExecutableInt` shape if you implement commands.
+7. Replace `new HttpRequestSender(...)` usage with `ModuleManager.getNetworkClient()`
+   (`LxNetworkClientInt.trySend`); align error handling with the `NetworkRequestStage` taxonomy.
+8. Rename the 13 env vars in §6 in deployment config, `.env` files, and `docker/`/`expl/` examples;
+   review the new `EXECUTION_MODULE_*`, `PERF_*`, and `FILE_LOGGING_TASK_*` vars for opt-in features.
+9. Update terminal automation/scripts: `$ rb-config` → `$ rb-modules`; optionally adopt
+   `$ log-sessions`/`$ log-audit` and `$ exe-stats`/`$ exe-status`.
+10. Update the bootstrap call site — the fluent shape is unchanged, only names moved:
+
+    ```java
+    import io.github.dp3510.core.core.CoreBootstrapModule;
+    import io.github.dp3510.core.tools.EnvironmentModule;
+    import io.github.dp3510.core.tools.debugging.ProcessingResult;
+
+    ProcessingResult<Boolean> bootstrapResult = CoreBootstrapModule.builder()
+        .appVersion("my-app")
+        .environment(EnvironmentModule.of(System.getenv()))
+        .startTerminal(true)
+        .build()
+        .start();
+    ```
+
+11. Spring users: the component-scan package string `io.github.dp3510.core` is unchanged, but the
+    `@Import`/scan target class is now `io.github.dp3510.core.setters.SslSetterModule`. Boot 4 / Jackson
+    3 alignment requirements are unchanged from `1.5.x`.
+12. Remove the old `1.5.x` core jar from the dependency graph and inspect for mixed transitive copies
+    (see the mixed-artifact warning in Appendix A — it applies to any two different core artifacts).
+13. Recompile every downstream module; do not deploy `1.5.x` bytecode against `2.0.0`.
+14. Run integration smoke tests: bootstrap, module lookup, terminal commands, file logging (including
+    the new session tree), network sender error paths, and — if adopted — execution-engine workloads.
+15. Update downstream documentation, examples, and env templates in the SDK/infra-plane initiatives.
+
+## Appendix A — Legacy coordinate migration (pre-`1.5.x` `core.*` consumers)
+
+This appendix preserves the earlier migration guide for consumers still on
+`DP-3510-frameworks:core` / `core.*`. Such consumers must apply **both** migrations: first the
+coordinate/package rename below, then every section above.
+
+### A.1 Maven coordinate identity
+
+`DP-3510-frameworks` and `io.github.dp-3510` are different Maven group IDs. Maven does not treat them
+as two versions of one artifact, so dependency mediation cannot reliably choose one logical core copy
+when both coordinates are present.
+
+### A.2 Java source and binary identity
+
+`core.main.CoreStarter` and `io.github.dp3510.core.core.CoreStarterModule` are different source and
+binary types. Old source imports do not compile against only the new artifact; already-compiled
+consumer bytecode references the old binary names and cannot link; reflection or string-based package
+references must be updated manually. There is no dual-package compatibility layer.
+
+### A.3 Dependency generation
+
+| Area | Current core line | Migration consequence |
+| --- | --- | --- |
+| Java | Java 21 | Core bytecode requires a Java 21-or-newer runtime; building core enforces Java `[21,22)`. |
+| Spring Boot | Spring Boot BOM `4.2.0` | `SslSetterModule` is compiled against Boot 4 packages. Boot 3 consumers are not compatible with this integration surface. |
+| Optional Spring web integration | `org.springframework.boot:spring-boot-starter-webmvc`, optional | Consumers using Spring must provide a compatible Boot web stack; core does not force it transitively. |
+| Jackson | `tools.jackson.core:jackson-databind` `3.3.0` (Jackson 3, managed by the `tools.jackson:jackson-bom:3.3.0` import that precedes the Spring Boot BOM) | Public or effectively public `ObjectMapper`/`JsonNode` types are Jackson 3 types, not Jackson 2. |
+| JUnit | `org.junit.jupiter:junit-jupiter`, test scope, `6.1.3` | Affects core's own tests and consumer test alignment, not the runtime API. |
+
+Coupling points to align: `ModuleManager` `ObjectMapper` accessors expose
+`tools.jackson.databind.ObjectMapper`; Vault adapter methods expose `tools.jackson.databind.JsonNode`;
+`SslSetterModule` references Boot 4 Tomcat factory classes.
+
+### A.4 Relocation metadata and old-artifact distribution
+
+Maven relocation metadata can redirect coordinate resolution, but it cannot preserve Java source or
+binary compatibility after a package rename. At the time this guide was written, public Maven Central
+inspection did not show a published `DP-3510-frameworks:core` artifact; that is not conclusive proof
+about private repositories, local installations, or direct file distribution.
+
+- **If** the old coordinates were never publicly distributed, no relocation POM is planned.
+- **If** later evidence proves old artifacts were publicly distributed, relocation metadata, a final
+  old-coordinate relocation release, migration ordering, and the release version decision must be
+  reconsidered before publication.
+- In either case, relocation metadata is only a dependency-resolution hint; it is not compatibility
+  with renamed Java packages.
+
+### A.5 Deprecated APIs preserved by `1.5.x` — removed by `2.0.0`
+
+The `1.5.x` line preserved deprecated compatibility names during the coordinate/package rename.
+`2.0.0` removes them under the no-backward-compatibility mandate — see §8 for the replacements.
+Deprecation warnings no longer apply; the names do not compile.
+
+Removed names (verified against the `1.5.x` sources):
+
+- `tools.adapters.VaultServerAddapter` — the misspelled alias of `VaultServerAdapter`; use
+  `VaultServerAdapterModule`.
+- `setters.Command_Setter` — the deprecated duplicate of `CommandSetter`; use `CommandSetterModule`.
+- `ModuleBuilderController`'s deprecated `void` builder entry points — `builBasicConfigModules()`
+  (including the misspelled `buil` variant), `buildBasicConfigModules()`,
+  `buildAdditionalConfigModules()`, `buildBasicTools()`, and `buildHttpClients()` — replaced by the
+  `ProcessingResult<Boolean>`-returning `buildBasicModules(WithResult)`,
+  `buildAdditionalModules(WithResult)`, `buildBasicToolsWithResult()`, and
+  `buildHttpClientsWithResult()` on `ModuleBuilderControllerModule`. (`buildBasicModules` itself is a
+  **new** `2.0.0` name, not a removed `1.5.x` API.)
+- `ModuleManager`'s plural `void` additional-module methods (`addAdditionalModules`,
+  `replaceAdditionalModules`, `removeAdditionalModules`) — use the singular `boolean`-returning
+  variants.
+- `CoreStarter.processing()` — the deprecated `void` overload (`forRemoval`); use
+  `CoreStarterModule.processingWithResult()`.
+- The `configurations_secrets_managment` package segment — renamed to the correctly spelled
+  `modules_secrets_management` (§2).
+
+Explicitly **kept** (do not remove these from consumer code): `setBuildInCommands` still exists as
+`CommandSetterModule.setBuildInCommands` and is called by `TerminalModule` during bootstrap — it was
+never deprecated.
+
+### A.6 Mixed old/new artifact warning
+
+Never treat `DP-3510-frameworks:core` and `io.github.dp-3510:core` — or `1.5.x` and `2.0.0` — as
+interchangeable copies in one application. Different coordinates and package identities let Maven
+and the JVM load both at the same time; each copy owns independent static `ModuleManager` state, so a
+mixed classpath can split runtime environment values, modules, secrets, terminal ownership and
+command registries, typed and string-keyed modules, lifecycle state, and Spring SSL/port
+customization. Remove old artifacts from the full dependency graph before recompiling and testing.
+
+### A.7 Semantic-versioning tension
+
+Strict semantic versioning treats incompatible API changes as major-version changes for published
+consumers. This repository uses `2.0.0-beta-01-SNAPSHOT` because the maintainer treats the line as
+coordinated pre-first-public development. That choice is reasonable only if the old line was never
+meaningfully published to external consumers; the old-artifact distribution question is not fully
+proven here.
+
+Handle the tension transparently:
+
+- do not call the renamed artifact compatible with old consumers;
+- do not hide the breaking coordinate/package/API migration;
+- do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
+- make the future non-SNAPSHOT release version and any relocation decision explicit before real
+  publication.
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

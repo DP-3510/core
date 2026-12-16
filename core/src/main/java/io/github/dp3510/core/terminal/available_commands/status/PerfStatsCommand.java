@@ -7,11 +7,11 @@ import java.util.Locale;
 import java.util.Map;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
@@ -107,6 +107,8 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
             systemRows.put("AVAILABLE_PROCESSORS", metrics.AVAILABLE_PROCESSORS);
             systemRows.put("PROCESS_CPU_LOAD", metrics.PROCESS_CPU_LOAD);
             systemRows.put("SYSTEM_CPU_LOAD", metrics.SYSTEM_CPU_LOAD);
+            // -1 (non-HotSpot JVM / read failure) renders n/a
+            systemRows.put("PROCESS_RSS_BYTES", formatBytesText(metrics.PROCESS_RSS_BYTES));
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("Memory", memoryRows);
@@ -221,6 +223,7 @@ public class PerfStatsCommand implements LxNonInteractiveCommandInt {
         registryRows.put("GC_AVERAGE_PAUSE_MS", sample.getGcAveragePauseMillis());
         registryRows.put("GC_MAX_PAUSE_MS", sample.getGcMaxPauseMillis());
         registryRows.put("GC_RECENT_EVENTS", sample.getGcRecentEventCount());
+        registryRows.put("PROCESS_RSS", formatBytesText(sample.getProcessRssBytes()));
         registryRows.put("ACTIVE_ADAPTIVE_DIRECTIVES", sample.getActiveAdaptiveDirectiveCount());
 
         ProcessingResult<List<PerfSample>> historyResult = metricsRegistry.fetchSampleHistory();

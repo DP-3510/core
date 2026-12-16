@@ -6,11 +6,11 @@ import java.util.Locale;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxAdaptiveDirectiveConsumerInt;
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxWorkloadPerformanceProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptiveDirectiveConsumerInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.CleanupPoint;
 import io.github.dp3510.core.modules.perf.models.MemoryPressureState;
@@ -50,6 +50,12 @@ public class PerfMetricsFacade {
     public static final String GAUGE_BATCH_SIZE = "batch.size";
 
     private static final LxPerfMetricsInt NULL_METRICS = NullPerfMetrics.INSTANCE;
+
+    // ki-10/D4 shed guard result — preallocated once so the degraded
+    // early-return on the record* hot path allocates nothing and logs
+    // nothing (single volatile flag read + return)
+    private static final ProcessingResult<Boolean> DEGRADED_SKIP_RESULT =
+        ProcessingResult.successWithoutOutput(LogStatus.INFO, "Skipped: the runtime is in out-of-memory degraded mode.", true);
 
     // CONSTRUCTORS
     public PerfMetricsFacade(
@@ -100,6 +106,9 @@ public class PerfMetricsFacade {
     public ProcessingResult<Boolean> recordTaskStarted(
         String scopeKey
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             if (!validateScopeKey(scopeKey))
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [scopeKey] is null or empty.");
@@ -115,6 +124,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         String outcome
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             if (!validateScopeKey(scopeKey))
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [scopeKey] is null or empty.");
@@ -131,6 +143,9 @@ public class PerfMetricsFacade {
         String phase,
         String outcome
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return resolvePerfMetrics().recordTaskLifecycle(scopeKey, phase, outcome);
         }
@@ -144,6 +159,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         long count
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return resolvePerfMetrics().recordElements(scopeKey, count);
         }
@@ -157,6 +175,9 @@ public class PerfMetricsFacade {
         int allocatedWorkers,
         int activeWorkers
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return resolvePerfMetrics().recordWorkerAllocation(scopeKey, allocatedWorkers, activeWorkers);
         }
@@ -168,6 +189,9 @@ public class PerfMetricsFacade {
     public ProcessingResult<Boolean> closeScope(
         String scopeKey
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return resolvePerfMetrics().closeScope(scopeKey);
         }
@@ -324,6 +348,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         long bytes
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return recordNamedCounter(scopeKey, METRIC_BYTES_PROCESSED, bytes);
         }
@@ -336,6 +363,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         long count
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return recordNamedCounter(scopeKey, METRIC_CLEANUP_ACTIONS, count);
         }
@@ -349,6 +379,9 @@ public class PerfMetricsFacade {
         long resourcesSwept,
         long bytesReleased
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             ProcessingResult<Boolean> sweptResult = recordNamedCounter(scopeKey, METRIC_TEMP_RESOURCES_SWEPT, resourcesSwept);
 
@@ -366,6 +399,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         long durationNanos
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return recordNamedTimer(scopeKey, TIMER_CYCLE_DURATION_NANOS, durationNanos);
         }
@@ -378,6 +414,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         long waitNanos
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return recordNamedTimer(scopeKey, TIMER_QUEUE_WAIT_NANOS, waitNanos);
         }
@@ -390,6 +429,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         long batchSize
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return recordNamedGauge(scopeKey, GAUGE_BATCH_SIZE, batchSize);
         }
@@ -401,6 +443,9 @@ public class PerfMetricsFacade {
     public ProcessingResult<Boolean> recordGcEvent(
         String scopeKey
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             return recordNamedCounter(scopeKey, METRIC_GC_EVENTS, 1L);
         }
@@ -413,6 +458,9 @@ public class PerfMetricsFacade {
         String scopeKey,
         MemoryPressureState pressureState
     ) {
+        if (ModuleManager.isOutOfMemoryDetected())
+            return DEGRADED_SKIP_RESULT;
+
         try {
             if (pressureState == null)
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [pressureState] is null.");

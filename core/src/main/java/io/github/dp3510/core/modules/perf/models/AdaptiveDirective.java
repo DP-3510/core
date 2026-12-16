@@ -3,10 +3,15 @@ package io.github.dp3510.core.modules.perf.models;
 // mvn
 // own
 
-// immutable bounded adjustment directive emitted by the adaptive policy
-// engine (sections/08 §3.2); suggestedValue's unit is target-dependent
-// (count, percent, priority or delay millis); expiresAtNanos prevents stale
-// directives surviving state recovery
+/**
+ * Immutable bounded adjustment directive emitted by the adaptive policy
+ * engine (sections/08 §3.2); {@code suggestedValue}'s unit is
+ * target-dependent (count, percent, priority or delay millis);
+ * {@code expiresAtNanos} prevents stale directives surviving state
+ * recovery.
+ *
+ * @since 2.0.0-beta
+ */
 public final class AdaptiveDirective {
 
     // VARIABLES

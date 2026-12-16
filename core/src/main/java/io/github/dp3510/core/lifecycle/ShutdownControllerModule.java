@@ -2,10 +2,10 @@ package io.github.dp3510.core.lifecycle;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
-import io.github.dp3510.core.interfaces.LxPerfModuleInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
@@ -13,6 +13,19 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class ShutdownControllerModule implements LxStoppableInt {
+
+    // shutdown re-entry guard (D9 minimal option b): SHUTDOWN_LOCK is
+    // held only for the check-and-set claim and the completed-result
+    // store — never across the shutdown steps themselves, so no
+    // ProcessingResult is constructed inside the monitor (T-0002) and
+    // the shutdown path adds no long-held lock to the lock ordering.
+    // A call that arrives while a shutdown is in progress returns an
+    // in-progress result, and a call after completion returns the
+    // stored result — the cleanup steps never execute twice. Both
+    // fields are only accessed while holding SHUTDOWN_LOCK.
+    private static final Object SHUTDOWN_LOCK = new Object();
+    private static boolean SHUTDOWN_IN_PROGRESS = false;
+    private static ProcessingResult<Boolean> SHUTDOWN_RESULT = null;
 
     private volatile static ShutdownHandler SHUTDOWN_HANDLER = new ShutdownHandler() {
         @Override
@@ -33,14 +46,21 @@ public class ShutdownControllerModule implements LxStoppableInt {
     }
 
     public static void resetToDefault() {
-        SHUTDOWN_HANDLER = new ShutdownHandler() {
-            @Override
-            public void shutdown(
-                int status
-            ) {
-                System.exit(status);
-            }
-        };
+        synchronized (SHUTDOWN_LOCK) {
+            SHUTDOWN_HANDLER = new ShutdownHandler() {
+                @Override
+                public void shutdown(
+                    int status
+                ) {
+                    System.exit(status);
+                }
+            };
+
+            // test-support reset: a fresh shutdown sequence must be able
+            // to run again after the latch was claimed by an earlier call
+            SHUTDOWN_IN_PROGRESS = false;
+            SHUTDOWN_RESULT = null;
+        }
     }
 
     public ProcessingResult<Boolean> stop() {
@@ -50,58 +70,189 @@ public class ShutdownControllerModule implements LxStoppableInt {
     public static ProcessingResult<Boolean> shutdown(
         int status
     ) {
+        // re-entry guard (D9 minimal option b): the first caller claims
+        // the shutdown under SHUTDOWN_LOCK and runs the sequence; a
+        // second caller while one is in progress gets an in-progress
+        // result, and a caller after completion gets the stored result —
+        // the cleanup steps below never execute twice
+        boolean shutdownClaimed;
+
+        synchronized (SHUTDOWN_LOCK) {
+            if (SHUTDOWN_RESULT != null)
+                return SHUTDOWN_RESULT;
+
+            shutdownClaimed = !SHUTDOWN_IN_PROGRESS;
+
+            if (shutdownClaimed)
+                SHUTDOWN_IN_PROGRESS = true;
+        }
+
+        if (!shutdownClaimed)
+            return ProcessingResult.success(LogStatus.WARNING, "The shutdown sequence is already in progress for status [" + status + "].", true);
+
+        markLifecycleStatus(CoreLifecycleState.SHUTTING_DOWN, "Core shutdown sequence started for status [" + status + "].");
+
+        ProcessingResult<Boolean> shutdownResult;
+
         try {
-            // execution drain FIRST (sections/05 §5.8): active workload
-            // runs get STOP_REQUESTED -> cooperative token cancel ->
-            // bounded await -> interrupt escalation -> pool shutdown
-            // while perf monitoring and file logging are still alive to
-            // record the finalization. Best-effort — a drain failure
-            // must never block JVM exit.
-            drainExecutionWorkloads();
+            shutdownResult = executeShutdownSequence(status);
+        }
+        catch (Throwable t) {
+            // an escaped Error must still release the latch so later
+            // shutdown calls are not stuck on "in progress" forever
+            shutdownResult = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing the shutdown sequence.", t);
+        }
 
+        // claim release + completed-result store are atomic under the
+        // lock; the result itself was constructed outside the monitor
+        synchronized (SHUTDOWN_LOCK) {
+            SHUTDOWN_RESULT = shutdownResult;
+            SHUTDOWN_IN_PROGRESS = false;
+        }
+
+        // TERMINATED is reported regardless of step failures — the
+        // sequence itself ran to completion
+        markLifecycleStatus(CoreLifecycleState.TERMINATED, "Core shutdown sequence completed for status [" + status + "].");
+
+        return shutdownResult;
+    }
+
+    // the actual shutdown steps; runs exactly once per claimed latch —
+    // the caller stores the returned result as the re-entry result
+    private static ProcessingResult<Boolean> executeShutdownSequence(
+        int status
+    ) {
+        // every cleanup step gets its own failure isolation — a
+        // RuntimeException from one step must never skip the remaining
+        // steps or the JVM exit itself (registry-lifecycle-shutdown
+        // claim Q); a step that returns a WARNING result is
+        // expected-but-unusual and does not count as a failure (D16)
+
+        // execution drain FIRST (sections/05 §5.8): active workload
+        // runs get STOP_REQUESTED -> cooperative token cancel ->
+        // bounded await -> interrupt escalation -> pool shutdown
+        // while perf monitoring and file logging are still alive to
+        // record the finalization. Best-effort — a drain failure
+        // must never block JVM exit.
+        boolean stepsFailed = drainExecutionWorkloads();
+
+        try {
             LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
-            if (performanceMonitor != null)
-                performanceMonitor.stop();
-
-            // perf umbrella stops before file logging so in-flight perf
-            // summaries can still be flushed to the log pipeline
-            // (sections/07 §5, sections/09 §2 ordering)
-            LxPerfModuleInt perfModule = ModuleManager.getPerfModule();
-            if (perfModule != null)
-                perfModule.stop();
-
-            FileLoggingControllerModule fileLoggingController = ModuleManager.getFileLoggingControllerModule();
-            if (fileLoggingController != null)
-                fileLoggingController.stop();
-
-            SHUTDOWN_HANDLER.shutdown(status);
-
-            return ProcessingResult.success(LogStatus.INFO, "The shutdown sequence was completed for status [" + status + "].", true);
+            if (performanceMonitor != null) {
+                ProcessingResult<Boolean> monitorStopResult = performanceMonitor.stop();
+                if (isFailedStep(monitorStopResult))
+                    stepsFailed = true;
+            }
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing the shutdown sequence.", e);
+            stepsFailed = true;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the performance monitor during shutdown.", e);
+        }
+
+        // perf umbrella stops before file logging so in-flight perf
+        // summaries can still be flushed to the log pipeline
+        // (sections/07 §5, sections/09 §2 ordering)
+        try {
+            LxPerfModuleInt perfModule = ModuleManager.getPerfModule();
+            if (perfModule != null) {
+                ProcessingResult<Boolean> perfStopResult = perfModule.stop();
+                if (isFailedStep(perfStopResult))
+                    stepsFailed = true;
+            }
+        }
+        catch (Exception e) {
+            stepsFailed = true;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the perf module during shutdown.", e);
+        }
+
+        try {
+            FileLoggingControllerModule fileLoggingController = ModuleManager.getFileLoggingControllerModule();
+            if (fileLoggingController != null) {
+                ProcessingResult<Boolean> fileLoggingStopResult = fileLoggingController.stop();
+                if (isFailedStep(fileLoggingStopResult))
+                    stepsFailed = true;
+            }
+        }
+        catch (Exception e) {
+            stepsFailed = true;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping file logging during shutdown.", e);
+        }
+
+        // the exit handler runs unconditionally as the last isolated
+        // step — JVM exit is never blocked by an earlier step's failure
+        try {
+            SHUTDOWN_HANDLER.shutdown(status);
+        }
+        catch (Exception e) {
+            stepsFailed = true;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing the shutdown handler.", e);
+        }
+
+        if (stepsFailed)
+            return ProcessingResult.error(LogStatus.ERROR, "The shutdown sequence was completed with failures for status [" + status + "].", true);
+
+        return ProcessingResult.success(LogStatus.INFO, "The shutdown sequence was completed for status [" + status + "].", true);
+    }
+
+    // lifecycle status writes are best-effort telemetry — a registry
+    // failure during JVM exit must never mask the shutdown result
+    private static void markLifecycleStatus(
+        CoreLifecycleState state,
+        String message
+    ) {
+        try {
+            ModuleManager.setCoreLifecycleStatus(state, message);
+
+            // SHUTTING_DOWN/TERMINATED are the two irreversible shutdown
+            // boundaries — milestone-grade CORE events, emitted once per
+            // claimed shutdown sequence
+            ProcessingResult.success(LogStatus.CORE, message);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while updating the core lifecycle status during shutdown.", e);
         }
     }
 
     // quiet typed fetch on purpose — getExecutionManager() would lazily
     // build the whole engine during JVM exit; an app that never ran
-    // workloads has nothing to drain and must not pay the init cost
-    private static void drainExecutionWorkloads() {
+    // workloads has nothing to drain and must not pay the init cost.
+    // returns true when the drain itself failed — the failure is logged
+    // here and only aggregated into the shutdown result by the caller
+    private static boolean drainExecutionWorkloads() {
         try {
             LxExecutionManagerInt executionManager = ModuleManager.getModule(LxExecutionManagerInt.class);
 
             if (executionManager == null)
-                return;
+                return false;
 
             // drain budget = EXECUTION_MODULE_SHUTDOWN_DRAIN_MS; a null
             // module falls back to the manager's own default resolution
             ExecutionModule executionModule = ModuleManager.getExecutionModule();
             long drainMillis = executionModule == null ? 0L : executionModule.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;
 
-            executionManager.requestGlobalShutdown(drainMillis);
+            ProcessingResult<Boolean> drainResult = executionManager.requestGlobalShutdown(drainMillis);
+
+            return isFailedStep(drainResult);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while draining execution workloads during shutdown.", e);
+
+            return true;
         }
+    }
+
+    // a shutdown step failed when it threw (handled by the caller's
+    // catch), returned no result, or returned a non-WARNING failure —
+    // WARNING results are expected-but-unusual and stay non-fatal
+    private static boolean isFailedStep(
+        ProcessingResult<Boolean> stepResult
+    ) {
+        if (stepResult == null)
+            return true;
+
+        if (stepResult.getSuccess())
+            return false;
+
+        return stepResult.getLogStatus() != LogStatus.WARNING;
     }
 }

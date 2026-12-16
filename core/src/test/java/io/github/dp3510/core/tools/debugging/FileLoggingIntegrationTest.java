@@ -8,6 +8,7 @@ import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,10 +20,14 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+@Tag("integration")
 public class FileLoggingIntegrationTest {
 
     private static final DateTimeFormatter RUN_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy.MM.dd");
@@ -577,6 +582,76 @@ public class FileLoggingIntegrationTest {
 
         assertFalse(Files.exists(controller.getRunDirectory().resolve("tasks")));
         assertFalse(Files.exists(controller.getRunDirectory().resolve("task-off.log")));
+    }
+
+    @Test
+    public void testTaskLogStartRefusalIsReportedOnceByTheController() throws Exception {
+        FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setFileLoggingModule(fileLoggingModule);
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+
+        // inject a task-log controller whose start() refuses with the D16
+        // error(WARNING, ..., false) contract; the file-logging caller must
+        // not add a second ERROR line for a failure the controller already
+        // reported — the refusal stays single-report
+        TaskLogSessionControllerModule refusingController = new TaskLogSessionControllerModule() {
+            @Override
+            public ProcessingResult<Boolean> start(
+                Path tasksDirectory
+            ) {
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot prepare the task logs directory, task file logging stays inactive.", false);
+            }
+        };
+
+        java.lang.reflect.Field taskLogControllerField = FileLoggingControllerModule.class.getDeclaredField("taskLogSessionController");
+        taskLogControllerField.setAccessible(true);
+        taskLogControllerField.set(controller, refusingController);
+
+        final List<String> capturedLines = new CopyOnWriteArrayList<>();
+        LxLogSinkInt captureSink = new LxLogSinkInt() {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream
+            ) {
+                capturedLines.add(output);
+            }
+
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus
+            ) {
+                capturedLines.add(output);
+            }
+        };
+
+        LogOutputModule.getInstance().setSink(captureSink);
+        try {
+            ProcessingResult<Boolean> startResult = controller.start();
+            ModuleManager.setFileLoggingControllerModule(controller);
+
+            assertTrue(startResult.getSuccess(), "a task-log start refusal must never fail file logging itself");
+        }
+        finally {
+            LogOutputModule.getInstance().resetSink();
+            controller.stop();
+        }
+
+        int refusalReports = 0;
+        int callerEscalations = 0;
+        for (int i = 0; i < capturedLines.size(); i++) {
+            String line = capturedLines.get(i);
+            if (line.contains("task file logging stays inactive"))
+                refusalReports++;
+            if (line.contains("Cannot start task file logging"))
+                callerEscalations++;
+        }
+
+        assertEquals(1, refusalReports, "the controller refusal must be reported exactly once.");
+        assertEquals(0, callerEscalations, "the caller must not duplicate the already-reported refusal.");
     }
 
     @Test

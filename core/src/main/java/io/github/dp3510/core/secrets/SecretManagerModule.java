@@ -3,22 +3,50 @@ package io.github.dp3510.core.secrets;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
+// ur-07: the secret store now runs ON the universal registry system — the
+// secrets live in a dedicated NON-ROOT RegistryModule (own MUTATION_LOCK
+// domain, consumer-owned and never LOCKed because secret loading and
+// mutation legitimately continue after the core bootstrap window closes).
+// The copy-on-put / zero-on-replace discipline is serialized on SECRET_LOCK:
+// the universal store swaps entry references atomically but cannot zero the
+// displaced char[] itself, so every fetch-or-mutate sequence that touches a
+// stored array stays inside the one consumer-side monitor — a stored array
+// is never zeroed while a copy is being made and a replaced or removed
+// array is always wiped before release. REMOVED tombstones retain the same
+// (already zeroed) char[] reference, so no secret material survives removal
 public class SecretManagerModule implements LxSecretStoreInt {
 
     // VARIABLES
-    private final ConcurrentHashMap<String, char[]> SECRETS;
+    private static final String SECRET_STORE_ID = "core-secret-registry";
+    private static final String OWNER_SECRET_MANAGER = "secret-manager-module";
+
+    private final RegistryModule SECRET_STORE;
+    private final Object SECRET_LOCK;
 
     // CONSTRUCTORS
     public SecretManagerModule() {
-        this.SECRETS = new ConcurrentHashMap<>();
+        this.SECRET_STORE = new RegistryModule(SECRET_STORE_ID, false);
+        this.SECRET_LOCK = new Object();
     }
+
+    // GETTERS & SETTERS
+    // ur-07: the universal-registry store backing the secrets; exposed for
+    // the same reason as ModuleManagerModule.getRegistryStore (tests and
+    // bootstrap wiring may inspect the concrete store). DANGEROUS-USE
+    // CONTRACT (ur-16 hardening note): RegistryModule.get(key) returns the
+    // LIVE stored char[] with no copy, and direct replace/remove calls
+    // bypass SECRET_LOCK entirely — mutating through this store voids the
+    // zero-discipline this module guarantees. Test/bootstrap inspection
+    // only; production code must go through the LxSecretStoreInt methods
+    public RegistryModule getRegistryStore() { return this.SECRET_STORE; }
 
     // IMPL
     @Override
@@ -32,12 +60,40 @@ public class SecretManagerModule implements LxSecretStoreInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot store the secret because variable [key] is null.");
             }
 
+            // the universal keyed store rejects empty keys, so the former
+            // ConcurrentHashMap semantics of storing under "" cannot be
+            // preserved — reject up front instead of silently storing nothing
+            if (key.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [key] is empty.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot store the secret because variable [key] is empty.");
+            }
+
             if (secret == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [secret] is null.");
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot store the secret because variable [secret] is null.");
             }
 
-            this.SECRETS.put(key, Arrays.copyOf(secret, secret.length));
+            ensureRegistryStoreRegistered();
+
+            // All accesses that fetch or mutate a stored array are serialized on
+            // SECRET_LOCK, so a stored array is never zeroed while a copy is
+            // being made and a replaced array is always wiped before release.
+            // The universal replace() is an upsert, which matches the former
+            // ConcurrentHashMap.put overwrite semantics exactly.
+            // the store op result is honored: a rejected replace (LOCKED
+            // store) must neither zero the still-ACTIVE replaced array nor
+            // report success — the displaced array is wiped only after the
+            // swap actually happened
+            ProcessingResult<Boolean> storeResult;
+            synchronized (this.SECRET_LOCK) {
+                char[] replacedSecret = (char[]) this.SECRET_STORE.get(key);
+                storeResult = this.SECRET_STORE.replace(OWNER_SECRET_MANAGER, key, Arrays.copyOf(secret, secret.length));
+                if (storeResult.getSuccess() && replacedSecret != null)
+                    Arrays.fill(replacedSecret, '\0');
+            }
+
+            if (!storeResult.getSuccess())
+                return ProcessingResult.error(storeResult.getLogStatus(), "Cannot store the secret [" + key + "] because the secret registry store rejected the mutation.");
 
             return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was stored.", true);
         }
@@ -54,7 +110,9 @@ public class SecretManagerModule implements LxSecretStoreInt {
             if (key == null)
                 return false;
 
-            return this.SECRETS.containsKey(key);
+            ensureRegistryStoreRegistered();
+
+            return this.SECRET_STORE.exists(key);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking secret existence [" + key + "].", e);
@@ -73,11 +131,22 @@ public class SecretManagerModule implements LxSecretStoreInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot fetch the secret because variable [key] is null.");
             }
 
-            char[] secret = this.SECRETS.get(key);
-            if (secret == null)
+            ensureRegistryStoreRegistered();
+
+            // ProcessingResult construction logs, so the fetch+copy outcome is
+            // computed inside the monitor and the result is built after release
+            // (no ProcessingResult inside any lock, per T-0002).
+            char[] secretCopy = null;
+            synchronized (this.SECRET_LOCK) {
+                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                if (secret != null)
+                    secretCopy = Arrays.copyOf(secret, secret.length);
+            }
+
+            if (secretCopy == null)
                 return ProcessingResult.error(LogStatus.WARNING, "Secret [" + key + "] is not stored.");
 
-            return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was fetched.", Arrays.copyOf(secret, secret.length));
+            return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was fetched.", secretCopy);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching secret [" + key + "].", e);
@@ -94,9 +163,25 @@ public class SecretManagerModule implements LxSecretStoreInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot remove the secret because variable [key] is null.");
             }
 
-            char[] secret = this.SECRETS.remove(key);
-            if (secret != null)
-                Arrays.fill(secret, '\0');
+            ensureRegistryStoreRegistered();
+
+            // the universal remove() rejects an absent entry and returns no
+            // payload, so the live array is fetched first inside SECRET_LOCK
+            // (no other store access can interleave) and zeroed only after a
+            // SUCCESSFUL removal — a rejected remove (LOCKED store) leaves
+            // the still-ACTIVE array untouched and is reported as a failure
+            ProcessingResult<Boolean> removeResult = null;
+            synchronized (this.SECRET_LOCK) {
+                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                if (secret != null) {
+                    removeResult = this.SECRET_STORE.remove(key);
+                    if (removeResult.getSuccess())
+                        Arrays.fill(secret, '\0');
+                }
+            }
+
+            if (removeResult != null && !removeResult.getSuccess())
+                return ProcessingResult.error(removeResult.getLogStatus(), "Cannot remove the secret [" + key + "] because the secret registry store rejected the mutation.");
 
             return ProcessingResult.success(LogStatus.INFO, "Secret [" + key + "] was removed.", true);
         }
@@ -108,7 +193,9 @@ public class SecretManagerModule implements LxSecretStoreInt {
     @Override
     public Set<String> keySet() {
         try {
-            return new LinkedHashSet<>(this.SECRETS.keySet());
+            ensureRegistryStoreRegistered();
+
+            return new LinkedHashSet<>(this.SECRET_STORE.getRegisteredKeys());
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching the secret key set.", e);
@@ -119,11 +206,28 @@ public class SecretManagerModule implements LxSecretStoreInt {
     @Override
     public void clear() {
         try {
-            for (String key : this.SECRETS.keySet()) {
-                char[] secret = this.SECRETS.remove(key);
-                if (secret != null)
-                    Arrays.fill(secret, '\0');
+            ensureRegistryStoreRegistered();
+
+            // every array is zeroed only after its removal succeeded; a
+            // rejected remove (LOCKED store) keeps the still-ACTIVE array
+            // intact and is reported once after the sweep
+            boolean removalRejected = false;
+            synchronized (this.SECRET_LOCK) {
+                for (String key : this.SECRET_STORE.getRegisteredKeys()) {
+                    char[] secret = (char[]) this.SECRET_STORE.get(key);
+                    if (secret == null)
+                        continue;
+
+                    ProcessingResult<Boolean> removeResult = this.SECRET_STORE.remove(key);
+                    if (removeResult.getSuccess())
+                        Arrays.fill(secret, '\0');
+                    else
+                        removalRejected = true;
+                }
             }
+
+            if (removalRejected)
+                ProcessingResult.error(LogStatus.ERROR, "The secret store was not fully cleared because the secret registry store rejected a removal.");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing the secret store.", e);
@@ -139,11 +243,17 @@ public class SecretManagerModule implements LxSecretStoreInt {
             if (key == null || action == null)
                 return;
 
-            char[] secret = this.SECRETS.get(key);
-            if (secret == null)
-                return;
+            ensureRegistryStoreRegistered();
 
-            char[] secretCopy = Arrays.copyOf(secret, secret.length);
+            char[] secretCopy;
+            synchronized (this.SECRET_LOCK) {
+                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                if (secret == null)
+                    return;
+
+                secretCopy = Arrays.copyOf(secret, secret.length);
+            }
+
             try {
                 action.execute(secretCopy);
             }
@@ -165,21 +275,52 @@ public class SecretManagerModule implements LxSecretStoreInt {
             if (key == null || action == null)
                 return;
 
-            char[] secret = this.SECRETS.remove(key);
-            if (secret == null)
-                return;
+            ensureRegistryStoreRegistered();
 
-            char[] secretCopy = Arrays.copyOf(secret, secret.length);
+            // the stored array is zeroed only after a SUCCESSFUL removal; a
+            // rejected remove (LOCKED store) keeps the still-ACTIVE array
+            // intact, the action is not executed and the failure is reported
+            char[] secretCopy = null;
+            boolean removalRejected = false;
+            synchronized (this.SECRET_LOCK) {
+                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                if (secret == null)
+                    return;
+
+                ProcessingResult<Boolean> removeResult = this.SECRET_STORE.remove(key);
+                if (removeResult.getSuccess()) {
+                    secretCopy = Arrays.copyOf(secret, secret.length);
+                    Arrays.fill(secret, '\0');
+                }
+                else {
+                    removalRejected = true;
+                }
+            }
+
+            if (removalRejected) {
+                ProcessingResult.error(LogStatus.ERROR, "Cannot use and clear secret [" + key + "] because the secret registry store rejected the removal.");
+                return;
+            }
+
             try {
                 action.execute(secretCopy);
             }
             finally {
                 Arrays.fill(secretCopy, '\0');
-                Arrays.fill(secret, '\0');
             }
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while using and clearing secret [" + key + "].", e);
         }
+    }
+
+    // INTERNAL
+    // ur-07: the secret store self-registers with the registry-of-registries
+    // lazily on first use — the seeded module instance predates the bootstrap
+    // window and consumer-created instances may appear after it closed;
+    // registration is idempotent and a no-op while the bootstrap manager is
+    // not open
+    private void ensureRegistryStoreRegistered() {
+        ModuleManager.registerConsumerRegistryStore(this.SECRET_STORE);
     }
 }

@@ -3,10 +3,11 @@ package io.github.dp3510.core.execution;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxAppActivityInt;
-import io.github.dp3510.core.interfaces.LxAppActivityListenerInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityListenerInt;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -88,8 +89,18 @@ public class AppActivityControllerModuleTest {
         assertNotEquals(firstResult.getData(), secondResult.getData());
 
         assertTrue(this.controller.unsubscribe(firstResult.getData()).getSuccess());
-        assertFalse(this.controller.unsubscribe(firstResult.getData()).getData());
-        assertFalse(this.controller.unsubscribe("unknown-subscription").getData());
+
+        // an unknown subscription is a refused operation: error(WARNING)
+        // with a false payload, not a degraded success (D16 convention)
+        ProcessingResult<Boolean> repeatUnsubscribeResult = this.controller.unsubscribe(firstResult.getData());
+        assertFalse(repeatUnsubscribeResult.getSuccess());
+        assertFalse(repeatUnsubscribeResult.getData());
+        assertEquals(LogStatus.WARNING, repeatUnsubscribeResult.getLogStatus());
+
+        ProcessingResult<Boolean> unknownUnsubscribeResult = this.controller.unsubscribe("unknown-subscription");
+        assertFalse(unknownUnsubscribeResult.getSuccess());
+        assertFalse(unknownUnsubscribeResult.getData());
+        assertEquals(LogStatus.WARNING, unknownUnsubscribeResult.getLogStatus());
         assertFalse(this.controller.unsubscribe(null).getSuccess());
         assertFalse(this.controller.subscribe(null).getSuccess());
     }

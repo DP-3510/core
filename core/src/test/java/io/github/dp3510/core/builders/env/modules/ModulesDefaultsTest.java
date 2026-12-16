@@ -32,6 +32,7 @@ public class ModulesDefaultsTest {
         ProcessingResult<DebuggingModule> result = new DebuggingModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).build();
 
         assertTrue(result.getSuccess());
+        assertTrue(result.getData().CORE_OUT_PUT);
         assertFalse(result.getData().INFO_OUT_PUT);
         assertTrue(result.getData().MESSAGE_OUT_PUT);
         assertTrue(result.getData().ERROR_OUT_PUT);
@@ -48,6 +49,7 @@ public class ModulesDefaultsTest {
         assertEquals("not-set", result.getData().FILE_LOGGING_BASE_DIRECTORY);
         assertEquals(FileLoggingModule.MODE_ALL_IN_ONE, result.getData().FILE_LOGGING_MODE);
         assertFalse(result.getData().FILE_LOGGING_INFO_OUT_PUT);
+        assertTrue(result.getData().FILE_LOGGING_CORE_OUT_PUT);
         assertTrue(result.getData().FILE_LOGGING_ERROR_OUT_PUT);
         assertEquals("tasks", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
         assertTrue(result.getData().FILE_LOGGING_TASK_LOGS_ENABLED);
@@ -122,5 +124,99 @@ public class ModulesDefaultsTest {
         assertFalse(result.getData().BUILD_TRUST_EVERY_ONE_HTTP_CLIENT);
         assertEquals(30000, result.getData().HTTP_REQUESTS_TIME_OUT_MS);
         assertEquals("TLSv1.3", result.getData().DEFAULT_HTTP_CLIENT_TLS_VERSION);
+        assertTrue(result.getData().CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertTrue(result.getData().DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertFalse(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_DELAY_MS);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS);
+        assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_JITTER_MS);
+        assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.isEmpty());
+        assertEquals(ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES, result.getData().HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
+    }
+
+    // ur-15 / DEV-003: the aggregate in-flight body budget is env-configurable
+    @Test
+    public void testClientsModuleParsesAggregateMaxBodyBytes() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", "268435456");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(268435456L, result.getData().HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
+    }
+
+    @Test
+    public void testClientsModuleRejectsNonPositiveAggregateMaxBodyBytes() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", "0");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testClientsModuleParsesFallbackFlags() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED", "false");
+        values.put("DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED", "false");
+        values.put("TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED", "true");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertFalse(result.getData().CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertFalse(result.getData().DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertTrue(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED);
+    }
+
+    @Test
+    public void testClientsModuleParsesRetryPolicy() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_REQUESTS_RETRY_DELAY_MS", "250");
+        values.put("HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS", "100");
+        values.put("HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS", "1000");
+        values.put("HTTP_REQUESTS_RETRY_JITTER_MS", "25");
+        values.put("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "connect, TLS_HANDSHAKE");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(250, result.getData().HTTP_REQUESTS_RETRY_DELAY_MS);
+        assertEquals(100, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS);
+        assertEquals(1000, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS);
+        assertEquals(25, result.getData().HTTP_REQUESTS_RETRY_JITTER_MS);
+        // tags are normalized to the lowercase-hyphen NetworkRequestStage form
+        assertEquals(2, result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.size());
+        assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.contains("connect"));
+        assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.contains("tls-handshake"));
+    }
+
+    @Test
+    public void testClientsModuleRejectsNegativeRetryTiming() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_REQUESTS_RETRY_DELAY_MS", "-1");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testClientsModuleRejectsUnknownRetryableStage() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "connect,bogus-stage");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
     }
 }

@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 // core
 // sdk
 // own
-import io.github.dp3510.core.interfaces.LxLogLineParserInt;
+import io.github.dp3510.core.interfaces.logging.LxLogLineParserInt;
 import io.github.dp3510.core.tools.debugging.FileLogSinkModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;

@@ -3,6 +3,14 @@ package io.github.dp3510.core.terminal.tools;
 // mvn
 // own
 
+/**
+ * Immutable single-line footer payload rendered by the terminal
+ * progress/metrics pipeline: carries the ANSI-colored text, the plain
+ * text and the visible/allocated widths used for terminal-width
+ * accounting.
+ *
+ * @since 2.0.0-beta
+ */
 public final class TerminalFooterLine {
 
     // VARIABLES

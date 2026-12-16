@@ -17,7 +17,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 
 // per-task log/perf file writers under the run's tasks directory. this is a
 // separate writer registry fed ONLY through the explicit task API below —
@@ -48,6 +48,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
     private static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
     private static final String RED    = "\u001B[31m";          // ERROR
     private static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
+    private static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
 
     private final Object TASK_LOG_LOCK;
     private final Map<String, TaskLogWriters> writers;
@@ -168,7 +169,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
             if (alreadyActive)
                 return ProcessingResult.success(LogStatus.INFO, "Task file logging is already active.", true);
             if (!directoryReady)
-                return ProcessingResult.success(LogStatus.WARNING, "Cannot prepare the task logs directory, task file logging stays inactive.", false);
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot prepare the task logs directory, task file logging stays inactive.", false);
 
             return ProcessingResult.success(LogStatus.MESSAGE, "Task file logging was started in directory [" + tasksDirectory.toString() + "].", true);
         }
@@ -652,6 +653,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
             return false;
 
         switch (level) {
+            case CORE:
             case ERROR:
             case EXCEPTION:
             case SECURITY:  return true;
@@ -760,6 +762,7 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
             return GREEN + "[INFO]     " + RESET;
 
         switch (status) {
+            case CORE:      return BOLD_CYAN + "[CORE]     " + RESET;
             case MESSAGE:   return CYAN     + "[MESSAGE]  " + RESET;
             case SECURITY:  return ORANGE   + "[SECURITY] " + RESET;
             case WARNING:   return YELLOW   + "[WARNING]  " + RESET;

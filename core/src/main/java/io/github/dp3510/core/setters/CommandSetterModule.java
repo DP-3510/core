@@ -2,8 +2,8 @@ package io.github.dp3510.core.setters;
 // java
 // mvn
 // core
-import io.github.dp3510.core.interfaces.LxExecutableInt;
-import io.github.dp3510.core.interfaces.LxTerminalInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.*;
 import io.github.dp3510.core.terminal.available_commands.main.*;
@@ -113,7 +113,6 @@ public class CommandSetterModule implements LxExecutableInt {
 
         // secrets
         terminal.placeCommand("$ sec-stats", new AllSecretsStatusCommand());
-        terminal.placeCommand("$ allsec-stats", new AllSecretsStatusCommand());
 
         // performance
         terminal.placeCommand("$ prf-stats", new PerfStatsCommand());

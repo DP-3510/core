@@ -2,7 +2,7 @@ package io.github.dp3510.core.core;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -39,6 +39,8 @@ public class CoreBootstrapModule {
                     return ProcessingResult.error(LogStatus.ERROR, "Cannot complete core bootstrap because the TERMINAL module is null.");
 
                 ModuleManager.getTerminal().start();
+
+                ProcessingResult.success(LogStatus.CORE, "Core bootstrap completed and the terminal session was started.");
             }
 
             return coreStartResult;

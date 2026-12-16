@@ -3,10 +3,14 @@ package io.github.dp3510.core.modules.perf.models;
 // mvn
 // own
 
-// immutable per-pool memory breakdown entry (sections/08 §1.1) — one
-// MemoryPoolMXBean usage reading (eden/old-gen/survivor/metaspace/
-// code-cache); pools without a current usage reading are skipped by the
-// capture layer and never appear here
+/**
+ * Immutable per-pool memory breakdown entry (sections/08 §1.1) — one
+ * {@code MemoryPoolMXBean} usage reading (eden/old-gen/survivor/
+ * metaspace/code-cache); pools without a current usage reading are
+ * skipped by the capture layer and never appear here.
+ *
+ * @since 2.0.0-beta
+ */
 public final class MemoryPoolSample {
 
     // VARIABLES

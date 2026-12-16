@@ -16,7 +16,7 @@ construction; the common pattern is:
 | `FileLoggingModule` | enable flag, explicit base directory, output mode, all-in-one file name, terminal-capture settings, per-task log settings, one file-output toggle per `LogStatus` | `FileLoggingModuleBuilder` |
 | `NetworkModule` | `APP_PORT`, `SSL_ENABLED`, `SSL_CONTEXT_NAME`, `TLS_VERSION`, `mTLS_ENABLED`, keystore/truststore path+type, `KEY_STORE_ALIAS` | `NetworkModuleBuilder` |
 | `VaultModule` | `VAULT_USE`, `VAULT_PROTOCOL`, `VAULT_HOST`, `VAULT_PORT`, computed `VAULT_ADDR` | `VaultModuleBuilder` |
-| `ClientsModule` | build flag + connection timeout + TLS version per client, `HTTP_REQUESTS_TIME_OUT_MS` | `ClientsModuleBuilder` |
+| `ClientsModule` | build flag + connection timeout + TLS version per client, `HTTP_REQUESTS_TIME_OUT_MS`, `HTTP_RESPONSE_MAX_BODY_BYTES` | `ClientsModuleBuilder` |
 | `PerformanceModule` | `PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS` | `PerformanceModuleBuilder` |
 | `PerformanceTuningModule` | the 35 `PERF_*` fields — CPU/worker ceilings, memory/GC thresholds, cleanup, adaptive policy, metrics persistence | `PerformanceTuningModuleBuilder` |
 | `ExecutionModule` | the 12 `EXECUTION_MODULE_*` fields — engine switch, ceilings, queue bound, failure policy, drain, cancellation, activity watch, metrics | `ExecutionModuleBuilder` |

@@ -5,8 +5,10 @@ role-based interface. Interfaces are **role contracts, not API mirrors**: a clas
 composes the roles it needs, and concrete implementations are interchangeable
 modules wired in by configuration or composition.
 
-All consumer-facing role interfaces live in `io.github.dp3510.core.interfaces` and
-use the `Lx...Int` suffix convention. Engine-internal orchestration contracts live
+All consumer-facing role interfaces live under `io.github.dp3510.core.interfaces`
+in role subpackages (`commands`, `configuration`, `environment`, `execution`,
+`lifecycle`, `logging`, `modules`, `network`, `performance`, `progress`,
+`terminal`) and use the `Lx...Int` suffix convention. Engine-internal orchestration contracts live
 in `io.github.dp3510.core.execution.spi` as `...Int` **without** the `Lx` prefix
 (their signatures reference internal run models and they are never implemented by
 consumers). Concrete service implementations use the `Module` suffix and stay in
@@ -73,7 +75,7 @@ the same package as the class they replace.
 | `LxPerfModuleInt` / `LxPerfMetricsInt` | perf-module facade / headless metrics registry | `PerfCoordinatorModule`, `PerfMetricsRegistryModule`, `NullPerfMetrics` |
 | `LxMemoryManagementInt` / `LxGcMonitoringInt` / `LxAdaptivePolicyInt` / `LxAdaptiveDirectiveConsumerInt` | memory, GC, adaptive-policy roles | `MemoryManagerModule`, `GcControllerModule`, `AdaptivePolicyEngineModule`; directive consumer = consumer implementations |
 
-### Execution engine (consumer-facing, `interfaces/`)
+### Execution engine (consumer-facing, `interfaces/` role subpackages)
 
 | Interface | Role | Typical implementors |
 |---|---|---|
@@ -126,7 +128,7 @@ modules. Consumers never implement them.
 
 ## Fixed vs replaceable boundary
 
-The registry reserves exactly four fixed-root keys (`ModuleManagerModule.FIXED_ROOT_KEYS`):
+The registry reserves five fixed-root keys (`ModuleManagerModule.FIXED_ROOT_KEYS`):
 
 | Fixed root (non-replaceable, owned by `core/`) | Replaceable (typed/keyed registry) |
 |---|---|
@@ -134,11 +136,20 @@ The registry reserves exactly four fixed-root keys (`ModuleManagerModule.FIXED_R
 | `terminal` — `TerminalModule` (+ `TerminalCommandControllerModule`, console/input tools) | `FileLoggingControllerModule`/`FileLogSinkModule`, loaders |
 | `terminal-progress-controller` — `TerminalProgressControllerModule` (+ renderers) | `SecretManagerModule`, `EnvironmentModule`, HTTP client builders' products |
 | `network-request-sender` — `NetworkRequestSenderModule` | perf monitor/module, audit tooling, all `tools/*` helpers, all commands, execution engine modules |
+| `registry-manager` — `RegistryManagerModule` (ur bootstrap-owned, keyed only — no fixed-root type) | |
 
 Fixed root = the substrate every other module needs to exist (I/O, progress
 rendering, network egress, the registry itself). Everything else may be replaced
 by upper layers via `replaceModule`/`replaceAdditionalModule`; reserved
 fixed-root keys cannot be overridden (rejected with `LogStatus.WARNING`).
+
+The guards are enforced on every path, including the composition-root
+`storeFixedRootModule` variants: they accept only fixed-root type/key pairs
+and reject a `null` module instead of clearing an entry — fixed roots cannot
+be removed through the registry at all. `LxProgressControllerInt` is a
+fixed-root *type* as well as the `terminal-progress-controller` keyed entry,
+so `ModuleManager.setTerminalProgressController(...)` writes both atomically
+through the 3-arg store and typed/keyed lookups can never desynchronize.
 
 ## ModuleManager evolution
 
@@ -167,7 +178,8 @@ Audit rule: every public top-level type in `core/src/main` is a `*Module`
 implementing ≥1 role interface (directly or via `extends`), a value type, an
 enum, an annotation, or a role interface itself. Sweep over 305 public types:
 
-- **91 interfaces** — 78 in `interfaces/` (incl. `Processing`), 11 engine-internal
+- **91 interfaces** — 78 in `interfaces/` across the 11 role subpackages
+  (incl. `Processing`), 11 engine-internal
   `...Int` in `execution/spi/`, `lifecycle/ShutdownHandler`, and
   `modules/perf/MemoryAllocationProbeInt` (perf-plane probe SPI).
 - **20 enums/annotations** — `LogStatus`, `CoreLifecycleState`,

@@ -156,7 +156,7 @@ Use string-keyed additional modules only for legacy or dynamic integration point
 Terminal commands are modules. Non-interactive commands implement `LxNonInteractiveCommandInt`:
 
 ```java
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
 

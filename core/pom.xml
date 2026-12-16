@@ -47,6 +47,36 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <spring-boot.version>4.2.0</spring-boot.version>
+        <!-- mat-06 (D21): JUnit tag names excluded from the default test run.
+             No test carries these tags yet, so the default set is unchanged;
+             the *-tests profiles below re-include tiers on demand. -->
+        <test.excluded.groups>slow,concurrency,integration</test.excluded.groups>
+        <!-- mat-11 (D26): JMH micro-benchmarks for the named hot paths.
+             Sources live in src/jmh/java, compile with the test sources,
+             and run ONLY on demand via the `benchmarks` profile — never
+             in the default test/verify lifecycle. Run parameters are
+             property-overridable, e.g. -Djmh.measurement.iterations=3. -->
+        <jmh.version>1.37</jmh.version>
+        <jmh.warmup.iterations>3</jmh.warmup.iterations>
+        <jmh.measurement.iterations>5</jmh.measurement.iterations>
+        <jmh.warmup.time>2s</jmh.warmup.time>
+        <jmh.measurement.time>3s</jmh.measurement.time>
+        <!-- mat-13 (D22/GAP-4): JCStress concurrency stress harness.
+             jcstress-core 0.16 is the latest RELEASED version on Maven
+             Central (published 2023-02-27, >7 days old; 0.17+ exists
+             only as SNAPSHOT). The dependency is test-scoped like JMH so
+             every build compiles the stress tests (they cannot rot) but
+             they EXECUTE only via the opt-in `jcstress` profile —
+             `mvn clean verify` stays byte-identical. Run parameters are
+             property-overridable, e.g. -Djcstress.iters=1 -Djcstress.time=50
+             for a quick smoke. jcstress-result-gen (the HTML report
+             generator) is NOT published on Central, so the profile
+             captures the runner's console verdict table plus the result
+             blob under target/jcstress-results instead. -->
+        <jcstress.version>0.16</jcstress.version>
+        <jcstress.iters>5</jcstress.iters>
+        <jcstress.time>200</jcstress.time>
+        <jcstress.forks>1</jcstress.forks>
     </properties>
 
     <dependencyManagement>
@@ -83,6 +113,33 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- mat-11 (D26): JMH — test scope only, never packaged or
+             resolved by consumers. jmh-generator-annprocess produces the
+             benchmark runner classes at test-compile time. -->
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-core</artifactId>
+            <version>${jmh.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-generator-annprocess</artifactId>
+            <version>${jmh.version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- mat-13 (D22/GAP-4): JCStress — test scope only, never packaged
+             or resolved by consumers. Transitives (jopt-simple, jna,
+             jna-platform) come from jcstress-core's own pom; the result
+             blob is written by the runner itself, no extra deps needed. -->
+        <dependency>
+            <groupId>org.openjdk.jcstress</groupId>
+            <artifactId>jcstress-core</artifactId>
+            <version>${jcstress.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -140,6 +197,25 @@
                         <arg>-Werror</arg>
                     </compilerArgs>
                 </configuration>
+                <executions>
+                    <!-- mat-11: the JMH annotation processor on the test
+                         classpath makes javac emit the lint:processing
+                         "no processor claimed these annotations" warning
+                         for the JUnit/Sensitive/TempDir annotations, which
+                         -Werror would reject. Suppress that single lint
+                         category for testCompile only — main sources keep
+                         the full -Xlint:all -Werror gate. -->
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <compilerArgs>
+                                <arg>-Xlint:all</arg>
+                                <arg>-Werror</arg>
+                                <arg>-Xlint:-processing</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>
@@ -148,6 +224,7 @@
                 <version>3.6.1</version>
                 <configuration>
                     <useModulePath>false</useModulePath>
+                    <excludedGroups>${test.excluded.groups}</excludedGroups>
                 </configuration>
             </plugin>
 
@@ -180,6 +257,96 @@
                         <goals>
                             <goal>report</goal>
                         </goals>
+                        <!-- mat-05: explicit formats — HTML for humans, XML/CSV as
+                             machine-readable coverage summaries. Advisory only,
+                             no coverage thresholds (decision D21). -->
+                        <configuration>
+                            <formats>
+                                <format>HTML</format>
+                                <format>XML</format>
+                                <format>CSV</format>
+                            </formats>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.8.0</version>
+                <executions>
+                    <execution>
+                        <id>japicmp-baseline</id>
+                        <phase>post-integration-test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/japicmp-baseline.sh</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>com.github.siom79.japicmp</groupId>
+                <artifactId>japicmp-maven-plugin</artifactId>
+                <version>0.28.0</version>
+                <configuration>
+                    <oldVersion>
+                        <file>
+                            <path>${project.build.directory}/japicmp-baseline/core-baseline.jar</path>
+                        </file>
+                    </oldVersion>
+                    <newVersion>
+                        <file>
+                            <path>${project.build.directory}/${project.artifactId}-${project.version}.${project.packaging}</path>
+                        </file>
+                    </newVersion>
+                    <parameter>
+                        <onlyModified>true</onlyModified>
+                    </parameter>
+                    <!-- Advisory check (D17): report API changes, never fail the build. -->
+                    <breakBuildOnModifications>false</breakBuildOnModifications>
+                    <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
+                    <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
+                    <breakBuildBasedOnSemanticVersioning>false</breakBuildBasedOnSemanticVersioning>
+                    <breakBuildBasedOnSemanticVersioningForMajorVersionZero>false</breakBuildBasedOnSemanticVersioningForMajorVersionZero>
+                    <outputDirectory>${project.build.directory}/japicmp</outputDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>japicmp-compat-report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>cmp</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- mat-11 (D26): dedicated JMH sourceSet — benchmark classes
+                 under src/jmh/java compile into test-classes alongside
+                 the unit tests but are never executed by surefire. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <id>add-jmh-test-source</id>
+                        <goals>
+                            <goal>add-test-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>src/jmh/java</source>
+                            </sources>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>
@@ -192,6 +359,24 @@
                 <configuration>
                     <publishingServerId>central</publishingServerId>
                 </configuration>
+            </plugin>
+
+            <!-- mat-10 (D27): CycloneDX SBOM generated during the build so
+                 release artifacts carry an inventory of all dependencies.
+                 Report-only: never fails the build. -->
+            <plugin>
+                <groupId>org.cyclonedx</groupId>
+                <artifactId>cyclonedx-maven-plugin</artifactId>
+                <version>2.9.3</version>
+                <executions>
+                    <execution>
+                        <id>make-aggregate-bom</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>makeAggregateBom</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
@@ -244,6 +429,260 @@
                                 <phase>verify</phase>
                                 <goals>
                                     <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- mat-06 test tiers (D21): opt-in profiles that re-include the
+             tag-excluded tiers. Default `verify` skips tests tagged
+             @Tag("slow"), @Tag("concurrency"), @Tag("integration");
+             `all-tests` restores the full unfiltered run. -->
+        <profile>
+            <id>slow-tests</id>
+            <properties>
+                <test.excluded.groups>concurrency,integration</test.excluded.groups>
+            </properties>
+        </profile>
+
+        <profile>
+            <id>concurrency-tests</id>
+            <properties>
+                <test.excluded.groups>slow,integration</test.excluded.groups>
+            </properties>
+        </profile>
+
+        <profile>
+            <id>integration-tests</id>
+            <properties>
+                <test.excluded.groups>slow,concurrency</test.excluded.groups>
+            </properties>
+        </profile>
+
+        <profile>
+            <id>all-tests</id>
+            <properties>
+                <test.excluded.groups></test.excluded.groups>
+            </properties>
+        </profile>
+
+        <!-- mat-11 (D26): opt-in JMH benchmark run — manual/nightly only.
+             Benchmarks are compiled by every build (test-compile) so they
+             cannot rot, but they EXECUTE only when this profile is active:
+               mvn -f core/pom.xml -Pbenchmarks verify
+             or a single quick probe:
+               mvn -f core/pom.xml -Pbenchmarks test-compile exec:exec@jmh-benchmarks \
+                 -Djmh.warmup.iterations=1 -Djmh.measurement.iterations=1 \
+                 -Djmh.warmup.time=1s -Djmh.measurement.time=1s
+             No CI gating and no regression thresholds yet (D26). -->
+        <profile>
+            <id>benchmarks</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.8.0</version>
+                        <executions>
+                            <execution>
+                                <id>jmh-benchmarks</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <!-- exec (not java): JMH forks its own
+                                         benchmark JVMs and needs the full
+                                         test classpath on java.class.path,
+                                         which %classpath provides. -->
+                                    <executable>java</executable>
+                                    <classpathScope>test</classpathScope>
+                                    <arguments>
+                                        <argument>-cp</argument>
+                                        <classpath/>
+                                        <argument>org.openjdk.jmh.Main</argument>
+                                        <argument>-wi</argument>
+                                        <argument>${jmh.warmup.iterations}</argument>
+                                        <argument>-i</argument>
+                                        <argument>${jmh.measurement.iterations}</argument>
+                                        <argument>-w</argument>
+                                        <argument>${jmh.warmup.time}</argument>
+                                        <argument>-r</argument>
+                                        <argument>${jmh.measurement.time}</argument>
+                                        <argument>io.github.dp3510.core.benchmarks.ExecutionCancellationTokenBenchmark</argument>
+                                        <argument>io.github.dp3510.core.benchmarks.ExecutionWorkerPoolPermitBenchmark</argument>
+                                        <argument>io.github.dp3510.core.benchmarks.TerminalProgressLineBuilderBenchmark</argument>
+                                        <argument>io.github.dp3510.core.benchmarks.ProcessingResultLogBenchmark</argument>
+                                        <argument>io.github.dp3510.core.benchmarks.WorkloadMetricSeriesBenchmark</argument>
+                                        <argument>io.github.dp3510.core.benchmarks.HttpRequestSendBenchmark</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- mat-08 (D23, RESOLVED: IMPLEMENT): opt-in PIT mutation
+             testing — core testing its own error/validation branches.
+             NOT bound to the default lifecycle: mutationCoverage runs
+             only when this profile is active, so `mvn clean verify`
+             stays byte-identical to before:
+               mvn -f core/pom.xml verify -Pmutation
+             or a single bounded package:
+               mvn -f core/pom.xml -Pmutation verify \
+                 -Dpitest.targetClasses=io.github.dp3510.core.builders.env.modules.*
+             Scope choice (documented): the default targetClasses is the
+             env-module builder package — the mat-08 negative-path sweep
+             surface — because a full-module PIT run over ~324 classes is
+             too slow for routine use. Widen via -Dpitest.targetClasses.
+             Report-only (D21 precedent): HTML+XML reports land in
+             target/pit-reports, no score thresholds, never fails the
+             build. -->
+        <profile>
+            <id>mutation</id>
+            <properties>
+                <pitest.targetClasses>io.github.dp3510.core.builders.env.modules.*</pitest.targetClasses>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <version>1.30.2</version>
+                        <dependencies>
+                            <!-- JUnit 5 support lives on PIT's own
+                                 classpath, not the project's. -->
+                            <dependency>
+                                <groupId>org.pitest</groupId>
+                                <artifactId>pitest-junit5-plugin</artifactId>
+                                <version>1.2.3</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <targetClasses>
+                                <param>${pitest.targetClasses}</param>
+                            </targetClasses>
+                            <outputFormats>
+                                <param>HTML</param>
+                                <param>XML</param>
+                            </outputFormats>
+                            <timestampedReports>false</timestampedReports>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>pitest-mutation-coverage</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>mutationCoverage</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- mat-13 (D22/GAP-4): opt-in JCStress concurrency stress run —
+             core stress-testing its own highest-value race surfaces
+             (registry batches/lock transitions, module keyed store,
+             secret get-vs-remove, log pipeline emit-vs-mutation,
+             lifecycle transitions, worker-pool permit gate). NOT bound
+             to the default lifecycle: the runner executes only when this
+             profile is active, so `mvn clean verify` stays byte-identical
+             to before:
+               mvn -f core/pom.xml -Pjcstress verify
+             or a bounded smoke:
+               mvn -f core/pom.xml -Pjcstress verify \
+                 -Djcstress.iters=1 -Djcstress.time=50
+             Integration choice (documented): jcstress-core ships no
+             surefire/JUnit bridge — its tests are @JCStressTest classes
+             driven by the org.openjdk.jcstress.Main runner, which forks
+             a dedicated JVM per test class, compiles the generated
+             harness with the JDK compiler and reports per-outcome
+             verdicts (OK / INTERESTING / FAILED) on the console. The
+             exec goal therefore runs `java org.openjdk.jcstress.Main`
+             on the test classpath (same precedent as the `benchmarks`
+             profile's exec:exec@jmh-benchmarks). `-r` points the result
+             blob at target/jcstress-results; `-t` selects the jcstress
+             package; `-iters`/`-time`/`-f` are property-overridable.
+             An INTERESTING verdict is a real race finding to
+             characterize, not a build failure — grading is reported,
+             never gated. -->
+        <profile>
+            <id>jcstress</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.8.0</version>
+                        <executions>
+                            <execution>
+                                <id>jcstress-stress-tests</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <!-- exec (not java): JCStress forks
+                                         its own harness JVMs and needs
+                                         the full test classpath on
+                                         java.class.path. -->
+                                    <executable>java</executable>
+                                    <classpathScope>test</classpathScope>
+                                    <arguments>
+                                        <argument>-cp</argument>
+                                        <classpath/>
+                                        <argument>org.openjdk.jcstress.Main</argument>
+                                        <argument>-t</argument>
+                                        <argument>io.github.dp3510.core.jcstress</argument>
+                                        <argument>-r</argument>
+                                        <argument>${project.build.directory}/jcstress-results</argument>
+                                        <argument>-iters</argument>
+                                        <argument>${jcstress.iters}</argument>
+                                        <argument>-time</argument>
+                                        <argument>${jcstress.time}</argument>
+                                        <argument>-f</argument>
+                                        <argument>${jcstress.forks}</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- mat-10 (D27): opt-in dependency vulnerability scan.
+             NOT bound to the default lifecycle: plugin 13.x requires an
+             NVD API key (NVD_API_KEY env / -DnvdApiKey) and downloads
+             vulnerability data, so the scan runs only on demand:
+               mvn -f core/pom.xml verify -Psecurity-scan
+             The GitHub-side scan (Dependabot + CI job) is configured
+             outside this pom. -->
+        <profile>
+            <id>security-scan</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.owasp</groupId>
+                        <artifactId>dependency-check-maven</artifactId>
+                        <version>13.0.0</version>
+                        <configuration>
+                            <failBuildOnCVSS>7</failBuildOnCVSS>
+                            <nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>dependency-check</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>check</goal>
                                 </goals>
                             </execution>
                         </executions>

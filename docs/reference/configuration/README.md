@@ -1,0 +1,370 @@
+# Configuration reference
+
+**Source:** `io.github.dp3510.core.builders.env.modules`, `io.github.dp3510.core.loaders.env.secrets`, `io.github.dp3510.core.tools.EnvironmentModule`, `io.github.dp3510.core.core.ModuleManager` — env builders, secret loaders, `LxEnvironmentInt`
+**API surface:** `LxEnvironmentInt`, `LxBuildableInt`, `LxConfigurableInt` (`io.github.dp3510.core.interfaces.*`); see [api/interfaces/environment.md](../../api/interfaces/environment.md) and [api/interfaces/modules.md](../../api/interfaces/modules.md)
+**Audience:** operators, integrators, contributors
+
+## Purpose
+
+This page is the consolidated index of **every environment variable core reads** —
+**114 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
+(see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
+for the builder pattern). Every default below was copied from
+`builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
+and the `modules/*Module.java` POJOs — not guessed.
+
+Each variable also has a dedicated per-variable page under
+[variables/](variables/) (migrated from the frozen `docs/2.0.0/arguments/`
+snapshot; group indexes live in each `variables/<group>/README.md`). The
+**Details** column links there.
+
+## How configuration is loaded
+
+1. `EnvironmentModule.system()` snapshots `System.getenv()` into an immutable
+   `LxEnvironmentInt` at bootstrap (overridable via
+   `CoreBootstrapModule.Builder.environment(...)` / `.property(key, value)`).
+2. `ModuleBuilderControllerModule` builds config POJOs in two phases:
+   - **Phase 1 (always):** `debugging-module`, `file-logging-module`,
+     `main-module`, `performance-module`, `performance-tuning-module`,
+     `execution-module`.
+   - **Phase 2 (only when `MAIN_MODULE_CORE_AUTO_START=true`):** `vault-module`,
+     `network-module`, `clients-module`.
+3. Secret env vars are **not** parsed by builders — they are read as `char[]`
+   by the env secret loaders during `DataLoadControllerModule` execution and
+   stored in `LxSecretStoreInt` (`SecretManagerModule`). They have no defaults.
+4. A single unparsable or invalid value fails the whole module build (`null`
+   POJO → `ProcessingResult.error`), which fails the bootstrap phase that
+   requested it. Missing values always fall back to the documented defaults —
+   **every variable is optional unless its group notes a conditional
+   requirement**.
+
+Runtime editing: `$ env` / `$ env-var` inspect, `$ env-edit` updates the runtime
+environment, `$ rb-modules` rebuilds the L0 modules so edits take effect. See
+[variables/README.md](variables/README.md) for the full
+runtime-editing contract.
+
+## Main module — `MainModuleBuilder` (Phase 1)
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `MAIN_MODULE_CORE_AUTO_START` | boolean | `false` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading). `false` keeps core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
+| `MAIN_MODULE_IS_APP_ACTIVE` | boolean | `false` | Initial business-activity flag gating consumer domain loops; toggled at runtime by `$ start` / `$ stop`. | [page](variables/main/MAIN_MODULE_IS_APP_ACTIVE.md) |
+| `MAIN_MODULE_APP_NAME` | string | `"not-set"` | Application identity in logs, status commands, and the `Request-Maker-Id` header; derives the file-log session directory slug. Immutable after bootstrap. | [page](variables/main/MAIN_MODULE_APP_NAME.md) |
+
+## Debugging module — `DebuggingModuleBuilder` (Phase 1)
+
+Controls which `ProcessingResult` statuses print to the console. Every status
+has its own toggle.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | long | `0` | Hours subtracted from every log timestamp before formatting (timezone shift). | [page](variables/debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
+| `DEBUGGING_MODULE_CORE_OUT_PUT` | boolean | `true` | Prints `LogStatus.CORE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
+| `DEBUGGING_MODULE_INFO_OUT_PUT` | boolean | `false` | Prints `LogStatus.INFO` results to console. | [page](variables/debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md) |
+| `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | boolean | `true` | Prints `LogStatus.MESSAGE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md) |
+| `DEBUGGING_MODULE_SECURITY_OUT_PUT` | boolean | `true` | Prints `LogStatus.SECURITY` results to console. | [page](variables/debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md) |
+| `DEBUGGING_MODULE_WARNING_OUT_PUT` | boolean | `true` | Prints `LogStatus.WARNING` results to console. | [page](variables/debugging/DEBUGGING_MODULE_WARNING_OUT_PUT.md) |
+| `DEBUGGING_MODULE_ERROR_OUT_PUT` | boolean | `true` | Prints `LogStatus.ERROR` results to console. | [page](variables/debugging/DEBUGGING_MODULE_ERROR_OUT_PUT.md) |
+| `DEBUGGING_MODULE_EXCEPTION_OUT_PUT` | boolean | `true` | Prints `LogStatus.EXCEPTION` results to console. | [page](variables/debugging/DEBUGGING_MODULE_EXCEPTION_OUT_PUT.md) |
+
+## File logging — `FileLoggingModuleBuilder` (Phase 1)
+
+Disabled by default. When `FILE_LOGGING_ENABLED=true`,
+`FILE_LOGGING_BASE_DIRECTORY` becomes **required** (core never picks an
+implicit path). `FILE_LOGGING_MODE` must be `ALL_IN_ONE`, `PER_TYPE`, or
+`MIXED` (case-insensitive); file names must not contain path separators and
+`FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` must differ from
+`FILE_LOGGING_ALL_IN_ONE_FILE_NAME`.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `FILE_LOGGING_ENABLED` | boolean | `false` | Master switch for persistent file logging; creates the app-session and `current-run` date-session folders at bootstrap. | [page](variables/file-logging/FILE_LOGGING_ENABLED.md) |
+| `FILE_LOGGING_BASE_DIRECTORY` | string | `"not-set"` | Base directory for run folders (`<base>/<app-session>/current-run/<date-session>`). Required when enabled. | [page](variables/file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
+| `FILE_LOGGING_MODE` | string | `ALL_IN_ONE` | Distributes entries across log files: `ALL_IN_ONE`, `PER_TYPE`, or `MIXED`. | [page](variables/file-logging/FILE_LOGGING_MODE.md) |
+| `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | string | `core.log` | File name of the combined log file inside the run folder. | [page](variables/file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md) |
+| `FILE_LOGGING_CORE_OUT_PUT` | boolean | `true` | Writes `CORE` entries to run log files (independent of the console toggle). | [page](variables/file-logging/FILE_LOGGING_CORE_OUT_PUT.md) |
+| `FILE_LOGGING_INFO_OUT_PUT` | boolean | `false` | Writes `INFO` entries to run log files (independent of the console toggle). | [page](variables/file-logging/FILE_LOGGING_INFO_OUT_PUT.md) |
+| `FILE_LOGGING_MESSAGE_OUT_PUT` | boolean | `true` | Writes `MESSAGE` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md) |
+| `FILE_LOGGING_SECURITY_OUT_PUT` | boolean | `true` | Writes `SECURITY` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md) |
+| `FILE_LOGGING_WARNING_OUT_PUT` | boolean | `true` | Writes `WARNING` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_WARNING_OUT_PUT.md) |
+| `FILE_LOGGING_ERROR_OUT_PUT` | boolean | `true` | Writes `ERROR` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_ERROR_OUT_PUT.md) |
+| `FILE_LOGGING_EXCEPTION_OUT_PUT` | boolean | `true` | Writes `EXCEPTION` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_EXCEPTION_OUT_PUT.md) |
+| `FILE_LOGGING_TERMINAL_CAPTURE` | boolean | `true` | Mirrors the sanitized terminal session into a dedicated file when file logging is enabled. | [page](variables/file-logging/FILE_LOGGING_TERMINAL_CAPTURE.md) |
+| `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | string | `terminal-session.log` | File name of the terminal session mirror; must differ from `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`. | [page](variables/file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
+| `FILE_LOGGING_TASK_LOGS_ENABLED` | boolean | `true` | Master switch for per-task log files under the tasks directory (requires file logging enabled). | [page](variables/file-logging/FILE_LOGGING_TASK_LOGS_ENABLED.md) |
+| `FILE_LOGGING_TASKS_DIRECTORY_NAME` | string | `tasks` | Directory name inside each date-session folder holding per-task log files. | [page](variables/file-logging/FILE_LOGGING_TASKS_DIRECTORY_NAME.md) |
+
+## Performance monitor — `PerformanceModuleBuilder` (Phase 1)
+
+Periodic file-log persistence of the live performance stats line; entries are
+written only while the monitor is active and file logging is enabled.
+`PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` must be `> 0` **when**
+`PERFORMANCE_MODULE_STATS_LOG_ENABLED=true`.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERFORMANCE_MODULE_STATS_LOG_ENABLED` | boolean | `true` | Enables periodic file-log stats entries from `PerformanceMonitorModule`. | [page](variables/performance/PERFORMANCE_MODULE_STATS_LOG_ENABLED.md) |
+| `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` | long | `60000` | Minimum interval between persisted stats lines. | [page](variables/performance/PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS.md) |
+
+## Performance tuning — `PerformanceTuningModuleBuilder` (Phase 1)
+
+The `PERF_`-prefixed app-level tuning surface: CPU/worker ceilings,
+memory-pressure thresholds, cleanup policy, GC policy, the adaptive policy
+engine, and metrics persistence. Ordering gates: `PERF_HEAP_WARNING_PERCENT` <
+`PERF_HEAP_CRITICAL_PERCENT`; `PERF_ADAPTIVE_HEAP_LOW_PERCENT` <
+`PERF_ADAPTIVE_HEAP_HIGH_PERCENT`; interval knobs must be `> 0` (several only
+when their feature flag is `true` — see group notes in the per-var index).
+
+### CPU / worker ceilings
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERF_MAX_REAL_CORES` | int | `0` | Hard ceiling on usable real CPU cores; `0` = all available. Advisory input to the composed execution clamp. | [page](variables/perf-module/PERF_MAX_REAL_CORES.md) |
+| `PERF_RESERVED_CORES` | int | `0` | Cores reserved for OS/other apps; with `PERF_MAX_REAL_CORES > 0` the ceiling is `min(MAX_REAL_CORES, AVAILABLE - RESERVED_CORES)`. | [page](variables/perf-module/PERF_RESERVED_CORES.md) |
+| `PERF_MAX_WORKER_THREADS` | int | `0` | Global ceiling on performance-managed worker threads; `0` = unlimited. | [page](variables/perf-module/PERF_MAX_WORKER_THREADS.md) |
+| `PERF_DEFAULT_WORKER_PRIORITY` | int | `0` | Base scheduling-priority hint for perf-managed workers; `0` = inherit JVM default (advisory only). | [page](variables/perf-module/PERF_DEFAULT_WORKER_PRIORITY.md) |
+
+### Memory thresholds & pressure
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERF_HEAP_WARNING_PERCENT` | int | `75` | Heap-used % producing the WARNING memory-pressure state; must be < `PERF_HEAP_CRITICAL_PERCENT`. | [page](variables/perf-module/PERF_HEAP_WARNING_PERCENT.md) |
+| `PERF_HEAP_CRITICAL_PERCENT` | int | `90` | Heap-used % producing CRITICAL pressure and triggering adaptive evaluation. | [page](variables/perf-module/PERF_HEAP_CRITICAL_PERCENT.md) |
+| `PERF_NON_HEAP_WARNING_BYTES` | long | `0` | Non-heap committed-bytes warning threshold; `0` disables. | [page](variables/perf-module/PERF_NON_HEAP_WARNING_BYTES.md) |
+| `PERF_DIRECT_MEMORY_WARNING_BYTES` | long | `0` | Direct-buffer used-bytes warning threshold; `0` disables. | [page](variables/perf-module/PERF_DIRECT_MEMORY_WARNING_BYTES.md) |
+| `PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS` | long | `5000` | Memory-pressure sampling cadence; must be `> 0`. | [page](variables/perf-module/PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md) |
+| `PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC` | long | `0` | Allocation-rate ceiling (bytes/sec) for pressure detection; `0` disables. | [page](variables/perf-module/PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md) |
+
+### Cleanup policy
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERF_CLEANUP_AFTER_BATCH` | boolean | `false` | Allows post-batch cleanup evaluation at batch completion points. | [page](variables/perf-module/PERF_CLEANUP_AFTER_BATCH.md) |
+| `PERF_CLEANUP_AFTER_TASK` | boolean | `false` | Allows post-task cleanup evaluation at task completion points. | [page](variables/perf-module/PERF_CLEANUP_AFTER_TASK.md) |
+| `PERF_CLEANUP_AFTER_CYCLE` | boolean | `false` | Allows post-cycle cleanup evaluation at cycle completion points. | [page](variables/perf-module/PERF_CLEANUP_AFTER_CYCLE.md) |
+| `PERF_CLEANUP_HEAP_PERCENT_THRESHOLD` | int | `80` | Cleanup actions fire only at/above this heap-used % (PRESSURE bypasses it). | [page](variables/perf-module/PERF_CLEANUP_HEAP_PERCENT_THRESHOLD.md) |
+| `PERF_EXPLICIT_GC_ENABLED` | boolean | `false` | Permits policy-driven `System.gc()` at cleanup points; still subject to `-XX:+DisableExplicitGC` detection. | [page](variables/perf-module/PERF_EXPLICIT_GC_ENABLED.md) |
+| `PERF_TEMP_RESOURCE_SWEEP_ENABLED` | boolean | `true` | Allows the temp-resource registry sweep during cleanup. | [page](variables/perf-module/PERF_TEMP_RESOURCE_SWEEP_ENABLED.md) |
+
+### GC policy
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERF_GC_MONITOR_ENABLED` | boolean | `true` | GC statistics collection (count, duration, frequency, pauses). | [page](variables/perf-module/PERF_GC_MONITOR_ENABLED.md) |
+| `PERF_GC_NOTIFICATION_ENABLED` | boolean | `true` | Registers GC notification listeners (requires a notification-capable collector). | [page](variables/perf-module/PERF_GC_NOTIFICATION_ENABLED.md) |
+| `PERF_GC_AUTO_REQUEST_ENABLED` | boolean | `false` | Permits automatic explicit-GC requests on threshold breach; separate gate from `PERF_EXPLICIT_GC_ENABLED` — both must be on. | [page](variables/perf-module/PERF_GC_AUTO_REQUEST_ENABLED.md) |
+| `PERF_GC_AUTO_REQUEST_HEAP_PERCENT` | int | `85` | Heap-used % that may trigger an automatic GC request. | [page](variables/perf-module/PERF_GC_AUTO_REQUEST_HEAP_PERCENT.md) |
+| `PERF_GC_REQUEST_COOLDOWN_MS` | long | `60000` | Minimum interval between automatic GC requests; must be `> 0` when auto-request is enabled. | [page](variables/perf-module/PERF_GC_REQUEST_COOLDOWN_MS.md) |
+| `PERF_GC_REQUEST_MAX_PER_WINDOW` | int | `3` | Maximum automatic GC requests per rolling window. | [page](variables/perf-module/PERF_GC_REQUEST_MAX_PER_WINDOW.md) |
+| `PERF_GC_PAUSE_WARNING_MS` | long | `0` | Warns on GC pauses longer than this; `0` disables. | [page](variables/perf-module/PERF_GC_PAUSE_WARNING_MS.md) |
+
+### Adaptive policy engine
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERF_ADAPTIVE_ENABLED` | boolean | `false` | Master switch for bounded runtime adjustment directives (batch size, concurrency, worker priority, memory threshold, scheduling delay). | [page](variables/perf-module/PERF_ADAPTIVE_ENABLED.md) |
+| `PERF_ADAPTIVE_CHECK_INTERVAL_MS` | long | `10000` | Adaptive evaluation cadence; must be `> 0` when enabled. | [page](variables/perf-module/PERF_ADAPTIVE_CHECK_INTERVAL_MS.md) |
+| `PERF_ADAPTIVE_HEAP_HIGH_PERCENT` | int | `85` | Heap-used % above which batch/concurrency is reduced; must be > LOW. | [page](variables/perf-module/PERF_ADAPTIVE_HEAP_HIGH_PERCENT.md) |
+| `PERF_ADAPTIVE_HEAP_LOW_PERCENT` | int | `60` | Heap-used % below which adjustments may relax (hysteresis lower bound). | [page](variables/perf-module/PERF_ADAPTIVE_HEAP_LOW_PERCENT.md) |
+| `PERF_ADAPTIVE_MAX_STEP_PERCENT` | int | `25` | Maximum single-step adjustment magnitude, % of current value. | [page](variables/perf-module/PERF_ADAPTIVE_MAX_STEP_PERCENT.md) |
+| `PERF_ADAPTIVE_COOLDOWN_MS` | long | `30000` | Minimum interval between directive emissions per target; must be `> 0` when enabled. | [page](variables/perf-module/PERF_ADAPTIVE_COOLDOWN_MS.md) |
+| `PERF_ADAPTIVE_STABILIZATION_SAMPLES` | int | `3` | Consecutive same-direction samples required before the engine acts. | [page](variables/perf-module/PERF_ADAPTIVE_STABILIZATION_SAMPLES.md) |
+
+### Monitoring / metrics persistence
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERF_MONITOR_INTERVAL_MS` | long | `1000` | Headless metrics-collector sampling cadence; must be `> 0`. | [page](variables/perf-module/PERF_MONITOR_INTERVAL_MS.md) |
+| `PERF_METRICS_HISTORY_WINDOW` | int | `300` | Rolling samples retained per metric source for rate computation. | [page](variables/perf-module/PERF_METRICS_HISTORY_WINDOW.md) |
+| `PERF_WORKLOAD_METRICS_ENABLED` | boolean | `true` | Per-workload/task metric recording in the performance metrics registry. | [page](variables/perf-module/PERF_WORKLOAD_METRICS_ENABLED.md) |
+| `PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED` | boolean | `false` | Persists per-workload performance summaries as INFO entries (reaches a file only when file logging is enabled). | [page](variables/perf-module/PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED.md) |
+| `PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS` | long | `60000` | Throttle interval for per-workload metrics file-log entries; must be `> 0` when enabled. | [page](variables/perf-module/PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS.md) |
+
+## Execution engine — `ExecutionModuleBuilder` (Phase 1)
+
+Workload/task/cycle scheduling, concurrency ceilings, queue bounds,
+cancellation, activity watching, drain budget, and metrics. Validation gates:
+`MAX_CONCURRENCY`, `MAX_WORKLOADS`, `QUEUE_CAPACITY` ≥ `1`;
+`SHUTDOWN_DRAIN_MS`, `CANCELLATION_ABANDON_TIMEOUT_MS`,
+`METRICS_LOG_INTERVAL_MS` ≥ `0`; `ACTIVITY_WATCH_INTERVAL_MS` ≥ `50`;
+`FAILURE_POLICY` ∈ `FAIL_FAST` | `CONTINUE_INDEPENDENT` | `RETRY_ONCE`
+(case-insensitive). See [core/execution/](../../core/execution/) for the
+execution guide.
+
+### Safety ceilings
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `EXECUTION_MODULE_ENABLED` | boolean | `true` | Master switch for the execution engine; `false` keeps core booted without accepting workload runs. | [page](variables/execution/EXECUTION_MODULE_ENABLED.md) |
+| `EXECUTION_MODULE_MAX_WORKLOADS` | int | `8` | Maximum simultaneously RUNNING workload runs; enforced atomically at admission (`runWorkload`/`runWorkloadSync` fail past the ceiling). Env path requires ≥ `1`; see non-env note below for `<= 0` semantics. | [page](variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
+| `EXECUTION_MODULE_MAX_CONCURRENCY` | int | `availableProcessors()` | Global ceiling on concurrently granted execution permits; one input of the composed concurrency clamp. Must be ≥ `1`. | [page](variables/execution/EXECUTION_MODULE_MAX_CONCURRENCY.md) |
+| `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | int | `4` | Per-workload fan-out ceiling on parallel task runs. | [page](variables/execution/EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD.md) |
+| `EXECUTION_MODULE_QUEUE_CAPACITY` | int | `1024` | Bound of the worker pool's work queue; `submit` on a full queue returns an error. Must be ≥ `1`. | [page](variables/execution/EXECUTION_MODULE_QUEUE_CAPACITY.md) |
+| `EXECUTION_MODULE_MAX_CYCLES` | long | `-1` | Global cap on cycle-loop iterations; `>= 0` clamps every resolved `maxCycles`, `-1` = no global cap. | [page](variables/execution/EXECUTION_MODULE_MAX_CYCLES.md) |
+| `EXECUTION_MODULE_FAILURE_POLICY` | string | `FAIL_FAST` | Default failure-recovery policy: `FAIL_FAST`, `CONTINUE_INDEPENDENT`, or `RETRY_ONCE` (each failed task retried exactly once). | [page](variables/execution/EXECUTION_MODULE_FAILURE_POLICY.md) |
+| `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | long | `5000` | Global drain budget for `requestGlobalShutdown`; also the clamp ceiling for per-workload `shutdownTimeoutMs`. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md) |
+
+### Behavior toggles
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `EXECUTION_MODULE_CANCELLATION_ENABLED` | boolean | `true` | Global kill-switch for local cancellation requests; does not disable global shutdown or `IS_APP_ACTIVE` deactivation. | [page](variables/execution/EXECUTION_MODULE_CANCELLATION_ENABLED.md) |
+| `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` | long | `0` | Opt-in abandon deadline (ms) for unresponsive cancellations; `0` = disabled. `> 0` lets the `execution-abandon-watchdog` force-finalize stuck runs. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS.md) |
+| `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS` | long | `250` | Poll interval of the `app-activity-watchdog` thread catching `IS_APP_ACTIVE` writes that bypass the prompt path. Must be ≥ `50`. | [page](variables/execution/EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md) |
+| `EXECUTION_MODULE_METRICS_ENABLED` | boolean | `true` | Master switch for `ExecutionMetricsRegistryModule` (`LxExecutionMetricsInt`, `$ exe-stats`). | [page](variables/execution/EXECUTION_MODULE_METRICS_ENABLED.md) |
+| `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | long | `60000` | Minimum interval between throttled metrics summary lines; `0` disables the periodic line. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md) |
+
+## Network module — `NetworkModuleBuilder` (Phase 2)
+
+Server port, SSL/TLS, and keystore/truststore wiring for Tomcat
+(`SslSetterModule`) and the mTLS HTTP client. `TLS_VERSION` must be
+`TLSv1.2` or `TLSv1.3`. When `SSL_ENABLED=false` the store variables are
+ignored (`"not-set"`); when `true`, `KEY_STORE_PATH`, `KEY_STORE_TYPE`,
+`TRUST_STORE_PATH`, `TRUST_STORE_TYPE`, and `KEY_STORE_ALIAS` are all
+required (types default to `PKCS12` but are parsed unconditionally).
+
+> **Case-sensitive name:** `mTLS_ENABLED` is the only lowercase-leading
+> variable in the whole surface — copy it exactly.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `MAIN_MODULE_APP_PORT` | port | `8080` | TCP port the embedded Tomcat server listens on (applied by `SslSetterModule`). | [page](variables/main/MAIN_MODULE_APP_PORT.md) |
+| `SSL_ENABLED` | boolean | `false` | Master switch for TLS: Tomcat SSL, the mTLS client build, and both secret loaders skip themselves when `false`. | [page](variables/network/SSL_ENABLED.md) |
+| `SSL_CONTEXT_NAME` | string | `TLS` | Name passed to `SSLContext.getInstance(...)` by the custom mTLS client builder. | [page](variables/network/SSL_CONTEXT_NAME.md) |
+| `TLS_VERSION` | string | `TLSv1.3` | TLS protocol for Tomcat (`setEnabledProtocols`) and the custom mTLS client. | [page](variables/network/TLS_VERSION.md) |
+| `mTLS_ENABLED` | boolean | `false` | Marks the app mutual-TLS capable; selects client-certificate key managers and server-side client-cert requirement. | [page](variables/network/mTLS_ENABLED.md) |
+| `KEY_STORE_PATH` | string | none (`"not-set"`) | Keystore path for Tomcat and the mTLS client; required when `SSL_ENABLED=true`. | [page](variables/network/KEY_STORE_PATH.md) |
+| `KEY_STORE_TYPE` | string | `PKCS12` | Keystore type for `KeyStore.getInstance(...)`. | [page](variables/network/KEY_STORE_TYPE.md) |
+| `TRUST_STORE_PATH` | string | none (`"not-set"`) | Truststore path for Tomcat and the mTLS client; required when `SSL_ENABLED=true`. | [page](variables/network/TRUST_STORE_PATH.md) |
+| `TRUST_STORE_TYPE` | string | `PKCS12` | Truststore type for `KeyStore.getInstance(...)`. | [page](variables/network/TRUST_STORE_TYPE.md) |
+| `KEY_STORE_ALIAS` | string | none (`"not-set"`) | Keystore entry alias applied by `SslSetterModule` (`ssl.setKeyAlias`); required when `SSL_ENABLED=true`. | [page](variables/network/KEY_STORE_ALIAS.md) |
+
+## Vault module — `VaultModuleBuilder` (Phase 2)
+
+`VAULT_PROTOCOL` must be `http` or `https` (case-insensitive, stored
+lowercased); `VAULT_HOST` is required only when `VAULT_USE=true` (otherwise the
+module carries `"not-set"`). `VAULT_PROTOCOL`/`VAULT_HOST`/`VAULT_PORT` combine
+into `VAULT_ADDR` consumed by `VaultServerAdapterModule`.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `VAULT_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of env secret vars. | [page](variables/vault/VAULT_USE.md) |
+| `VAULT_PROTOCOL` | string | `https` | Vault address protocol; `http` or `https` only. | [page](variables/vault/VAULT_PROTOCOL.md) |
+| `VAULT_HOST` | string | none — required when `VAULT_USE=true` | Vault server host. | [page](variables/vault/VAULT_HOST.md) |
+| `VAULT_PORT` | port | `8200` | Vault server port. | [page](variables/vault/VAULT_PORT.md) |
+
+## HTTP clients — `ClientsModuleBuilder` (Phase 2)
+
+Builds the three `HttpClient`s (`CUSTOM`, `DEFAULT`, `TRUST_EVERY_ONE`) and the
+`NetworkRequestSenderModule` retry/timeout/body-cap policy. All `*_TLS_VERSION`
+values must be `TLSv1.2` or `TLSv1.3`; connection timeouts and
+`HTTP_REQUESTS_TIME_OUT_MS`/`HTTP_RESPONSE_MAX_BODY_BYTES`/
+`HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` must be `> 0`; the
+four retry timing knobs must be `>= 0`; `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
+is a comma-separated allowlist of `NetworkRequestStage` tags (empty = every
+classified stage retryable).
+
+Per-client `BUILD_*`/`CONNECTION_TIME_OUT`/`TLS_VERSION` variables apply only
+when that client is enabled.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `BUILD_CUSTOM_HTTP_CLIENT` | boolean | `false` | Builds the custom mTLS `HttpClient` (requires `SSL_ENABLED=true`, truststore, `TRUST_STORE_PWD`). | [page](variables/clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
+| `CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the custom mTLS client; must be `> 0`. | [page](variables/clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
+| `CUSTOM_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the custom mTLS client's `SSLParameters` (SSLContext name comes from `SSL_CONTEXT_NAME`); HTTPS endpoint identification is always set. | [page](variables/clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
+| `BUILD_DEFAULT_HTTP_CLIENT` | boolean | `true` | Builds the plain JDK `HttpClient` (no TLS settings). | [page](variables/clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
+| `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the default client; must be `> 0`. | [page](variables/clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
+| `DEFAULT_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the default client's `SSLParameters`; HTTPS endpoint identification is always set. | [page](variables/clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
+| `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | boolean | `false` | Builds the trust-everything client (accepts any certificate); insecure — trusted networks only. | [page](variables/clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the trust-everything client; must be `> 0`. | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | **Consumed**: parameterizes the `SSLContext` and enabled protocols of the trust-everything client. | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION.md) |
+| `HTTP_REQUESTS_TIME_OUT_MS` | long | `30000` | Default request timeout for `NetworkRequestSenderModule` sends without an explicit timeout; must be `> 0`. | [page](variables/clients/HTTP_REQUESTS_TIME_OUT_MS.md) |
+| `HTTP_RESPONSE_MAX_BODY_BYTES` | long | `1073741824` (1 GiB) | Maximum buffered `InputStream` response body size; larger bodies fail the send (added by fix-05 / D10). Must be `> 0`. | [page](variables/clients/HTTP_RESPONSE_MAX_BODY_BYTES.md) |
+| `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` | long | `1073741824` (1 GiB) | Aggregate cap on concurrently buffered response bodies across all in-flight reads (added by ur-15 / DEV-003, decision D-UR-4); exhausted budget rejects the read at `[body-read]` with WARNING. Must be `> 0`. | [page](variables/clients/HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md) |
+| `CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED` | boolean | `true` | Includes the custom client in the ordered remote-secret fallback chain (`NetworkSecretsLoaderModule`). | [page](variables/clients/CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED.md) |
+| `DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED` | boolean | `true` | Includes the default client in the remote-secret fallback chain. | [page](variables/clients/DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED` | boolean | `false` | Opt-in inclusion of the insecure trust-everything client in the fallback chain (secure default off, added by ki-01). | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md) |
+| `HTTP_REQUESTS_RETRY_DELAY_MS` | long | `0` | Fixed delay between retry attempts; must be `>= 0`. | [page](variables/clients/HTTP_REQUESTS_RETRY_DELAY_MS.md) |
+| `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS` | long | `0` | Exponential-backoff base delay; `> 0` replaces the fixed delay; must be `>= 0`. | [page](variables/clients/HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS.md) |
+| `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS` | long | `0` | Upper bound for the backoff delay; must be `>= 0`. | [page](variables/clients/HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md) |
+| `HTTP_REQUESTS_RETRY_JITTER_MS` | long | `0` | Uniform random jitter `[0, value]` ms added to each retry delay; must be `>= 0`. | [page](variables/clients/HTTP_REQUESTS_RETRY_JITTER_MS.md) |
+| `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | string | empty (all stages) | Comma-separated `NetworkRequestStage` tag allowlist for retries; empty = every classified stage retryable (historical behavior). | [page](variables/clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
+
+Retry **attempt count is not env-configurable** — it is the
+`NetworkRequestSenderModule` constructor `maxAttempts` argument (default `5`),
+and non-negative constructor retry arguments take precedence over the env
+values above.
+
+## Secrets — env secret loaders (Phase 2, `DataLoadControllerModule`)
+
+Secret variables never have defaults and are parsed as `char[]` into
+`SecretManagerModule`. Conditional requirements:
+
+- `KEY_STORE_PWD` / `TRUST_STORE_PWD`: required when `SSL_ENABLED=true` **and**
+  `VAULT_USE=false` (skipped entirely when SSL is off or Vault is on).
+- `NTW_VAULT_SECRET_PATH` / `NTW_VAULT_SECRET_TOKEN`: required when
+  `VAULT_USE=true` **and** `SSL_ENABLED=true`; consumed by
+  `NetworkSecretsLoaderModule`/`VaultServerAdapterModule` as the Vault
+  coordinates and token.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `KEY_STORE_PWD` | secret (`char[]`) | none | Keystore password for Tomcat and the mTLS client. | [page](variables/secrets/KEY_STORE_PWD.md) |
+| `TRUST_STORE_PWD` | secret (`char[]`) | none | Truststore password for Tomcat and the mTLS client. | [page](variables/secrets/TRUST_STORE_PWD.md) |
+| `NTW_VAULT_SECRET_PATH` | secret (`char[]`) | none | Vault path of the network secrets (e.g. `secret/data/apps/my-app`). | [page](variables/secrets/NTW_VAULT_SECRET_PATH.md) |
+| `NTW_VAULT_SECRET_TOKEN` | secret (`char[]`) | none | Vault token sent as `X-Vault-Token`; removed from the secret store after a successful load. | [page](variables/secrets/NTW_VAULT_SECRET_TOKEN.md) |
+
+## Non-environment configuration surface
+
+Not every knob is an env var. Verified against source:
+
+- **Programmatic module config.** `modules/*Module.java` POJOs are
+  `LxConfigurableInt` data holders; the full constructor sets `ARE_SET=true`
+  and can be registered directly, bypassing env parsing entirely.
+- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` = unlimited.** The env builder
+  validates `>= 1`, but a programmatically built `ExecutionModule` may carry
+  `<= 0`; `ExecutionManagerModule` treats `> 0` as a hard atomic ceiling and
+  `<= 0` as unlimited (D20 semantics, fix-01).
+- **Runtime environment overrides.** `ModuleManager.setEnvironmentVariable(key,
+  value)`, `CoreBootstrapModule.Builder.property(key, value)`, and
+  `LxEnvironmentInt.with(...)` produce overridden environments without touching
+  the process env; `$ env-edit` + `$ rb-modules` is the operator path.
+- **Constructor-level HTTP retry config.** `NetworkRequestSenderModule`
+  constructor arguments (`maxAttempts` default `5`, `retryDelayMs`,
+  `retryBackoffBaseMs`, `retryBackoffMaxMs`, `retryJitterMs`,
+  `retryableFailureStages`) override the `HTTP_REQUESTS_*` env values per
+  instance; values `>= 0` win, `-1`/null defers to env.
+- **No `APP_VERSION` env var.** The application version is set in code —
+  `new CoreStarterModule("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")`;
+  core's own version comes from the Maven-filtered
+  `core-version.properties` resource.
+- **Runtime (non-config) flags.** `ModuleManager.OUT_OF_MEMORY_DETECTED`
+  (ki-10) is a volatile runtime flag flipped by `RuntimeDegradedModeModule` on
+  the first `OutOfMemoryError` — observable via `CoreRuntimeStatus` and
+  `$ rtm-stats`, not an env var.
+
+## Behavior notes
+
+- `Parse.to*` distinguishes "unset" (default applies) from "set but
+  unparseable" (`ERROR` result) — typos surface at bootstrap, not first use.
+- `LxEnvironmentInt` is immutable: `with`/`withAll` return new instances, so a
+  builder holding an old snapshot keeps it; rebuild modules (`$ rb-modules`)
+  after env edits.
+- `ProcessingResult` contract for builders: `null` POJO → `ERROR` ("Failed to
+  build the ... module."), exception → `EXCEPTION`; a single bad variable
+  fails the entire module build.
+- Secret variables parse via `parseCharArray` — see
+  [core/secrets-management.md](../../core/secrets-management.md).
+
+## Related
+
+- [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
+- [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
+- [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (114 pages)
+- [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
+- Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
+
+---
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

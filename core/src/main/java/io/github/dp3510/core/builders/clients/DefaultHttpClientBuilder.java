@@ -5,7 +5,7 @@ import java.time.Duration;
 import javax.net.ssl.SSLParameters;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxBuildableInt;
+import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.modules.ClientsModule;

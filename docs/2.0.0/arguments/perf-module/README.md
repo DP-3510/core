@@ -1,7 +1,9 @@
 # Performance tuning variables (`PERF_*`)
 
 One file per environment variable consumed by `PerformanceTuningModuleBuilder` — the
-app-level performance-tuning surface of `io.github.dp3510.core.modules.perf`. All 35
+app-level performance-tuning surface (`PerformanceTuningModule` in
+`io.github.dp3510.core.modules`, consumed by the `io.github.dp3510.core.modules.perf` engine).
+All 35
 variables are optional; missing or empty values fall back to the documented defaults.
 
 The canonical index with types, defaults, and cross-variable validation gates is the

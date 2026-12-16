@@ -8,6 +8,15 @@ import java.util.List;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
+/**
+ * Immutable multi-line footer block (a list of
+ * {@link TerminalFooterLine}s) pushed through
+ * {@code LxTerminalProgressBlockRendererInt}; invalid line lists are
+ * rejected at construction (empty block stored) and the line list is
+ * exposed as an unmodifiable view.
+ *
+ * @since 2.0.0-beta
+ */
 public final class TerminalFooterBlock {
 
     // VARIABLES

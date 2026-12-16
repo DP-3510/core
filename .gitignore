@@ -35,3 +35,10 @@ target/
 
 # Local pipeline planning artifacts
 plan/
+
+# JCStress runner result blobs (written to module dir by org.openjdk.jcstress.Main)
+jcstress-results-*.bin.gz
+
+# Doc-check tooling dependencies (tools/docs)
+node_modules/
+__pycache__/

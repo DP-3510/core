@@ -11,9 +11,12 @@ import java.util.concurrent.atomic.AtomicLong;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.execution.models.DataStrategyType;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
@@ -27,29 +30,29 @@ import io.github.dp3510.core.execution.spi.ConfigurationResolverInt;
 import io.github.dp3510.core.execution.spi.CycleControllerInt;
 import io.github.dp3510.core.execution.spi.ExecutionSchedulerInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
-import io.github.dp3510.core.interfaces.LxBatchConfigurationInt;
-import io.github.dp3510.core.interfaces.LxCancellationConfigurationInt;
-import io.github.dp3510.core.interfaces.LxConcurrencyConfigurationInt;
-import io.github.dp3510.core.interfaces.LxCycleConfigurationInt;
-import io.github.dp3510.core.interfaces.LxCycleProcessorInt;
-import io.github.dp3510.core.interfaces.LxCycleTerminationConditionInt;
-import io.github.dp3510.core.interfaces.LxDataConfigurationInt;
-import io.github.dp3510.core.interfaces.LxDataHandleInt;
-import io.github.dp3510.core.interfaces.LxDataSourceInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
-import io.github.dp3510.core.interfaces.LxExecutionCycleInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
-import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
-import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxResourceConfigurationInt;
-import io.github.dp3510.core.interfaces.LxTaskConfigurationInt;
-import io.github.dp3510.core.interfaces.LxTaskInt;
-import io.github.dp3510.core.interfaces.LxTaskProcessorInt;
-import io.github.dp3510.core.interfaces.LxWorkloadConfigurationInt;
-import io.github.dp3510.core.interfaces.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.configuration.LxBatchConfigurationInt;
+import io.github.dp3510.core.interfaces.configuration.LxCancellationConfigurationInt;
+import io.github.dp3510.core.interfaces.configuration.LxConcurrencyConfigurationInt;
+import io.github.dp3510.core.interfaces.configuration.LxCycleConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxCycleProcessorInt;
+import io.github.dp3510.core.interfaces.execution.LxCycleTerminationConditionInt;
+import io.github.dp3510.core.interfaces.configuration.LxDataConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxDataHandleInt;
+import io.github.dp3510.core.interfaces.execution.LxDataSourceInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionCycleInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.configuration.LxResourceConfigurationInt;
+import io.github.dp3510.core.interfaces.configuration.LxTaskConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
+import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -70,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // assertion, reload-per-task data freshness, cooperative cancel with
 // INTERRUPTED progress finalization, listener aggregation, and the
 // shutdown drain incl. the force-finalize straggler path (EXE-13 review).
+@Tag("integration")
 public class ExecutionEngineIntegrationTest {
 
     // VARIABLES
@@ -93,7 +97,10 @@ public class ExecutionEngineIntegrationTest {
     public void restoreRuntimeState() {
         shutdownEngineQuietly();
         ModuleManager.setExecutionModule(this.originalExecutionModule);
-        ModuleManager.setTerminalProgressController(this.originalProgressController);
+        if (this.originalProgressController != null)
+            ModuleManager.setTerminalProgressController(this.originalProgressController);
+        else
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
     }
 
     // TESTS
@@ -321,8 +328,10 @@ public class ExecutionEngineIntegrationTest {
     // shutdown drain with straggler — a task that ignores BOTH the
     // cooperative token and the interrupt escalation survives the drain
     // budget; requestGlobalShutdown must still return inside the bounded
-    // budget, force-finalize the run exactly once (consumer listeners are
-    // deliberately NOT notified on this path — EXE-11 review finding 2),
+    // budget, force-finalize the run exactly once and emit exactly one
+    // FAILED onWorkloadFinished (D3/ki-09 — the EXE-11 finding-2
+    // suppression rationale is stale now that the finished-notification
+    // CAS plus the per-task terminal claims make firing exactly-once),
     // finalize the orphaned task progress as interrupted, and a late
     // straggler completion must not emit a second workload notification
     @Test
@@ -373,9 +382,13 @@ public class ExecutionEngineIntegrationTest {
         assertTrue(manager.awaitTermination(5000L).getData());
         assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
 
-        // force-finalize contract: the consumer listener is NOT notified
-        // on the shutdown path and the run slot is already released
-        assertEquals(0, listener.workloadFinishedCount.get());
+        // force-finalize contract (D3/ki-09): the consumer listener IS
+        // notified exactly once with the synthesized FAILED result and
+        // the run slot is already released
+        assertEquals(1, listener.workloadFinishedCount.get(), "force-finalize must emit exactly one onWorkloadFinished");
+        assertNotNull(listener.workloadResult);
+        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
 
         // progress audit — workload bar finalized FAILED, the orphaned
         // straggler task bar finalized INTERRUPTED
@@ -403,7 +416,7 @@ public class ExecutionEngineIntegrationTest {
         assertTrue(straggler.getFinishedLatch().await(6L, TimeUnit.SECONDS), "straggler task never finished");
         Thread.sleep(250L);
 
-        assertEquals(0, listener.workloadFinishedCount.get(), "late straggler completion must not emit a duplicate workload notification.");
+        assertEquals(1, listener.workloadFinishedCount.get(), "late straggler completion must not emit a duplicate workload notification.");
         assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
     }
 

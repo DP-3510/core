@@ -8,7 +8,7 @@ import java.util.Collections;
 import java.util.List;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalLeaseOwnerInt;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;

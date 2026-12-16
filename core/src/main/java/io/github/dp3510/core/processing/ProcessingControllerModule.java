@@ -2,8 +2,8 @@ package io.github.dp3510.core.processing;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxExecutableInt;
-import io.github.dp3510.core.interfaces.LxProcessingInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxProcessingInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;

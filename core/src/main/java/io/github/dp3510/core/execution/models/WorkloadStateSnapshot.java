@@ -3,10 +3,14 @@ package io.github.dp3510.core.execution.models;
 // mvn
 // own
 
-// immutable lifecycle snapshot of one run (workload run or task run — the name
-// is fixed by the plan; the controller is scope-agnostic); produced by
-// LifecycleControllerModule.fetchSnapshot for stats surfaces such as
-// LxExecutionManagerInt.fetchWorkloadStates
+/**
+ * Immutable lifecycle snapshot of one run (workload run or task run —
+ * the name is fixed by the plan; the controller is scope-agnostic);
+ * produced by {@code LifecycleControllerModule.fetchSnapshot} for stats
+ * surfaces such as {@code LxExecutionManagerInt.fetchWorkloadStates}.
+ *
+ * @since 2.0.0-beta
+ */
 public final class WorkloadStateSnapshot {
 
     // VARIABLES

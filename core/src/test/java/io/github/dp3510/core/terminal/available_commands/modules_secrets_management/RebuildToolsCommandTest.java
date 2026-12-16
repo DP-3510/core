@@ -12,8 +12,10 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.TestSupport;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import tools.jackson.databind.ObjectMapper;
 
@@ -30,7 +32,10 @@ public class RebuildToolsCommandTest {
     public void restoreRuntimeState() {
         ModuleManager.setObjectMapper(this.originalObjectMapper);
         ModuleManager.setScanner(this.originalScanner);
-        ModuleManager.setTerminalProgressController(this.originalTerminalProgressController);
+        if (this.originalTerminalProgressController != null)
+            ModuleManager.setTerminalProgressController(this.originalTerminalProgressController);
+        else
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
         ModuleManager.setCustomHttpClient(this.originalCustomHttpClient);
         ModuleManager.setDefaultHttpClient(this.originalDefaultHttpClient);
         ModuleManager.setTrustEveryOneHttpClient(this.originalTrustEveryOneHttpClient);

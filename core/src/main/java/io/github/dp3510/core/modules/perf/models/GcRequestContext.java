@@ -3,9 +3,14 @@ package io.github.dp3510.core.modules.perf.models;
 // mvn
 // own
 
-// immutable input of one explicit-GC request evaluation (sections/08 §2.2) —
-// carries the readings the policy needs; cleanupPoint/scopeId may be null
-// for ad-hoc requests that did not originate at a cleanup point
+/**
+ * Immutable input of one explicit-GC request evaluation
+ * (sections/08 §2.2) — carries the readings the policy needs;
+ * {@code cleanupPoint}/{@code scopeId} may be {@code null} for ad-hoc
+ * requests that did not originate at a cleanup point.
+ *
+ * @since 2.0.0-beta
+ */
 public final class GcRequestContext {
 
     // VARIABLES

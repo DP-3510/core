@@ -3,10 +3,10 @@ package io.github.dp3510.core.terminal;
 import java.util.Scanner;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCommandControllerInt;
-import io.github.dp3510.core.interfaces.LxCommandInt;
-import io.github.dp3510.core.interfaces.LxInterruptibleCommandInt;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxInterruptibleCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.tools.CommandInputStreamModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -96,42 +96,54 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt {
             final LxCommandInt commandToExecute = command;
             final boolean nonInteractiveCommand = command instanceof LxNonInteractiveCommandInt;
 
+            boolean commandStartDenied = false;
+            String conflictingCommandName = null;
+
+            // the lock covers only the active-command check and the
+            // command-thread start — no ProcessingResult is constructed
+            // inside the monitor (T-0002 lock-audit rule); the deny
+            // result is built after the release below
             synchronized (COMMAND_LOCK) {
                 if (!nonInteractiveCommand && hasActiveInputCommand()) {
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot start the terminal command [" + commandName + "] because the terminal command [" + activeInputCommandName + "] is already active. Use [$ interrupt] to interrupt it.");
+                    commandStartDenied = true;
+                    conflictingCommandName = activeInputCommandName;
                 }
+                else {
+                    Thread commandThread = new Thread(new Runnable() {
+                        @Override
+                        public void run() {
+                            executeCommand(commandNameToExecute, commandToExecute, nonInteractiveCommand);
+                        }
+                    });
+                    commandThread.setName("terminal-command-" + normalizeThreadName(commandName));
+                    commandThread.setDaemon(daemonThreads);
 
-                Thread commandThread = new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        executeCommand(commandNameToExecute, commandToExecute, nonInteractiveCommand);
-                    }
-                });
-                commandThread.setName("terminal-command-" + normalizeThreadName(commandName));
-                commandThread.setDaemon(daemonThreads);
-
-                if (!nonInteractiveCommand) {
-                    COMMAND_INPUT_STREAM.clear();
-                    ModuleManager.setScanner(new Scanner(COMMAND_INPUT_STREAM));
-
-                    activeInputCommandThread = commandThread;
-                    activeInputCommandName = commandName;
-                    activeInputCommand = command;
-                }
-
-                try {
-                    commandThread.start();
-                }
-                catch (RuntimeException e) {
                     if (!nonInteractiveCommand) {
-                        activeInputCommandThread = null;
-                        activeInputCommandName = null;
-                        activeInputCommand = null;
+                        COMMAND_INPUT_STREAM.clear();
+                        ModuleManager.setScanner(new Scanner(COMMAND_INPUT_STREAM));
+
+                        activeInputCommandThread = commandThread;
+                        activeInputCommandName = commandName;
+                        activeInputCommand = command;
                     }
 
-                    throw e;
+                    try {
+                        commandThread.start();
+                    }
+                    catch (RuntimeException e) {
+                        if (!nonInteractiveCommand) {
+                            activeInputCommandThread = null;
+                            activeInputCommandName = null;
+                            activeInputCommand = null;
+                        }
+
+                        throw e;
+                    }
                 }
             }
+
+            if (commandStartDenied)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot start the terminal command [" + commandName + "] because the terminal command [" + conflictingCommandName + "] is already active. Use [$ interrupt] to interrupt it.");
 
             return ProcessingResult.success(LogStatus.INFO, "The terminal command [" + commandName + "] was started.", true);
         }
@@ -143,18 +155,26 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt {
     @Override
     public ProcessingResult<Boolean> interruptActiveCommand() {
         try {
-            Thread threadToInterrupt;
-            String commandNameToInterrupt;
-            LxCommandInt commandToInterrupt;
+            Thread threadToInterrupt = null;
+            String commandNameToInterrupt = null;
+            LxCommandInt commandToInterrupt = null;
+            boolean noActiveCommand = false;
 
+            // no ProcessingResult is constructed inside the monitor
+            // (T-0002 lock-audit rule); the deny result is built after
+            // the release below
             synchronized (COMMAND_LOCK) {
                 if (activeInputCommandThread == null || !activeInputCommandThread.isAlive())
-                    return ProcessingResult.error(LogStatus.WARNING, "There is no active terminal command to interrupt.");
-
-                threadToInterrupt = activeInputCommandThread;
-                commandNameToInterrupt = activeInputCommandName;
-                commandToInterrupt = activeInputCommand;
+                    noActiveCommand = true;
+                else {
+                    threadToInterrupt = activeInputCommandThread;
+                    commandNameToInterrupt = activeInputCommandName;
+                    commandToInterrupt = activeInputCommand;
+                }
             }
+
+            if (noActiveCommand)
+                return ProcessingResult.error(LogStatus.WARNING, "There is no active terminal command to interrupt.");
 
             threadToInterrupt.interrupt();
 
@@ -226,11 +246,11 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt {
         try {
             command.processing();
         }
-        catch (Exception e) {
+        catch (Throwable t) {
             if (Thread.currentThread().isInterrupted())
-                ProcessingResult.error(LogStatus.WARNING, "The terminal command [" + commandName + "] was interrupted.", e);
+                ProcessingResult.error(LogStatus.WARNING, "The terminal command [" + commandName + "] was interrupted.", t);
             else
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal command [" + commandName + "].", e);
+                ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while processing terminal command [" + commandName + "].", t);
         }
         finally {
             if (!nonInteractiveCommand) {

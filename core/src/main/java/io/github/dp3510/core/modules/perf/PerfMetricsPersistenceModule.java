@@ -9,7 +9,7 @@ import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.MemorySample;
@@ -340,6 +340,7 @@ public class PerfMetricsPersistenceModule {
             line.append(" threads=").append(perfSample.getThreadCount());
             line.append(" processCpu=").append(formatDecimal(perfSample.getProcessCpuLoad()));
             line.append(" systemCpu=").append(formatDecimal(perfSample.getSystemCpuLoad()));
+            line.append(" processRssMB=").append(toMegabytes(perfSample.getProcessRssBytes()));
             line.append(" pressure=").append(perfSample.getMemoryPressureState() == null ?
                 "none" : perfSample.getMemoryPressureState().name());
             line.append(" directives=").append(perfSample.getActiveAdaptiveDirectiveCount());

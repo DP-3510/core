@@ -44,7 +44,7 @@ export FILE_LOGGING_ENABLED=true
 | Class | Method |
 |-------|--------|
 | `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
-| `FileLoggingControllerModule` | `startWithResult()` — disabled modules start as a successful no-op |
+| `FileLoggingControllerModule` | `start()` — disabled modules start as a successful no-op |
 | `ProcessingResult` | `isFileOutPutEnabled()` — emission gate |
 | `FileLogSinkModule` | `write()` — sink gate |
 | `BuildModulesCommand` | `restartFileLoggingIfNeeded()` — lifecycle decision |

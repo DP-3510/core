@@ -52,7 +52,12 @@ each decision (with reason) is logged and metered. Gates, evaluated in order:
    request.
 4. **Rate limits**: `PERF_GC_REQUEST_COOLDOWN_MS` between allowed requests;
    `PERF_GC_REQUEST_MAX_PER_WINDOW` per rolling window — window =
-   `PERF_MONITOR_INTERVAL_MS × 60` floored at 60 s.
+   `PERF_MONITOR_INTERVAL_MS × 60` floored at 60 s. The cooldown check, window
+   prune/size check, trigger verdict, and the allow-time recording all happen
+   inside **one** `POLICY_LOCK` critical section, so concurrent
+   `evaluateGcRequest` callers cannot exceed the window limit or slip past
+   the cooldown — at most `PERF_GC_REQUEST_MAX_PER_WINDOW` requests are
+   allowed per window no matter how many evaluators race.
 5. **Automatic triggers** (manual requests skip): a cleanup point present,
    heap % ≥ `PERF_GC_AUTO_REQUEST_HEAP_PERCENT`, or allocation rate > 2×
    `PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC` ("sustained" tracking is the

@@ -11,8 +11,8 @@ import java.util.Arrays;
 // own
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxBuildableInt;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -36,6 +36,10 @@ public class CustomHttpClientBuilder implements LxBuildableInt<HttpClient> {
 
         if (!networkModule.SSL_ENABLED) {
             return ProcessingResult.error(LogStatus.WARNING, "Cannot build CUSTOM_HTTP_CLIENT because SSL_ENABLED is false.");
+        }
+
+        if (secretManager == null) {
+            return ProcessingResult.error(LogStatus.WARNING, "Cannot build CUSTOM_HTTP_CLIENT because the seeded module [LxSecretStoreInt] is not registered.");
         }
 
         if (!secretManager.exist("TRUST_STORE_PWD")) {

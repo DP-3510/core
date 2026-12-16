@@ -17,8 +17,16 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // usage is advisory only (documented JVM limit, §1.3). ScopeSamples are
 // kept per scopeId across repeated begin/end cycles (cumulative bytes,
 // sample count, last-sample timestamp); the registry also tracks the
-// peak number of concurrently open scopes. ProcessingResults are always
-// constructed OUTSIDE the registry lock (T-0002 lock-audit rule).
+// peak number of concurrently open scopes. Retention is cumulative by
+// design: scopeIds accumulate for the process lifetime and the registry
+// intentionally exposes NO removal API — beginScope has no production
+// caller today (only the LxMemoryManagementInt contract surface and
+// tests reach it; PerfMetricsSeriesChurnTest documents the dormancy),
+// and TempResourceRegistry reads only isScopeOpen. When a production
+// beginScope caller appears, bounded retention (a removeScope /
+// clearScopes API) must be added together with it. ProcessingResults
+// are always constructed OUTSIDE the registry lock (T-0002 lock-audit
+// rule).
 public final class MemoryScopeRegistry {
 
     // VARIABLES

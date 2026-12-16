@@ -31,19 +31,21 @@ import io.github.dp3510.core.execution.spi.ExecutionSchedulerInt;
 import io.github.dp3510.core.execution.spi.ExecutionStrategyInt;
 import io.github.dp3510.core.execution.spi.TaskSchedulerInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
-import io.github.dp3510.core.interfaces.LxAppActivityInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxDataStrategyInt;
-import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
-import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
-import io.github.dp3510.core.interfaces.LxModuleRegistryInt;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
-import io.github.dp3510.core.interfaces.LxNetworkClientInt;
-import io.github.dp3510.core.interfaces.LxPerfModuleInt;
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxDataStrategyInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.terminal.TerminalModule;
@@ -83,6 +85,81 @@ public class ModuleManager {
 
     public static ModuleFactoryRegistry getModuleFactoryRegistry() {
         return registry().getModuleFactoryRegistry();
+    }
+
+    // Universal registry manager (ur-03): stored as the keyed additional
+    // module ModuleManagerModule.REGISTRY_MANAGER_KEY — a reserved
+    // fixed-root key — when the core starter opens the registry bootstrap
+    // phase; null before that
+    public static LxRegistryManagerInt getRegistryManager() {
+        Object registryManager = getAdditionalModules(ModuleManagerModule.REGISTRY_MANAGER_KEY);
+        if (registryManager instanceof LxRegistryManagerInt)
+            return (LxRegistryManagerInt) registryManager;
+
+        return null;
+    }
+
+    // ur-07: consumer-owned NON-ROOT registry stores (terminal commands,
+    // the secret store, ...) self-register with the registry-of-registries
+    // lazily on first use — their owning module instances are created both
+    // inside and after the core bootstrap window, so registration cannot
+    // live in the bootstrap wiring alone. No-op while the bootstrap manager
+    // is not open, the store carries the root flag, or the store id is
+    // already registered; the check+register pair runs under the store's
+    // own monitor so concurrent first-uses cannot double-register (a lost
+    // race degrades to the manager's rejection log, never to a wrong store)
+    public static void registerConsumerRegistryStore(
+        LxRegistryInt registryStore
+    ) {
+        try {
+            if (registryStore == null || registryStore.isRoot())
+                return;
+
+            LxRegistryManagerInt registryManager = getRegistryManager();
+            if (registryManager == null)
+                return;
+
+            synchronized (registryStore) {
+                if (registryManager.getRegistry(registryStore.getRegistryId()) != null)
+                    return;
+
+                registryManager.registerRegistry(registryStore);
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the consumer registry store.", e);
+        }
+    }
+
+    // TEST SUPPORT — test-scoped only, not a production API: restores the
+    // shared registry to its post-seed state (see ModuleManagerModule) and
+    // resets the facade-level APP_VERSION static, so tests do not depend on
+    // static state left by earlier classes.
+    // Production code must never call this.
+    public static void resetForTests() {
+        registry().resetForTests();
+
+        APP_VERSION = "not-set";
+        OUT_OF_MEMORY_DETECTED = false;
+    }
+
+    // Degraded-mode flag (ki-10 / D4): set on the first caught
+    // OutOfMemoryError by RuntimeDegradedModeModule.reportOutOfMemory;
+    // shed guards on the observability hot paths read it as a single
+    // allocation-free volatile read. Not a latch — there is no reset
+    // path in production; a JVM that survived one OOM stays degraded.
+    private static volatile boolean OUT_OF_MEMORY_DETECTED = false;
+
+        // Getters
+    public static boolean isOutOfMemoryDetected() {
+        return OUT_OF_MEMORY_DETECTED;
+    }
+
+        // Setters
+    public static void setOutOfMemoryDetected(
+        boolean outOfMemoryDetected
+    ) {
+        OUT_OF_MEMORY_DETECTED = outOfMemoryDetected;
     }
 
     // Environment
@@ -234,6 +311,11 @@ public class ModuleManager {
         String message
     ) {
         storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(state, message));
+
+        // FAILED is the terminal bootstrap boundary — emit it once as a CORE
+        // milestone regardless of which bootstrap step produced it
+        if (state == CoreLifecycleState.FAILED)
+            ProcessingResult.success(LogStatus.CORE, "Core lifecycle entered the terminal [FAILED] state: " + message);
     }
 
     // App version
@@ -464,8 +546,9 @@ public class ModuleManager {
     public static void setTerminalProgressController(
         LxProgressControllerInt terminalProgressController
     ) {
-        storeModule(LxProgressControllerInt.class, terminalProgressController);
-        registry().storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
+        // LxProgressControllerInt is a fixed-root type: the typed and keyed
+        // entries must be written atomically through the 3-arg fixed-root store
+        registry().storeFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
 
         ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was set.");
     }
@@ -478,8 +561,7 @@ public class ModuleManager {
         synchronized (ModuleManager.class) {
             if (getModule(LxProgressControllerInt.class) == null) {
                 TerminalProgressControllerModule terminalProgressController = new TerminalProgressControllerModule();
-                storeModule(LxProgressControllerInt.class, terminalProgressController);
-                registry().storeFixedRootModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
+                registry().storeFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
                 wasInitialized = true;
             }
         }
@@ -842,8 +924,11 @@ public class ModuleManager {
             ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was set.");
         }
 
+        // daemon by default: the interactive input loop must not pin JVM
+        // exit on its own; hosts that need the terminal to keep the JVM
+        // alive call initTerminal(false) explicitly
         public static void initTerminal() {
-            initTerminal(false);
+            initTerminal(true);
         }
 
         public static void initTerminal(

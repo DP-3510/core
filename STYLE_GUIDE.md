@@ -183,7 +183,16 @@ Do not perform broad section-comment rewrites. Preserve genuine CRUD `// WRITE` 
 
 Do not introduce the following into production code:
 
-- Javadoc comments;
+- Javadoc comments — **except on the public API surface** (decision D29,
+  2026-12-16): real `/** */` Javadoc IS required on every public interface
+  in `interfaces/` and `execution/spi/`, on public types returned by those
+  contracts (models, enums, snapshots), and on other consumer-facing
+  public classes. Internal/module implementation classes and private
+  helpers keep the no-Javadoc rule. Contract docs must describe the
+  ACTUAL contract — purpose, parameters, return values, pre/post
+  conditions, thread-safety and side effects, `@since` — verified
+  against the implementation; un-verifiable contracts are listed as gaps,
+  not guessed;
 - Lombok;
 - records;
 - `var`;

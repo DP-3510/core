@@ -3,9 +3,13 @@ package io.github.dp3510.core.execution.models;
 // mvn
 // own
 
-// contract-level immutable snapshot of one finished workload run — fired via
-// LxExecutionListenerInt.onWorkloadFinished exactly once, after all task runs
-// are terminal
+/**
+ * Contract-level immutable snapshot of one finished workload run — fired
+ * via {@code LxExecutionListenerInt#onWorkloadFinished} exactly once,
+ * after all task runs are terminal.
+ *
+ * @since 2.0.0-beta
+ */
 public final class WorkloadRunResult {
 
     // VARIABLES

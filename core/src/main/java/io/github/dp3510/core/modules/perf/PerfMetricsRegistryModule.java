@@ -21,13 +21,13 @@ import java.util.concurrent.TimeUnit;
 // and non-HotSpot JVMs degrade to -1 CPU readings
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
-import io.github.dp3510.core.interfaces.LxWorkloadPerformanceProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
@@ -58,12 +58,23 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // active inside a GC pause window get lastGcCorrelation + pause count.
 // Lock discipline (T-0002): SERIES_LOCK/HISTORY_LOCK guard only raw
 // collections and counters — every ProcessingResult is constructed after
-// the monitor release.
+// the monitor release. ur-08b disposition: SERIES and HISTORY stay
+// consumer-side concurrency structures, NOT universal-registry stores —
+// record methods are quiet-path per task/batch (a store mutation always
+// emits a ProcessingResult log), LinkedHashMap insertion order is
+// observable via fetchAllSeriesSnapshots, and closeScope needs a
+// value-conditional remove (SERIES.remove(key, series)) that
+// RegistryModule.remove(key) cannot express. See
+// plan/universal-registry/research/ur-08-disposition.md.
+// ur-09: per-level concurrency contract —
+// plan/universal-registry/research/concurrency-model.md
 public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableInt, LxStoppableInt {
 
     // VARIABLES
     private static final long DEFAULT_SAMPLE_INTERVAL_MS = 1000L;
     private static final long MIN_SAMPLE_INTERVAL_MS = 100L;
+    private static final long SCHEDULER_SHUTDOWN_DRAIN_MS = 1000L;
+    private static final long SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS = 1000L;
     private static final int DEFAULT_HISTORY_WINDOW = 300;
     private static final long UNAVAILABLE = -1L;
     private static final PerformanceTuningModule DEFAULT_TUNING_MODULE = new PerformanceTuningModule();
@@ -145,6 +156,15 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
     // the query API (not part of the frozen LxPerfMetricsInt contract)
     PerfMetricsPersistenceModule fetchPersistence() { return this.PERSISTENCE; }
 
+    // package-visible observation seam for the bounded-retention
+    // regression tests — SERIES stays private; the count is read under
+    // SERIES_LOCK so it never observes a half-mutated map
+    int seriesCount() {
+        synchronized (this.SERIES_LOCK) {
+            return this.SERIES.size();
+        }
+    }
+
     // LIFECYCLE
     public ProcessingResult<Boolean> start() {
         try {
@@ -197,7 +217,7 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
             }
 
             if (schedulerSnapshot != null)
-                schedulerSnapshot.shutdown();
+                shutdownSamplerScheduler(schedulerSnapshot);
 
             // PERF-08: persistence stops with the collector so no flush
             // can fire after the registry reports inactive
@@ -428,10 +448,28 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
 
             // PERF-08: task scopes get one aggregated scope-summary
             // record appended to the task's .perf.log through the LOG-04
-            // controller; quiet-path, every absence degrades silently
+            // controller; quiet-path, every absence degrades silently.
+            // This MUST run before the eviction below — it reads the
+            // closing series through fetchSeriesSnapshot
             this.PERSISTENCE.recordScopeClosed(this, scopeKey.trim());
 
-            return ProcessingResult.success(LogStatus.INFO, "The metric scope [" + scopeKey + "] was closed; its series stays queryable until unregistered.", true);
+            // D18 (RESOLVED: evict on close) — per-taskRun scope keys are
+            // unique per run, so a closed series that stayed in SERIES
+            // would grow the map without bound. remove(key, series)
+            // drops only THIS instance: a late record that already
+            // recreated the key keeps its fresh open series. Closed
+            // scopes become non-queryable — fetchSeriesSnapshot and
+            // fetchAllSeriesSnapshots report not-found for them; open
+            // scopes are unaffected. No aggregate fold-in is required:
+            // task scopes already persist their final snapshot through
+            // recordScopeClosed above, workload scopes record their own
+            // counters on the workloadRunId key, and no read path needs
+            // a closed series post-close.
+            synchronized (this.SERIES_LOCK) {
+                this.SERIES.remove(scopeKey.trim(), series);
+            }
+
+            return ProcessingResult.success(LogStatus.INFO, "The metric scope [" + scopeKey + "] was closed and its series was evicted.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while closing the metric scope [" + scopeKey + "].", e);
@@ -584,6 +622,7 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
                     ((com.sun.management.OperatingSystemMXBean) this.OS_MX_BEAN).getProcessCpuLoad() : -1.0),
                 sanitizeCpuLoad(this.OS_MX_BEAN instanceof com.sun.management.OperatingSystemMXBean ?
                     ((com.sun.management.OperatingSystemMXBean) this.OS_MX_BEAN).getCpuLoad() : -1.0),
+                fetchProcessRssBytes(),
                 pressureState,
                 activeAdaptiveDirectiveCount
             );
@@ -906,6 +945,59 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sanitizing the CPU load reading.", e);
             return -1.0;
+        }
+    }
+
+    // process RSS proxy — com.sun.management.OperatingSystemMXBean exposes
+    // the committed virtual memory size, the closest portable reading to
+    // process RSS; a plain java.lang.management bean on a non-HotSpot JVM
+    // degrades the field to -1
+    private long fetchProcessRssBytes() {
+        try {
+            if (!(this.OS_MX_BEAN instanceof com.sun.management.OperatingSystemMXBean))
+                return UNAVAILABLE;
+
+            return ((com.sun.management.OperatingSystemMXBean) this.OS_MX_BEAN).getCommittedVirtualMemorySize();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching the process RSS for the perf metrics.", e);
+            return UNAVAILABLE;
+        }
+    }
+
+    // bounded drain mirrors ExecutionWorkerPoolModule.shutdown: a live
+    // sampler tick finishes inside the drain window; a hung tick is
+    // interrupted through shutdownNow and given one short bounded wait,
+    // so stop() never returns while leaving an unbounded scheduler behind
+    private void shutdownSamplerScheduler(
+        ScheduledExecutorService scheduler
+    ) {
+        try {
+            scheduler.shutdown();
+
+            if (awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_DRAIN_MS))
+                return;
+
+            ProcessingResult.error(LogStatus.WARNING, "The perf metrics registry sampler did not drain within [" + SCHEDULER_SHUTDOWN_DRAIN_MS + "] ms, forcing shutdownNow.");
+            scheduler.shutdownNow();
+            awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while shutting down the perf metrics registry sampler.", e);
+        }
+    }
+
+    private boolean awaitSchedulerTermination(
+        ScheduledExecutorService scheduler,
+        long timeoutMillis
+    ) {
+        try {
+            return scheduler.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            scheduler.shutdownNow();
+            return false;
         }
     }
 

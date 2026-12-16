@@ -127,7 +127,7 @@ variable lives under [arguments/execution/](../arguments/execution/).
 |---------|------|---------|------|
 | `EXECUTION_MODULE_ENABLED` | boolean | `true` | master switch — `false` rejects `runWorkload`/`runWorkloadSync` |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | int ≥ 1 | `availableProcessors()` | global worker/permit ceiling; composed-formula input |
-| `EXECUTION_MODULE_MAX_WORKLOADS` | int ≥ 1 | `8` | max simultaneously RUNNING workloads |
+| `EXECUTION_MODULE_MAX_WORKLOADS` | int ≥ 1 | `8` | max simultaneously RUNNING workloads — a positive value is a hard atomic ceiling; `<= 0` in a programmatically built `ExecutionModule` means unlimited (the env builder rejects `< 1`, so unlimited is reachable only programmatically) |
 | `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | int | `4` | per-workload fan-out ceiling; composed-formula input |
 | `EXECUTION_MODULE_MAX_CYCLES` | long | `-1` | global cycle cap (`-1` = unlimited); clamps resolved `maxCycles` when ≥ 0 |
 | `EXECUTION_MODULE_QUEUE_CAPACITY` | int ≥ 1 | `1024` | worker-pool queue bound |

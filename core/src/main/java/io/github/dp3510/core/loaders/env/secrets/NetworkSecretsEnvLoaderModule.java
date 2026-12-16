@@ -4,10 +4,10 @@ package io.github.dp3510.core.loaders.env.secrets;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
-import io.github.dp3510.core.interfaces.LxExecutableInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 
@@ -38,6 +38,9 @@ public class NetworkSecretsEnvLoaderModule implements LxExecutableInt {
         if (!networkModule.SSL_ENABLED) {
             return ProcessingResult.success(LogStatus.INFO, "Loading network secrets was skipped because SSL is disabled.", true);
         }
+
+        if (secretsManager == null)
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot load network secrets because the seeded module [LxSecretStoreInt] is not registered.");
 
         boolean allSecretsWereLoaded = true;
 

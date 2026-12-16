@@ -1,6 +1,6 @@
 package io.github.dp3510.core.tools.debugging.audit;
 // java
-import io.github.dp3510.core.interfaces.LxLogAuditVisitorInt;
+import io.github.dp3510.core.interfaces.logging.LxLogAuditVisitorInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.nio.charset.StandardCharsets;

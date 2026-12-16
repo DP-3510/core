@@ -85,14 +85,50 @@ constraints:
 
 ## Trust-all Vault fallback is dangerous
 
-`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` disables certificate and hostname verification. Core uses
-it only as a final explicit Vault fallback after custom and default secure clients fail. It emits a
-`SECURITY` log when used. Prefer adding the Vault CA/certificate to the truststore.
+`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` builds an `HttpClient` that disables
+certificate and hostname verification, and
+`TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` opts that client into the Vault
+secret fallback chain — **both are off by default**, so an unconfigured or
+secure-by-default deployment never uses it (see
+[arguments/clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md](arguments/clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md)
+and the sibling `CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED` /
+`DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED` pages for the other two chain entries).
+When enabled it remains a last-resort fallback after the custom and default
+clients and emits a `SECURITY` log when used. Prefer adding the Vault
+CA/certificate to the truststore.
 
 ## Secret material in immutable strings
 
-Core stores secrets as `char[]` and clears mutable copies it controls. Strings created by Vault JSON
-parsing, TLS APIs, or external systems cannot always be erased reliably on the JVM.
+Core stores secrets as `char[]` and clears every mutable copy it controls:
+
+- keystore/truststore passwords are zeroed with `Arrays.fill` in the
+  `CustomHttpClientBuilder` `finally` block after the SSL context is built;
+- the Vault coordinate `char[]`s (`NTW_VAULT_SECRET_PATH`, `NTW_VAULT_SECRET_TOKEN`)
+  are zeroed in the `VaultServerAdapterModule` `finally` block after the request
+  is built;
+- `SecretManagerModule` copies secrets defensively inside its monitor and zeroes
+  replaced/removed arrays (see
+  [components/SecretManagerModule.md](components/SecretManagerModule.md));
+- `NetworkSecretsLoaderModule` keeps the Vault `[/data/data]` JSON strictly
+  method-local — no field retains the secret-bearing response after `execute()`;
+- requests carrying the `X-Vault-Token` header have their URI **path** replaced
+  by a `/***` marker in every sanitized log target (`NetworkRequestSenderModule`),
+  so the secret-store coordinate never reaches INFO logs; scheme, host and port
+  are kept for diagnostics.
+
+Strings created by Vault JSON parsing, TLS APIs, or external systems cannot always
+be erased reliably on the JVM — immutable `String`s cannot be cleared. These
+escapes are unavoidable and documented, not bugs:
+
+- Spring `Ssl.setKeyStorePassword(String)`/`setTrustStorePassword(String)` in
+  `SslSetterModule` accept only `String`;
+- `HttpRequest` construction in `VaultServerAdapterModule` requires `String` URI
+  and header values;
+- Jackson `JsonNode.asString()` in `NetworkSecretsLoaderModule.requireText`
+  produces `String` intermediates (the `char[]` stored afterwards is wiped on
+  replacement/rotation by `SecretManagerModule`);
+- `System.getenv` values surface as `String` through `EnvironmentModule` /
+  `Parse.toCharArray`.
 
 ## Output redaction is heuristic plus annotation-based
 
@@ -105,6 +141,138 @@ raw secret managers, Vault responses, or security configuration objects.
 `SslSetterModule` is Spring Boot-specific and remains in the core artifact for this line. The dependency
 is optional so non-Spring consumers do not inherit the web stack. A future modular release can move
 this integration into a separate artifact.
+
+## Audit-recorded limitations and conventions (2.0.0-beta-01)
+
+The following items were surfaced by the external engineering audit and recorded as **open
+decisions**. The known-issues closure wave has since resolved several of them — atomic
+task-run outcome claims with straggler suppression, `onWorkloadFinished` on shutdown
+force-finalize and admission rejection, seeded-module bootstrap validation, a shutdown
+re-entry guard, configurable HTTP retry policy, per-client Vault fallback flags, residual
+secret-hygiene fixes (method-local Vault JSON, redacted Vault request paths), an asynchronous
+ordered file-log sink, a test-scoped registry reset hook, and an advisory API-compat check
+(see the `2.0.0-beta-01` CHANGELOG entries). The items below are the **remaining** documented
+conventions/limitations — each may become a future change; until then the behavior described
+here is the contract.
+
+### Execution engine
+
+- **Workload terminal notification is exactly-once, including shutdown.** Every built run
+  reaches exactly one `onWorkloadFinished` — normal completion, dispatch failure, ceiling
+  rejection, and shutdown `forceFinalizeRun` alike — claimed through the shared
+  `tryClaimFinishedNotification` CAS. The shutdown path forces `FAILED`/
+  `shutdown-drain-exceeded` outcomes on still-open slots; a straggler completing
+  concurrently can still win the CAS and deliver the honestly-aggregated result instead —
+  exactly-once holds, the delivered outcome may differ. Per-task notifications stay
+  suppressed for post-finalize stragglers: force-finalize claims every slot's terminal
+  notification up front, still-open slots record the forced `FAILED` outcome through the
+  same atomic first-wins claim (`TaskRun.trySetTerminalOutcome`) the worker path uses, and
+  the recorded outcome can no longer diverge from the notified one.
+- **Cooperative-only cancellation by default; opt-in bounded abandon.** A task that never calls
+  `checkpoint()`/`awaitCheckpoint()` and ignores `Thread.interrupt()` runs to completion; there
+  is no thread isolation for unresponsive task code. Interrupt escalation covers engine task-run
+  worker threads (they are tracked on their cancellation token); foreign `LxCancellationTokenInt`
+  implementations and interrupt-blind consumer code stay cooperative-only. The opt-in
+  `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` (`0` = disabled) lets the
+  `execution-abandon-watchdog` daemon declare such a run terminal `FAILED`/
+  `cancellation-abandoned` after interrupt escalation + grace — the zombie worker keeps running
+  detached (worker + permit held until it exits, shared-data writes may land post-finalize), and
+  its late completion emits nothing thanks to the exactly-once CAS claims. See
+  [execution/multi-task-and-cancellation.md](execution/multi-task-and-cancellation.md#abandon-watchdog-opt-in).
+- **State tracks consolidated (ki-12 / D6).** The volatile `WorkloadRun.state`/`TaskRun.state`
+  mirror fields and their public `setState` writers are gone: `getState()` on both engine-internal
+  models now derives from the bound `LifecycleControllerInt` (the same validated transition table
+  behind `fetchWorkloadStates()`), with an outcome-derived fallback for unbound instances. The
+  scheduler's `taskRunStates` bookkeeping remains as a documented diagnostic-only projection
+  (`ExecutionSchedulerInt.fetch*`/`mark*`, separate `TaskRunState` enum, may lag, no production
+  consumers). Consumers must still use `fetchWorkloadStates()`/listeners for lifecycle truth.
+- **`EXECUTION_MODULE_MAX_WORKLOADS` env cannot express unlimited.** `<= 0` means unlimited only
+  for a programmatically constructed `ExecutionModule`; `ExecutionModuleBuilder` rejects env
+  values below `1`.
+
+### Registry and lifecycle
+
+- **Seeded modules are removable — but bootstrap validates them.** `MainModule`,
+  `DebuggingModule`, `FileLoggingModule`, `PerformanceModule`, `ExecutionModule`,
+  `CoreLifecycleStatus`, `LxSecretStoreInt`, `LxEnvironmentInt`, and
+  `HttpClientModules` (the seeded holder for the three `HttpClient`s) are
+  seeded but are **not** fixed roots — a consumer `removeModule`/`replaceModule` can remove them.
+  `CoreStarterModule` no longer dies on a null dereference: it validates the seeded modules it
+  cannot rebuild (`LxEnvironmentInt` always; `LxSecretStoreInt` on SSL/Vault secret paths;
+  `FileLoggingModule`/`MainModule` via post-build guards) and fails bootstrap with a named
+  error. Other seeded modules are rebuilt by the builders, recreated by setters, or fixed-root
+  protected. Treat removal as consumer misuse — it still breaks the affected phase.
+- **No core-level lifecycle gating.** `CoreLifecycleState` now includes `SHUTTING_DOWN` and
+  `TERMINATED`, and `ShutdownControllerModule.shutdown` is re-entry safe — a concurrent caller
+  gets an in-progress result and a completed shutdown returns the stored result — but the
+  status object is still write-only telemetry that gates nothing. Registry mutations stay
+  legal during bootstrap and shutdown, a failed bootstrap leaves partially registered modules
+  (no rollback), and concurrent bootstrap is unguarded.
+- **Static registry retention after shutdown.** With a custom `ShutdownHandler` (embedded/test
+  hosts) the module registries are never cleared — every module and class stays reachable for
+  the JVM lifetime. A test-scoped reset exists — `ModuleManager.resetForTests()` /
+  `ModuleManagerModule.resetForTests()` restore the post-seed state (also draining the builder
+  and module-factory registries) — but it is test/embedded support, not a production API, and
+  production shutdown still retains state.
+
+### Network, secrets, and logging
+
+- **Retry policy is configurable; defaults preserve the historical behavior.** The retry delay
+  defaults to a fixed `0` ms with every failure class retried — including non-idempotent
+  requests — exactly as before. `HTTP_REQUESTS_RETRY_DELAY_MS`,
+  `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`,
+  `HTTP_REQUESTS_RETRY_JITTER_MS`, and `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` (see
+  [arguments/clients/](arguments/clients/)) now allow fixed delay, exponential backoff,
+  jitter, and a stage allowlist; restricting the allowlist is the operator's only lever
+  against retrying non-idempotent requests.
+- **Vault trust-all fallback.** See [Trust-all Vault fallback](#trust-all-vault-fallback-is-dangerous):
+  the trust-everything client is now **opt-in** — it joins the Vault fallback chain only when
+  `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` (default `false`) and the client itself
+  was built via `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`; a `SECURITY` log still marks its use.
+- **Secret material in immutable strings.** See
+  [Secret material in immutable strings](#secret-material-in-immutable-strings): the two
+  achievable leaks are fixed — the Vault `/data/data` JSON stays method-local (no retained
+  field) and requests carrying `X-Vault-Token` get their URI path redacted in sanitized log
+  targets — but `char[]` hygiene is still defeated downstream by unavoidable `String`
+  escapes (Spring `Ssl` API, `HttpRequest` URI/header construction, Jackson parsing, env
+  parsing). Strings cannot be cleared on the JVM.
+- **`OUTPUT_LOCK` still serializes console writes and the file enqueue.** Blocking file I/O
+  no longer runs inside the lock — `FileLoggingControllerModule` installs
+  `AsyncFileLogSinkModule`, an ordered bounded-queue (capacity 8192) wrapper drained by a
+  daemon writer thread, so `fileSink.print` under `OUTPUT_LOCK` is a bounded enqueue (see
+  [components/FileLogging.md](components/FileLogging.md)). The lock still covers the
+  console/primary sink write and the enqueue itself; a full queue applies backpressure — the
+  blocking put parks the `OUTPUT_LOCK` holder until the writer drains — and orderly shutdown
+  drains before the run-directory rename, while a hard JVM kill can lose the queued-but-unwritten
+  tail.
+- **`success(WARNING)` vs `error(WARNING)` is now a codified convention.** The rule —
+  `error(WARNING)` for refused/failed/missing-target operations, `success(WARNING)` for
+  end-state-reached-but-degraded results — is owned by
+  [conventions/result-statuses.md](conventions/result-statuses.md). The three genuine
+  outliers (`AppActivityControllerModule.unsubscribe`,
+  `TaskLogSessionControllerModule.start` directory failure,
+  `ExecutionWorkerPoolModule.shutdown` force-stop) were flipped to `error(WARNING)`;
+  `getSuccess()` now returns `false` for those refused operations (beta-accepted
+  backward-compat change). The three justified `success(WARNING)` keeps are listed on the
+  convention page.
+- **API-compatibility checking is advisory.** `mvn verify` runs a japicmp comparison against
+  the previous-release baseline and writes a report under `target/japicmp/`; breaks are
+  reported, not enforced — acceptable while the line is beta-to-beta.
+
+### Runtime resilience
+
+- **OOM handling is a minimal cut, not a degraded mode.** Core now catches
+  `OutOfMemoryError` on the execution/terminal hot paths, flips
+  `ModuleManager.isOutOfMemoryDetected()` on first detection, emits exactly one bounded
+  emergency report (`RuntimeDegradedModeModule` — quiet `ProcessingResult` with a
+  preallocated `System.err` fallback), and sheds observability work (task/workload emit
+  bridge, `PerfMetricsFacade.record*`, progress-session creation) while the flag is set.
+  What is still missing is a real degraded state: no memory reserve, no admission freeze,
+  no per-module shed policies — under true heap exhaustion the bounded report path can
+  still fail, and engine work continues after an OOM. Operators may prefer JVM-level
+  fail-fast via `-XX:+ExitOnOutOfMemoryError` and `-XX:+HeapDumpOnOutOfMemoryError`
+  (see [platform-support.md](platform-support.md#out-of-memory-behavior)); a full
+  degraded-mode design remains a separate future initiative.
 
 ## Release publication is not yet complete
 

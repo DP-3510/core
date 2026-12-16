@@ -88,6 +88,7 @@ public class PerformanceLineBuilderModuleTest {
         assertTrue(plainText.contains(" [nonheap "));
         assertTrue(plainText.contains(" [alloc "));
         assertTrue(plainText.contains(" [direct "));
+        assertTrue(plainText.contains(" [rss "));
         assertTrue(plainText.contains(" [gc "));
         assertTrue(plainText.contains(" [thr "));
         assertTrue(plainText.contains(" [up "));
@@ -242,6 +243,28 @@ public class PerformanceLineBuilderModuleTest {
 
         assertTrue(plainText.contains(" [alloc n/a]"));
         assertTrue(plainText.contains(" [direct n/a]"));
+    }
+
+    @Test
+    public void testProcessRssSegmentRendersFormattedBytesAndNotAvailable() throws Exception {
+        // hard-H — the process RSS reading renders through the same
+        // human-readable byte formatter as the other byte segments
+        PerformanceMetrics metrics = metricsWithLoads(0.0, 0L, 0L, -1.0, -1.0, -1.0);
+
+        setMetricField(metrics, "PROCESS_RSS_BYTES", 3L * ONE_MEGABYTE);
+
+        ProcessingResult<TerminalFooterLine> rssLineResult = new PerformanceLineBuilderModule().build(metrics, 200);
+
+        assertTrue(rssLineResult.getSuccess());
+        assertTrue(rssLineResult.getData().getPlainText().contains(" [rss 3M]"));
+
+        // the -1 sentinel (non-HotSpot JVM / failed read) renders n/a
+        setMetricField(metrics, "PROCESS_RSS_BYTES", -1L);
+
+        ProcessingResult<TerminalFooterLine> unavailableLineResult = new PerformanceLineBuilderModule().build(metrics, 200);
+
+        assertTrue(unavailableLineResult.getSuccess());
+        assertTrue(unavailableLineResult.getData().getPlainText().contains(" [rss n/a]"));
     }
 
     @Test

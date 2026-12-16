@@ -16,12 +16,13 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.TestSupport;
 // sdk
 // own
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirectiveTarget;
@@ -74,7 +75,10 @@ public class PerfStatsCommandTest {
         }
 
         ModuleManager.setPerformanceMonitor(this.originalPerformanceMonitor);
-        ModuleManager.setTerminal(this.originalTerminal);
+        if (this.originalTerminal != null)
+            ModuleManager.setTerminal(this.originalTerminal);
+        else
+            TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
         restoreTyped(LxPerfMetricsInt.class, this.originalPerfMetrics);
         restoreTyped(LxMemoryManagementInt.class, this.originalMemoryManagement);
         restoreTyped(LxGcMonitoringInt.class, this.originalGcMonitoring);
@@ -125,11 +129,12 @@ public class PerfStatsCommandTest {
         assertTrue(output.contains("THREAD_COUNT"));
         assertTrue(output.contains("UPTIME_MS"));
         assertTrue(output.contains("AVAILABLE_PROCESSORS"));
+        assertTrue(output.contains("PROCESS_RSS_BYTES"));
     }
 
     @Test
     public void testProcessingFallsBackToOneShotSectionWithoutTerminal() {
-        ModuleManager.setTerminal(null);
+        TestSupport.uninstallFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY);
         ModuleManager.setPerformanceMonitor(null);
 
         String output = runWithCapturedOutput(new Runnable() {
@@ -285,7 +290,7 @@ public class PerfStatsCommandTest {
         }
 
         public ProcessingResult<Boolean> registerDirectiveConsumer(
-            io.github.dp3510.core.interfaces.LxAdaptiveDirectiveConsumerInt consumer
+            io.github.dp3510.core.interfaces.performance.LxAdaptiveDirectiveConsumerInt consumer
         ) {
             return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok", true);
         }
@@ -416,6 +421,10 @@ public class PerfStatsCommandTest {
         assertTrue(output.contains("DIRECT_BUFFER_USED"));
         assertTrue(output.contains("ALLOCATION_RATE"));
         assertTrue(output.contains("GC_WINDOW_COLLECTIONS"));
+        // the registry sample row key is "PROCESS_RSS" (the one-shot
+        // System section carries "PROCESS_RSS_BYTES") — the trailing
+        // space keeps the assertion off the longer key
+        assertTrue(output.contains("PROCESS_RSS "));
         assertTrue(output.contains("HISTORY_SAMPLES"));
 
         // sibling GC engine rows

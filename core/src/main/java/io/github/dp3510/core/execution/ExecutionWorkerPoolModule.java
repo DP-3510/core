@@ -16,11 +16,12 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.ExecutionTask;
 import io.github.dp3510.core.execution.spi.ExecutionPermitInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 
 // bounded worker pool + global concurrency permit gate (sections/05 §5.3) —
 // the only WorkerPoolInt implementation. Backed by a manually constructed
@@ -118,7 +119,10 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
 
             // demand <= 0 means unconstrained — grant whatever the live
             // ceiling still allows (same 0/negative = unlimited convention
-            // as the perf-ceiling contract)
+            // as the perf-ceiling contract). hard-A/#32: the
+            // Integer.MAX_VALUE sentinel is only an UPPER BOUND — the
+            // grant is Math.min(demand, allowed) inside permitGate, so
+            // demand can never push held units past the live ceiling
             int demand = maxConcurrency <= 0 ? Integer.MAX_VALUE : maxConcurrency;
 
             return acquirePermitUnits(ownerId, demand);
@@ -226,6 +230,15 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         }
     }
 
+    // CONTRACT NOTE (pool-shutdown ownership): shutdown() is part of the
+    // WorkerPoolInt SPI but is manager-owned in practice — the only intended
+    // caller is ExecutionManagerModule.requestGlobalShutdown, which drains
+    // the active runs, escalates cancellation, then force-finalizes every
+    // still-tracked ActiveWorkloadRun through forceFinalizeRun. A consumer
+    // calling this method directly stops the pool without that bookkeeping:
+    // the manager's activeRuns entries are orphaned until a later
+    // forceFinalizeRun path runs, and submissions are rejected while the
+    // pool is down. Do not call it directly; use the manager shutdown.
     @Override
     public ProcessingResult<Boolean> shutdown(
         long timeoutMillis
@@ -244,7 +257,7 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 this.executor.shutdownNow();
                 this.executor.awaitTermination(Math.min(drainMillis, 1000L), TimeUnit.MILLISECONDS);
 
-                return ProcessingResult.success(LogStatus.WARNING, "Worker pool [" + this.poolId + "] was force-stopped with [" + this.executor.getActiveCount() + "] workers still active.", false);
+                return ProcessingResult.error(LogStatus.WARNING, "Worker pool [" + this.poolId + "] was force-stopped with [" + this.executor.getActiveCount() + "] workers still active.", false);
             }
 
             return ProcessingResult.success(LogStatus.INFO, "Worker pool [" + this.poolId + "] drained and stopped.", true);
@@ -274,7 +287,14 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // OWNER TOKEN REGISTRY — engine wiring binds each dispatch owner
     // (workload run id) to its LxCancellationTokenInt so the permit wait
     // loop can checkpoint during resource acquisition (sections/05 §5.4);
-    // concrete-class helpers, not part of the WorkerPoolInt SPI
+    // concrete-class helpers, not part of the WorkerPoolInt SPI.
+    // ur-08b disposition: ownerTokens stays a plain ConcurrentHashMap —
+    // it is a hot-path concurrency structure (lock-free get on every
+    // permit wait slice), NOT a named registry; a RegistryModule store
+    // would serialize every waiter on one MUTATION_LOCK monitor and its
+    // mutation ops emit ProcessingResult logs the quiet wait loop must
+    // not produce. Recorded in plan/universal-registry/research/
+    // ur-08-disposition.md
     public ProcessingResult<Boolean> registerOwnerToken(
         String ownerId,
         LxCancellationTokenInt token
@@ -325,7 +345,9 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // cooperative-cancellation checkpoints during resource acquisition.
     // T-0002 discipline: the synchronized block contains ONLY the quiet
     // live-ceiling read, the grant math and tryAcquire — every
-    // ProcessingResult is constructed AFTER the monitor is released
+    // ProcessingResult is constructed AFTER the monitor is released.
+    // ur-09: per-level concurrency contract —
+    // plan/universal-registry/research/concurrency-model.md
     private ProcessingResult<ExecutionPermitInt> acquirePermitUnits(
         String ownerId,
         int demand
@@ -348,8 +370,24 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
 
                     if (grant > 0) {
                         try {
-                            if (this.permits.tryAcquire(grant, 0L, TimeUnit.MILLISECONDS))
-                                grantedPermit = new WorkerPermit(this, ownerId, grant);
+                            if (this.permits.tryAcquire(grant, 0L, TimeUnit.MILLISECONDS)) {
+                                try {
+                                    grantedPermit = this.createWorkerPermit(ownerId, grant);
+                                }
+                                catch (Throwable t) {
+                                    // hard-A/R-4 — a Throwable (e.g.
+                                    // OutOfMemoryError) from permit
+                                    // construction AFTER tryAcquire
+                                    // succeeded must not leak the
+                                    // just-acquired semaphore units:
+                                    // release them, then propagate — the
+                                    // Error still escapes the gate to the
+                                    // caller's Throwable handling exactly
+                                    // like a resolveLiveCeiling failure
+                                    this.permits.release(grant);
+                                    throw t;
+                                }
+                            }
                         }
                         catch (InterruptedException e) {
                             interrupted = true;
@@ -398,34 +436,76 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         }
     }
 
+    // permit factory — the only allocation between tryAcquire and the
+    // grant hand-off inside permitGate; package-private so tests in
+    // this package can override it to inject construction failures
+    // (hard-A/R-4 unit-leak probe)
+    WorkerPermit createWorkerPermit(
+        String ownerId,
+        int units
+    ) {
+        return new WorkerPermit(this, ownerId, units);
+    }
+
     // worker-thread body: acquire one permit unit for the task owner, run
     // the task, release in finally; a permit failure (cancel/shutdown)
     // still runs the task — its own cancellation checkpoints produce the
     // terminal CANCELLED notification, preserving exactly-once completion;
-    // throwable is recorded, never propagated into silent thread death
+    // throwable is recorded, never propagated into silent thread death.
+    // ki-16/R-1: an Error escaping the permit gate must NOT skip task.run()
+    // — the slot's remainingTaskRuns counter is consumed only inside the
+    // task body (runTaskRunAndNotify finally), so the task always runs
+    // with permitHeld=false after a gate failure, same convention as a
+    // refused acquisition; its own Throwable isolation still guarantees
+    // the terminal notification and the slot decrement
     private void runSubmittedTask(
         ExecutionTask task
     ) {
         try {
-            ProcessingResult<ExecutionPermitInt> permitResult = acquirePermit(task.getOwnerId() == null || task.getOwnerId().isEmpty() ? this.poolId : task.getOwnerId(), 1);
-            boolean permitHeld = permitResult.getSuccess();
+            ProcessingResult<ExecutionPermitInt> permitResult = null;
+            boolean permitHeld = false;
 
-            // permit failure (owner cancel / pool shutdown) still runs the
-            // task: its own cancellation checkpoints produce the terminal
-            // notification, preserving exactly-once completion semantics
+            try {
+                permitResult = acquirePermit(task.getOwnerId() == null || task.getOwnerId().isEmpty() ? this.poolId : task.getOwnerId(), 1);
+                permitHeld = permitResult.getSuccess();
+            }
+            catch (OutOfMemoryError oom) {
+                // bounded emergency report (ki-10/D4) — the task still
+                // runs below: runTaskRunAndNotify consumes the slot in
+                // its finally even under memory pressure, so skipping
+                // the run would leak remainingTaskRuns forever
+                RuntimeDegradedModeModule.reportOutOfMemory("acquiring execution permit for submitted task [" + task.getDescription() + "]", oom);
+            }
+            catch (Throwable t) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while acquiring execution permit for submitted task [" + task.getDescription() + "]; running the task without a permit.", t);
+            }
+
+            // permit failure (owner cancel / pool shutdown / gate Error)
+            // still runs the task: its own cancellation checkpoints
+            // produce the terminal notification, preserving
+            // exactly-once completion semantics
             try {
                 task.run();
+            }
+            catch (OutOfMemoryError oom) {
+                // ki-10/D4: bounded emergency report — the permit is
+                // still released by the finally below and the worker
+                // loop survives instead of dying silently
+                RuntimeDegradedModeModule.reportOutOfMemory("running execution task [" + task.getDescription() + "]", oom);
             }
             catch (Throwable t) {
                 ProcessingResult.error(LogStatus.EXCEPTION, "Execution worker failed while running task [" + task.getDescription() + "].", t);
             }
             finally {
-                if (permitHeld)
+                if (permitHeld && permitResult != null)
                     releasePermit(permitResult.getData());
             }
         }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running submitted execution task [" + task.getDescription() + "].", e);
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("running submitted execution task [" + task.getDescription() + "]", oom);
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while running submitted execution task [" + task.getDescription() + "].", t);
         }
     }
 
@@ -574,8 +654,9 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         }
     }
 
-    // TOOLS — opaque permit implementation
-    private static final class WorkerPermit implements ExecutionPermitInt {
+    // TOOLS — opaque permit implementation (package-private so the
+    // createWorkerPermit test seam can name the type)
+    static final class WorkerPermit implements ExecutionPermitInt {
 
         // VARIABLES
         private final ExecutionWorkerPoolModule pool;
@@ -585,7 +666,7 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         private final AtomicBoolean released;
 
         // CONSTRUCTORS
-        private WorkerPermit(
+        WorkerPermit(
             ExecutionWorkerPoolModule pool,
             String ownerId,
             int maxConcurrency

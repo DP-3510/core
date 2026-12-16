@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
@@ -16,12 +16,15 @@ public class TerminalProgressModuleWiringTest {
 
     @AfterEach
     public void restoreProgressController() {
-        ModuleManager.setTerminalProgressController(originalProgressController);
+        if (this.originalProgressController != null)
+            ModuleManager.setTerminalProgressController(this.originalProgressController);
+        else
+            TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
     }
 
     @Test
     public void testInitializerCreatesDefaultControllerExactlyOnce() {
-        ModuleManager.setTerminalProgressController(null);
+        TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
         assertNull(ModuleManager.getTerminalProgressController());
 
         ModuleManager.initTerminalProgressController();
@@ -49,7 +52,7 @@ public class TerminalProgressModuleWiringTest {
 
     @Test
     public void testProgressControllerIsRegisteredAsFixedRoot() {
-        ModuleManager.setTerminalProgressController(null);
+        TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
         ModuleManager.initTerminalProgressController();
 
         LxProgressControllerInt controller = ModuleManager.getTerminalProgressController();
@@ -66,13 +69,16 @@ public class TerminalProgressModuleWiringTest {
     }
 
     @Test
-    public void testNullSetterClearsModuleForLaterInitialization() {
-        ModuleManager.setTerminalProgressController(new TerminalProgressControllerModule());
+    public void testNullSetterIsRejectedAndKeepsInstalledModule() {
+        TerminalProgressControllerModule installed = new TerminalProgressControllerModule();
+        ModuleManager.setTerminalProgressController(installed);
         ModuleManager.setTerminalProgressController(null);
 
-        assertNull(ModuleManager.getTerminalProgressController());
+        // fix-11 (D7): fixed roots cannot be cleared — the null setter is a no-op
+        assertSame(installed, ModuleManager.getTerminalProgressController());
+        assertSame(installed, ModuleManager.getAdditionalModules(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
 
         ModuleManager.initTerminalProgressController();
-        assertNotNull(ModuleManager.getTerminalProgressController());
+        assertSame(installed, ModuleManager.getTerminalProgressController());
     }
 }

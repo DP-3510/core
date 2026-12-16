@@ -84,9 +84,16 @@ Remote cause [ConnectException: Connection refused]. Retry scheduled in [500] ms
   stripped (`scheme://host[:port]/path` survives), so credentials embedded in
   URLs never appear in logs or progress names.
 - **Retry note** is one of:
-  - `Retry scheduled in [<retryDelayMs>] ms.` — another attempt follows after a delay;
-  - `Retrying immediately.` — another attempt follows with `retryDelayMs = 0`;
-  - `No retry will follow; this was the last attempt.` — the budget is spent.
+  - `Retry scheduled in [<delayMs>] ms.` — another attempt follows after the
+    configured delay (fixed `HTTP_REQUESTS_RETRY_DELAY_MS`, or the exponential
+    backoff value when `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS` is set);
+  - `Retry scheduled in [<delayMs>] ms plus up to [<jitterMs>] ms jitter.` —
+    same, with `HTTP_REQUESTS_RETRY_JITTER_MS` random jitter added at sleep time;
+  - `Retrying immediately.` — another attempt follows with zero configured delay;
+  - `No retry will follow; this was the last attempt.` — the attempt budget is
+    spent **or** the failure's stage is outside the
+    `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` allowlist (empty = every stage
+    retryable).
 - **Body stall** uses the same grammar with a synthetic local cause:
 
   ```text
@@ -94,6 +101,29 @@ Remote cause [ConnectException: Connection refused]. Retry scheduled in [500] ms
   Local cause [body-stall: no bytes received within [30000] ms; [1048576] bytes were received before the stall].
   Retrying immediately.
   ```
+
+- **Body size limit** uses the same grammar with a synthetic local cause when
+  the buffered body exceeds `HTTP_RESPONSE_MAX_BODY_BYTES` (default 1 GiB):
+
+  ```text
+  HTTP request failed at stage [body-read], attempt [1/5], target [https://example.com/big].
+  Local cause [response-body-size-limit: the response body exceeded the configured maximum of [1073741824] bytes; [1200000000] bytes were received before the limit was hit].
+  Retrying immediately.
+  ```
+
+- **Aggregate body budget** (ur-15 / DEV-003) uses the same grammar with a
+  WARNING-status result when the shared in-flight budget
+  (`HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES`, default 1 GiB) cannot reserve the
+  next chunk:
+
+  ```text
+  HTTP request failed at stage [body-read], attempt [1/5], target [https://example.com/big].
+  Local cause [aggregate-body-budget: the aggregate in-flight response-body budget of [1073741824] bytes was exhausted; [8192] bytes were received before the rejection].
+  Retrying immediately.
+  ```
+
+  The partial body is always discarded — a truncated body is never returned as
+  a success. Like other body-read failures this result carries no stack trace.
 
 - **Interrupt during retry sleep** produces a plain error (no stage tag):
   `The thread was interrupted before retrying the HTTP request for target

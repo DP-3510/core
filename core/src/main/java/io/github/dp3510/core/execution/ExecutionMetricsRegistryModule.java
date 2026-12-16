@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 // mvn
 // own
 import io.github.dp3510.core.execution.models.ExecutionMetricSeries;
@@ -16,7 +17,7 @@ import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
-import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
@@ -72,7 +73,20 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
 
     private volatile boolean metricsEnabled;
     private volatile long metricsLogIntervalMs;
-    private volatile long lastMetricsFileWriteAtMs;
+    // hard-A/B-WALL-CLOCK-WINDOWS — throttle bookkeeping is monotonic
+    // nanoTime, never wall clock: a backward/forward wall-clock step
+    // (NTP sync, manual change) must not stall or burst the file line.
+    // 0 is the "never written" sentinel so the first record always
+    // emits regardless of the nanoTime origin sign
+    private volatile long lastMetricsFileWriteAtNanos;
+
+    // ur-08b disposition: seriesByScope + scopeOrder stay consumer-side
+    // concurrency structures, NOT a universal-registry store — every
+    // metric write is quiet-path (a RegistryModule register/replace would
+    // emit a ProcessingResult log per new scope, violating the
+    // per-record silence contract) and FIFO eviction at
+    // MAX_TRACKED_SCOPES has no store equivalent. Documented in
+    // plan/universal-registry/research/ur-08-disposition.md
 
     // CONSTRUCTORS
     public ExecutionMetricsRegistryModule(
@@ -91,13 +105,13 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
         this.metricsEnabled = metricsEnabled;
         // negative interval is meaningless — clamp to 0 (file line off)
         this.metricsLogIntervalMs = Math.max(0, metricsLogIntervalMs);
-        this.lastMetricsFileWriteAtMs = 0;
+        this.lastMetricsFileWriteAtNanos = 0L;
     }
 
     // GETTERS & SETTERS
     public boolean isMetricsEnabled() { return this.metricsEnabled; }
     public long getMetricsLogIntervalMs() { return this.metricsLogIntervalMs; }
-    public long getLastMetricsFileWriteAtMs() { return this.lastMetricsFileWriteAtMs; }
+    public long getLastMetricsFileWriteAtNanos() { return this.lastMetricsFileWriteAtNanos; }
 
     // VALIDATORS
     private boolean validateMetricName(
@@ -475,12 +489,16 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
             if (intervalMs <= 0)
                 return;
 
-            long now = System.currentTimeMillis();
+            // monotonic clock for the throttle window — wall-clock
+            // steps must not extend or collapse the interval
+            long nowNanos = System.nanoTime();
+            long intervalNanos = TimeUnit.MILLISECONDS.toNanos(intervalMs);
             synchronized (this.throttleLock) {
-                if (now - this.lastMetricsFileWriteAtMs < intervalMs)
+                if (this.lastMetricsFileWriteAtNanos != 0L
+                    && nowNanos - this.lastMetricsFileWriteAtNanos < intervalNanos)
                     return;
 
-                this.lastMetricsFileWriteAtMs = now;
+                this.lastMetricsFileWriteAtNanos = nowNanos;
             }
 
             String metricsLine = buildMetricsFileLine();

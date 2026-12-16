@@ -7,15 +7,14 @@ import tools.jackson.databind.JsonNode;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.adapters.VaultServerAdapterModule;
+import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxExecutableInt;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 
 public class NetworkSecretsLoaderModule implements LxExecutableInt {
-
-    private JsonNode dataNode;
 
     private ProcessingResult<JsonNode> fetchSecrets(LxSecretStoreInt secretManager) {
         VaultServerAdapterModule vaultServerAdapter = new VaultServerAdapterModule();
@@ -24,23 +23,37 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         HttpClient defaultHttpClient = ModuleManager.getDefaultHttpClient();
         HttpClient trustEveryOneHttpClient = ModuleManager.getTrustEveryOneHttpClient();
 
+        // a missing or unconfigured CLIENTS_MODULE applies the secure defaults:
+        // custom+default enabled, the insecure trust-every-one fallback disabled
+        ClientsModule clientsModule = ModuleManager.getClientsModule();
+
+        boolean customFallbackEnabled = true;
+        boolean defaultFallbackEnabled = true;
+        boolean trustEveryOneFallbackEnabled = false;
+
+        if (clientsModule != null && clientsModule.ARE_SET) {
+            customFallbackEnabled = clientsModule.CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED;
+            defaultFallbackEnabled = clientsModule.DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED;
+            trustEveryOneFallbackEnabled = clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED;
+        }
+
         HttpClient[] httpClients = new HttpClient[3];
         String[] clientNames = new String[3];
         int clientCount = 0;
 
-        if (customHttpClient != null) {
+        if (customFallbackEnabled && customHttpClient != null) {
             httpClients[clientCount] = customHttpClient;
             clientNames[clientCount] = "CUSTOM_HTTP_CLIENT";
             clientCount++;
         }
 
-        if (defaultHttpClient != null && defaultHttpClient != customHttpClient) {
+        if (defaultFallbackEnabled && defaultHttpClient != null && !isClientQueued(httpClients, clientCount, defaultHttpClient)) {
             httpClients[clientCount] = defaultHttpClient;
             clientNames[clientCount] = "DEFAULT_HTTP_CLIENT";
             clientCount++;
         }
 
-        if (trustEveryOneHttpClient != null && trustEveryOneHttpClient != customHttpClient && trustEveryOneHttpClient != defaultHttpClient) {
+        if (trustEveryOneFallbackEnabled && trustEveryOneHttpClient != null && !isClientQueued(httpClients, clientCount, trustEveryOneHttpClient)) {
             httpClients[clientCount] = trustEveryOneHttpClient;
             clientNames[clientCount] = "TRUST_EVERY_ONE_HTTP_CLIENT";
             clientCount++;
@@ -65,13 +78,27 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         return ProcessingResult.error(LogStatus.ERROR, "Vault request failed through every available HTTP client.");
     }
 
+    private boolean isClientQueued(
+        HttpClient[] httpClients,
+        int clientCount,
+        HttpClient httpClient
+    ) {
+        for (int i = 0; i < clientCount; i++) {
+            if (httpClients[i] == httpClient)
+                return true;
+        }
+
+        return false;
+    }
+
+    // validates the [/data/data] node only; the JsonNode stays method-local in
+    // execute() so the secret-bearing Vault response never outlives the call
     private ProcessingResult<Boolean> readResponse(JsonNode dataNode) {
         try {
             if (dataNode == null || dataNode.isMissingNode()) {
                 return ProcessingResult.error(LogStatus.ERROR, "The Vault response does not contain the [/data/data] node.");
             }
 
-            this.dataNode = dataNode;
             return ProcessingResult.success(LogStatus.INFO, "The Vault response contains secret data.", true);
         }
         catch (Exception e) {
@@ -88,11 +115,13 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         return value.asString();
     }
 
-    private ProcessingResult<Boolean> putSecrets() {
+    private ProcessingResult<Boolean> putSecrets(
+        JsonNode dataNode
+    ) {
         LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
 
-        String keyStorePassword = requireText(this.dataNode, "KEY_STORE_PWD");
-        String trustStorePassword = requireText(this.dataNode, "TRUST_STORE_PWD");
+        String keyStorePassword = requireText(dataNode, "KEY_STORE_PWD");
+        String trustStorePassword = requireText(dataNode, "TRUST_STORE_PWD");
 
         if (keyStorePassword == null || trustStorePassword == null)
             return ProcessingResult.error(LogStatus.ERROR, "Failed to store network secrets because the Vault response is incomplete.");
@@ -117,6 +146,9 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
 
             LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
 
+            if (secretManager == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the seeded module [LxSecretStoreInt] is not registered.");
+
             if (!secretManager.exist("NTW_VAULT_SECRET_PATH") || !secretManager.exist("NTW_VAULT_SECRET_TOKEN"))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because Vault coordinates are missing.");
 
@@ -129,7 +161,7 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
             if (!readResponseResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the Vault response is invalid.");
 
-            ProcessingResult<Boolean> putSecretsResult = putSecrets();
+            ProcessingResult<Boolean> putSecretsResult = putSecrets(fetchSecretResult.getData());
             if (!putSecretsResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because storing them failed.");
 

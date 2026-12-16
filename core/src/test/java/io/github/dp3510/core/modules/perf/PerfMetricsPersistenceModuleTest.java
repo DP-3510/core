@@ -15,8 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
@@ -205,6 +205,7 @@ public class PerfMetricsPersistenceModuleTest {
         // in the file sink (INFO level mode enabled) and the console
         // capture sink
         assertTrue(coreLog.contains("[perf-metrics]"), "core.log misses the perf sample line.\n" + coreLog);
+        assertTrue(coreLog.contains("processRssMB="), "perf sample line misses the process RSS field.\n" + coreLog);
         assertTrue(coreLog.contains("[perf-workload]"), "core.log misses the workload summary line.\n" + coreLog);
         assertTrue(coreLog.contains("scope=wl-a/task-1"), "workload line misses the scope key.\n" + coreLog);
         assertTrue(coreLog.contains("tasks=1"), "workload line misses the tasks counter.\n" + coreLog);

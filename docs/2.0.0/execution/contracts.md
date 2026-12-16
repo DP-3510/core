@@ -1,10 +1,12 @@
 # Execution contracts
 
-Every contract a consumer implements or receives lives in
-`io.github.dp3510.core.interfaces` and ends with `Int`. Engine-internal run
-descriptors (`WorkloadRun`, `TaskRun`, `ExecutionTask`) and engine SPIs
-(`execution/spi/`, no `Int` suffix) are **not** consumer contracts — they never
-appear in consumer-facing signatures.
+Every contract a consumer implements or receives lives under
+`io.github.dp3510.core.interfaces` in a role subpackage
+(`interfaces.execution`, `interfaces.configuration`, `interfaces.lifecycle`,
+…) and ends with `Int`. Engine-internal run descriptors (`WorkloadRun`,
+`TaskRun`, `ExecutionTask`) and engine SPIs (`execution/spi/`, `...Int`
+without the `Lx` prefix) are **not** consumer contracts — they never appear
+in consumer-facing signatures.
 
 All methods that can fail return `ProcessingResult<T>`; consumers follow the
 standard caller pattern (`if (!result.getSuccess()) …`). Validators return
@@ -208,7 +210,7 @@ checkpoint time); cancelling a task token leaves siblings untouched.
 | `getCancellationReason()` | null until cancellation was requested; first reason wins (idempotent) |
 | `checkpoint(String location)` | **pure hot-path** cooperative check — returns `true` to continue, `false` once cancelled; records the location; MUST NOT allocate/log per call; safe for per-batch/per-cycle loops |
 | `requestCancellation(String reason)` | idempotent; single-arg escalates via `Thread.interrupt()` on tracked threads (`interruptThreads=true`) |
-| `requestCancellation(String reason, boolean interruptThreads)` | `interruptThreads=true` interrupts tracked threads — for long ops stuck in I/O; cooperative polling remains the primary mechanism |
+| `requestCancellation(String reason, boolean interruptThreads)` | `interruptThreads=true` interrupts tracked threads — for long ops stuck in I/O; cooperative polling remains the primary mechanism. Engine task-run worker threads are tracked automatically for the duration of their run; foreign token implementations are not tracked and stay cooperative-only |
 | `awaitCheckpoint(long timeoutMillis)` | parks until a checkpoint fires on THIS token, self/ancestor cancellation, or timeout. `timeoutMillis <= 0` = single non-parking check. Results: `success`+`data=true` → checkpoint fired; `success`+`data=false` → timeout; `success=false` (WARNING) → cancelled/interrupted (interrupt flag restored) |
 | `getParentToken()` | parent in the hierarchy; null for root tokens |
 | `registerCheckpoint(LxCancellationCheckpointInt)` | engine-internal hook notified at checkpoint locations; implementations must not block |
@@ -245,6 +247,17 @@ listener exceptions are caught, logged via
 `ProcessingResult.error(LogStatus.EXCEPTION, ...)`, and never propagated — a
 throwing listener must not kill the pool thread or mask the run outcome.
 Register via `LxExecutionManagerInt.addRunListener(workloadRunIdOrWorkloadId, listener)`.
+Every built run reaches exactly one `onWorkloadFinished` — including runs
+force-finalized by shutdown drain (`FAILED`, `shutdown-drain-exceeded` — the
+shutdown path forces that outcome on still-open slots) and runs rejected at
+admission — while per-task `onTaskRunFinished` stays suppressed for
+post-finalize stragglers. Exactly-once holds, but the delivered result is
+whichever outcome wins the shared `WorkloadRun.tryClaimFinishedNotification`
+CAS, so a concurrently completing straggler can deliver the
+honestly-aggregated result instead of the synthesized `FAILED`/
+`shutdown-drain-exceeded` outcome (see
+[multi-task-and-cancellation.md](multi-task-and-cancellation.md#drain-and-shutdown-behavior)
+and [known-issues.md](../known-issues.md)).
 
 ### Result snapshots (`execution/models/` — data carriers, not `Int` contracts)
 
@@ -264,6 +277,18 @@ Immutable lifecycle snapshot (`runId`, `state`, `reason`, `createdAtNanos`,
 `fetchWorkloadStates()`; `isTerminal()` is true for `COMPLETED`, `STOPPED`,
 `FAILED`.
 
+**State-track authority:** `fetchWorkloadStates()` snapshots — driven by the
+validated `LifecycleControllerModule` transition table — are the authoritative
+lifecycle view. Since ki-12 (D6) the engine-internal `WorkloadRun`/`TaskRun`
+models no longer carry their own volatile `state` mirror: `getState()` derives
+from the `LifecycleControllerInt` bound at run build time (unbound instances
+fall back to the recorded outcome), so the model view and the snapshot view
+cannot diverge. The scheduler's `taskRunStates` bookkeeping behind
+`ExecutionSchedulerInt.fetchTaskRunState`/`fetchWorkloadStates`/`markTaskRun*`
+is a separate `TaskRunState`-enum diagnostic projection that may lag and has
+no production consumers — treat it as observability-only. See
+[known-issues.md](../known-issues.md).
+
 ## `LxExecutionManagerInt` — the engine entry point
 
 Obtained via `ModuleManager.getExecutionManager()` (lazy-initialized; see
@@ -275,7 +300,7 @@ Obtained via `ModuleManager.getExecutionManager()` (lazy-initialized; see
 | `unregisterWorkload(String workloadId)` | removes the registration; error while a run is `RUNNING`/`STOP_REQUESTED`/`STOPPING` |
 | `runWorkload(String workloadId)` | **async** — resolves profiles, prepares contexts, dispatches task runs, returns the workload **run id** on acceptance |
 | `runWorkloadSync(String workloadId)` | blocks the caller until the run reaches a terminal outcome (bounded by the drain budget) |
-| `requestWorkloadCancellation(String workloadRunId, String reason)` | cooperative cancellation of one run — accepts a workload **run id** or a workload id; propagates to the workload token and all task tokens |
+| `requestWorkloadCancellation(String workloadRunId, String reason)` | cooperative cancellation of one run — accepts a workload **run id** or a workload id; propagates to the workload token and all task tokens; reports that cancellation was *requested* (the opt-in `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` watchdog finalizes unresponsive runs asynchronously — see [multi-task-and-cancellation.md](multi-task-and-cancellation.md#abandon-watchdog-opt-in)) |
 | `requestGlobalShutdown(long drainTimeoutMillis)` | idempotent global drain: `STOP_REQUESTED` on every active run → cooperative token cancel → bounded wait → interrupt escalation for stragglers → worker-pool shutdown; never hangs past the drain + escalation budget |
 | `fetchWorkloadStates()` | immutable `WorkloadStateSnapshot` list of currently tracked runs |
 | `awaitTermination(long timeoutMillis)` | blocks until every active run is terminal or the timeout elapses |

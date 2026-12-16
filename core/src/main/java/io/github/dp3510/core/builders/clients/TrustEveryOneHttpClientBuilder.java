@@ -6,7 +6,7 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxBuildableInt;
+import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
