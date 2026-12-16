@@ -7,11 +7,11 @@ import java.util.Scanner;
 import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCommandControllerInt;
-import io.github.dp3510.core.interfaces.LxCommandInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
-import io.github.dp3510.core.interfaces.LxTerminalInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.setters.CommandSetterModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;

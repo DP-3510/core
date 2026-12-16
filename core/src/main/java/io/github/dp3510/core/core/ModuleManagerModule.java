@@ -6,11 +6,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
-import io.github.dp3510.core.interfaces.LxModuleRegistryInt;
-import io.github.dp3510.core.interfaces.LxNetworkClientInt;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
+import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.modules.*;

@@ -9,10 +9,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.execution.models.WorkloadStateSnapshot;
-import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
-import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
-import io.github.dp3510.core.interfaces.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;

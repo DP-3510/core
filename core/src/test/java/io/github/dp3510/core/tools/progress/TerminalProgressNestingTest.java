@@ -19,10 +19,10 @@ import org.junit.jupiter.api.io.TempDir;
 // own
 import io.github.dp3510.core.RecordingTerminalProgressBlockRenderer;
 import io.github.dp3510.core.TestSupport;
-import io.github.dp3510.core.interfaces.LxTerminalProgressBlockRendererInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererResolverInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressBlockRendererInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererResolverInt;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

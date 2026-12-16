@@ -3,8 +3,8 @@ package io.github.dp3510.core.tools.debugging;
 import java.util.concurrent.ConcurrentLinkedQueue;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
-import io.github.dp3510.core.interfaces.LxLoggerInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLoggerInt;
 
 public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
 

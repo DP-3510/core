@@ -17,7 +17,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 
 // per-task log/perf file writers under the run's tasks directory. this is a
 // separate writer registry fed ONLY through the explicit task API below —

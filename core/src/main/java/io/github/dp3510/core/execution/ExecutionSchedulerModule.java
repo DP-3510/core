@@ -18,9 +18,9 @@ import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.execution.spi.ExecutionSchedulerInt;
 import io.github.dp3510.core.execution.spi.ExecutionStrategyInt;
 import io.github.dp3510.core.execution.spi.TaskSchedulerInt;
-import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
-import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

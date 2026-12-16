@@ -21,13 +21,13 @@ import java.util.concurrent.TimeUnit;
 // and non-HotSpot JVMs degrade to -1 CPU readings
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
-import io.github.dp3510.core.interfaces.LxWorkloadPerformanceProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;

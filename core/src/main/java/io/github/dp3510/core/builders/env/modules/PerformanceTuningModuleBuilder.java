@@ -4,8 +4,8 @@ package io.github.dp3510.core.builders.env.modules;
 // own
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxBuildableInt;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

@@ -27,16 +27,16 @@ import io.github.dp3510.core.execution.models.TaskSchedulingMode;
 import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.execution.spi.ExecutionPermitInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
-import io.github.dp3510.core.interfaces.LxCancellationCheckpointInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
-import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
-import io.github.dp3510.core.interfaces.LxWorkloadConfigurationInt;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
-import io.github.dp3510.core.interfaces.LxWorkloadInt;
-import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -130,7 +130,7 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         @Override
         public String getWorkloadName() { return "Fake Workload"; }
         @Override
-        public ProcessingResult<List<io.github.dp3510.core.interfaces.LxTaskInt>> fetchTasks() {
+        public ProcessingResult<List<io.github.dp3510.core.interfaces.execution.LxTaskInt>> fetchTasks() {
             return ProcessingResult.success(new ArrayList<>());
         }
         @Override

@@ -4,10 +4,10 @@ import java.util.NoSuchElementException;
 import java.util.Scanner;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.tools.EnvironmentInspectorTool;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;

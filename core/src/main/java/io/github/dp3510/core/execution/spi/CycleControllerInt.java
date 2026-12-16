@@ -5,8 +5,8 @@ package io.github.dp3510.core.execution.spi;
 import io.github.dp3510.core.execution.models.CycleRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.WorkloadRun;
-import io.github.dp3510.core.interfaces.LxCycleProcessorInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.execution.LxCycleProcessorInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // centralized cycle loop SPI (sections/05 §5.6) — engine-internal contract

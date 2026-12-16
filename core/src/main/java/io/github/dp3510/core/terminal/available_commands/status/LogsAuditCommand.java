@@ -14,10 +14,10 @@ import java.util.Scanner;
 // sdk
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
-import io.github.dp3510.core.interfaces.LxCommandInt;
-import io.github.dp3510.core.interfaces.LxLogAuditVisitorInt;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.logging.LxLogAuditVisitorInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.tools.Output;

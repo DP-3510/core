@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.BufferPoolSample;
 import io.github.dp3510.core.modules.perf.models.CleanupPoint;

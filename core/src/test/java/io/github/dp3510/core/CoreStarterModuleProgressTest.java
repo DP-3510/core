@@ -21,13 +21,13 @@ import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
@@ -316,7 +316,7 @@ public class CoreStarterModuleProgressTest {
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "progress-test");
 
-        ProcessingResult<io.github.dp3510.core.interfaces.LxProgressSessionInt> blockingStartResult = ModuleManager.getTerminalProgressController().startStepProgress("blocking-progress", 3);
+        ProcessingResult<io.github.dp3510.core.interfaces.progress.LxProgressSessionInt> blockingStartResult = ModuleManager.getTerminalProgressController().startStepProgress("blocking-progress", 3);
         assertTrue(blockingStartResult.getSuccess());
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()

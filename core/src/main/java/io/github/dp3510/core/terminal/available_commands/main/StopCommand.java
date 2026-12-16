@@ -3,8 +3,8 @@ package io.github.dp3510.core.terminal.available_commands.main;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxAppActivityInt;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.Output;

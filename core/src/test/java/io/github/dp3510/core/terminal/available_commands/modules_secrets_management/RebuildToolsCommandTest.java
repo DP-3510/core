@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.TestSupport;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.TerminalModule;

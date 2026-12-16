@@ -9,7 +9,7 @@ import java.util.Set;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 
 public final class CoreRuntimeStatus {

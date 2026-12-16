@@ -2,7 +2,7 @@ package io.github.dp3510.core.tools.debugging;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 
 public class ConsoleLogSinkModule implements LxLogSinkInt {
 

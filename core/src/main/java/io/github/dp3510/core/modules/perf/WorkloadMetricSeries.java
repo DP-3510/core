@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxWorkloadPerformanceProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 import io.github.dp3510.core.modules.perf.models.MetricTimerSnapshot;
 import io.github.dp3510.core.modules.perf.models.WorkloadMetricSnapshot;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

@@ -2,8 +2,8 @@ package io.github.dp3510.core.core;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxModuleRegistryInt;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
 import org.junit.jupiter.api.Test;
 

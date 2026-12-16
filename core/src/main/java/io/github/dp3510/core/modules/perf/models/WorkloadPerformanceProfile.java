@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxWorkloadPerformanceProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 
 // immutable per-workload runtime performance profile (sections/07 §4) —
 // carries performance INTENT (hints), never policy; the execution resolver

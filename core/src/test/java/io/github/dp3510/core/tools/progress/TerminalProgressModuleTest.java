@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.RecordingTerminalProgressRenderer;
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.modules.DebuggingModule;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;

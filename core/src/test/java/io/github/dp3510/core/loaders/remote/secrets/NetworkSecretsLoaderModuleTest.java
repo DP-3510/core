@@ -10,7 +10,7 @@ import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.io.IOException;
 import java.io.OutputStream;

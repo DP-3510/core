@@ -7,12 +7,12 @@ import io.github.dp3510.core.execution.models.CycleRunOutcome;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.spi.CycleControllerInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxCycleProcessorInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
-import io.github.dp3510.core.interfaces.LxTaskConfigurationInt;
-import io.github.dp3510.core.interfaces.LxTaskInt;
-import io.github.dp3510.core.interfaces.LxTaskProcessorInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxCycleProcessorInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.configuration.LxTaskConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

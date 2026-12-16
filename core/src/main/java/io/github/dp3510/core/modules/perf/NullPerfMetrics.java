@@ -2,8 +2,8 @@ package io.github.dp3510.core.modules.perf;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxWorkloadPerformanceProfileInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

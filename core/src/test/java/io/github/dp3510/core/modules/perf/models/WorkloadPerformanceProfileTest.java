@@ -1,6 +1,6 @@
 package io.github.dp3510.core.modules.perf.models;
 // java
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import java.util.HashMap;
 import java.util.Map;
 // mvn

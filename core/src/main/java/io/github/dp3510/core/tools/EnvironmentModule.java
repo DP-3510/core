@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public final class EnvironmentModule implements LxEnvironmentInt {

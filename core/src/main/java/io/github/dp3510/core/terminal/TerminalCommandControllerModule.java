@@ -3,10 +3,10 @@ package io.github.dp3510.core.terminal;
 import java.util.Scanner;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCommandControllerInt;
-import io.github.dp3510.core.interfaces.LxCommandInt;
-import io.github.dp3510.core.interfaces.LxInterruptibleCommandInt;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxInterruptibleCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.tools.CommandInputStreamModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

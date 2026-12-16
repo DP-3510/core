@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxTerminalProgressBlockRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressBlockRendererInt;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

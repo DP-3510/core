@@ -2,7 +2,7 @@ package io.github.dp3510.core.terminal.available_commands.modules_secrets_manage
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.loaders.DataLoadControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;

@@ -3,7 +3,7 @@ package io.github.dp3510.core.modules;
 // mvn
 // own
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
-import io.github.dp3510.core.interfaces.LxConfigurableInt;
+import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // global execution constraints config POJO (section 06 §6.2) — process-wide
 // safety ceilings and behavior toggles built once at bootstrap from the

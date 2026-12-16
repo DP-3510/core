@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.RecordingTerminalProgressBlockRenderer;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

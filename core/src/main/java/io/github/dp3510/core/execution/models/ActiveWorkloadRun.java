@@ -8,9 +8,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
 import io.github.dp3510.core.execution.spi.LifecycleControllerInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 
 // engine-internal live-run state record owned by ExecutionManagerModule —
 // plain internal type, NOT a consumer contract. Groups everything the

@@ -4,10 +4,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxAppActivityInt;
-import io.github.dp3510.core.interfaces.LxAppActivityListenerInt;
-import io.github.dp3510.core.interfaces.LxStartableInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityListenerInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

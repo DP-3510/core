@@ -29,9 +29,9 @@ import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxNetworkClientInt;
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 
 // fixed-root universal egress module; stage vocabulary for classified failures is

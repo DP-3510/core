@@ -7,7 +7,7 @@ import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunState;
 import io.github.dp3510.core.execution.models.WorkloadRun;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // engine SPI — workload-run dispatcher + run-ordering bookkeeping

@@ -9,8 +9,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCancellationCheckpointInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

@@ -3,8 +3,8 @@ package io.github.dp3510.core.execution;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxAppActivityInt;
-import io.github.dp3510.core.interfaces.LxAppActivityListenerInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityListenerInt;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.Set;

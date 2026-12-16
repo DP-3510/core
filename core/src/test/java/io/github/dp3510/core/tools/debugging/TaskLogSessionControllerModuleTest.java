@@ -2,7 +2,7 @@ package io.github.dp3510.core.tools.debugging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.nio.charset.StandardCharsets;

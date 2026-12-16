@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxProgressControllerInt;
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererInt;
-import io.github.dp3510.core.interfaces.LxTerminalProgressRendererResolverInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererResolverInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

@@ -3,7 +3,7 @@ package io.github.dp3510.core.execution.models;
 // mvn
 // own
 import io.github.dp3510.core.execution.spi.DatasetPartitionerInt;
-import io.github.dp3510.core.interfaces.LxDataHandleInt;
+import io.github.dp3510.core.interfaces.execution.LxDataHandleInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

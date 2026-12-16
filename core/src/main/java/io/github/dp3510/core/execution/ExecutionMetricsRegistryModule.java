@@ -16,7 +16,7 @@ import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
-import io.github.dp3510.core.interfaces.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;

@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirectiveTarget;

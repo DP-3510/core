@@ -10,8 +10,8 @@ import io.github.dp3510.core.tools.adapters.VaultServerAdapterModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxExecutableInt;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 
 public class NetworkSecretsLoaderModule implements LxExecutableInt {
 

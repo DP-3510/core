@@ -5,7 +5,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxModuleFactoryInt;
+import io.github.dp3510.core.interfaces.modules.LxModuleFactoryInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

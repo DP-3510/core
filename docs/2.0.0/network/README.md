@@ -30,7 +30,7 @@ from the registry:
 
 ```java
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 
 LxNetworkClientInt networkClient = ModuleManager.getNetworkClient();
 ```

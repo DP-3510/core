@@ -35,6 +35,13 @@ and the project uses semantic versioning once published.
 - `LxDataLoadControllerInt` methods now return `ProcessingResult<Boolean>`; loaders implement
   `LxExecutableInt.execute()`. `LxModuleBuilderControllerInt` build methods return
   `ProcessingResult<Boolean>`.
+- The flat `io.github.dp3510.core.interfaces` package is split into role-based subpackages:
+  `interfaces.lifecycle`, `interfaces.commands`, `interfaces.terminal`, `interfaces.progress`,
+  `interfaces.logging`, `interfaces.execution`, `interfaces.configuration`,
+  `interfaces.performance`, `interfaces.modules`, `interfaces.environment`, and
+  `interfaces.network`. All `Lx*Int` contracts (and the `Processing` alias, now in
+  `interfaces.lifecycle`) moved; every importer must update its imports. No forwarding stubs
+  are provided.
 
 ### Added
 

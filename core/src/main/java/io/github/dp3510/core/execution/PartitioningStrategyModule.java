@@ -13,10 +13,10 @@ import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.execution.spi.DatasetPartitionerInt;
 import io.github.dp3510.core.execution.spi.ExecutionStrategyInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
-import io.github.dp3510.core.interfaces.LxConcurrencyConfigurationInt;
-import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
-import io.github.dp3510.core.interfaces.LxWorkloadConfigurationInt;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.configuration.LxConcurrencyConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

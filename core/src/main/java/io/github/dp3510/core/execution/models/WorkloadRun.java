@@ -5,10 +5,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxExecutionListenerInt;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
-import io.github.dp3510.core.interfaces.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 
 // engine-internal workload run descriptor — plain internal type, NOT a
 // consumer contract (no Int suffix, never exposed through interfaces/

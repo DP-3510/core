@@ -1,7 +1,7 @@
 package io.github.dp3510.core.execution;
 // java
-import io.github.dp3510.core.interfaces.LxCancellationCheckpointInt;
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.lang.reflect.Field;
 import java.util.ArrayList;

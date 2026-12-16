@@ -5,11 +5,11 @@ import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
 import io.github.dp3510.core.execution.models.DataStrategyType;
-import io.github.dp3510.core.interfaces.LxDataConfigurationInt;
-import io.github.dp3510.core.interfaces.LxDataHandleInt;
-import io.github.dp3510.core.interfaces.LxDataSourceInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.configuration.LxDataConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxDataHandleInt;
+import io.github.dp3510.core.interfaces.execution.LxDataSourceInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

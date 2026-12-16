@@ -7,11 +7,11 @@ import java.util.Locale;
 import java.util.Map;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;

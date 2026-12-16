@@ -2,8 +2,8 @@ package io.github.dp3510.core.execution.models;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCycleTerminationConditionInt;
-import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.execution.LxCycleTerminationConditionInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
 
 // immutable resolved execution profile for one (workload, task) pair —
 // produced once per task per run by the configuration resolver; same inputs

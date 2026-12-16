@@ -3,7 +3,7 @@ package io.github.dp3510.core.terminal.available_commands.main;
 import java.util.ArrayList;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

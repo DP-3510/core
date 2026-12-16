@@ -5,7 +5,7 @@ package io.github.dp3510.core.execution.spi;
 import io.github.dp3510.core.execution.models.ExecutionStrategyType;
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.WorkloadRun;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // engine SPI — orchestrates how a workload run's work is spread over

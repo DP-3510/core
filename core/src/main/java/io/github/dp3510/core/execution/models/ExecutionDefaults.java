@@ -2,8 +2,8 @@ package io.github.dp3510.core.execution.models;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCycleTerminationConditionInt;
-import io.github.dp3510.core.interfaces.LxDataSourceInt;
+import io.github.dp3510.core.interfaces.execution.LxCycleTerminationConditionInt;
+import io.github.dp3510.core.interfaces.execution.LxDataSourceInt;
 
 // core-defaults level of the hierarchical configuration resolution
 // (task > workload > core defaults > global constraints — section 04 §4.4):

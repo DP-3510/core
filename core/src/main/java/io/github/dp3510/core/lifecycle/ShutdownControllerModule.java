@@ -2,10 +2,10 @@ package io.github.dp3510.core.lifecycle;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxExecutionManagerInt;
-import io.github.dp3510.core.interfaces.LxPerfModuleInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
-import io.github.dp3510.core.interfaces.LxStoppableInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;

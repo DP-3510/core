@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.modules.FileLoggingModule;
-import io.github.dp3510.core.interfaces.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;

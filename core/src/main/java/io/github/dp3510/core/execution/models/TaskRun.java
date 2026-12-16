@@ -3,10 +3,10 @@ package io.github.dp3510.core.execution.models;
 import java.util.concurrent.atomic.AtomicBoolean;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.LxExecutionContextInt;
-import io.github.dp3510.core.interfaces.LxExecutionProfileInt;
-import io.github.dp3510.core.interfaces.LxTaskInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionProfileInt;
+import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 
 // engine-internal task run descriptor — plain internal type, NOT a consumer
 // contract; crosses the consumer boundary only inside TaskRunResult snapshots.

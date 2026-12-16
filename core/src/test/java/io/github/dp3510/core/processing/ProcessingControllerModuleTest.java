@@ -3,7 +3,7 @@ package io.github.dp3510.core.processing;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.modules.MainModule;
-import io.github.dp3510.core.interfaces.Processing;
+import io.github.dp3510.core.interfaces.lifecycle.Processing;
 import io.github.dp3510.core.core.ModuleManager;
 import org.junit.jupiter.api.Test;
 

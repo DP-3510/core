@@ -43,7 +43,7 @@ terminal width like the progress line.
 
 ## Monitor lifecycle
 
-`PerformanceMonitorModule` implements `io.github.dp3510.core.interfaces.LxPerformanceMonitorInt`:
+`PerformanceMonitorModule` implements `io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt`:
 
 | Method | Behavior |
 |--------|----------|

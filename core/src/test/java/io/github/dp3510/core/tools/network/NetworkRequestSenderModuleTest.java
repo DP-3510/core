@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
-import io.github.dp3510.core.interfaces.LxNetworkClientInt;
+import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class NetworkRequestSenderModuleTest {

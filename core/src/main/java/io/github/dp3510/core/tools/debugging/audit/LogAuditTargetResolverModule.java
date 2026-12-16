@@ -18,7 +18,7 @@ import java.util.List;
 // core
 // sdk
 // own
-import io.github.dp3510.core.interfaces.LxLogAuditTargetResolverInt;
+import io.github.dp3510.core.interfaces.logging.LxLogAuditTargetResolverInt;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.LogSessionDirectoryNaming;

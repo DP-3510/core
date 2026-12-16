@@ -4,14 +4,14 @@ package io.github.dp3510.core.core;
 // own
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.loaders.DataLoadControllerModule;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
-import io.github.dp3510.core.interfaces.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 
 public class CoreStarterModule {
 

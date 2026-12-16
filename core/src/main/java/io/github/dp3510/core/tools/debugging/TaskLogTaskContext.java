@@ -2,7 +2,7 @@ package io.github.dp3510.core.tools.debugging;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 
 // value object the execution engine fills when a task run starts; the task-log
 // controller stores it only to render marker lines (taskId/seq) — the progress

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 
 public class FileLogSinkModule implements LxLogSinkInt, AutoCloseable {
 

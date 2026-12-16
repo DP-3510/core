@@ -3,7 +3,7 @@ package io.github.dp3510.core.modules.perf;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.LxPerformanceConstraintsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 
 // live perf-ceiling contract (sections/07 §2, §4, §5) — PERF-03 impl of

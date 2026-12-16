@@ -2,7 +2,7 @@ package io.github.dp3510.core.modules;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.LxConfigurableInt;
+import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 public class PerformanceModule implements LxConfigurableInt {
 

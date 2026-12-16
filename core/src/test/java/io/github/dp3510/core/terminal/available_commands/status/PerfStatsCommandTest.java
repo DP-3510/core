@@ -16,11 +16,11 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.TestSupport;
 // sdk
 // own
-import io.github.dp3510.core.interfaces.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.LxMemoryManagementInt;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
+import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
@@ -289,7 +289,7 @@ public class PerfStatsCommandTest {
         }
 
         public ProcessingResult<Boolean> registerDirectiveConsumer(
-            io.github.dp3510.core.interfaces.LxAdaptiveDirectiveConsumerInt consumer
+            io.github.dp3510.core.interfaces.performance.LxAdaptiveDirectiveConsumerInt consumer
         ) {
             return ProcessingResult.successWithoutOutput(LogStatus.INFO, "ok", true);
         }

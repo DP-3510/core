@@ -10,9 +10,9 @@ import java.util.concurrent.TimeUnit;
 // own
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.PerformanceModule;
-import io.github.dp3510.core.interfaces.LxPerfMetricsInt;
-import io.github.dp3510.core.interfaces.LxPerformanceMonitorInt;
-import io.github.dp3510.core.interfaces.LxTerminalLeaseOwnerInt;
+import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
+import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalLeaseOwnerInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;

@@ -4,8 +4,8 @@ package io.github.dp3510.core.loaders;
 // own
 import io.github.dp3510.core.loaders.env.secrets.*;
 import io.github.dp3510.core.loaders.remote.secrets.NetworkSecretsLoaderModule;
-import io.github.dp3510.core.interfaces.LxDataLoadControllerInt;
-import io.github.dp3510.core.interfaces.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxDataLoadControllerInt;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;

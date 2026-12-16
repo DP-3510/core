@@ -11,7 +11,7 @@ import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
-import io.github.dp3510.core.interfaces.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.tools.performance.PerformanceMonitorModule;
 import io.github.dp3510.core.tools.progress.InteractiveTerminalProgressRendererModule;
 

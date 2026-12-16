@@ -5,7 +5,7 @@ import java.util.List;
 // own
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskSchedulingMode;
-import io.github.dp3510.core.interfaces.LxWorkloadContextInt;
+import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // engine SPI — task-level scheduling inside a workload run (sibling role of

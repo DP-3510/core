@@ -7,7 +7,7 @@ import java.util.LinkedHashSet;
 // own
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
-import io.github.dp3510.core.interfaces.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
 import io.github.dp3510.core.core.CoreRuntimeStatus;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.Output;
