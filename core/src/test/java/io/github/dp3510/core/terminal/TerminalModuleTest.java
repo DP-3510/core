@@ -67,7 +67,7 @@ public class TerminalModuleTest {
         assertNotNull(terminal.fetchCommand("$ vlt-stats"));
         assertNotNull(terminal.fetchCommand("$ cli-stats"));
         assertNotNull(terminal.fetchCommand("$ sec-stats"));
-        assertNotNull(terminal.fetchCommand("$ allsec-stats"));
+        assertNull(terminal.fetchCommand("$ allsec-stats"));
         assertNotNull(terminal.fetchCommand("$ prf-stats"));
         assertNotNull(terminal.fetchCommand("$ mod-stats"));
         assertNotNull(terminal.fetchCommand("$ log-sessions"));

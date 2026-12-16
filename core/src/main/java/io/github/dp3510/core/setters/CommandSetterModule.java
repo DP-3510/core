@@ -113,7 +113,6 @@ public class CommandSetterModule implements LxExecutableInt {
 
         // secrets
         terminal.placeCommand("$ sec-stats", new AllSecretsStatusCommand());
-        terminal.placeCommand("$ allsec-stats", new AllSecretsStatusCommand());
 
         // performance
         terminal.placeCommand("$ prf-stats", new PerfStatsCommand());

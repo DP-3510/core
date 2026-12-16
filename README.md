@@ -116,7 +116,7 @@ development line.
   registers built-ins in three groups —
   main (`$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`), status
   (`$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`,
-  `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ allsec-stats`, `$ prf-stats`,
+  `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ prf-stats`,
   `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ exe-stats`, `$ exe-status`), and management
   (`$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ rb-modules`,
   `$ ld-ntw-sec`, `$ rm-sec`).

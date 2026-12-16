@@ -96,7 +96,6 @@ Commands are matched case-insensitively. Registered by `CommandSetterModule` in 
 | `$ vlt-stats` | outputs vault module stats |
 | `$ cli-stats` | outputs clients module stats |
 | `$ sec-stats` | outputs secrets status |
-| `$ allsec-stats` | outputs all loaded secrets |
 | `$ prf-stats` | toggles the live performance metrics row |
 | `$ mod-stats` | shows all keys in the additional modules map |
 | `$ log-sessions` | lists auditable root log-session directories |

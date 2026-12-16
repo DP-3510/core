@@ -28,7 +28,7 @@ before lookup, so `$ Help` and `$ help` resolve to the same command.
   - `load` = initial load; `reload`/`rb-*` = rebuild/refresh boundary preserved.
   - `force-` = job-modifier prefix for forced/destructive variants.
 - **R4. Module scope codes** (short prefixes): `rtm` runtime · `dbg` debugging · `ntw` network ·
-  `vlt` vault · `cli` clients · `sec`/`allsec` secrets · `prf` performance · `mod` modules ·
+  `vlt` vault · `cli` clients · `sec` secrets · `prf` performance · `mod` modules ·
   `env` environment · `log` logs/audit · `exe` execution (reserved, this initiative).
   New modules MUST register their code here BEFORE shipping commands.
 - **R5. Global commands** (no scope): lifecycle `start/stop/interrupt/terminate/clear/help/gc` —
@@ -59,7 +59,7 @@ before lookup, so `$ Help` and `$ help` resolve to the same command.
 | `ntw` | network | `$ ntw-stats`, `$ ld-ntw-sec` |
 | `vlt` | vault | `$ vlt-stats` |
 | `cli` | clients | `$ cli-stats` |
-| `sec` / `allsec` | secrets | `$ sec-stats`, `$ allsec-stats`, `$ rm-sec` |
+| `sec` | secrets | `$ sec-stats`, `$ rm-sec` |
 | `prf` | performance | `$ prf-stats` |
 | `mod` | additional modules | `$ mod-stats`, `$ rb-modules` |
 | `env` | environment | `$ env`, `$ env-var`, `$ env-edit` |
@@ -97,7 +97,6 @@ Every command currently placed by `CommandSetterModule` (29 `placeCommand` regis
 | `$ vlt-stats` | `vlt` | stats | no | `VaultStatusCommand` | outputs vault module stats |
 | `$ cli-stats` | `cli` | stats | no | `ClientsStatusCommand` | outputs clients module stats |
 | `$ sec-stats` | `sec` | stats | no | `AllSecretsStatusCommand` | outputs secrets status (keys only, never values) |
-| `$ allsec-stats` | `allsec` | stats | no | `AllSecretsStatusCommand` | outputs all loaded secrets (keys only) |
 | `$ prf-stats` | `prf` | stats | no | `PerfStatsCommand` | toggles the live performance metrics row on an interactive console; prints the performance stats section otherwise |
 | `$ mod-stats` | `mod` | stats | no | `AdditionalModulesStatsCommand` | shows all keys in the additional modules map |
 | `$ log-sessions` | `log` | list | no | `LogSessionsCommand` | lists auditable root log-session directories |

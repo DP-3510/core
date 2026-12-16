@@ -42,6 +42,7 @@ and the project uses semantic versioning once published.
   `interfaces.network`. All `Lx*Int` contracts (and the `Processing` alias, now in
   `interfaces.lifecycle`) moved; every importer must update its imports. No forwarding stubs
   are provided.
+- The `$ allsec-stats` alias was removed; `$ sec-stats` remains the secrets-status command.
 
 ### Added
 

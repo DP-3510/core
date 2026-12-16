@@ -56,7 +56,7 @@ public class AllSecretsStatusCommandTest {
         TerminalModule terminal = new TerminalModule();
 
         assertTrue(terminal.fetchCommand("$ sec-stats") instanceof AllSecretsStatusCommand);
-        assertTrue(terminal.fetchCommand("$ allsec-stats") instanceof AllSecretsStatusCommand);
+        assertNull(terminal.fetchCommand("$ allsec-stats"));
     }
 
     @Test

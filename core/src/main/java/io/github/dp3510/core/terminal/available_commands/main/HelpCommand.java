@@ -39,7 +39,6 @@ public class HelpCommand implements LxNonInteractiveCommandInt {
             statusRows.add(helpRow("[$ vlt-stats]", "outputs vault modules."));
             statusRows.add(helpRow("[$ cli-stats]", "outputs clients modules."));
             statusRows.add(helpRow("[$ sec-stats]", "outputs secrets status."));
-            statusRows.add(helpRow("[$ allsec-stats]", "outputs all loaded secrets."));
             statusRows.add(helpRow("[$ prf-stats]", "toggles the live performance metrics row."));
             statusRows.add(helpRow("[$ mod-stats]", "shows all keys in the additional modules map."));
             statusRows.add(helpRow("[$ exe-stats]", "outputs execution metrics stats."));
