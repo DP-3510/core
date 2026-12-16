@@ -40,11 +40,11 @@ public class DebuggingModule implements LxConfigurableInt {
     // documented default (CORE output enabled) without naming the new flag
     public DebuggingModule(
         long TOGGLE_TIME_HOURS,
-        boolean INFO_OUT_PUT, 
+        boolean INFO_OUT_PUT,
         boolean MESSAGE_OUT_PUT,
         boolean SECURITY_OUT_PUT,
-        boolean WARNING_OUT_PUT, 
-        boolean ERROR_OUT_PUT, 
+        boolean WARNING_OUT_PUT,
+        boolean ERROR_OUT_PUT,
         boolean EXCEPTION_OUT_PUT
     ) {
         this(TOGGLE_TIME_HOURS, true, INFO_OUT_PUT, MESSAGE_OUT_PUT, SECURITY_OUT_PUT, WARNING_OUT_PUT, ERROR_OUT_PUT, EXCEPTION_OUT_PUT);
