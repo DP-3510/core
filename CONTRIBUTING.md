@@ -65,6 +65,10 @@ are:
 - Use dummy or placeholder values for credential-shaped inputs; never use real secrets.
 - Update documentation when behavior, configuration, commands, public APIs, platform support, or
   compatibility expectations change.
+- Documentation changes must keep `bash tools/docs/check-docs.sh` green (markdownlint, internal-link
+  and Mermaid checks, and the freshness lint) and follow the maintenance process in
+  [docs/development/maintenance.md](docs/development/maintenance.md) — freshness markers, review
+  ownership, and the quarterly audit cadence.
 - Keep usage examples neutral and repository-local. Do not use private machine paths or private service
   names as examples.
 

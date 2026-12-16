@@ -84,6 +84,17 @@ and the project uses semantic versioning once published.
   (`base * 2^(attempt-1)`, capped by the max), jitter adds a random offset, and a non-empty
   stage allowlist fails non-matching stages fast instead of retrying. All defaults reproduce
   the previous fixed-delay/retry-everything behavior exactly.
+- Aggregate HTTP response-body budget (ur-15 / DEV-003, decision D-UR-4): new
+  `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` env variable and
+  `ClientsModule` field (long, `> 0`, default `1073741824` = 1 GiB) bounding
+  the sum of concurrently buffered `InputStream` response bodies across **all**
+  in-flight `HttpResponseBodyReaderModule` reads via the shared
+  `HttpResponseBodyBudgetModule` reservation counter (per-chunk acquire before
+  buffering, release on every exit path). The per-response
+  `HTTP_RESPONSE_MAX_BODY_BYTES` cap is unchanged; an exhausted aggregate
+  budget rejects the read at `[body-read]` with local cause
+  `aggregate-body-budget` and WARNING status — the attempt stays retryable
+  under the normal stage policy.
 - Minimal OOM degraded mode (ki-10 / D4): `ModuleManager.isOutOfMemoryDetected()` flips on the
   first caught `OutOfMemoryError` (exposed via `CoreRuntimeStatus` /
   `$ runtime-status`); `RuntimeDegradedModeModule.reportOutOfMemory` emits exactly one bounded
@@ -104,6 +115,29 @@ and the project uses semantic versioning once published.
   notification guarantees are preserved (the zombie's late completion emits
   nothing). New `ExecutionModule` constructor overload keeps the previous
   12-argument signature source-compatible.
+- Universal registry framework (`io.github.dp3510.core.registry` +
+  `interfaces/registry`, ur-01..ur-08): `LxRegistryInt`, `LxRegistryEntryInt` and
+  `LxRegistryManagerInt` contracts with `RegistryModule`/`RegistryManagerModule`
+  implementations — typed+keyed entries under one monitor, immutable entry
+  metadata, ACTIVE/REMOVED tombstones, UNLOCKED/LOCKED lock states, atomic
+  `RegistryMutationBatch`/`mutateUnlocked`, a bootstrap phase driven by
+  `RegistryBootstrapModule`, root-registry protection gated by the
+  `RegistryUnlockToken` capability, and consumer-owned NON-ROOT stores that
+  self-register through `ModuleManager.registerConsumerRegistryStore`.
+  The module/builder/factory registries, the terminal command registry, the
+  secret store, and the execution workload registry are now backed by dedicated
+  registry stores; all pre-existing public contracts keep their signatures.
+- Log event interception pipeline (`tools/debugging` + `interfaces/logging`,
+  ur-10/ur-11): immutable `LogEvent<T>` model plus the four stage contracts
+  `LxLogEventGeneratorInt`, `LxLogInterceptorInt`, `LxLogProcessorInt` and
+  `LxLogRouterInt` with `LogEventGeneratorModule`/`LogEventProcessorModule`/
+  `LogEventRouterModule`/`LogEventPipelineModule` implementations, hosted by
+  `LogOutputModule` (`emitEvent`, `registerLogInterceptor`,
+  `unregisterLogInterceptor`).
+- Structured registry-operation log events (ur-13): every registry mutation
+  emits one `RegistryOperationEvent` (`RegistryOperationKind`, 12 kinds)
+  through the log pipeline; read paths, seed batches and test-support clears
+  deliberately emit nothing.
 
 ### Changed
 
@@ -157,6 +191,41 @@ and the project uses semantic versioning once published.
   runs inside `LogOutputModule`'s output lock. Per-file line order is unchanged; orderly
   shutdown still drains the queue before the run directory is renamed, while a hard JVM kill
   can now lose the queued-but-unwritten tail.
+- `ProcessingResult` emission is rewired through the log event pipeline
+  (ur-11): the constructor builds a `LogEvent` carrying its own `createdAt`
+  and routes it through interceptors → processor → router inside
+  `LogOutputModule`. Console/file output stays byte-identical and all
+  `*_OUT_PUT`/`FILE_LOGGING_*` toggles keep their semantics; `*WithoutOutput`
+  factories still emit nothing. Interceptor errors drop the event and
+  processor errors suppress it — new failure modes that did not exist when
+  emission was a direct `print` call.
+- Registry stores expose concrete `getRegistryStore()` accessors on
+  `ModuleManagerModule`, `TerminalModule`, `SecretManagerModule`,
+  `ExecutionManagerModule`, `BuilderRegistry` and `ModuleFactoryRegistry`
+  for inspection/test use — they bypass facade guards and secret-lock
+  discipline; production code should use the `Lx*Int` contracts instead.
+- `SecretManagerModule.put("", secret)` is now rejected with an `ERROR`
+  result: the universal keyed store refuses empty keys, where the previous
+  `ConcurrentHashMap` silently stored them (ur-07).
+- `storeFixedRootModule` now validates declared fixed-root type↔key pairs
+  atomically (ur-06, DEV-002): mismatched or undeclared pairs that were
+  previously accepted are rejected with `WARNING`, and the typed+keyed
+  write is a single all-or-nothing `RegistryMutationBatch`.
+- Registry mutations emit one structured `RegistryOperationEvent` log
+  record each (ur-13): routed line text and volume are unchanged, but the
+  event payload type is new for custom `LxLogSinkInt` consumers.
+- Registry-backed stores add log volume on existing paths: terminal
+  command registration now emits the store's `register()` result per
+  `placeCommand` (~30 extra INFO lines at startup), and a duplicate
+  workload registration emits the store's WARNING plus the module's ERROR
+  (two lines where the CHM path emitted one).
+- `SecretManagerModule` mutations now propagate the backing store's
+  result honestly (ur-07): under a LOCKED consumer store `put`/`remove`/
+  `clear` fail with an error and keep the secret ACTIVE (the displaced
+  array is not zeroed), and `useAndClear` on a rejected removal skips the
+  action entirely — previously CHM mutations always reported success.
+  Unreachable through the public API today (consumers cannot lock the
+  store); documented for completeness.
 
 ### Fixed
 

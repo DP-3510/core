@@ -14,7 +14,7 @@ project.
 This development line contains breaking coordinate, package, and dependency migrations. Consumers of
 the historical `DP-3510-frameworks:core` and `core.*` line must use the new Maven coordinates, rewrite
 imports to `io.github.dp3510.core.*`, align compatible Spring Boot/Jackson versions, remove mixed old
-artifacts, and recompile. See the [migration guide](docs/2.0.0/migration.md).
+artifacts, and recompile. See the [migration guide](docs/guides/migration.md).
 
 ## Current migration and versioning frame
 
@@ -43,7 +43,7 @@ of the current renamed `2.0.0-beta-01-SNAPSHOT` artifact.
 
 - Public names are the corrected `*Module` forms (`VaultServerAdapterModule`,
   `CommandSetterModule`, `CoreBootstrapModule`, `CoreStarterModule`, and the rest of the
-  module-orientation rename inventory in the [migration guide](docs/2.0.0/migration.md)).
+  module-orientation rename inventory in the [migration guide](docs/guides/migration.md)).
 - Result-returning `...WithResult` methods and `ProcessingResult<Boolean>`-returning entry points
   expose bootstrap and loading status; the deprecated `void` shapes were removed in `2.0.0`.
 - Configuration can be injected through `io.github.dp3510.core.tools.EnvironmentModule` (the
@@ -79,7 +79,7 @@ of the current renamed `2.0.0-beta-01-SNAPSHOT` artifact.
 - Optional file logging writes run-specific files using `current-run` active folders (with
   `current-run-N` collision variants; legacy `<run>` folders are migrated on recovery) and
   date-index archive names; platform limitations are documented in the
-  [platform-support guide](docs/2.0.0/platform-support.md).
+  [platform-support guide](docs/operations/platform-support.md).
 - Environment variables have safe defaults; feature-specific values are required only when used.
 - Maven metadata, CI, tests, coverage, release artifacts, and open-source project files were added.
 
@@ -162,7 +162,7 @@ development line.
 - Jackson `3.1.8` or the exact Boot-managed compatible line when consuming core's Jackson-bearing
   APIs
 
-See the [migration guide](docs/2.0.0/migration.md) before mixing core with existing Spring or Jackson
+See the [migration guide](docs/guides/migration.md) before mixing core with existing Spring or Jackson
 dependencies.
 
 ## Build and test
@@ -199,8 +199,8 @@ During migration, do not mix the old `DP-3510-frameworks:core` artifact with the
 one classpath. Because their Maven coordinates and Java package names differ, the two artifacts can
 coexist as distinct binaries while each copy owns independent static `ModuleManager` state, so modules,
 environment, secrets, terminal ownership, and lifecycle state can split. Remove the old artifact before
-recompiling a consumer; see the [migration guide](docs/2.0.0/migration.md) and the
-[integration guide](docs/2.0.0/integration/README.md).
+recompiling a consumer; see the [migration guide](docs/guides/migration.md) and the
+[integration guide](docs/guides/integration/README.md).
 
 ## Bootstrap
 
@@ -253,7 +253,7 @@ ModuleManager.getTerminal().start();
 ```
 
 The enhanced interactive terminal is Unix-specific in the current implementation. Read the
-[platform-support guide](docs/2.0.0/platform-support.md) before relying on terminal behavior outside
+[platform-support guide](docs/operations/platform-support.md) before relying on terminal behavior outside
 Linux or inside detached containers.
 
 ## Upper-layer integration
@@ -293,17 +293,18 @@ Register terminal commands with `TerminalModule.placeCommand`, `replaceCommand`,
 
 ## Documentation
 
-Current-version documentation:
+Current-version documentation (evergreen tree; the frozen `docs/2.0.0/` snapshot
+of the 2.0.0 line remains at [docs/2.0.0/README.md](docs/2.0.0/README.md)):
 
-- [2.0.0-beta-01-SNAPSHOT documentation](docs/2.0.0/README.md) (the `docs/2.0.0` tree covers the
-  unreleased 2.0.x line)
-- [Migration guide](docs/2.0.0/migration.md)
-- [Platform support](docs/2.0.0/platform-support.md)
-- [Architecture](docs/2.0.0/architecture/README.md)
-- [Environment contracts](docs/2.0.0/arguments/README.md)
-- [Components](docs/2.0.0/components/README.md)
-- [Terminal](docs/2.0.0/terminal/README.md)
-- [Integration](docs/2.0.0/integration/README.md)
+- [Documentation index](docs/README.md)
+- [Migration guide](docs/guides/migration.md)
+- [Platform support](docs/operations/platform-support.md)
+- [Architecture](docs/architecture/README.md)
+- [Environment contracts](docs/reference/configuration/variables/README.md)
+- [Components](docs/api/components/README.md) and
+  [core module pages](docs/core/README.md)
+- [Terminal](docs/core/terminal/README.md)
+- [Integration](docs/guides/integration/README.md)
 
 Historical documentation:
 
