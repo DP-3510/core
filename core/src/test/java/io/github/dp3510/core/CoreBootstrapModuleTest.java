@@ -14,8 +14,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("integration")
 public class CoreBootstrapModuleTest {
 
     @AfterEach

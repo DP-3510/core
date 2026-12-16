@@ -53,6 +53,28 @@ public class ModulesNegativePathsTest {
     }
 
     @Test
+    public void testDebuggingModuleRejectsUnparsableCoreOutPut() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("DEBUGGING_MODULE_CORE_OUT_PUT", "maybe");
+
+        ProcessingResult<DebuggingModule> result = new DebuggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testFileLoggingModuleRejectsUnparsableCoreOutPut() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_CORE_OUT_PUT", "maybe");
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
     public void testFileLoggingModuleRejectsUnparsableBoolean() {
 
         HashMap<String, String> values = new HashMap<>();

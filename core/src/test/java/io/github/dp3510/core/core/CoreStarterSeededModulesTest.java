@@ -5,6 +5,7 @@ import java.util.Map;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
@@ -24,6 +25,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("integration")
 public class CoreStarterSeededModulesTest {
 
     @BeforeEach

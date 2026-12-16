@@ -10,6 +10,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 // mvn
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.execution.models.ActiveWorkloadRun;
@@ -42,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // force-finalize can never be overwritten by a late worker completion,
 // and a straggler worker can never emit a post-finalize
 // onTaskRunFinished
+@Tag("concurrency")
 public class TaskRunExecutionSupportTerminalOutcomeTest {
 
     // D1 — two racing terminal writers on the same slot: exactly one

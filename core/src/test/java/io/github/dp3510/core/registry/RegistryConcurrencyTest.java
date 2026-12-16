@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 // sdk
@@ -38,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // bounded joins — no sleeps; assertions are on exact per-call outcomes
 // or on the documented end-state space (concurrency-model.md section 11
 // accepted edges are never asserted against)
+@Tag("concurrency")
 public class RegistryConcurrencyTest {
 
     @BeforeEach

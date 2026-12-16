@@ -12,6 +12,7 @@ import java.util.Scanner;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 // own
@@ -35,6 +36,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule;
 
+@Tag("integration")
 public class CoreStarterModuleProgressTest {
 
     private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();

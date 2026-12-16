@@ -32,6 +32,15 @@ public class ProcessingResultTest {
     }
 
     @Test
+    public void testCoreStatusExistsWithColoredPrefix() {
+        assertNotNull(LogStatus.valueOf("CORE"));
+
+        ProcessingResult<Boolean> result = ProcessingResult.success(LogStatus.CORE, "core milestone probe.");
+
+        assertTrue(result.getLog().contains("[CORE]"));
+    }
+
+    @Test
     public void testErrorResultConstructionWithoutDebuggingModuleDoesNotThrow() {
         ModuleManager.removeModule(DebuggingModule.class);
 

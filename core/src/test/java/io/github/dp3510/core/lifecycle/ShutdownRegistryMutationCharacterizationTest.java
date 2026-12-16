@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.core.ModuleManager;
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.*;
 //     mutation during shutdown is already part of the designed flow.
 // Determinism: the fake manager parks inside requestGlobalShutdown on
 // latches; every mutation happens while the drain is provably blocked.
+@Tag("concurrency")
 public class ShutdownRegistryMutationCharacterizationTest {
 
     private static final String PROBE_KEY = "mat09d-registry-probe";

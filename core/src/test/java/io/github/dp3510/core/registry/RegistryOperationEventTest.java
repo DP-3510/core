@@ -244,7 +244,7 @@ public class RegistryOperationEventTest {
 
             assertTrue(manager.completeBootstrap().getSuccess());
             RegistryOperationEvent completed = fetchSingleOperationEvent(capture, null, RegistryOperationKind.BOOTSTRAP_COMPLETE);
-            assertOperationEvent(completed, null, RegistryOperationKind.BOOTSTRAP_COMPLETE, null, null, true, LogStatus.INFO, null, null);
+            assertOperationEvent(completed, null, RegistryOperationKind.BOOTSTRAP_COMPLETE, null, null, true, LogStatus.CORE, null, null);
 
             assertTrue(manager.issueUnlockToken("ur13-worker").getSuccess());
             RegistryOperationEvent token = fetchSingleOperationEvent(capture, null, RegistryOperationKind.UNLOCK_TOKEN_ISSUED);

@@ -7,6 +7,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 // mvn
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 // sdk
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // worker pool, scheduler, cycle controller or resolver — they only
 // touch the workload registry store, the shutdown flag and the
 // active-runs sweep
+@Tag("concurrency")
 public class ExecutionWorkloadRegistryStoreTest {
 
     @Test

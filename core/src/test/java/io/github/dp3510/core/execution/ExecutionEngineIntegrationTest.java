@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.TestSupport;
@@ -72,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // assertion, reload-per-task data freshness, cooperative cancel with
 // INTERRUPTED progress finalization, listener aggregation, and the
 // shutdown drain incl. the force-finalize straggler path (EXE-13 review).
+@Tag("integration")
 public class ExecutionEngineIntegrationTest {
 
     // VARIABLES

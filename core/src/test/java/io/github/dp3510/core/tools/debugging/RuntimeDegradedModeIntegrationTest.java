@@ -16,6 +16,7 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.core.ModuleManager;
@@ -84,6 +85,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 //      per site
 //   3. the ki-10 shed guards skip progress-session creation on the
 //      execution-manager path while the runtime is degraded
+@Tag("integration")
 public class RuntimeDegradedModeIntegrationTest {
 
     // SUPPORT

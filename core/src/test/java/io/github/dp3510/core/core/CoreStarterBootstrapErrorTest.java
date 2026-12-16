@@ -6,6 +6,7 @@ import java.util.Set;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // CoreLifecycleState.FAILED write inside the catch never runs, and the
 // bootstrap progress session is never completed (ki-16 theme).
 // Two legs pin the CURRENT contract at two different bootstrap depths.
+@Tag("integration")
 public class CoreStarterBootstrapErrorTest {
 
     @BeforeEach

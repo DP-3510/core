@@ -146,6 +146,33 @@ public class LogEventPipelineModuleTest {
         assertEquals(LogStatus.WARNING, router.events.get(0).getLogStatus());
     }
 
+    @Test
+    public void testCoreEventRoutesOnlyWhenCoreOutputEnabled() {
+        // CORE_OUT_PUT is the first toggle of the 8-arg DebuggingModule ctor;
+        // with it the only enabled channel the CORE event must pass the
+        // output policy and reach the router
+        ModuleManager.setDebuggingModule(new DebuggingModule(0, true, false, false, false, false, false, false));
+        ModuleManager.setFileLoggingModule(new FileLoggingModule());
+
+        RecordingRouter router = new RecordingRouter();
+        LogEventPipelineModule pipeline = new LogEventPipelineModule(new LogEventGeneratorModule(), new LogEventProcessorModule(), router);
+
+        ProcessingResult<Boolean> emitResult = pipeline.emitRaw(LogStatus.CORE, true, "core milestone probe.", null, null, null, false);
+
+        assertTrue(emitResult.getSuccess());
+        assertEquals(1, router.events.size());
+        assertEquals(LogStatus.CORE, router.events.get(0).getLogStatus());
+        assertEquals("core milestone probe.", router.events.get(0).getMessage());
+
+        // same event with the CORE toggle off is suppressed before routing
+        ModuleManager.setDebuggingModule(new DebuggingModule(0, false, true, true, true, true, true, true));
+
+        ProcessingResult<Boolean> suppressedResult = pipeline.emitRaw(LogStatus.CORE, true, "muted core probe.", null, null, null, false);
+
+        assertFalse(suppressedResult.getSuccess());
+        assertEquals(1, router.events.size());
+    }
+
     // INNER CLASSES
     private static class RecordingRouter implements LxLogRouterInt {
 

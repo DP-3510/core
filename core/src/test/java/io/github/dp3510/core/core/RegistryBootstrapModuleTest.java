@@ -5,6 +5,7 @@ import java.util.Map;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // with the root registry installed, bootstrap-time registry mutations are
 // allowed, and CoreStarterModule closes the phase exactly once at the end
 // of its registration window on both the basic and the full bootstrap path
+@Tag("integration")
 public class RegistryBootstrapModuleTest {
 
     @BeforeEach

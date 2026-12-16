@@ -32,6 +32,7 @@ public class ModulesDefaultsTest {
         ProcessingResult<DebuggingModule> result = new DebuggingModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).build();
 
         assertTrue(result.getSuccess());
+        assertTrue(result.getData().CORE_OUT_PUT);
         assertFalse(result.getData().INFO_OUT_PUT);
         assertTrue(result.getData().MESSAGE_OUT_PUT);
         assertTrue(result.getData().ERROR_OUT_PUT);
@@ -48,6 +49,7 @@ public class ModulesDefaultsTest {
         assertEquals("not-set", result.getData().FILE_LOGGING_BASE_DIRECTORY);
         assertEquals(FileLoggingModule.MODE_ALL_IN_ONE, result.getData().FILE_LOGGING_MODE);
         assertFalse(result.getData().FILE_LOGGING_INFO_OUT_PUT);
+        assertTrue(result.getData().FILE_LOGGING_CORE_OUT_PUT);
         assertTrue(result.getData().FILE_LOGGING_ERROR_OUT_PUT);
         assertEquals("tasks", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
         assertTrue(result.getData().FILE_LOGGING_TASK_LOGS_ENABLED);

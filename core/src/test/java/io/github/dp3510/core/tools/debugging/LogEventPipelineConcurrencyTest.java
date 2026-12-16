@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 // sdk
@@ -30,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // CountDownLatch start gates and bounded joins — no sleeps; assertions
 // are exact line/event counts filtered by unique message markers so
 // unrelated log traffic can never skew them
+@Tag("concurrency")
 public class LogEventPipelineConcurrencyTest {
 
     @AfterEach
