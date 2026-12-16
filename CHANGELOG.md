@@ -70,6 +70,20 @@ and the project uses semantic versioning once published.
 - Documentation under `docs/2.0.0/`: execution, performance, logging, network, conventions
   (command naming, module orientation, progress-vs-MESSAGE reporting), migration guide, and
   per-argument reference pages.
+- Test-support hook `ModuleManager.resetForTests()` / `ModuleManagerModule.resetForTests()`:
+  restores the shared module registry to its post-seed state (reusing the constructor's seed
+  block) so tests do not fight static registry state left by earlier classes. Test/embedded
+  use only — not part of `LxModuleRegistryInt` and not a production API.
+- Configurable HTTP request retry policy via five new `ClientsModule` fields and env
+  variables: `HTTP_REQUESTS_RETRY_DELAY_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS`,
+  `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`, `HTTP_REQUESTS_RETRY_JITTER_MS` (all milliseconds,
+  `>= 0`, default `0`) and `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` (comma-separated
+  `NetworkRequestStage` tags; empty means every classified failure stage stays retryable).
+  `NetworkRequestSenderModule` resolves them per send from `ModuleManager.getClientsModule()`;
+  a non-zero backoff base replaces the fixed delay with exponential backoff
+  (`base * 2^(attempt-1)`, capped by the max), jitter adds a random offset, and a non-empty
+  stage allowlist fails non-matching stages fast instead of retrying. All defaults reproduce
+  the previous fixed-delay/retry-everything behavior exactly.
 
 ### Changed
 
@@ -101,6 +115,14 @@ and the project uses semantic versioning once published.
   `LxProgressControllerInt` is now a fixed-root type whose typed and keyed
   `terminal-progress-controller` entries are written atomically. Consumer calls that previously
   mutated or cleared fixed roots through the registry are now rejected with `WARNING`.
+- Remote Vault secret loading (`NetworkSecretsLoaderModule.fetchSecrets`) now honors three new
+  per-client fallback flags — `CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED` and
+  `DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED` (default `true`), and
+  `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED` (default `false`, secure opt-in). Setting a
+  flag to `false` excludes that client from the fallback chain. Behavior change: the insecure
+  trust-everything client is no longer an implicit fallback — it is only tried when
+  `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` is set explicitly; an unconfigured
+  deployment (missing or non-`ARE_SET` `CLIENTS_MODULE`) also excludes it.
 
 ### Fixed
 
