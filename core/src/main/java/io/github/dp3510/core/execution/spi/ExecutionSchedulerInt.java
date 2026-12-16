@@ -22,14 +22,21 @@ public interface ExecutionSchedulerInt {
     // TaskSchedulingMode into strategy-module or task-scheduler-module
     // pool submissions and registers the task runs in the bookkeeping map
     // as QUEUED; bookkeeping transitions to terminal states are driven by
-    // the run's LxExecutionListenerInt events (or explicit mark* calls)
+    // the run's LxExecutionListenerInt events (or explicit mark* calls).
+    // The bookkeeping below is a DIAGNOSTIC PROJECTION only (D6/ki-12):
+    // it uses the separate TaskRunState enum, may lag the authoritative
+    // LifecycleControllerInt track, and has no production consumers —
+    // lifecycle truth is LxExecutionManagerInt.fetchWorkloadStates()
+    // plus LxExecutionListenerInt events
     public ProcessingResult<Boolean> scheduleWorkload(
         WorkloadRun run,
         LxWorkloadContextInt workloadContext
     );
 
     // explicit bookkeeping transitions (also driven internally by the
-    // scheduler's run listener); unknown taskRunId -> error result
+    // scheduler's run listener); unknown taskRunId -> error result.
+    // Diagnostic projection only — see scheduleWorkload for the authority
+    // note; these marks never feed back into run execution
     public ProcessingResult<Boolean> markTaskRunRunning(
         String taskRunId
     );
@@ -39,12 +46,16 @@ public interface ExecutionSchedulerInt {
         TaskRunOutcome outcome
     );
 
+    // diagnostic-only reads of the scheduler bookkeeping projection —
+    // may lag or miss runs entirely; use
+    // LxExecutionManagerInt.fetchWorkloadStates() for lifecycle truth
     public ProcessingResult<TaskRunState> fetchTaskRunState(
         String taskRunId
     );
 
     // immutable view of one workload run's bookkeeping entries
-    // (taskRunId -> TaskRunState); empty map when the run is unknown
+    // (taskRunId -> TaskRunState); empty map when the run is unknown.
+    // Diagnostic-only projection — see fetchTaskRunState
     public ProcessingResult<Map<String, TaskRunState>> fetchWorkloadStates(
         String workloadRunId
     );

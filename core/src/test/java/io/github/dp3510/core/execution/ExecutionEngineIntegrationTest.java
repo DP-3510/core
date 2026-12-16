@@ -326,8 +326,10 @@ public class ExecutionEngineIntegrationTest {
     // shutdown drain with straggler — a task that ignores BOTH the
     // cooperative token and the interrupt escalation survives the drain
     // budget; requestGlobalShutdown must still return inside the bounded
-    // budget, force-finalize the run exactly once (consumer listeners are
-    // deliberately NOT notified on this path — EXE-11 review finding 2),
+    // budget, force-finalize the run exactly once and emit exactly one
+    // FAILED onWorkloadFinished (D3/ki-09 — the EXE-11 finding-2
+    // suppression rationale is stale now that the finished-notification
+    // CAS plus the per-task terminal claims make firing exactly-once),
     // finalize the orphaned task progress as interrupted, and a late
     // straggler completion must not emit a second workload notification
     @Test
@@ -378,9 +380,13 @@ public class ExecutionEngineIntegrationTest {
         assertTrue(manager.awaitTermination(5000L).getData());
         assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
 
-        // force-finalize contract: the consumer listener is NOT notified
-        // on the shutdown path and the run slot is already released
-        assertEquals(0, listener.workloadFinishedCount.get());
+        // force-finalize contract (D3/ki-09): the consumer listener IS
+        // notified exactly once with the synthesized FAILED result and
+        // the run slot is already released
+        assertEquals(1, listener.workloadFinishedCount.get(), "force-finalize must emit exactly one onWorkloadFinished");
+        assertNotNull(listener.workloadResult);
+        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
 
         // progress audit — workload bar finalized FAILED, the orphaned
         // straggler task bar finalized INTERRUPTED
@@ -408,7 +414,7 @@ public class ExecutionEngineIntegrationTest {
         assertTrue(straggler.getFinishedLatch().await(6L, TimeUnit.SECONDS), "straggler task never finished");
         Thread.sleep(250L);
 
-        assertEquals(0, listener.workloadFinishedCount.get(), "late straggler completion must not emit a duplicate workload notification.");
+        assertEquals(1, listener.workloadFinishedCount.get(), "late straggler completion must not emit a duplicate workload notification.");
         assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
     }
 

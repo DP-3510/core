@@ -60,6 +60,11 @@ public final class ExecutionTaskLogSupport {
         TaskRun taskRun
     ) {
         try {
+            // ki-10/D4 shed guard: single volatile read, allocation- and
+            // log-free — observability work is skipped once degraded
+            if (ModuleManager.isOutOfMemoryDetected())
+                return;
+
             if (taskRun == null)
                 return;
 
@@ -95,6 +100,9 @@ public final class ExecutionTaskLogSupport {
         String errorMessage
     ) {
         try {
+            if (ModuleManager.isOutOfMemoryDetected())
+                return;
+
             if (taskRun == null)
                 return;
 
@@ -138,6 +146,9 @@ public final class ExecutionTaskLogSupport {
         String workloadRunId
     ) {
         try {
+            if (ModuleManager.isOutOfMemoryDetected())
+                return;
+
             if (workloadRunId == null || workloadRunId.isEmpty())
                 return;
 
@@ -152,6 +163,9 @@ public final class ExecutionTaskLogSupport {
         WorkloadRunResult result
     ) {
         try {
+            if (ModuleManager.isOutOfMemoryDetected())
+                return;
+
             if (result == null || result.getWorkloadRunId() == null || result.getWorkloadRunId().isEmpty() || result.getOutcome() == null)
                 return;
 

@@ -143,7 +143,7 @@ public class AppActivityControllerModule implements LxAppActivityInt, LxStartabl
             ListenerEntry removedEntry = this.LISTENERS.remove(subscriptionId);
 
             if (removedEntry == null)
-                return ProcessingResult.success(LogStatus.WARNING, "The app-activity subscription [" + subscriptionId + "] was not found.", false);
+                return ProcessingResult.error(LogStatus.WARNING, "The app-activity subscription [" + subscriptionId + "] was not found.", false);
 
             return ProcessingResult.success(LogStatus.INFO, "The app-activity subscription [" + subscriptionId + "] was removed.", true);
         }

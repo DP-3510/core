@@ -17,6 +17,7 @@ import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunResult;
+import io.github.dp3510.core.execution.models.WorkloadOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.interfaces.configuration.LxTaskConfigurationInt;
@@ -73,7 +74,6 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
 
                         if (taskRun.trySetTerminalOutcome(
                             TaskRunOutcome.COMPLETED,
-                            ExecutionLifecycleState.COMPLETED,
                             System.nanoTime(),
                             null
                         ))
@@ -94,7 +94,6 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
 
                         if (taskRun.trySetTerminalOutcome(
                             TaskRunOutcome.FAILED,
-                            ExecutionLifecycleState.FAILED,
                             System.nanoTime(),
                             "racing-failure"
                         ))
@@ -167,12 +166,13 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
         }
     }
 
-    // D2 — force-finalize claims every open slot's outcome FAILED and
-    // suppresses its notification; a worker released afterwards exits
-    // early / loses both claims — no post-finalize onTaskRunFinished and
-    // still no onWorkloadFinished (D3 semantics preserved)
+    // D2+D3 — force-finalize claims every open slot's outcome FAILED
+    // and suppresses its notification, then emits exactly ONE
+    // onWorkloadFinished(FAILED, "shutdown-drain-exceeded"); a worker
+    // released afterwards exits early / loses both claims — no
+    // post-finalize onTaskRunFinished and no second onWorkloadFinished
     @Test
-    public void testForceFinalizeThenStragglerEmitsNoTaskNotification() throws Exception {
+    public void testForceFinalizeNotifiesOnceThenStragglerStaysSilent() throws Exception {
         WorkloadRun run = newWorkloadRun("run-force-finalize");
         TestListener listener = new TestListener();
         run.addListener(listener);
@@ -215,18 +215,23 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
             forceFinalize.invoke(manager, activeRun);
 
             // the slot was claimed FAILED through the atomic path and
-            // the consumer notification was claimed WITHOUT firing —
-            // D3: force-finalize still emits no onWorkloadFinished
+            // the per-task consumer notification was claimed WITHOUT
+            // firing — D3/ki-09: force-finalize now emits exactly one
+            // FAILED onWorkloadFinished for the straggler run
             assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome());
             assertEquals(ExecutionLifecycleState.FAILED, taskRun.getState());
             assertEquals("shutdown-drain-exceeded", taskRun.getErrorMessage());
             assertTrue(activeRun.getCompletionLatch().getCount() == 0L, "force-finalize must release the completion latch");
             assertEquals(0, listener.taskFinishedCount.get());
-            assertEquals(0, listener.workloadFinishedCount.get());
+            assertEquals(1, listener.workloadFinishedCount.get(), "force-finalize must emit exactly one onWorkloadFinished");
+            assertNotNull(listener.workloadResult);
+            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
 
             // release the straggler — it completes its local COMPLETED
-            // computation but loses the outcome claim and the
-            // notification claim, so nothing reaches the listeners
+            // computation but loses the outcome claim, the notification
+            // claim and the workload-finished claim, so nothing reaches
+            // the listeners a second time
             task.release();
 
             assertTrue(awaitCounter(remainingTaskRuns, 0, 10L, TimeUnit.SECONDS), "straggler slot was not consumed");
@@ -234,12 +239,196 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
 
             assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome(), "straggler must not overwrite the force-finalized outcome");
             assertEquals(0, listener.taskFinishedCount.get(), "no post-finalize onTaskRunFinished may fire");
-            assertEquals(0, listener.workloadFinishedCount.get(), "force-finalize must not emit onWorkloadFinished");
+            assertEquals(1, listener.workloadFinishedCount.get(), "the straggler must not emit a second onWorkloadFinished");
         }
         finally {
             task.release();
             executor.shutdownNow();
         }
+    }
+
+    // D6/ki-12 — bound run models derive getState() from their
+    // LifecycleControllerInt: the task run reports RUNNING while the
+    // worker executes and FAILED after force-finalize drives the
+    // straggler lifecycle (previously the lifecycle stayed RUNNING
+    // forever because only the deleted volatile mirror was written)
+    @Test
+    public void testBoundTaskRunStateDerivesFromLifecycleThroughForceFinalize() throws Exception {
+        WorkloadRun run = newWorkloadRun("run-bound-state");
+        TestListener listener = new TestListener();
+        run.addListener(listener);
+
+        LifecycleControllerModule taskLifecycle = new LifecycleControllerModule("task-run-bound-state");
+        taskLifecycle.transition(ExecutionLifecycleState.READY, "task-accepted");
+
+        LatchTask task = new LatchTask();
+        TaskRun taskRun = newTaskRun(run, 0, task);
+        taskRun.bindLifecycle(taskLifecycle);
+        run.addTaskRun(taskRun);
+
+        LifecycleControllerModule workloadLifecycle = new LifecycleControllerModule("wrun-bound-state");
+        workloadLifecycle.transition(ExecutionLifecycleState.READY, "run-accepted");
+        workloadLifecycle.transition(ExecutionLifecycleState.RUNNING, "run-dispatching");
+        run.bindLifecycle(workloadLifecycle);
+
+        ExecutionCancellationToken workloadToken = new ExecutionCancellationToken("wl-bound-state", null);
+        ActiveWorkloadRun activeRun = new ActiveWorkloadRun(
+            "wl-bound-state",
+            run,
+            workloadLifecycle,
+            workloadToken,
+            null
+        );
+        activeRun.registerTaskRun(taskRun, taskLifecycle, null);
+
+        // bound getState() reads the controllers, not a stored mirror
+        assertEquals(ExecutionLifecycleState.READY, taskRun.getState());
+        assertEquals(ExecutionLifecycleState.RUNNING, run.getState());
+
+        AtomicInteger remainingTaskRuns = new AtomicInteger(1);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try {
+            executor.submit(new Runnable() {
+                @Override
+                public void run() {
+                    TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, remainingTaskRuns);
+                }
+            });
+
+            assertTrue(task.awaitEntered(10L, TimeUnit.SECONDS), "worker never entered processTask");
+            assertEquals(ExecutionLifecycleState.RUNNING, taskRun.getState(), "bound state must track the lifecycle RUNNING transition");
+
+            Method forceFinalize = ExecutionManagerModule.class.getDeclaredMethod("forceFinalizeRun", ActiveWorkloadRun.class);
+            forceFinalize.setAccessible(true);
+            forceFinalize.invoke(new ExecutionManagerModule(null, null, null, null), activeRun);
+
+            assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome());
+            assertEquals(ExecutionLifecycleState.FAILED, taskRun.getState(), "force-finalized straggler must report FAILED through the bound lifecycle");
+            assertEquals(ExecutionLifecycleState.FAILED, taskLifecycle.getState());
+            assertEquals(ExecutionLifecycleState.FAILED, run.getState(), "workload run must report FAILED through its bound lifecycle");
+        }
+        finally {
+            task.release();
+            executor.shutdownNow();
+        }
+    }
+
+    // ki-12 review r1 — forceFinalizeRun must drive the straggler task
+    // lifecycle to the RECORDED outcome's terminal state, not blindly
+    // FAILED: a worker that won trySetTerminalOutcome(COMPLETED) but has
+    // not been listener-driven yet keeps COMPLETED — otherwise
+    // getOutcome()==COMPLETED while getState()==FAILED, the exact
+    // two-track divergence D6 removed
+    @Test
+    public void testForceFinalizeKeepsCompletedOutcomeOnTaskLifecycle() throws Exception {
+        WorkloadRun run = newWorkloadRun("run-completed-straggler");
+
+        LifecycleControllerModule taskLifecycle = new LifecycleControllerModule("task-run-completed");
+        taskLifecycle.transition(ExecutionLifecycleState.READY, "task-accepted");
+        taskLifecycle.transition(ExecutionLifecycleState.RUNNING, "task-running");
+
+        TaskRun taskRun = newTaskRun(run, 0, new InstantTask());
+        taskRun.bindLifecycle(taskLifecycle);
+        run.addTaskRun(taskRun);
+
+        LifecycleControllerModule workloadLifecycle = new LifecycleControllerModule("wrun-completed-straggler");
+        workloadLifecycle.transition(ExecutionLifecycleState.READY, "run-accepted");
+        workloadLifecycle.transition(ExecutionLifecycleState.RUNNING, "run-dispatching");
+        run.bindLifecycle(workloadLifecycle);
+
+        ExecutionCancellationToken workloadToken = new ExecutionCancellationToken("wl-completed-straggler", null);
+        ActiveWorkloadRun activeRun = new ActiveWorkloadRun(
+            "wl-completed-straggler",
+            run,
+            workloadLifecycle,
+            workloadToken,
+            null
+        );
+        activeRun.registerTaskRun(taskRun, taskLifecycle, null);
+
+        // the worker won the outcome claim but its listener-driven
+        // lifecycle transition has not run yet — the designed transient
+        // window where getState() still reports RUNNING
+        assertTrue(taskRun.trySetTerminalOutcome(TaskRunOutcome.COMPLETED, System.nanoTime(), null));
+        assertEquals(ExecutionLifecycleState.RUNNING, taskRun.getState());
+
+        Method forceFinalize = ExecutionManagerModule.class.getDeclaredMethod("forceFinalizeRun", ActiveWorkloadRun.class);
+        forceFinalize.setAccessible(true);
+        forceFinalize.invoke(new ExecutionManagerModule(null, null, null, null), activeRun);
+
+        assertEquals(TaskRunOutcome.COMPLETED, taskRun.getOutcome(), "the worker's COMPLETED claim must survive force-finalize");
+        assertEquals(ExecutionLifecycleState.COMPLETED, taskRun.getState(), "lifecycle must be driven to the recorded outcome's terminal, not FAILED");
+        assertEquals(ExecutionLifecycleState.COMPLETED, taskLifecycle.getState());
+    }
+
+    // D6/ki-12 — unbound run models (tests, hand-built descriptors)
+    // fall back to the recorded outcome: REGISTERED before any terminal
+    // claim, the outcome-mapped terminal state afterwards
+    @Test
+    public void testUnboundRunStateFallsBackToOutcome() {
+        WorkloadRun run = newWorkloadRun("run-unbound");
+        TaskRun taskRun = newTaskRun(run, 0, new InstantTask());
+        run.addTaskRun(taskRun);
+
+        assertEquals(ExecutionLifecycleState.REGISTERED, run.getState());
+        assertEquals(ExecutionLifecycleState.REGISTERED, taskRun.getState());
+
+        assertTrue(taskRun.trySetTerminalOutcome(TaskRunOutcome.COMPLETED, System.nanoTime(), null));
+        assertEquals(ExecutionLifecycleState.COMPLETED, taskRun.getState());
+
+        run.setOutcome(WorkloadOutcome.CANCELLED);
+        assertEquals(ExecutionLifecycleState.STOPPED, run.getState());
+
+        run.setOutcome(WorkloadOutcome.FAILED);
+        assertEquals(ExecutionLifecycleState.FAILED, run.getState());
+    }
+
+    // D3/ki-09 — discardUnadmittedRun (never-admitted ceiling rejection
+    // / dispatch escape) claims the finalized CAS and emits exactly one
+    // onWorkloadFinished(FAILED, reason) to the already-attached
+    // consumer listeners; a second unwind attempt is a no-op
+    @Test
+    public void testDiscardUnadmittedRunNotifiesListenersExactlyOnce() throws Exception {
+        WorkloadRun run = newWorkloadRun("run-discard-unadmitted");
+        TestListener listener = new TestListener();
+        run.addListener(listener);
+
+        TaskRun taskRun = newTaskRun(run, 0, new InstantTask());
+        run.addTaskRun(taskRun);
+
+        ExecutionCancellationToken workloadToken = new ExecutionCancellationToken("wl-discard-unadmitted", null);
+        LifecycleControllerModule lifecycle = new LifecycleControllerModule("wrun-discard-unadmitted");
+        lifecycle.transition(ExecutionLifecycleState.READY, "run-accepted");
+        lifecycle.transition(ExecutionLifecycleState.RUNNING, "run-dispatching");
+
+        ActiveWorkloadRun activeRun = new ActiveWorkloadRun(
+            "wl-discard-unadmitted",
+            run,
+            lifecycle,
+            workloadToken,
+            null
+        );
+
+        ExecutionManagerModule manager = new ExecutionManagerModule(null, null, null, null);
+
+        Method discard = ExecutionManagerModule.class.getDeclaredMethod("discardUnadmittedRun", ActiveWorkloadRun.class, String.class);
+        discard.setAccessible(true);
+
+        Object first = discard.invoke(manager, activeRun, "admission-ceiling");
+        assertEquals(Boolean.TRUE, first, "the first discard must claim the finalization");
+
+        assertEquals(1, listener.workloadFinishedCount.get(), "the discarded run must notify consumers exactly once");
+        assertNotNull(listener.workloadResult);
+        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals("admission-ceiling", listener.workloadResult.getErrorMessage());
+        assertEquals(0, listener.taskFinishedCount.get(), "no per-task notification may fire for a never-dispatched run");
+        assertTrue(activeRun.getCompletionLatch().getCount() > 0L, "discardUnadmittedRun leaves the latch to its caller");
+
+        // a second unwind attempt loses the finalized CAS — no double notify
+        Object second = discard.invoke(manager, activeRun, "admission-ceiling");
+        assertEquals(Boolean.FALSE, second);
+        assertEquals(1, listener.workloadFinishedCount.get(), "a repeated discard must not re-notify");
     }
 
     // HELPERS
@@ -352,6 +541,7 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
         private final AtomicInteger taskFinishedCount;
         private final AtomicInteger workloadFinishedCount;
         private final List<TaskRunResult> taskResults;
+        private volatile WorkloadRunResult workloadResult;
 
         private TestListener(
 
@@ -374,6 +564,7 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
             WorkloadRunResult result
         ) {
             this.workloadFinishedCount.incrementAndGet();
+            this.workloadResult = result;
         }
     }
 

@@ -24,7 +24,9 @@ import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunState;
 import io.github.dp3510.core.execution.models.TaskSchedulingMode;
+import io.github.dp3510.core.execution.models.WorkloadOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRun;
+import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.execution.spi.ExecutionPermitInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
 import io.github.dp3510.core.interfaces.execution.LxCancellationCheckpointInt;
@@ -504,6 +506,42 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         assertTrue(pool.shutdown(1000L).getSuccess());
     }
 
+    // POOL — force-stop with still-active workers is a refused clean drain:
+    // error(WARNING) with a false payload (D16 convention)
+    @Test
+    public void shutdownForceStopWithActiveWorkersReportsWarningError() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(1);
+
+        final CountDownLatch workerStarted = new CountDownLatch(1);
+        final CountDownLatch releaseWorker = new CountDownLatch(1);
+
+        pool.submit(new ExecutionTask("force-stop-check", "force-stop-task", new Runnable() {
+            @Override
+            public void run() {
+                workerStarted.countDown();
+                try {
+                    releaseWorker.await();
+                }
+                catch (InterruptedException e) {
+                    // swallow the shutdownNow interrupt so the worker stays
+                    // occupied for the duration of the drain window
+                }
+            }
+        }));
+
+        await(workerStarted);
+
+        // the blocked worker cannot drain inside the tiny window, so the
+        // pool takes the force-stop path and reports error(WARNING)
+        ProcessingResult<Boolean> shutdownResult = pool.shutdown(50L);
+
+        assertFalse(shutdownResult.getSuccess());
+        assertFalse(shutdownResult.getData());
+        assertEquals(LogStatus.WARNING, shutdownResult.getLogStatus());
+
+        releaseWorker.countDown();
+    }
+
     // POOL — live perf ceiling tightens NEW acquisitions immediately
     @Test
     public void livePerfCeilingTightensNewAcquisitions() throws Exception {
@@ -637,6 +675,52 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         finally {
             pool.shutdown(5000L);
         }
+    }
+
+    // SCHEDULER — D6/ki-12 diagnostic projection: the onWorkloadFinished
+    // fold terminates bookkeeping entries still QUEUED/RUNNING (stragglers
+    // whose per-task notification never arrived, e.g. force-finalize)
+    // so fetches never report a live state for a finished run
+    @Test
+    public void schedulerFoldsStragglersToTerminatedOnWorkloadFinished() {
+        IdleWorkerPool pool = new IdleWorkerPool();
+
+        List<io.github.dp3510.core.execution.spi.TaskSchedulerInt> schedulers = new ArrayList<>();
+        schedulers.add(new SequentialTaskSchedulerModule(pool));
+
+        ExecutionSchedulerModule scheduler = new ExecutionSchedulerModule(new ArrayList<io.github.dp3510.core.execution.spi.ExecutionStrategyInt>(), schedulers);
+
+        WorkloadRun run = newWorkloadRun("run-fold", 2, null);
+        FakeWorkloadContext context = new FakeWorkloadContext(new FakeCancellationToken());
+
+        assertTrue(scheduler.scheduleWorkload(run, context).getSuccess());
+
+        String firstId = run.getTaskRuns().get(0).getTaskRunId();
+        String secondId = run.getTaskRuns().get(1).getTaskRunId();
+
+        // one straggler reported RUNNING, the other stays QUEUED — the
+        // idle pool never executes so no per-task notification can fire
+        assertTrue(scheduler.markTaskRunRunning(firstId).getSuccess());
+        assertEquals(TaskRunState.RUNNING, scheduler.fetchTaskRunState(firstId).getData());
+        assertEquals(TaskRunState.QUEUED, scheduler.fetchTaskRunState(secondId).getData());
+
+        // drive the bookkeeping listener directly — the same event the
+        // engine fires through notifyWorkloadFinishedListeners
+        WorkloadRunResult finished = new WorkloadRunResult(
+            "run-fold",
+            "fake-workload",
+            WorkloadOutcome.COMPLETED,
+            0L,
+            2, 2, 0, 0, 0L, null
+        );
+
+        List<LxExecutionListenerInt> listeners = run.getListeners();
+
+        for (int i = 0; i < listeners.size(); i++)
+            listeners.get(i).onWorkloadFinished(finished);
+
+        assertEquals(TaskRunState.TERMINATED, scheduler.fetchTaskRunState(firstId).getData());
+        assertEquals(TaskRunState.TERMINATED, scheduler.fetchTaskRunState(secondId).getData());
     }
 
     // SCHEDULER — mixed strategies rejected, missing strategy module errors

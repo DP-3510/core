@@ -34,6 +34,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // by an internal LxExecutionListenerInt registered on the WorkloadRun, so
 // queued/running/completed tracking stays correct without the manager
 // polling. Pure orchestration — no domain logic.
+// D6/ki-12: this bookkeeping is a DIAGNOSTIC PROJECTION only — a separate
+// TaskRunState enum that may lag the authoritative LifecycleControllerInt
+// track; the mark*/fetch* SPI surface has no production consumers.
+// Lifecycle truth is LxExecutionManagerInt.fetchWorkloadStates() plus
+// LxExecutionListenerInt events; the onWorkloadFinished fold below
+// terminates stragglers once ki-09's exactly-once notify fires.
 public class ExecutionSchedulerModule implements ExecutionSchedulerInt {
 
     // VARIABLES

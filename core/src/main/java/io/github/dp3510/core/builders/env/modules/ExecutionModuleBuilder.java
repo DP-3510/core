@@ -31,6 +31,7 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
         int executionModuleQueueCapacity,
         long executionModuleShutdownDrainMs,
         long executionModuleActivityWatchIntervalMs,
+        long executionModuleCancellationAbandonTimeoutMs,
         int executionModuleFailurePolicyOrdinal,
         long executionModuleMetricsLogIntervalMs
     ) {
@@ -51,6 +52,11 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
 
         if (executionModuleShutdownDrainMs < 0) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_SHUTDOWN_DRAIN_MS] must be greater than or equal to [0].");
+            return false;
+        }
+
+        if (executionModuleCancellationAbandonTimeoutMs < 0) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS] must be greater than or equal to [0].");
             return false;
         }
 
@@ -101,6 +107,7 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
 
         // behavior toggles
         ProcessingResult<Boolean> executionModuleCancellationEnabledResult = environment.parseBoolean("EXECUTION_MODULE_CANCELLATION_ENABLED", true);
+        ProcessingResult<Long> executionModuleCancellationAbandonTimeoutMsResult = environment.parseLong("EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS", 0);
         ProcessingResult<Long> executionModuleActivityWatchIntervalMsResult = environment.parseLong("EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS", 250);
         ProcessingResult<Boolean> executionModuleMetricsEnabledResult = environment.parseBoolean("EXECUTION_MODULE_METRICS_ENABLED", true);
         ProcessingResult<Long> executionModuleMetricsLogIntervalMsResult = environment.parseLong("EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS", 60000);
@@ -115,6 +122,7 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             !executionModuleFailurePolicyResult.getSuccess() ||
 
             !executionModuleCancellationEnabledResult.getSuccess() ||
+            !executionModuleCancellationAbandonTimeoutMsResult.getSuccess() ||
             !executionModuleActivityWatchIntervalMsResult.getSuccess() ||
             !executionModuleMetricsEnabledResult.getSuccess() ||
             !executionModuleMetricsLogIntervalMsResult.getSuccess()
@@ -129,6 +137,7 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModuleQueueCapacityResult.getData(),
             executionModuleShutdownDrainMsResult.getData(),
             executionModuleActivityWatchIntervalMsResult.getData(),
+            executionModuleCancellationAbandonTimeoutMsResult.getData(),
             executionModuleFailurePolicyOrdinal,
             executionModuleMetricsLogIntervalMsResult.getData()
         ))
@@ -145,6 +154,7 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModuleFailurePolicyOrdinal,
 
             executionModuleCancellationEnabledResult.getData(),
+            executionModuleCancellationAbandonTimeoutMsResult.getData(),
             executionModuleActivityWatchIntervalMsResult.getData(),
             executionModuleMetricsEnabledResult.getData(),
             executionModuleMetricsLogIntervalMsResult.getData()

@@ -26,6 +26,7 @@ public class ExecutionModuleBuilderTest {
         assertEquals(5000L, result.getData().EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
         assertEquals(ExecutionFailurePolicy.FAIL_FAST.ordinal(), result.getData().EXECUTION_MODULE_FAILURE_POLICY);
         assertTrue(result.getData().EXECUTION_MODULE_CANCELLATION_ENABLED);
+        assertEquals(0L, result.getData().EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS);
         assertEquals(250L, result.getData().EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertTrue(result.getData().EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(60000L, result.getData().EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
@@ -44,6 +45,7 @@ public class ExecutionModuleBuilderTest {
         values.put("EXECUTION_MODULE_SHUTDOWN_DRAIN_MS", "1000");
         values.put("EXECUTION_MODULE_FAILURE_POLICY", "CONTINUE_INDEPENDENT");
         values.put("EXECUTION_MODULE_CANCELLATION_ENABLED", "false");
+        values.put("EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS", "750");
         values.put("EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS", "500");
         values.put("EXECUTION_MODULE_METRICS_ENABLED", "false");
         values.put("EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS", "0");
@@ -60,6 +62,7 @@ public class ExecutionModuleBuilderTest {
         assertEquals(1000L, result.getData().EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
         assertEquals(ExecutionFailurePolicy.CONTINUE_INDEPENDENT.ordinal(), result.getData().EXECUTION_MODULE_FAILURE_POLICY);
         assertFalse(result.getData().EXECUTION_MODULE_CANCELLATION_ENABLED);
+        assertEquals(750L, result.getData().EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS);
         assertEquals(500L, result.getData().EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertFalse(result.getData().EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(0L, result.getData().EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
@@ -111,6 +114,16 @@ public class ExecutionModuleBuilderTest {
     public void testNegativeShutdownDrainMsFails() {
         HashMap<String, String> values = new HashMap<>();
         values.put("EXECUTION_MODULE_SHUTDOWN_DRAIN_MS", "-1");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testNegativeCancellationAbandonTimeoutFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS", "-1");
 
         ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
 

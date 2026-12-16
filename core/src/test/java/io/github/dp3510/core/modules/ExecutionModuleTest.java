@@ -22,6 +22,7 @@ public class ExecutionModuleTest {
         assertEquals(5000L, module.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
         assertEquals(ExecutionFailurePolicy.FAIL_FAST.ordinal(), module.EXECUTION_MODULE_FAILURE_POLICY);
         assertTrue(module.EXECUTION_MODULE_CANCELLATION_ENABLED);
+        assertEquals(0L, module.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS);
         assertEquals(250L, module.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertTrue(module.EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(60000L, module.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
@@ -56,6 +57,7 @@ public class ExecutionModuleTest {
         assertEquals(3000L, module.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
         assertEquals(ExecutionFailurePolicy.RETRY_ONCE.ordinal(), module.EXECUTION_MODULE_FAILURE_POLICY);
         assertFalse(module.EXECUTION_MODULE_CANCELLATION_ENABLED);
+        assertEquals(0L, module.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS);
         assertEquals(500L, module.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertFalse(module.EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(0L, module.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
@@ -92,9 +94,34 @@ public class ExecutionModuleTest {
         assertEquals(defaults.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS, built.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
         assertEquals(defaults.EXECUTION_MODULE_FAILURE_POLICY, built.EXECUTION_MODULE_FAILURE_POLICY);
         assertEquals(defaults.EXECUTION_MODULE_CANCELLATION_ENABLED, built.EXECUTION_MODULE_CANCELLATION_ENABLED);
+        assertEquals(defaults.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS, built.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS);
         assertEquals(defaults.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS, built.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertEquals(defaults.EXECUTION_MODULE_METRICS_ENABLED, built.EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(defaults.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS, built.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
+    }
+
+    @Test
+    public void testFullConstructorAcceptsAbandonTimeout() {
+
+        ExecutionModule module = new ExecutionModule(
+            true,
+            4,
+            8,
+            4,
+            -1L,
+            1024,
+            5000L,
+            ExecutionFailurePolicy.FAIL_FAST.ordinal(),
+
+            true,
+            750L,
+            250L,
+            true,
+            60000L
+        );
+
+        assertTrue(module.ARE_SET);
+        assertEquals(750L, module.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS);
     }
 
     @Test

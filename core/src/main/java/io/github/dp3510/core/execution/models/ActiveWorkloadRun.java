@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 // mvn
 // own
 import io.github.dp3510.core.execution.spi.LifecycleControllerInt;
@@ -32,6 +33,8 @@ public final class ActiveWorkloadRun {
     private final Map<String, LxProgressSessionInt> taskProgressSessions;
     private final AtomicInteger terminalTaskCount;
     private final AtomicBoolean finalized;
+    private final AtomicLong cancelRequestedAtNanos;
+    private volatile long abandonInterruptAtNanos;
     private volatile WorkloadRunResult workloadResult;
 
     // CONSTRUCTORS
@@ -53,6 +56,8 @@ public final class ActiveWorkloadRun {
         this.taskProgressSessions = new ConcurrentHashMap<>();
         this.terminalTaskCount = new AtomicInteger(0);
         this.finalized = new AtomicBoolean(false);
+        this.cancelRequestedAtNanos = new AtomicLong(0L);
+        this.abandonInterruptAtNanos = 0L;
     }
 
     // GETTERS & SETTERS
@@ -66,8 +71,32 @@ public final class ActiveWorkloadRun {
     public AtomicBoolean getFinalized() { return this.finalized; }
     public WorkloadRunResult getWorkloadResult() { return this.workloadResult; }
     public void setWorkloadResult(WorkloadRunResult workloadResult) { this.workloadResult = workloadResult; }
+    public long getCancelRequestedAtNanos() { return this.cancelRequestedAtNanos.get(); }
+    public long getAbandonInterruptAtNanos() { return this.abandonInterruptAtNanos; }
 
     // OTHER
+    // first-write-wins stamp of the first cooperative cancellation request
+    // on this run — the abandon watchdog measures the unresponsiveness
+    // window from it; later cancel requests never move the deadline
+    public void markCancellationRequested() {
+        long nowNanos = System.nanoTime();
+
+        while (true) {
+            if (this.cancelRequestedAtNanos.get() != 0L)
+                return;
+
+            if (this.cancelRequestedAtNanos.compareAndSet(0L, nowNanos))
+                return;
+        }
+    }
+
+    // first-write-wins stamp of the watchdog's interrupt escalation — a
+    // second poll must never restart the post-escalation grace window
+    public void markAbandonInterruptSent() {
+        if (this.abandonInterruptAtNanos == 0L)
+            this.abandonInterruptAtNanos = System.nanoTime();
+    }
+
     public void registerTaskRun(
         TaskRun taskRun,
         LifecycleControllerInt taskLifecycle,

@@ -5,6 +5,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 // mvn
 // own
+import io.github.dp3510.core.execution.spi.LifecycleControllerInt;
 import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
@@ -21,7 +22,7 @@ public final class WorkloadRun {
     private final long startedAtNanos;
     private final List<TaskRun> taskRuns;
     private final List<LxExecutionListenerInt> listeners;
-    private volatile ExecutionLifecycleState state;
+    private volatile LifecycleControllerInt lifecycle;
     private volatile LxWorkloadContextInt context;
     private volatile LxCancellationTokenInt cancellationToken;
     private volatile WorkloadOutcome outcome;
@@ -39,7 +40,6 @@ public final class WorkloadRun {
         this.taskRuns = new CopyOnWriteArrayList<>();
         this.listeners = new CopyOnWriteArrayList<>();
         this.finishedNotificationSent = new AtomicBoolean(false);
-        this.state = ExecutionLifecycleState.REGISTERED;
     }
 
     // GETTERS & SETTERS
@@ -48,8 +48,31 @@ public final class WorkloadRun {
     public long getStartedAtNanos() { return this.startedAtNanos; }
     public List<TaskRun> getTaskRuns() { return this.taskRuns; }
     public List<LxExecutionListenerInt> getListeners() { return this.listeners; }
-    public ExecutionLifecycleState getState() { return this.state; }
-    public void setState(ExecutionLifecycleState state) { this.state = state; }
+    // state is derived, never stored — a bound run reports its
+    // LifecycleControllerInt state (the single authoritative track, D6);
+    // an unbound instance (tests, hand-built descriptors) falls back to
+    // the recorded terminal outcome or REGISTERED. Designed transient
+    // window: between the terminal outcome claim and the listener-driven
+    // lifecycle transition getState() can still report RUNNING — there
+    // are no production readers; lifecycle truth is fetchWorkloadStates()
+    public ExecutionLifecycleState getState() {
+        if (this.lifecycle != null)
+            return this.lifecycle.getState();
+
+        if (this.outcome == WorkloadOutcome.COMPLETED)
+            return ExecutionLifecycleState.COMPLETED;
+
+        if (this.outcome == WorkloadOutcome.FAILED)
+            return ExecutionLifecycleState.FAILED;
+
+        if (this.outcome == null)
+            return ExecutionLifecycleState.REGISTERED;
+
+        return ExecutionLifecycleState.STOPPED;
+    }
+
+    public LifecycleControllerInt getLifecycle() { return this.lifecycle; }
+    public void bindLifecycle(LifecycleControllerInt lifecycle) { this.lifecycle = lifecycle; }
     public LxWorkloadContextInt getContext() { return this.context; }
     public void setContext(LxWorkloadContextInt context) { this.context = context; }
     public LxCancellationTokenInt getCancellationToken() { return this.cancellationToken; }

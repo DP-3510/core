@@ -21,6 +21,7 @@ import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 
 // bounded worker pool + global concurrency permit gate (sections/05 §5.3) —
 // the only WorkerPoolInt implementation. Backed by a manually constructed
@@ -244,7 +245,7 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 this.executor.shutdownNow();
                 this.executor.awaitTermination(Math.min(drainMillis, 1000L), TimeUnit.MILLISECONDS);
 
-                return ProcessingResult.success(LogStatus.WARNING, "Worker pool [" + this.poolId + "] was force-stopped with [" + this.executor.getActiveCount() + "] workers still active.", false);
+                return ProcessingResult.error(LogStatus.WARNING, "Worker pool [" + this.poolId + "] was force-stopped with [" + this.executor.getActiveCount() + "] workers still active.", false);
             }
 
             return ProcessingResult.success(LogStatus.INFO, "Worker pool [" + this.poolId + "] drained and stopped.", true);
@@ -416,6 +417,12 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
             try {
                 task.run();
             }
+            catch (OutOfMemoryError oom) {
+                // ki-10/D4: bounded emergency report — the permit is
+                // still released by the finally below and the worker
+                // loop survives instead of dying silently
+                RuntimeDegradedModeModule.reportOutOfMemory("running execution task [" + task.getDescription() + "]", oom);
+            }
             catch (Throwable t) {
                 ProcessingResult.error(LogStatus.EXCEPTION, "Execution worker failed while running task [" + task.getDescription() + "].", t);
             }
@@ -423,6 +430,9 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 if (permitHeld)
                     releasePermit(permitResult.getData());
             }
+        }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("running submitted execution task [" + task.getDescription() + "]", oom);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running submitted execution task [" + task.getDescription() + "].", e);

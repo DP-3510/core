@@ -75,6 +75,11 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     private static final long AWAIT_POLL_SLICE_MILLIS = 50L;
     private static final long SHUTDOWN_ESCALATION_WAIT_MILLIS = 1000L;
     private static final int MAX_LIFECYCLE_HOPS = 8;
+    private static final String ABANDON_WATCHDOG_THREAD_NAME = "execution-abandon-watchdog";
+    private static final long ABANDON_WATCH_POLL_MILLIS = 100L;
+    private static final long ABANDON_INTERRUPT_GRACE_MILLIS = 250L;
+    private static final String ABANDON_ESCALATION_REASON = "cancellation-abandon-escalation";
+    private static final String ABANDON_FINALIZE_REASON = "cancellation-abandoned";
 
     // VARIABLES
     private final WorkerPoolInt workerPool;
@@ -88,6 +93,8 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     private final AtomicBoolean shutdownInitiated;
     private final AtomicBoolean appActivitySubscribed;
     private final AtomicBoolean shutdownHookRegistered;
+    private final AtomicBoolean abandonWatchdogRunning;
+    private volatile Thread abandonWatchdogThread;
 
     // CONSTRUCTORS
     public ExecutionManagerModule(
@@ -107,12 +114,15 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         this.shutdownInitiated = new AtomicBoolean(false);
         this.appActivitySubscribed = new AtomicBoolean(false);
         this.shutdownHookRegistered = new AtomicBoolean(false);
+        this.abandonWatchdogRunning = new AtomicBoolean(false);
+        this.abandonWatchdogThread = null;
     }
 
     // GETTERS & SETTERS — diagnostic surface only, not part of the SPI
     public int getRegisteredWorkloadCount() { return this.registeredWorkloads.size(); }
     public int getActiveRunCount() { return this.activeRuns.size(); }
     public boolean isShutdownHookRegistered() { return this.shutdownHookRegistered.get(); }
+    public boolean isAbandonWatchdogRunning() { return this.abandonWatchdogRunning.get(); }
 
     // VALIDATORS
     private boolean validateWorkloadId(
@@ -277,6 +287,11 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             lifecycle.transition(ExecutionLifecycleState.READY, "run-accepted");
             lifecycle.transition(ExecutionLifecycleState.RUNNING, "run-dispatching");
 
+            // D6/ki-12 — bind the authoritative lifecycle controller so
+            // WorkloadRun.getState() derives from it instead of a
+            // divergent volatile mirror
+            run.bindLifecycle(lifecycle);
+
             // cancellation token — workload scope, direct child of the global root
             ExecutionCancellationTokenModule tokenModule = fetchTokenModule();
 
@@ -377,6 +392,9 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 taskRun.setProfile(preparation.getProfile());
                 taskRun.setContext(taskContext);
                 taskRun.setCancellationToken(taskToken);
+                // D6/ki-12 — same lifecycle binding as the workload run;
+                // the controller was created above before this TaskRun
+                taskRun.bindLifecycle(taskLifecycle);
                 adapter.bindTaskRun(taskRun);
 
                 run.addTaskRun(taskRun);
@@ -423,8 +441,10 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             // inFlightRuns above a positive EXECUTION_MODULE_MAX_WORKLOADS
             // (<= 0 reserves unconditionally — unlimited). A rejected run
             // was fully built but never registered nor counted: it is
-            // unwound quietly — no consumer notification, no counter
-            // touch — mirroring the silent ceiling rejection above.
+            // unwound via discardUnadmittedRun — no counter touch, and
+            // (D3/ki-09) exactly one FAILED onWorkloadFinished still
+            // reaches the already-attached consumer listeners, mirroring
+            // failRunBeforeDispatch's synthesized-result contract.
             runSlotReserved = tryReserveInFlightSlot(executionModule.EXECUTION_MODULE_MAX_WORKLOADS);
 
             if (!runSlotReserved) {
@@ -549,6 +569,11 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             if (!cancelResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot cancel workload [" + workloadRunId + "], token cancellation failed.");
 
+            // abandon watchdog (ki-11/D5) — stamp the first cooperative
+            // cancel and lazily start the daemon watchdog when the opt-in
+            // EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS is > 0
+            markRunCancellationRequested(activeRun, executionModule);
+
             return ProcessingResult.success(LogStatus.INFO, "Cancellation requested for workload run [" + workloadRunId + "].", true);
         }
         catch (Exception e) {
@@ -565,6 +590,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             long drainMillis = drainTimeoutMillis > 0 ? drainTimeoutMillis : executionModule.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;
 
             this.shutdownInitiated.set(true);
+            stopAbandonWatchdog();
 
             List<ActiveWorkloadRun> runs = new ArrayList<>(this.activeRuns.values());
 
@@ -573,6 +599,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
                 activeRun.getLifecycle().transition(ExecutionLifecycleState.STOP_REQUESTED, "global-shutdown");
                 activeRun.getWorkloadToken().requestCancellation("global-shutdown", false);
+                markRunCancellationRequested(activeRun, executionModule);
             }
 
             // cooperative drain within the budget
@@ -714,11 +741,13 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 return;
 
             String cancelReason = "app-deactivated" + (reason == null || reason.isEmpty() ? "" : ": " + reason);
+            ExecutionModule executionModule = fetchExecutionModule();
 
             for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
                 try {
                     activeRun.getLifecycle().transition(ExecutionLifecycleState.STOP_REQUESTED, cancelReason);
                     activeRun.getWorkloadToken().requestCancellation(cancelReason, false);
+                    markRunCancellationRequested(activeRun, executionModule);
                 }
                 catch (Exception e) {
                     ProcessingResult.error(LogStatus.EXCEPTION, "Exception while propagating app deactivation to run [" + activeRun.getRun().getRunId() + "].", e);
@@ -858,7 +887,6 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             run.setOutcome(WorkloadOutcome.COMPLETED);
             run.setFinishedAtNanos(finishedAtNanos);
-            run.setState(ExecutionLifecycleState.COMPLETED);
 
             WorkloadRunResult result = new WorkloadRunResult(
                 run.getRunId(),
@@ -884,18 +912,34 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     private void forceFinalizeRun(
         ActiveWorkloadRun activeRun
     ) {
+        forceFinalizeRun(activeRun, "shutdown-drain-exceeded");
+    }
+
+    // shared terminal path for shutdown stragglers AND the opt-in abandon
+    // watchdog (ki-11/D5) — reason names the actual cause in the forced
+    // outcomes; the finalized/finished-notification CAS claims keep it
+    // exactly-once against every other terminal path
+    private void forceFinalizeRun(
+        ActiveWorkloadRun activeRun,
+        String reason
+    ) {
         try {
             if (!activeRun.getFinalized().compareAndSet(false, true))
                 return;
 
             WorkloadRun run = activeRun.getRun();
 
-            // claim the once-only consumer notification WITHOUT firing
-            // it — force-finalize is the terminal decision for this run
-            // (consumer listeners are deliberately not notified on the
-            // shutdown path, EXE-11 review finding 2), and stragglers
-            // that drain later must not emit a second onWorkloadFinished
-            run.tryClaimFinishedNotification();
+            // D3/ki-09 — the finished-notification claim is NOT taken
+            // here anymore: the EXE-11 finding-2 rationale (a notify
+            // could double-fire when stragglers drain) is stale now that
+            // tryClaimFinishedNotification is the shared exactly-once CAS
+            // AND every per-task terminal slot is claimed below, so
+            // stragglers exit early and can never re-notify. The claim +
+            // consumer fan-out happens through
+            // notifyWorkloadFinishedListeners once the forced FAILED
+            // outcomes are recorded — every built run reaches exactly
+            // one onWorkloadFinished, including shutdown force-finalize
+            // (listener callbacks during JVM-exit drain are accepted).
 
             // D2 — claim the once-only per-task consumer notification on
             // EVERY slot WITHOUT firing it, as early as possible: a task
@@ -912,13 +956,13 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                     taskRun.tryClaimTerminalNotification();
             }
 
-            WorkloadRunResult result = aggregateWorkloadResult(run, WorkloadOutcome.FAILED, "shutdown-drain-exceeded");
+            WorkloadRunResult result = aggregateWorkloadResult(run, WorkloadOutcome.FAILED, reason);
 
             ExecutionTaskLogSupport.emitWorkloadFinished(result);
-            driveLifecycleToTerminal(activeRun.getLifecycle(), ExecutionLifecycleState.FAILED, "shutdown-drain-exceeded");
+            driveLifecycleToTerminal(activeRun.getLifecycle(), ExecutionLifecycleState.FAILED, reason);
             recordWorkloadMetricsQuietly(result);
             completeWorkloadProgressQuietly(activeRun, result.getOutcome());
-            finalizeStragglerTaskProgressQuietly(activeRun, "shutdown-drain-exceeded");
+            finalizeStragglerTaskProgressQuietly(activeRun, reason);
 
             // D1/D2 — record the forced FAILED outcome on every
             // still-open slot through the same atomic first-wins claim
@@ -936,11 +980,34 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
                 taskRun.trySetTerminalOutcome(
                     TaskRunOutcome.FAILED,
-                    ExecutionLifecycleState.FAILED,
                     System.nanoTime(),
-                    "shutdown-drain-exceeded"
+                    reason
                 );
+
+                // D6/ki-12 — straggler task lifecycles would otherwise
+                // stay RUNNING/READY forever now that TaskRun.getState()
+                // derives from the bound controller. Drive each to the
+                // terminal state of the RECORDED outcome, not blindly
+                // FAILED: a worker that won the outcome claim with
+                // COMPLETED but has not been listener-driven yet must
+                // keep COMPLETED — forcing FAILED here would reintroduce
+                // the outcome/lifecycle divergence this step removed
+                // (review r1). The recorded outcome is always non-null
+                // after the claim attempt (first-wins).
+                LifecycleControllerInt taskLifecycle = activeRun.fetchTaskLifecycle(taskRun.getTaskRunId());
+
+                if (taskLifecycle != null)
+                    driveLifecycleToTerminal(taskLifecycle, toTaskTerminalState(taskRun.getOutcome()), reason);
             }
+
+            // D3/ki-09 — emit the single consumer onWorkloadFinished
+            // (FAILED, reason); the shared
+            // tryClaimFinishedNotification CAS keeps this exactly-once
+            // against the scheduler remaining-counter path and any
+            // other synthesized result, and RunAggregationListener hits
+            // its already-claimed finalized CAS so it only records the
+            // result and counts the latch down (idempotent)
+            notifyWorkloadFinishedListeners(run, result);
 
             releaseSharedDataQuietly(run);
             releaseSchedulerBookkeepingQuietly(run.getRunId());
@@ -996,9 +1063,10 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
     // finalized CAS makes the rollback a no-op when a designed terminal
     // path (listener finalization or shutdown force-finalize) already
     // ran. A reserved but never-registered run is unwound quietly and
-    // its reservation released exactly once. Consumer notifications are
-    // never fired from this path — the same claim-without-notify
-    // semantics as forceFinalizeRun.
+    // its reservation released exactly once. Consumer notifications
+    // fire through the delegated forceFinalizeRun/discardUnadmittedRun
+    // paths — exactly once via the shared finished-notification CAS
+    // (D3/ki-09).
     private void rollbackEscapedRun(
         ActiveWorkloadRun activeRun,
         boolean slotReserved
@@ -1035,14 +1103,15 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
     // quiet unwind for a fully built run that was never admitted —
     // ceiling rejection or a post-reservation escape before
-    // registration. Mirrors forceFinalizeRun's claim-without-notify
-    // semantics: claims the finalized CAS and the finished-notification
-    // claim so no later path can double-finalize or notify consumers,
-    // emits the LOG-06 finish brackets, drives lifecycle FAILED and
-    // releases shared data. Never touches inFlightRuns/activeRuns —
-    // callers own counter symmetry. Returns true when this call claimed
-    // the finalization (the unwind itself is best-effort and always
-    // completes the claim), false when the run was already finalized.
+    // registration. Claims the finalized CAS first so no later path can
+    // double-finalize, then emits the LOG-06 finish brackets, drives
+    // lifecycle FAILED, notifies consumer listeners exactly once
+    // (D3/ki-09 — same synthesized-result contract as
+    // failRunBeforeDispatch) and releases shared data. Never touches
+    // inFlightRuns/activeRuns — callers own counter symmetry. Returns
+    // true when this call claimed the finalization (the unwind itself
+    // is best-effort and always completes the claim), false when the
+    // run was already finalized.
     private boolean discardUnadmittedRun(
         ActiveWorkloadRun activeRun,
         String reason
@@ -1062,10 +1131,6 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         try {
             WorkloadRun run = activeRun.getRun();
 
-            // claim the once-only consumer notification WITHOUT firing
-            // it — same suppression semantics as forceFinalizeRun
-            run.tryClaimFinishedNotification();
-
             LxCancellationTokenInt workloadToken = activeRun.getWorkloadToken();
 
             if (workloadToken != null)
@@ -1074,10 +1139,37 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             WorkloadRunResult result = aggregateWorkloadResult(run, WorkloadOutcome.FAILED, reason);
 
             ExecutionTaskLogSupport.emitWorkloadFinished(result);
+
+            // D3/ki-09 — consumer listeners were already attached before
+            // the admission CAS, so a ceiling-rejected or dispatch-escaped
+            // run must still reach exactly one onWorkloadFinished(FAILED)
+            // (same contract as failRunBeforeDispatch); the shared
+            // tryClaimFinishedNotification CAS keeps it exactly-once
+            notifyWorkloadFinishedListeners(run, result);
+
             driveLifecycleToTerminal(activeRun.getLifecycle(), ExecutionLifecycleState.FAILED, reason);
             recordWorkloadMetricsQuietly(result);
             completeWorkloadProgressQuietly(activeRun, result.getOutcome());
             finalizeStragglerTaskProgressQuietly(activeRun, reason);
+
+            // D6/ki-12 — never-dispatched task lifecycles still sit at
+            // READY; drive each bound controller to the same FAILED
+            // terminal so TaskRun.getState() cannot report a live state
+            // for a discarded run
+            List<TaskRun> discardedTaskRuns = run.getTaskRuns();
+
+            for (int i = 0; i < discardedTaskRuns.size(); i++) {
+                TaskRun taskRun = discardedTaskRuns.get(i);
+
+                if (taskRun == null)
+                    continue;
+
+                LifecycleControllerInt taskLifecycle = activeRun.fetchTaskLifecycle(taskRun.getTaskRunId());
+
+                if (taskLifecycle != null)
+                    driveLifecycleToTerminal(taskLifecycle, ExecutionLifecycleState.FAILED, reason);
+            }
+
             releaseSharedDataQuietly(run);
             releaseSchedulerBookkeepingQuietly(run.getRunId());
         }
@@ -1143,7 +1235,6 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             run.setOutcome(outcome);
             run.setFinishedAtNanos(finishedAtNanos);
-            run.setState(outcome == WorkloadOutcome.COMPLETED ? ExecutionLifecycleState.COMPLETED : outcome == WorkloadOutcome.FAILED ? ExecutionLifecycleState.FAILED : ExecutionLifecycleState.STOPPED);
 
             if (errorMessage == null)
                 errorMessage = forcedErrorMessage;
@@ -1291,6 +1382,11 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         int taskCount
     ) {
         try {
+            // ki-10/D4 shed guard: progress sessions are observability
+            // work — skipped (null = no bar) once the runtime is degraded
+            if (ModuleManager.isOutOfMemoryDetected())
+                return null;
+
             ModuleManager.initTerminalProgressController();
             LxProgressControllerInt progressController = ModuleManager.getTerminalProgressController();
 
@@ -1320,6 +1416,9 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         LxProgressSessionInt workloadProgress
     ) {
         try {
+            if (ModuleManager.isOutOfMemoryDetected())
+                return null;
+
             ModuleManager.initTerminalProgressController();
             LxProgressControllerInt progressController = ModuleManager.getTerminalProgressController();
 
@@ -1403,6 +1502,172 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         catch (Exception e) {
             this.shutdownHookRegistered.set(false);
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the execution shutdown hook.", e);
+        }
+    }
+
+    // ki-11/D5 — opt-in abandon watchdog. Hard-killing a stuck task is
+    // provably impossible (Thread.stop is forbidden, executor isolation
+    // cannot kill a running thread, foreign LxCancellationTokenInt
+    // implementations are untrackable), so the honest bound is ABANDON:
+    // once a run has been cooperatively cancelled for longer than
+    // EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS the daemon watchdog
+    // escalates interruptThreads=true, waits a short grace, then reuses
+    // forceFinalizeRun to declare the run terminal while the zombie worker
+    // keeps running detached. Exactly-once is preserved by the shared
+    // finalized/finished-notification/per-task-claim CAS guards — the
+    // zombie's late completion emits nothing. Default 0 = disabled: no
+    // watchdog thread is ever created and behavior is bit-identical.
+    // ONE daemon thread per manager, created lazily on the first timed
+    // cancellation, polling activeRuns every ABANDON_WATCH_POLL_MILLIS;
+    // it allocates nothing on the hot path and exits on shutdown.
+    private void markRunCancellationRequested(
+        ActiveWorkloadRun activeRun,
+        ExecutionModule executionModule
+    ) {
+        try {
+            if (activeRun == null)
+                return;
+
+            activeRun.markCancellationRequested();
+            ensureAbandonWatchdog(executionModule);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while marking run cancellation for the abandon watchdog.", e);
+        }
+    }
+
+    private void ensureAbandonWatchdog(
+        ExecutionModule executionModule
+    ) {
+        try {
+            if (executionModule == null)
+                return;
+
+            long abandonTimeoutMillis = executionModule.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS;
+
+            if (abandonTimeoutMillis <= 0L)
+                return;
+
+            if (this.shutdownInitiated.get())
+                return;
+
+            if (!this.abandonWatchdogRunning.compareAndSet(false, true))
+                return;
+
+            Thread watchdog = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    abandonWatchdogLoop(abandonTimeoutMillis);
+                }
+            }, ABANDON_WATCHDOG_THREAD_NAME);
+            watchdog.setDaemon(true);
+
+            this.abandonWatchdogThread = watchdog;
+            watchdog.start();
+
+            ProcessingResult.success(LogStatus.INFO, "Abandon watchdog started; timeout [" + abandonTimeoutMillis + "] ms.");
+        }
+        catch (Exception e) {
+            this.abandonWatchdogRunning.set(false);
+            this.abandonWatchdogThread = null;
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the abandon watchdog.", e);
+        }
+    }
+
+    private void stopAbandonWatchdog() {
+        try {
+            Thread watchdog = this.abandonWatchdogThread;
+
+            this.abandonWatchdogRunning.set(false);
+
+            if (watchdog != null)
+                watchdog.interrupt();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the abandon watchdog.", e);
+        }
+    }
+
+    private void abandonWatchdogLoop(
+        long abandonTimeoutMillis
+    ) {
+        try {
+            while (!this.shutdownInitiated.get()) {
+                long nowNanos = System.nanoTime();
+
+                for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                    try {
+                        checkAbandonDeadline(activeRun, abandonTimeoutMillis, nowNanos);
+                    }
+                    catch (Exception e) {
+                        ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the abandon deadline for run [" + (activeRun == null ? "null" : activeRun.getRun().getRunId()) + "].", e);
+                    }
+                }
+
+                try {
+                    Thread.sleep(ABANDON_WATCH_POLL_MILLIS);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while running the abandon watchdog loop.", e);
+        }
+        finally {
+            this.abandonWatchdogRunning.set(false);
+            this.abandonWatchdogThread = null;
+        }
+    }
+
+    // escalation order per run: cooperative cancel already requested ->
+    // age past the opt-in timeout -> interruptThreads=true escalation once
+    // -> short grace -> the SAME forceFinalizeRun used by shutdown
+    private void checkAbandonDeadline(
+        ActiveWorkloadRun activeRun,
+        long abandonTimeoutMillis,
+        long nowNanos
+    ) {
+        try {
+            if (activeRun == null || activeRun.getFinalized().get())
+                return;
+
+            long cancelRequestedAtNanos = activeRun.getCancelRequestedAtNanos();
+
+            if (cancelRequestedAtNanos <= 0L)
+                return;
+
+            long cancelAgeMillis = TimeUnit.NANOSECONDS.toMillis(nowNanos - cancelRequestedAtNanos);
+
+            if (cancelAgeMillis <= abandonTimeoutMillis)
+                return;
+
+            long abandonInterruptAtNanos = activeRun.getAbandonInterruptAtNanos();
+
+            if (abandonInterruptAtNanos <= 0L) {
+                activeRun.markAbandonInterruptSent();
+
+                LxCancellationTokenInt workloadToken = activeRun.getWorkloadToken();
+
+                if (workloadToken != null)
+                    workloadToken.requestCancellation(ABANDON_ESCALATION_REASON, true);
+
+                ProcessingResult.success(LogStatus.MESSAGE, "Run [" + activeRun.getRun().getRunId() + "] ignored cancellation for [" + cancelAgeMillis + "] ms; interrupt escalation sent.");
+                return;
+            }
+
+            long graceElapsedMillis = TimeUnit.NANOSECONDS.toMillis(nowNanos - abandonInterruptAtNanos);
+
+            if (graceElapsedMillis < ABANDON_INTERRUPT_GRACE_MILLIS)
+                return;
+
+            ProcessingResult.error(LogStatus.WARNING, "Run [" + activeRun.getRun().getRunId() + "] stayed unresponsive [" + cancelAgeMillis + "] ms after cancellation; force-finalizing (abandon).");
+            forceFinalizeRun(activeRun, ABANDON_FINALIZE_REASON);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the abandon deadline.", e);
         }
     }
 
@@ -1576,7 +1841,12 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
     // lifecycle walker — drives a controller to a legal terminal state
     // along the allowed-transition table; best-effort, every hop is an
-    // isolated transition call
+    // isolated transition call. Cancel-wins is deliberate (D6 review):
+    // a run already at STOP_REQUESTED can never reach COMPLETED — the
+    // table only allows STOPPING/FAILED from there — so a cancelled run
+    // resolves to STOPPED even when its aggregated outcome is COMPLETED;
+    // that is the same terminal fetchWorkloadStates always reported, and
+    // the deleted volatile mirror was the track that could disagree
     private void driveLifecycleToTerminal(
         LifecycleControllerInt lifecycle,
         ExecutionLifecycleState desiredTerminal,
@@ -1775,8 +2045,10 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 if (this.failurePolicy == ExecutionFailurePolicy.FAIL_FAST
                     && result.getOutcome() == TaskRunOutcome.FAILED
                     && this.executionModule != null
-                    && this.executionModule.EXECUTION_MODULE_CANCELLATION_ENABLED)
+                    && this.executionModule.EXECUTION_MODULE_CANCELLATION_ENABLED) {
                     this.activeRun.getWorkloadToken().requestCancellation("fail-fast: task [" + result.getTaskRunId() + "] failed.", false);
+                    markRunCancellationRequested(this.activeRun, this.executionModule);
+                }
             }
             catch (Exception e) {
                 ProcessingResult.error(LogStatus.EXCEPTION, "Exception while aggregating task run finished event.", e);

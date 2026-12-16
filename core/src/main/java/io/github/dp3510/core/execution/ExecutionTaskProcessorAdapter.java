@@ -15,6 +15,7 @@ import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 
 // per-task-run processor adapter (sections/05 §5.7) — the object actually
 // stored on TaskRun.task so TaskRunExecutionSupport always sees an
@@ -110,6 +111,9 @@ public final class ExecutionTaskProcessorAdapter implements LxTaskInt, LxTaskPro
 
             return processResult;
         }
+        catch (OutOfMemoryError oom) {
+            return RuntimeDegradedModeModule.reportOutOfMemory("processing task [" + getTaskId() + "]", oom);
+        }
         catch (Throwable t) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing task [" + getTaskId() + "].", t);
         }
@@ -135,6 +139,9 @@ public final class ExecutionTaskProcessorAdapter implements LxTaskInt, LxTaskPro
                 return ((LxTaskProcessorInt) this.delegate).processTask(context);
 
             return ProcessingResult.error(LogStatus.ERROR, "Task [" + getTaskId() + "] implements neither LxTaskProcessorInt nor LxCycleProcessorInt.");
+        }
+        catch (OutOfMemoryError oom) {
+            return RuntimeDegradedModeModule.reportOutOfMemory("dispatching task [" + getTaskId() + "]", oom);
         }
         catch (Throwable t) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while dispatching task [" + getTaskId() + "].", t);
@@ -172,6 +179,9 @@ public final class ExecutionTaskProcessorAdapter implements LxTaskInt, LxTaskPro
 
             return ProcessingResult.error(LogStatus.ERROR, "Cycle loop failed for task [" + getTaskId() + "]: " + cycleResult.getMessage());
         }
+        catch (OutOfMemoryError oom) {
+            return RuntimeDegradedModeModule.reportOutOfMemory("mapping cycle outcome for task [" + getTaskId() + "]", oom);
+        }
         catch (Throwable t) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while mapping cycle outcome for task [" + getTaskId() + "].", t);
         }
@@ -196,6 +206,9 @@ public final class ExecutionTaskProcessorAdapter implements LxTaskInt, LxTaskPro
                 }
             }
         }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("waiting retry backoff for task [" + getTaskId() + "]", oom);
+        }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while waiting retry backoff for task [" + getTaskId() + "].", t);
         }
@@ -208,6 +221,10 @@ public final class ExecutionTaskProcessorAdapter implements LxTaskInt, LxTaskPro
             LxCancellationTokenInt token = context == null ? null : context.getTaskCancellationToken();
 
             return token != null && token.isCancellationRequested();
+        }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("checking task cancellation for [" + getTaskId() + "]", oom);
+            return false;
         }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking task cancellation for [" + getTaskId() + "].", t);

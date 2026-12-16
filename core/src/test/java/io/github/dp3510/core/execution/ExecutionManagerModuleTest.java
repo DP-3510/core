@@ -99,6 +99,27 @@ public class ExecutionManagerModuleTest {
         );
     }
 
+    private static ExecutionModule newAbandonExecutionModule(
+        int failurePolicyOrdinal,
+        long abandonTimeoutMillis
+    ) {
+        return new ExecutionModule(
+            true,
+            4,
+            8,
+            4,
+            -1L,
+            64,
+            5000L,
+            failurePolicyOrdinal,
+            true,
+            abandonTimeoutMillis,
+            250L,
+            true,
+            60000L
+        );
+    }
+
     private static ExecutionSchedulerInt newScheduler(
         WorkerPoolInt workerPool
     ) {
@@ -605,8 +626,10 @@ public class ExecutionManagerModuleTest {
     }
 
     // ADMISSION — an escape between registration and dispatch rolls the
-    // active-run slot back: counters stay clean, no consumer notification
-    // fires, and with MAX_WORKLOADS=1 a subsequent legitimate run succeeds
+    // active-run slot back: counters stay clean and the run still emits
+    // exactly one FAILED onWorkloadFinished (D3/ki-09 — the escaped run
+    // went through forceFinalizeRun, which now notifies); with
+    // MAX_WORKLOADS=1 a subsequent legitimate run succeeds
     @Test
     public void testScheduleEscapeRollsBackActiveRunSlot() throws Exception {
         ExecutionModule executionModule = newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 1);
@@ -634,15 +657,307 @@ public class ExecutionManagerModuleTest {
         assertFalse(escaped.getSuccess(), "the escaping scheduler must surface an error, not a dispatched run");
         assertTrue(elapsedMillis < 15000L, "runWorkloadSync must return within its bounded wait, not hang [" + elapsedMillis + " ms]");
         assertEquals(0, manager.getActiveRunCount(), "the escaped run must be rolled out of activeRuns");
-        assertEquals(0, listener.workloadFinishedCount.get(), "the rollback must not fire consumer notifications");
+        assertEquals(1, listener.workloadFinishedCount.get(), "the escaped run must notify consumers exactly once (D3/ki-09)");
+        assertNotNull(listener.workloadResult);
+        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
         assertTrue(manager.awaitTermination(5000L).getData());
 
         // the leaked-slot regression: with MAX_WORKLOADS=1 the slot must
         // have been released, so a legitimate run is still admitted
         assertTrue(manager.runWorkloadSync("wl-escape").getSuccess(), "a subsequent run must be admitted after the rollback");
         assertTrue(manager.awaitTermination(5000L).getData());
-        assertEquals(1, listener.workloadFinishedCount.get(), "only the legitimate run notifies consumers");
+        assertEquals(2, listener.workloadFinishedCount.get(), "the escaped run plus the legitimate run each notify once");
+        assertEquals(WorkloadOutcome.COMPLETED, listener.workloadResult.getOutcome());
         assertEquals(0, manager.getActiveRunCount());
+    }
+
+    // ADMISSION — a run rejected by the atomic in-flight reservation was
+    // fully built with consumer listeners attached, so discardUnadmittedRun
+    // must still emit exactly one FAILED onWorkloadFinished (D3/ki-09);
+    // MAX_WORKLOADS=1 + two racing callers makes exactly one loser
+    // deterministic while the winner's task stays blocked
+    @Test
+    public void testAdmissionCeilingRejectionNotifiesListenersOnce() throws Exception {
+        ExecutionModule executionModule = newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 1);
+        ModuleManager.setExecutionModule(executionModule);
+
+        WorkerPoolInt workerPool = new ExecutionWorkerPoolModule(executionModule);
+        CREATED_POOLS.add(workerPool);
+
+        ExecutionSchedulerInt scheduler = newScheduler(workerPool);
+        CycleControllerInt cycleController = new CycleControllerModule(new ArrayList<LxDataStrategyInt>());
+        ConfigurationResolverInt resolver = new ExecutionProfileResolverModule();
+
+        ExecutionManagerModule manager = new ExecutionManagerModule(workerPool, scheduler, cycleController, resolver);
+
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        FakeWorkload workload = new FakeWorkload("wl-admission-notify", new BlockingTask("admission-blocker", releaseLatch));
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-admission-notify", listener).getSuccess());
+
+        ExecutorService callersPool = Executors.newFixedThreadPool(2);
+        List<Future<ProcessingResult<String>>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < 2; i++) {
+                futures.add(callersPool.submit(new Callable<ProcessingResult<String>>() {
+                    @Override
+                    public ProcessingResult<String> call() {
+                        return manager.runWorkload("wl-admission-notify");
+                    }
+                }));
+            }
+
+            int admitted = 0;
+            int rejected = 0;
+
+            for (int i = 0; i < futures.size(); i++) {
+                if (futures.get(i).get(30L, TimeUnit.SECONDS).getSuccess())
+                    admitted++;
+                else
+                    rejected++;
+            }
+
+            assertEquals(1, admitted, "exactly one run must win the in-flight slot");
+            assertEquals(1, rejected, "the loser must be rejected by the atomic reservation");
+        }
+        finally {
+            callersPool.shutdownNow();
+        }
+
+        // the rejected run's notification fired synchronously inside its
+        // runWorkload call — exactly one FAILED result naming the cause
+        assertEquals(1, listener.workloadFinishedCount.get(), "the ceiling-rejected run must notify consumers exactly once");
+        assertNotNull(listener.workloadResult);
+        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals("admission-ceiling", listener.workloadResult.getErrorMessage());
+
+        // release the admitted run — it completes through the normal
+        // listener path and notifies a second, distinct time
+        releaseLatch.countDown();
+        assertTrue(manager.awaitTermination(15000L).getData());
+        assertEquals(2, listener.workloadFinishedCount.get(), "admitted run notifies once on top of the rejection");
+        assertEquals(WorkloadOutcome.COMPLETED, listener.workloadResult.getOutcome());
+        assertEquals(0, manager.getActiveRunCount());
+    }
+
+    // SHUTDOWN — a straggler that survives the drain + interrupt
+    // escalation is force-finalized and still emits exactly one FAILED
+    // onWorkloadFinished (D3/ki-09); its late completion emits nothing
+    @Test
+    public void testGlobalShutdownForceFinalizeNotifiesWorkloadFinished() throws Exception {
+        ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal()));
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        StubbornTask stubborn = new StubbornTask("stubborn-task", releaseLatch);
+        FakeWorkload workload = new FakeWorkload("wl-force-notify", stubborn);
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-force-notify", listener).getSuccess());
+
+        ProcessingResult<String> runResult = manager.runWorkload("wl-force-notify");
+        assertTrue(runResult.getSuccess());
+
+        assertTrue(stubborn.awaitEntered(10L, TimeUnit.SECONDS), "task never started");
+
+        // tiny drain + escalation budgets — the stubborn task ignores
+        // interrupts, so force-finalize owns the terminal decision
+        ProcessingResult<Boolean> shutdownResult = manager.requestGlobalShutdown(50L);
+        assertTrue(shutdownResult.getSuccess());
+
+        assertEquals(0, manager.getActiveRunCount(), "the straggler run must be rolled out of activeRuns");
+        assertEquals(1, listener.workloadFinishedCount.get(), "force-finalize must emit exactly one onWorkloadFinished");
+        assertNotNull(listener.workloadResult);
+        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
+        assertEquals(0, listener.taskFinishedCount.get(), "the suppressed per-task notification must not fire");
+
+        // release the straggler — its late completion loses every
+        // exactly-once claim and must not emit a second event
+        releaseLatch.countDown();
+        assertTrue(stubborn.awaitFinished(10L, TimeUnit.SECONDS), "straggler task never released");
+        Thread.sleep(200L);
+
+        assertEquals(1, listener.workloadFinishedCount.get(), "the late-draining straggler must not re-notify");
+        assertEquals(0, listener.taskFinishedCount.get());
+        assertTrue(manager.awaitTermination(5000L).getData());
+    }
+
+    // ABANDON WATCHDOG (ki-11/D5) — default off: a cancelled run whose
+    // task ignores interrupts still finishes through the normal
+    // cooperative path and NO watchdog thread is ever created
+    @Test
+    public void testAbandonWatchdogDisabledByDefault() throws Exception {
+        ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal()));
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        StubbornTask stubborn = new StubbornTask("default-off-stubborn", releaseLatch);
+        FakeWorkload workload = new FakeWorkload("wl-abandon-off", stubborn);
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-abandon-off", listener).getSuccess());
+
+        ProcessingResult<String> runResult = manager.runWorkload("wl-abandon-off");
+        assertTrue(runResult.getSuccess());
+
+        assertTrue(stubborn.awaitEntered(10L, TimeUnit.SECONDS), "task never started");
+        assertTrue(manager.requestWorkloadCancellation(runResult.getData(), "test-cancel").getSuccess());
+
+        // well past any plausible abandon window — the default config
+        // must never start the watchdog nor force-finalize the run
+        try {
+            Thread.sleep(600L);
+
+            assertFalse(manager.isAbandonWatchdogRunning(), "default config must not run the abandon watchdog");
+            assertEquals(1, manager.getActiveRunCount(), "the cooperative cancel must leave the run tracked, not abandoned");
+        }
+        finally {
+            releaseLatch.countDown();
+        }
+
+        assertTrue(manager.awaitTermination(15000L).getData());
+
+        assertEquals(1, listener.workloadFinishedCount.get());
+        assertEquals(WorkloadOutcome.CANCELLED, listener.workloadResult.getOutcome());
+        assertNotEquals("cancellation-abandoned", listener.workloadResult.getErrorMessage());
+        assertEquals(0, manager.getActiveRunCount());
+    }
+
+    // ABANDON WATCHDOG (ki-11/D5) — enabled: a task that ignores the
+    // cooperative cancel AND the interrupt escalation is force-finalized
+    // within the timeout+grace bound; the zombie's late completion emits
+    // nothing (exactly-once via the shared CAS claims)
+    @Test
+    public void testAbandonWatchdogForceFinalizesUnresponsiveRun() throws Exception {
+        ExecutionManagerModule manager = newManager(newAbandonExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 200L));
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        StubbornTask stubborn = new StubbornTask("abandon-stubborn", releaseLatch);
+        FakeWorkload workload = new FakeWorkload("wl-abandon", stubborn);
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-abandon", listener).getSuccess());
+
+        ProcessingResult<String> runResult = manager.runWorkload("wl-abandon");
+        assertTrue(runResult.getSuccess());
+
+        assertTrue(stubborn.awaitEntered(10L, TimeUnit.SECONDS), "task never started");
+        assertTrue(manager.requestWorkloadCancellation(runResult.getData(), "test-abandon").getSuccess());
+
+        // bounded wait — cancel + 200 ms timeout + 250 ms interrupt grace
+        // + <=100 ms poll slack must finalize far inside this budget
+        assertTrue(manager.awaitTermination(15000L).getData());
+
+        try {
+            assertEquals(0, manager.getActiveRunCount(), "the abandoned run must be rolled out of activeRuns");
+            assertEquals(1, listener.workloadFinishedCount.get(), "abandon must emit exactly one onWorkloadFinished");
+            assertNotNull(listener.workloadResult);
+            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            assertEquals("cancellation-abandoned", listener.workloadResult.getErrorMessage());
+            assertEquals(0, listener.taskFinishedCount.get(), "the suppressed per-task notification must not fire");
+
+            // escalation sequence — the interrupt escalation ran BEFORE the
+            // force-finalize and the zombie swallowed it
+            assertTrue(stubborn.getInterruptCount() >= 1, "the watchdog must escalate interruptThreads=true before abandoning");
+            assertTrue(stubborn.getLastInterruptNanos() > 0L && stubborn.getLastInterruptNanos() < listener.getWorkloadFinishedNanos(),
+                "interrupt escalation must precede the workload-finished notification");
+        }
+        finally {
+            // release the zombie — its late completion loses every
+            // exactly-once claim and must not emit a second event
+            releaseLatch.countDown();
+        }
+
+        assertTrue(stubborn.awaitFinished(10L, TimeUnit.SECONDS), "straggler task never released");
+        Thread.sleep(200L);
+
+        assertEquals(1, listener.workloadFinishedCount.get(), "the late-draining zombie must not re-notify");
+        assertEquals(0, listener.taskFinishedCount.get());
+        assertTrue(manager.awaitTermination(5000L).getData());
+    }
+
+    // ABANDON WATCHDOG (ki-11/D5) — a cooperative cancel answered inside
+    // the timeout window finalizes normally (CANCELLED) and the watchdog
+    // never escalates
+    @Test
+    public void testAbandonWatchdogDoesNotFireBeforeTimeout() throws Exception {
+        ExecutionManagerModule manager = newManager(newAbandonExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 5000L));
+        FakeTask cancellable = new FakeTask("cooperative-cancel", 10000L);
+        FakeWorkload workload = new FakeWorkload("wl-abandon-coop", cancellable);
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-abandon-coop", listener).getSuccess());
+
+        ProcessingResult<String> runResult = manager.runWorkload("wl-abandon-coop");
+        assertTrue(runResult.getSuccess());
+
+        assertTrue(cancellable.startedLatch.await(10L, TimeUnit.SECONDS), "task never started");
+        assertTrue(manager.requestWorkloadCancellation(runResult.getData(), "test-coop").getSuccess());
+        assertTrue(manager.awaitTermination(15000L).getData());
+
+        assertEquals(1, listener.workloadFinishedCount.get());
+        assertEquals(WorkloadOutcome.CANCELLED, listener.workloadResult.getOutcome());
+        assertNotEquals("cancellation-abandoned", listener.workloadResult.getErrorMessage());
+        assertEquals(1, listener.taskFinishedCount.get(), "the cooperative path still notifies the task run");
+        assertEquals(0, manager.getActiveRunCount());
+    }
+
+    // ABANDON WATCHDOG (ki-11/D5) — FAIL_FAST sibling cancels are covered
+    // by the same mechanism: a parallel sibling stuck inside processTask
+    // after a sibling failure is abandoned through the workload token
+    @Test
+    public void testAbandonWatchdogCoversFailFastSiblingCancel() throws Exception {
+        ExecutionManagerModule manager = newManager(newAbandonExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 200L));
+
+        CountDownLatch failGate = new CountDownLatch(1);
+        CountDownLatch stubbornRelease = new CountDownLatch(1);
+        StubbornTask stubborn = new StubbornTask("failfast-stubborn", stubbornRelease);
+        GateThenFailTask failing = new GateThenFailTask("failfast-failing", failGate);
+        FakeWorkload workload = new FakeWorkload("wl-abandon-failfast", new FakeWorkloadConfig(4), stubborn, failing);
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-abandon-failfast", listener).getSuccess());
+
+        ProcessingResult<String> runResult = manager.runWorkload("wl-abandon-failfast");
+        assertTrue(runResult.getSuccess());
+
+        // deterministic overlap — the stubborn sibling is inside
+        // processTask before the failing sibling is released to fail
+        assertTrue(stubborn.awaitEntered(10L, TimeUnit.SECONDS), "stubborn sibling never started");
+        failGate.countDown();
+
+        // the run can only finalize while the stubborn sibling is still
+        // blocked through the abandon watchdog — a normal FAIL_FAST
+        // completion is impossible until it exits
+        assertTrue(manager.awaitTermination(20000L).getData());
+
+        try {
+            assertEquals(0, manager.getActiveRunCount(), "the abandoned run must be rolled out of activeRuns");
+            assertEquals(1, listener.workloadFinishedCount.get(), "FAIL_FAST abandon must emit exactly one onWorkloadFinished");
+            assertNotNull(listener.workloadResult);
+            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            // the aggregated errorMessage names the first recorded task
+            // error — the forced "cancellation-abandoned" reason lands on
+            // the still-open slots (same masking rule as shutdown)
+            assertEquals("gated failure on purpose.", listener.workloadResult.getErrorMessage());
+            assertEquals(1, listener.taskFinishedCount.get(), "only the failing sibling may notify; the abandoned sibling's event is suppressed");
+            assertTrue(stubborn.getInterruptCount() >= 1, "the FAIL_FAST abandon must escalate interruptThreads=true");
+        }
+        finally {
+            stubbornRelease.countDown();
+        }
+
+        assertTrue(stubborn.awaitFinished(10L, TimeUnit.SECONDS), "straggler task never released");
+        Thread.sleep(200L);
+
+        assertEquals(1, listener.workloadFinishedCount.get(), "the late-draining zombie must not re-notify");
+        assertEquals(1, listener.taskFinishedCount.get());
+        assertTrue(manager.awaitTermination(5000L).getData());
     }
 
     // HELPERS — private
@@ -679,6 +994,7 @@ public class ExecutionManagerModuleTest {
     private static class FakeWorkload implements LxWorkloadInt {
 
         private final String workloadId;
+        private final LxWorkloadConfigurationInt configuration;
         private final List<LxTaskInt> tasks;
         private final boolean fetchFails;
 
@@ -686,7 +1002,7 @@ public class ExecutionManagerModuleTest {
             String workloadId,
             LxTaskInt... tasks
         ) {
-            this(workloadId, false, tasks);
+            this(workloadId, null, false, tasks);
         }
 
         public FakeWorkload(
@@ -694,7 +1010,25 @@ public class ExecutionManagerModuleTest {
             boolean fetchFails,
             LxTaskInt... tasks
         ) {
+            this(workloadId, null, fetchFails, tasks);
+        }
+
+        public FakeWorkload(
+            String workloadId,
+            LxWorkloadConfigurationInt configuration,
+            LxTaskInt... tasks
+        ) {
+            this(workloadId, configuration, false, tasks);
+        }
+
+        private FakeWorkload(
+            String workloadId,
+            LxWorkloadConfigurationInt configuration,
+            boolean fetchFails,
+            LxTaskInt... tasks
+        ) {
             this.workloadId = workloadId;
+            this.configuration = configuration;
             this.fetchFails = fetchFails;
             this.tasks = new ArrayList<>();
 
@@ -714,7 +1048,7 @@ public class ExecutionManagerModuleTest {
             return ProcessingResult.success(new ArrayList<>(this.tasks));
         }
         @Override
-        public LxWorkloadConfigurationInt getConfiguration() { return null; }
+        public LxWorkloadConfigurationInt getConfiguration() { return this.configuration; }
         @Override
         public ProcessingResult<Boolean> validate() {
             return ProcessingResult.success(true);
@@ -855,12 +1189,14 @@ public class ExecutionManagerModuleTest {
         private final AtomicInteger workloadFinishedCount;
         private final List<TaskRunResult> taskResults;
         private volatile WorkloadRunResult workloadResult;
+        private volatile long workloadFinishedNanos;
         private final CountDownLatch workloadLatch;
 
         public FakeListener() {
             this.taskFinishedCount = new AtomicInteger(0);
             this.workloadFinishedCount = new AtomicInteger(0);
             this.taskResults = new CopyOnWriteArrayList<>();
+            this.workloadFinishedNanos = 0L;
             this.workloadLatch = new CountDownLatch(1);
         }
 
@@ -878,8 +1214,11 @@ public class ExecutionManagerModuleTest {
         ) {
             this.workloadFinishedCount.incrementAndGet();
             this.workloadResult = result;
+            this.workloadFinishedNanos = System.nanoTime();
             this.workloadLatch.countDown();
         }
+
+        public long getWorkloadFinishedNanos() { return this.workloadFinishedNanos; }
     }
 
     private static class FakeTaskConfig implements LxTaskConfigurationInt {
@@ -1025,6 +1364,182 @@ public class ExecutionManagerModuleTest {
                 return ProcessingResult.error(LogStatus.WARNING, "interrupted while blocked.");
             }
 
+            return ProcessingResult.success(true);
+        }
+    }
+
+    // parks inside processTask until the test releases the latch and
+    // SWALLOWS interrupts — models a shutdown straggler that survives
+    // the escalation phase so requestGlobalShutdown reaches
+    // forceFinalizeRun while the worker is still in flight
+    private static class StubbornTask implements LxTaskInt, LxTaskProcessorInt {
+
+        private final String taskId;
+        private final CountDownLatch releaseLatch;
+        private final CountDownLatch enteredLatch;
+        private final CountDownLatch finishedLatch;
+        private final AtomicInteger processCalls;
+        private final AtomicInteger interruptCount;
+        private volatile long lastInterruptNanos;
+
+        public StubbornTask(
+            String taskId,
+            CountDownLatch releaseLatch
+        ) {
+            this.taskId = taskId;
+            this.releaseLatch = releaseLatch;
+            this.enteredLatch = new CountDownLatch(1);
+            this.finishedLatch = new CountDownLatch(1);
+            this.processCalls = new AtomicInteger(0);
+            this.interruptCount = new AtomicInteger(0);
+            this.lastInterruptNanos = 0L;
+        }
+
+        public boolean awaitEntered(
+            long timeout,
+            TimeUnit unit
+        ) throws InterruptedException {
+            return this.enteredLatch.await(timeout, unit);
+        }
+
+        public boolean awaitFinished(
+            long timeout,
+            TimeUnit unit
+        ) throws InterruptedException {
+            return this.finishedLatch.await(timeout, unit);
+        }
+
+        public int getInterruptCount() { return this.interruptCount.get(); }
+        public long getLastInterruptNanos() { return this.lastInterruptNanos; }
+
+        @Override
+        public String getTaskId() { return this.taskId; }
+        @Override
+        public LxTaskConfigurationInt getConfiguration() { return null; }
+        @Override
+        public ProcessingResult<Boolean> validate() {
+            return ProcessingResult.success(true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> processTask(
+            LxExecutionContextInt context
+        ) {
+            this.processCalls.incrementAndGet();
+            this.enteredLatch.countDown();
+
+            long deadline = System.currentTimeMillis() + 30000L;
+
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    if (this.releaseLatch.await(50L, TimeUnit.MILLISECONDS))
+                        break;
+                }
+                catch (InterruptedException e) {
+                    // swallow and keep waiting on the latch — interrupt
+                    // escalation must not release this straggler; the
+                    // counter/timestamp let the abandon-watchdog tests
+                    // prove the escalation ran BEFORE force-finalize
+                    this.interruptCount.incrementAndGet();
+                    this.lastInterruptNanos = System.nanoTime();
+                }
+            }
+
+            this.finishedLatch.countDown();
+            return ProcessingResult.success(true);
+        }
+    }
+
+    // parks inside processTask until the test opens the gate, then
+    // fails — gives the FAIL_FAST abandon test a deterministic sibling
+    // failure AFTER the stubborn task is already in flight
+    private static class GateThenFailTask implements LxTaskInt, LxTaskProcessorInt {
+
+        private final String taskId;
+        private final CountDownLatch gate;
+
+        public GateThenFailTask(
+            String taskId,
+            CountDownLatch gate
+        ) {
+            this.taskId = taskId;
+            this.gate = gate;
+        }
+
+        @Override
+        public String getTaskId() { return this.taskId; }
+        @Override
+        public LxTaskConfigurationInt getConfiguration() { return null; }
+        @Override
+        public ProcessingResult<Boolean> validate() {
+            return ProcessingResult.success(true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> processTask(
+            LxExecutionContextInt context
+        ) {
+            try {
+                if (!this.gate.await(20L, TimeUnit.SECONDS))
+                    return ProcessingResult.error(LogStatus.WARNING, "gate timed out.");
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return ProcessingResult.error(LogStatus.WARNING, "interrupted while gated.");
+            }
+
+            return ProcessingResult.error(LogStatus.ERROR, "gated failure on purpose.");
+        }
+    }
+
+    // workload-level parallelism wish — maxParallelTasks resolves to
+    // BATCH_DISTRIBUTION so the FAIL_FAST sibling is genuinely in flight
+    private static class FakeWorkloadConfig implements LxWorkloadConfigurationInt {
+
+        private final LxConcurrencyConfigurationInt concurrency;
+
+        public FakeWorkloadConfig(
+            int maxParallelTasks
+        ) {
+            this.concurrency = new FakeConcurrencyConfig(maxParallelTasks);
+        }
+
+        @Override
+        public LxBatchConfigurationInt getBatch() { return null; }
+        @Override
+        public LxConcurrencyConfigurationInt getConcurrency() { return this.concurrency; }
+        @Override
+        public LxDataConfigurationInt getData() { return null; }
+        @Override
+        public LxCycleConfigurationInt getCycle() { return null; }
+        @Override
+        public LxResourceConfigurationInt getResource() { return null; }
+        @Override
+        public LxCancellationConfigurationInt getCancellation() { return null; }
+        @Override
+        public ProcessingResult<Boolean> validate() {
+            return ProcessingResult.success(true);
+        }
+    }
+
+    private static class FakeConcurrencyConfig implements LxConcurrencyConfigurationInt {
+
+        private final int maxParallelTasks;
+
+        public FakeConcurrencyConfig(
+            int maxParallelTasks
+        ) {
+            this.maxParallelTasks = maxParallelTasks;
+        }
+
+        @Override
+        public int getMaxParallelTasks() { return this.maxParallelTasks; }
+        @Override
+        public int getMaxParallelSubtasks() { return 0; }
+        @Override
+        public int getPreferredWorkerCount() { return 0; }
+        @Override
+        public ProcessingResult<Boolean> validate() {
             return ProcessingResult.success(true);
         }
     }
