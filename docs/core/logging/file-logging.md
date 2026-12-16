@@ -16,7 +16,7 @@ Every file-logging variable has its own contract page under
 | Enablement | `FILE_LOGGING_ENABLED`, `FILE_LOGGING_BASE_DIRECTORY` |
 | Layout | `FILE_LOGGING_MODE`, `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`, `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` |
 | Terminal capture | `FILE_LOGGING_TERMINAL_CAPTURE`, `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` |
-| Per-status file toggles | `FILE_LOGGING_INFO_OUT_PUT`, `FILE_LOGGING_MESSAGE_OUT_PUT`, `FILE_LOGGING_SECURITY_OUT_PUT`, `FILE_LOGGING_WARNING_OUT_PUT`, `FILE_LOGGING_ERROR_OUT_PUT`, `FILE_LOGGING_EXCEPTION_OUT_PUT` |
+| Per-status file toggles | `FILE_LOGGING_CORE_OUT_PUT`, `FILE_LOGGING_INFO_OUT_PUT`, `FILE_LOGGING_MESSAGE_OUT_PUT`, `FILE_LOGGING_SECURITY_OUT_PUT`, `FILE_LOGGING_WARNING_OUT_PUT`, `FILE_LOGGING_ERROR_OUT_PUT`, `FILE_LOGGING_EXCEPTION_OUT_PUT` |
 
 Minimal example:
 
@@ -36,7 +36,7 @@ silently falling back.
 `FILE_LOGGING_MODE` accepts exactly three values (case-insensitive):
 
 - `ALL_IN_ONE` — all enabled entries go to the single all-in-one file;
-- `PER_TYPE` — one file per enabled status (`info.log`, `message.log`, `security.log`,
+- `PER_TYPE` — one file per enabled status (`core.log` for `CORE`, `info.log`, `message.log`, `security.log`,
   `warning.log`, `error.log`, `exception.log`);
 - `MIXED` — enabled entries go to both their per-type file and the all-in-one file.
 

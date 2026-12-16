@@ -360,7 +360,7 @@ re-resolves the preferred client per send, so it survives client rebuilds
 ### Terminal, command-triggered rebuilds, and the consumer boundary
 
 `TerminalModule` is a fixed root installed only via
-`ModuleManager.Terminal.initTerminal()` — normally from
+`ModuleManager.initTerminal()` — normally from
 `CoreBootstrapModule.start()` with `startTerminal(true)`. Built-in commands are
 registered by `CommandSetterModule` into the module's own
 `core-terminal-command-registry` store; several commands re-enter the same

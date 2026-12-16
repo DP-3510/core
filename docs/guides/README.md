@@ -21,6 +21,13 @@ Layered-integration guides live under [integration/](integration/): the L0/L1/L2
 core interface contracts with upper-layer examples, shared module registration, and the Java 21
 Docker application template.
 
+## Examples
+
+Runnable-shaped consumer examples live under [examples/](examples/):
+[consumer bootstrap integration](examples/consumer-bootstrap.md) shows how an L2 application
+embeds core — `CoreBootstrapModule`, `LxAppStarterInt` layering, module/builder/factory
+registration, and terminal commands.
+
 ## Related areas
 
 - Terminal usage (commands, interruption, programmatic invocation) is an operator concern — see

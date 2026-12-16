@@ -20,7 +20,7 @@ bootstrap/execution/shutdown diagrams, and the perf plane — see
 
 | Page | Covers |
 |------|--------|
-| [secrets-management.md](secrets-management.md) | `LxSecretStoreInt` store, env→Vault secret loading order, `char[]` lifecycle, secret terminal commands |
+| [secrets-management.md](secrets-management.md) | `LxSecretStoreInt` store, env→Vault secret loading order, `char[]` lifecycle, secret terminal commands — runnable walkthrough: [secrets-management.example.md](secrets-management.example.md) |
 | [module-registry.md](module-registry.md) | `ModuleManager` facade, typed/keyed registries, fixed-root contract, builder/factory registries |
 | [bootstrap-and-lifecycle.md](bootstrap-and-lifecycle.md) | `CoreBootstrapModule`/`CoreStarterModule` boot sequence, lifecycle states, shutdown |
 | [network-request-sender.md](network-request-sender.md) | `LxNetworkClientInt` fixed root, retry/stage-classified sender, response-body cap and reader |

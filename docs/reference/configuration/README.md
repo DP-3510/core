@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**112 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
+**114 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -59,6 +59,7 @@ has its own toggle.
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | long | `0` | Hours subtracted from every log timestamp before formatting (timezone shift). | [page](variables/debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
+| `DEBUGGING_MODULE_CORE_OUT_PUT` | boolean | `true` | Prints `LogStatus.CORE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_INFO_OUT_PUT` | boolean | `false` | Prints `LogStatus.INFO` results to console. | [page](variables/debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md) |
 | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | boolean | `true` | Prints `LogStatus.MESSAGE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_SECURITY_OUT_PUT` | boolean | `true` | Prints `LogStatus.SECURITY` results to console. | [page](variables/debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md) |
@@ -81,6 +82,7 @@ implicit path). `FILE_LOGGING_MODE` must be `ALL_IN_ONE`, `PER_TYPE`, or
 | `FILE_LOGGING_BASE_DIRECTORY` | string | `"not-set"` | Base directory for run folders (`<base>/<app-session>/current-run/<date-session>`). Required when enabled. | [page](variables/file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
 | `FILE_LOGGING_MODE` | string | `ALL_IN_ONE` | Distributes entries across log files: `ALL_IN_ONE`, `PER_TYPE`, or `MIXED`. | [page](variables/file-logging/FILE_LOGGING_MODE.md) |
 | `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | string | `core.log` | File name of the combined log file inside the run folder. | [page](variables/file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md) |
+| `FILE_LOGGING_CORE_OUT_PUT` | boolean | `true` | Writes `CORE` entries to run log files (independent of the console toggle). | [page](variables/file-logging/FILE_LOGGING_CORE_OUT_PUT.md) |
 | `FILE_LOGGING_INFO_OUT_PUT` | boolean | `false` | Writes `INFO` entries to run log files (independent of the console toggle). | [page](variables/file-logging/FILE_LOGGING_INFO_OUT_PUT.md) |
 | `FILE_LOGGING_MESSAGE_OUT_PUT` | boolean | `true` | Writes `MESSAGE` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md) |
 | `FILE_LOGGING_SECURITY_OUT_PUT` | boolean | `true` | Writes `SECURITY` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md) |
@@ -359,7 +361,7 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (112 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (114 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 

@@ -15,6 +15,7 @@ FILE_LOGGING_TERMINAL_SESSION_FILE_NAME=terminal-session.log
 FILE_LOGGING_TASK_LOGS_ENABLED=true
 FILE_LOGGING_TASKS_DIRECTORY_NAME=tasks
 
+FILE_LOGGING_CORE_OUT_PUT=true
 FILE_LOGGING_INFO_OUT_PUT=false
 FILE_LOGGING_MESSAGE_OUT_PUT=true
 FILE_LOGGING_SECURITY_OUT_PUT=true
@@ -42,7 +43,7 @@ mode: an entry whose status is disabled is never written to any file.
 - `ALL_IN_ONE` — entries with enabled statuses and entries without a status are written to
   `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`;
 - `PER_TYPE` — entries with enabled statuses are written to separate lowercase files named after the
-  status (`info.log`, `message.log`, `security.log`, `warning.log`, `error.log`, `exception.log`);
+  status (`core.log` for `CORE`, `info.log`, `message.log`, `security.log`, `warning.log`, `error.log`, `exception.log`);
   entries without a status are written only to `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`;
 - `MIXED` — entries with enabled statuses are written both to their per-type file and to
   `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`; entries without a status are written only to
@@ -76,7 +77,7 @@ date-session directories:
             warning.log
             error.log
             exception.log
-            core.log                             # ALL_IN_ONE file (ALL_IN_ONE / MIXED modes)
+            core.log                             # PER_TYPE CORE file; ALL_IN_ONE file (ALL_IN_ONE / MIXED modes)
             terminal-session.log                 # full terminal transcript (capture)
             tasks/                               # per-task logs (FILE_LOGGING_TASK_LOGS_ENABLED)
 ```

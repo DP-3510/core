@@ -188,6 +188,8 @@ Any loader failure fails bootstrap — core never starts with half-loaded secret
 
 ## Related
 
+- [secrets-management.example.md](secrets-management.example.md) — runnable
+  env-vs-Vault loading walkthrough
 - [SecretManagerModule.md](SecretManagerModule.md),
   [VaultServerAdapterModule.md](VaultServerAdapterModule.md),
   [network/SslSetterModule.md](network/SslSetterModule.md)

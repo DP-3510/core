@@ -26,6 +26,18 @@ for caught exceptions, `error(SECURITY)`-style denials via the matching status. 
 `success(WARNING)` for genuine end-state-with-degradation — it is the rare case, not the
 default for "something went wrong quietly".
 
+`LogStatus.CORE` sits above the routine scale: it marks **core milestone** events —
+irreversible lifecycle boundaries of the core runtime itself (bootstrap start/completion,
+shutdown begin/completion, the terminal `FAILED` lifecycle transition, registry bootstrap
+completion, first OOM degraded-mode detection). `CORE` **supersedes `WARNING` at these
+boundaries**: an outcome that is boundary-grade for the core lifecycle is promoted to
+`CORE` even though it would otherwise qualify as expected-but-unusual. `WARNING` stays
+correct for boundary-*adjacent* guards and re-entrant calls (for example a second
+`shutdown()` while one is in progress, or a root-registry lock transition reported as a
+security event) — those are not milestones. `CORE` is deliberately rare: never use it
+for per-module or per-request outcomes, and never spam it — "not spammed" is enforced by
+call-site discipline, not by hiding the status (both `*_OUT_PUT` toggles default `true`).
+
 ## Caller guidance
 
 - Branch on `getSuccess()` for "did the operation happen".

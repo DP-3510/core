@@ -70,7 +70,7 @@ per-method, not blanket):
   fixed-root type/key pairs, and rejects `null` modules (fixed roots cannot be
   cleared). The keyed overload also refuses `module-registry` itself; `registry-manager` is accepted only through this composition-root bypass.
 - `ModuleManager.setNetworkClient(...)`, `initNetworkClient()`,
-  `initTerminalProgressController()`, and `ModuleManager.Terminal.initTerminal()`
+  `initTerminalProgressController()`, and `ModuleManager.initTerminal()`
   all route through `storeFixedRootModule`, which is why the guards hold for
   every caller — there is no unguarded bypass.
 - `initNetworkClient()`/`getNetworkClient()` lazily install a
@@ -137,6 +137,83 @@ ProcessingResult<LxExecutionManagerInt> required =
 ModuleManager.addAdditionalModule("my-key", myModule);
 Object module = ModuleManager.getAdditionalModules("my-key");
 ```
+
+### Consumer example — registration, fixed-root protection, mutation batches
+
+The snippet below exercises the full consumer surface: typed and keyed
+registration through the `ModuleManager` facade, fixed-root rejection, the
+framework-only `storeModule` upsert, and an atomic mutation batch on a
+consumer-owned universal-registry store. `MyService`, `MyConfig`, and
+`obsoletePayload` are placeholders for consumer types.
+
+```java
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.registry.RegistryModule;
+import io.github.dp3510.core.registry.RegistryMutationBatch;
+import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+
+// --- typed registration: add -> get -> replace -> remove ---
+boolean added = ModuleManager.addModule(MyService.class, new MyService());   // true
+MyService service = ModuleManager.getModule(MyService.class);               // the instance
+
+// replaceModule fails when the entry is absent — it does NOT upsert
+boolean replaced = ModuleManager.replaceModule(MyService.class, new MyService()); // true
+boolean removed = ModuleManager.removeModule(MyService.class);              // true
+
+// --- keyed registration (kebab-case keys) ---
+ModuleManager.addAdditionalModule("my-service", service);
+Object keyed = ModuleManager.getAdditionalModules("my-service");
+
+// --- fixed-root protection: rejections are WARNING results / false, never exceptions ---
+// "terminal" is a reserved keyed fixed root; TerminalModule a reserved type.
+boolean keyedReplaceRejected =
+    ModuleManager.replaceAdditionalModule("terminal", new TerminalModule()); // false + WARNING
+boolean keyedRemoveRejected = ModuleManager.removeAdditionalModule("terminal"); // false + WARNING
+boolean typedReplaceRejected =
+    ModuleManager.replaceModule(TerminalModule.class, new TerminalModule());   // false + WARNING
+
+// storeModule is the unconditional framework upsert (null removes the entry);
+// it silently skips fixed-root types. Reach it through the registry contract:
+ModuleManager.getModuleRegistry().storeModule(MyService.class, new MyService());
+ModuleManager.getModuleRegistry().storeModule(MyService.class, null); // removes
+
+// --- consumer-owned universal-registry store + atomic mutation batch ---
+// NON-ROOT stores are UNLOCKED for the process lifetime; register the store
+// with the registry manager once it exists (no-op before bootstrap completes).
+RegistryModule store = new RegistryModule("my-store", false);
+ModuleManager.registerConsumerRegistryStore(store);
+
+ProcessingResult<Boolean> registered =
+    store.register("my-owner", MyConfig.class, new MyConfig());        // typed entry
+ProcessingResult<Boolean> keyedRegistered =
+    store.register("my-owner", "my-key", obsoletePayload);             // keyed entry
+
+// mutateUnlocked runs UNLOCK -> ops -> restore inside one atomic window;
+// a non-root store accepts a null unlock token. The batch is all-or-nothing:
+// the first failing op rolls back every earlier op.
+RegistryMutationBatch batch = new RegistryMutationBatch();
+batch.addTypedReplace("my-owner", MyConfig.class, new MyConfig());
+batch.addKeyedRemove("obsolete-key");
+ProcessingResult<Boolean> batchResult = store.mutateUnlocked(null, batch);
+```
+
+Notes:
+
+- `addModule`/`addAdditionalModule` are put-if-absent — they return `false`
+  (logged) on duplicates; use `replaceModule`/`replaceAdditionalModule`
+  intentionally for rebuilds, and only after `existModule`/`existAdditionalModules`
+  confirms the entry exists (typed `replaceModule` fails on absent entries).
+- Typed `addModule(Class, module)` performs **no** fixed-root-type check, but
+  typed `replaceModule`/`removeModule` and all keyed fixed-root operations are
+  rejected — see the asymmetry table above.
+- `RegistryModule` is the sole `LxRegistryInt` implementation; `mutateUnlocked`
+  and the token-accepting `requestUnlock` overloads exist only on the concrete
+  class, not on the interface. Root-registry UNLOCK requires a
+  `RegistryUnlockToken` minted by the composition root — see
+  [universal-registry.md](universal-registry.md#behavior-notes).
+- Per-store lock semantics, tombstones, and the registry-of-registries gates
+  are documented in [universal-registry.md](universal-registry.md).
 
 ## Behavior notes
 

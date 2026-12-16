@@ -14,6 +14,7 @@ duplicating it.
 | [file-logging.md](file-logging.md) | The `FILE_LOGGING_*` configuration surface, output modes, and where each contract page lives |
 | [per-task-logs.md](per-task-logs.md) | The `tasks/` directory contract: naming, gating, and lifecycle |
 | [audit.md](audit.md) | The `$ log-sessions` / `$ log-audit` command pair for reviewing past sessions |
+| [examples/](examples/) | Walkthroughs: [file logging setup](examples/file-logging-setup.md), [per-task logs + audit commands](examples/log-sessions-audit.md), [console vs file output](examples/console-vs-file-output.md) |
 
 ## The two-level tree
 
@@ -25,7 +26,7 @@ loose in the app-session directory:
 ./logs/                                          # FILE_LOGGING_BASE_DIRECTORY
 └── market-data-collector-2026.12.15-143052/     # level 1 — app-session, created once, never renamed
     ├── current-run/                             # level 2 — in-progress date-session (running now)
-    │   ├── core.log                             # ALL_IN_ONE / MIXED all-in-one file
+    │   ├── core.log                             # ALL_IN_ONE / MIXED all-in-one file; PER_TYPE CORE file
     │   ├── info.log                             # per-type files (PER_TYPE / MIXED)
     │   ├── message.log
     │   ├── security.log

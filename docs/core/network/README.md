@@ -27,7 +27,9 @@ Vault secret loading today, any consumer tomorrow — goes through this contract
 ## Consumer contract
 
 Consumers never construct the fixed-root instance for normal use — they take it
-from the registry:
+from the registry. Runnable examples live under
+[examples/](examples/): [HTTP client configuration](examples/http-client-configuration.md)
+and [mTLS/SSL setup](examples/mtls-ssl-setup.md).
 
 ```java
 import io.github.dp3510.core.core.ModuleManager;
