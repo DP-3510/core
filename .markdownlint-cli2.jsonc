@@ -1,0 +1,94 @@
+{
+  // doc-05 / D25 — markdownlint configuration for DP-3510/core.
+  //
+  // Base rule config applies to every committable markdown file; `overrides`
+  // relax specific rules per area where the existing tree predates the gate.
+  // NOTE: keep this file self-contained — a sibling .markdownlint.json would
+  // silently bypass the overrides below (markdownlint-cli2 behavior).
+  //
+  // Globally relaxed rules (house style, verified against the corpus):
+  //   MD013 line-length        — docs routinely exceed 80 cols; no house limit.
+  //   MD014 commands-show-output — `$ cmd` references intentionally omit captured
+  //                              output (command registry / reference docs).
+  //   MD024 duplicate-heading  — siblings_only keeps CHANGELOG's repeated
+  //                              ### Added/Changed/Fixed per release legal.
+  //   MD033 inline-html        — limited to br/details/summary; HTML comments
+  //                              (e.g. the docs/README.md known-violation note)
+  //                              are not flagged by the rule.
+  //   MD038 space-in-code      — intentional `> ` prompt and aligned-column
+  //                              code spans are house style for terminal docs.
+  //   MD041 first-line-heading — CHANGELOG/fragment files may start with text.
+  //   MD060 table-column-style — the corpus-wide table convention is spaced
+  //                              cells over compact `|---|` separators; the rule
+  //                              flags ~1300 established tables incl. all new
+  //                              doc-03/doc-04 pages. Revisit only with a
+  //                              corpus-wide reformat (out of doc-05 scope).
+  "showFound": false,
+  "config": {
+    "default": true,
+    "MD013": false,
+    "MD014": false,
+    "MD024": {
+      "siblings_only": true
+    },
+    "MD033": {
+      "allowed_elements": [
+        "br",
+        "details",
+        "summary"
+      ]
+    },
+    "MD038": false,
+    "MD041": false,
+    "MD060": false
+  },
+  // Per-area overrides (combine: merge — listed rules are disabled for the
+  // matched files only; every other rule still applies):
+  //   docs/2.0.0/ is the FROZEN 2.0.0 documentation snapshot (doc-02 copy
+  //     semantics): owned by the execution-management program, not edited by
+  //     doc-05 (touches: link fixes only).
+  //   docs/core/http-clients.md mixes "+" and "-" list markers (doc-03a output).
+  //   docs/templates/ carries placeholder tokens (<version>) and an unlabeled
+  //     example fence — template mechanics, not content defects.
+  "overrides": [
+    {
+      "filter": ["docs/2.0.0/**"],
+      "config": {
+        "MD010": false,
+        "MD012": false,
+        "MD022": false,
+        "MD031": false,
+        "MD032": false,
+        "MD036": false,
+        "MD040": false
+      },
+      "combine": "merge"
+    },
+    {
+      "filter": ["docs/core/http-clients.md"],
+      "config": {
+        "MD004": false,
+        "MD032": false
+      },
+      "combine": "merge"
+    },
+    {
+      // doc-08c: the documented log-line format literally contains tab
+      // separators — the tabs ARE the contract being documented.
+      "filter": ["docs/api/components/ProcessingResult.md"],
+      "config": {
+        "MD010": false
+      },
+      "combine": "merge"
+    },
+    {
+      "filter": ["docs/templates/**"],
+      "config": {
+        "MD031": false,
+        "MD033": false,
+        "MD040": false
+      },
+      "combine": "merge"
+    }
+  ]
+}

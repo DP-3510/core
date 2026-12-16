@@ -1,0 +1,36 @@
+# Core usage guides
+
+Task-oriented guides for consuming `io.github.dp-3510:core` `2.0.0-beta-01-SNAPSHOT` in real
+applications — from first bootstrap to execution workloads, terminal operation, logging, and
+performance tuning.
+
+| Guide | Purpose |
+|-------|---------|
+| [Getting started from zero](getting-started.md) | Create and boot a new core-based application |
+| [Configuration](configuration.md) | Environment, rebuilds, secrets, and safe defaults |
+| [Execution quickstart](execution-quickstart.md) | Register and run a workload on the execution engine |
+| [Logging and diagnostics](logging-and-diagnostics.md) | `ProcessingResult`, file logging, root causes, output control |
+| [Output and modules](output-and-modules.md) | Strict output blocks, colored statuses, and module registration |
+| [Progress and messages](progress-and-messages.md) | Progress bars vs `MESSAGE` logs — when to use which |
+| [Performance tuning](performance-tuning.md) | `PERF_*` env surface, per-workload profiles, `$ gc` / `$ prf-stats` |
+| [Migration](migration.md) | `1.5.x` → `2.0.0` breaking-change reference (and the pre-`1.5.x` legacy appendix) |
+
+## Integration
+
+Layered-integration guides live under [integration/](integration/): the L0/L1/L2 layer model,
+core interface contracts with upper-layer examples, shared module registration, and the Java 21
+Docker application template.
+
+## Related areas
+
+- Terminal usage (commands, interruption, programmatic invocation) is an operator concern — see
+  [operations/terminal.md](../operations/terminal.md).
+- Class-level behavior: the public contract pages under [api/](../api/) and the core feature
+  pages under [core/](../core/). The per-component reference pages are still being migrated
+  from `docs/2.0.0/components/` (see [MIGRATION_MAP.md](../MIGRATION_MAP.md)).
+- Every environment variable with its verified default:
+  [reference/configuration/README.md](../reference/configuration/README.md).
+
+Read [Getting started](getting-started.md) first, then pick the guide that matches your task.
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

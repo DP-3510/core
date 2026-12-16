@@ -1,0 +1,344 @@
+# Environment Variables Index (Boot Contracts)
+
+Every configuration value in core can be supplied through an **environment variable**. Each variable
+is documented in its own file below. These files are the boot contracts an application customizes.
+
+Since `1.4.5`, variables are **optional by default**. Invalid non-empty values fail the affected
+builder; missing values use documented defaults. Feature-specific variables are required only when
+their feature is enabled. For example, keystore values are not required when `SSL_ENABLED=false`,
+and Vault connection values are not required when `VAULT_USE=false`.
+
+> There is **no `APP_VERSION` environment variable**. The application version is set in code:
+> `new CoreStarterModule("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")`. Core's own version is
+> loaded from the Maven-filtered `core-version.properties` resource.
+
+---
+
+## Runtime environment editing
+
+Since 1.5.0, core keeps a runtime `LxEnvironmentInt` module (`EnvironmentModule`) in `ModuleManager`.
+It starts from the process environment or from the immutable environment injected into startup. The process environment itself
+is immutable for a running JVM; terminal editing therefore updates core's runtime environment module,
+not the operating-system environment of the process.
+
+Read-only inspection commands:
+
+```text
+$ env
+$ env-var
+```
+
+`$ env` lists every variable visible to core in a strict table; `$ env-var` prints the detailed
+state of one named variable, including whether it was overridden at runtime.
+
+Interactive edit command:
+
+```text
+$ env-edit
+```
+
+The command asks for an existing variable name, prints the current value, and
+then asks for the new value. Secret-like names such as passwords, tokens, keys, and credentials are
+redacted in the current-value output. Missing variables are not created by the command; it reports that
+the variable does not exist.
+
+Core configuration builders and secret loaders consume the runtime environment by default. Use
+`$ rb-modules` to rebuild L0 core modules after an edit. Upper layers can consume the
+same source through `ModuleManager.getEnvironment()` when they reload their own modules or secrets.
+
+---
+
+## Main configuration
+
+Controls application identity and whether the full bootstrap runs.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `MAIN_MODULE_CORE_AUTO_START` | `false` | [main/MAIN_MODULE_CORE_AUTO_START.md](main/MAIN_MODULE_CORE_AUTO_START.md) |
+| `MAIN_MODULE_IS_APP_ACTIVE` | `false` | [main/MAIN_MODULE_IS_APP_ACTIVE.md](main/MAIN_MODULE_IS_APP_ACTIVE.md) |
+| `MAIN_MODULE_APP_NAME` | `not-set` | [main/MAIN_MODULE_APP_NAME.md](main/MAIN_MODULE_APP_NAME.md) |
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Debugging configuration
+
+Controls which `ProcessingResult` log statuses are printed and the time toggle for log stamps.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | `0` | [debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md](debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
+| `DEBUGGING_MODULE_INFO_OUT_PUT` | `false` | [debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md](debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md) |
+| `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md](debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md) |
+| `DEBUGGING_MODULE_SECURITY_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md](debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md) |
+| `DEBUGGING_MODULE_WARNING_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_WARNING_OUT_PUT.md](debugging/DEBUGGING_MODULE_WARNING_OUT_PUT.md) |
+| `DEBUGGING_MODULE_ERROR_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_ERROR_OUT_PUT.md](debugging/DEBUGGING_MODULE_ERROR_OUT_PUT.md) |
+| `DEBUGGING_MODULE_EXCEPTION_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_EXCEPTION_OUT_PUT.md](debugging/DEBUGGING_MODULE_EXCEPTION_OUT_PUT.md) |
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## File-logging configuration
+
+Controls optional persistent file logging. File logging is disabled by default. When enabled,
+`FILE_LOGGING_BASE_DIRECTORY` is required; core intentionally does not choose an implicit path.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `FILE_LOGGING_ENABLED` | `false` | [file-logging/FILE_LOGGING_ENABLED.md](file-logging/FILE_LOGGING_ENABLED.md) |
+| `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | [file-logging/FILE_LOGGING_BASE_DIRECTORY.md](file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
+| `FILE_LOGGING_MODE` | `ALL_IN_ONE` | [file-logging/FILE_LOGGING_MODE.md](file-logging/FILE_LOGGING_MODE.md) |
+| `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | `core.log` | [file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md](file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md) |
+| `FILE_LOGGING_INFO_OUT_PUT` | `false` | [file-logging/FILE_LOGGING_INFO_OUT_PUT.md](file-logging/FILE_LOGGING_INFO_OUT_PUT.md) |
+| `FILE_LOGGING_MESSAGE_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md](file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md) |
+| `FILE_LOGGING_SECURITY_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md](file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md) |
+| `FILE_LOGGING_WARNING_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_WARNING_OUT_PUT.md](file-logging/FILE_LOGGING_WARNING_OUT_PUT.md) |
+| `FILE_LOGGING_ERROR_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_ERROR_OUT_PUT.md](file-logging/FILE_LOGGING_ERROR_OUT_PUT.md) |
+| `FILE_LOGGING_EXCEPTION_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_EXCEPTION_OUT_PUT.md](file-logging/FILE_LOGGING_EXCEPTION_OUT_PUT.md) |
+| `FILE_LOGGING_TERMINAL_CAPTURE` | `true` | [file-logging/FILE_LOGGING_TERMINAL_CAPTURE.md](file-logging/FILE_LOGGING_TERMINAL_CAPTURE.md) |
+| `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | `terminal-session.log` | [file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md](file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
+| `FILE_LOGGING_TASK_LOGS_ENABLED` | `true` | [file-logging/FILE_LOGGING_TASK_LOGS_ENABLED.md](file-logging/FILE_LOGGING_TASK_LOGS_ENABLED.md) |
+| `FILE_LOGGING_TASKS_DIRECTORY_NAME` | `tasks` | [file-logging/FILE_LOGGING_TASKS_DIRECTORY_NAME.md](file-logging/FILE_LOGGING_TASKS_DIRECTORY_NAME.md) |
+
+See [core/logging/FileLogging.md](../../../core/logging/FileLogging.md) for the run-folder lifecycle,
+crash-recovery format, and exact `$ rb-modules` restart behavior.
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Performance configuration
+
+Controls periodic file-log persistence of the live performance stats line. Entries are
+written only while the performance monitor is active and file logging is enabled; as
+`LogStatus.INFO` file entries they also follow the `FILE_LOGGING_INFO_OUT_PUT` toggle.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERFORMANCE_MODULE_STATS_LOG_ENABLED` | `true` | [performance/PERFORMANCE_MODULE_STATS_LOG_ENABLED.md](performance/PERFORMANCE_MODULE_STATS_LOG_ENABLED.md) |
+| `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` | `60000` | [performance/PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS.md](performance/PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS.md) |
+
+`PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` must be greater than `0` when `PERFORMANCE_MODULE_STATS_LOG_ENABLED=true`;
+a `0` or negative interval fails the configuration build only while logging is enabled.
+
+See [core/performance/PerformanceMonitorModule.md](../../../core/performance/PerformanceMonitorModule.md) for the
+monitor lifecycle and the emitted stats-line format.
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Performance tuning configuration
+
+Controls the app-level performance-tuning surface (`PerformanceTuningModule`): CPU/worker
+ceilings, memory-pressure thresholds, cleanup policy, GC policy, the adaptive policy engine,
+and headless metrics persistence. All variables use the `PERF_` prefix and are optional;
+missing values fall back to the documented defaults. Directory-level index:
+[perf-module/README.md](perf-module/README.md).
+
+### CPU / worker ceilings
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_MAX_REAL_CORES` | `0` | [perf-module/PERF_MAX_REAL_CORES.md](perf-module/PERF_MAX_REAL_CORES.md) |
+| `PERF_RESERVED_CORES` | `0` | [perf-module/PERF_RESERVED_CORES.md](perf-module/PERF_RESERVED_CORES.md) |
+| `PERF_MAX_WORKER_THREADS` | `0` | [perf-module/PERF_MAX_WORKER_THREADS.md](perf-module/PERF_MAX_WORKER_THREADS.md) |
+| `PERF_DEFAULT_WORKER_PRIORITY` | `0` | [perf-module/PERF_DEFAULT_WORKER_PRIORITY.md](perf-module/PERF_DEFAULT_WORKER_PRIORITY.md) |
+
+### Memory thresholds & pressure
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_HEAP_WARNING_PERCENT` | `75` | [perf-module/PERF_HEAP_WARNING_PERCENT.md](perf-module/PERF_HEAP_WARNING_PERCENT.md) |
+| `PERF_HEAP_CRITICAL_PERCENT` | `90` | [perf-module/PERF_HEAP_CRITICAL_PERCENT.md](perf-module/PERF_HEAP_CRITICAL_PERCENT.md) |
+| `PERF_NON_HEAP_WARNING_BYTES` | `0` | [perf-module/PERF_NON_HEAP_WARNING_BYTES.md](perf-module/PERF_NON_HEAP_WARNING_BYTES.md) |
+| `PERF_DIRECT_MEMORY_WARNING_BYTES` | `0` | [perf-module/PERF_DIRECT_MEMORY_WARNING_BYTES.md](perf-module/PERF_DIRECT_MEMORY_WARNING_BYTES.md) |
+| `PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS` | `5000` | [perf-module/PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md](perf-module/PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md) |
+| `PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC` | `0` | [perf-module/PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md](perf-module/PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md) |
+
+### Cleanup policy
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_CLEANUP_AFTER_BATCH` | `false` | [perf-module/PERF_CLEANUP_AFTER_BATCH.md](perf-module/PERF_CLEANUP_AFTER_BATCH.md) |
+| `PERF_CLEANUP_AFTER_TASK` | `false` | [perf-module/PERF_CLEANUP_AFTER_TASK.md](perf-module/PERF_CLEANUP_AFTER_TASK.md) |
+| `PERF_CLEANUP_AFTER_CYCLE` | `false` | [perf-module/PERF_CLEANUP_AFTER_CYCLE.md](perf-module/PERF_CLEANUP_AFTER_CYCLE.md) |
+| `PERF_CLEANUP_HEAP_PERCENT_THRESHOLD` | `80` | [perf-module/PERF_CLEANUP_HEAP_PERCENT_THRESHOLD.md](perf-module/PERF_CLEANUP_HEAP_PERCENT_THRESHOLD.md) |
+| `PERF_EXPLICIT_GC_ENABLED` | `false` | [perf-module/PERF_EXPLICIT_GC_ENABLED.md](perf-module/PERF_EXPLICIT_GC_ENABLED.md) |
+| `PERF_TEMP_RESOURCE_SWEEP_ENABLED` | `true` | [perf-module/PERF_TEMP_RESOURCE_SWEEP_ENABLED.md](perf-module/PERF_TEMP_RESOURCE_SWEEP_ENABLED.md) |
+
+### GC policy
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_GC_MONITOR_ENABLED` | `true` | [perf-module/PERF_GC_MONITOR_ENABLED.md](perf-module/PERF_GC_MONITOR_ENABLED.md) |
+| `PERF_GC_NOTIFICATION_ENABLED` | `true` | [perf-module/PERF_GC_NOTIFICATION_ENABLED.md](perf-module/PERF_GC_NOTIFICATION_ENABLED.md) |
+| `PERF_GC_AUTO_REQUEST_ENABLED` | `false` | [perf-module/PERF_GC_AUTO_REQUEST_ENABLED.md](perf-module/PERF_GC_AUTO_REQUEST_ENABLED.md) |
+| `PERF_GC_AUTO_REQUEST_HEAP_PERCENT` | `85` | [perf-module/PERF_GC_AUTO_REQUEST_HEAP_PERCENT.md](perf-module/PERF_GC_AUTO_REQUEST_HEAP_PERCENT.md) |
+| `PERF_GC_REQUEST_COOLDOWN_MS` | `60000` | [perf-module/PERF_GC_REQUEST_COOLDOWN_MS.md](perf-module/PERF_GC_REQUEST_COOLDOWN_MS.md) |
+| `PERF_GC_REQUEST_MAX_PER_WINDOW` | `3` | [perf-module/PERF_GC_REQUEST_MAX_PER_WINDOW.md](perf-module/PERF_GC_REQUEST_MAX_PER_WINDOW.md) |
+| `PERF_GC_PAUSE_WARNING_MS` | `0` | [perf-module/PERF_GC_PAUSE_WARNING_MS.md](perf-module/PERF_GC_PAUSE_WARNING_MS.md) |
+
+### Adaptive policy engine
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_ADAPTIVE_ENABLED` | `false` | [perf-module/PERF_ADAPTIVE_ENABLED.md](perf-module/PERF_ADAPTIVE_ENABLED.md) |
+| `PERF_ADAPTIVE_CHECK_INTERVAL_MS` | `10000` | [perf-module/PERF_ADAPTIVE_CHECK_INTERVAL_MS.md](perf-module/PERF_ADAPTIVE_CHECK_INTERVAL_MS.md) |
+| `PERF_ADAPTIVE_HEAP_HIGH_PERCENT` | `85` | [perf-module/PERF_ADAPTIVE_HEAP_HIGH_PERCENT.md](perf-module/PERF_ADAPTIVE_HEAP_HIGH_PERCENT.md) |
+| `PERF_ADAPTIVE_HEAP_LOW_PERCENT` | `60` | [perf-module/PERF_ADAPTIVE_HEAP_LOW_PERCENT.md](perf-module/PERF_ADAPTIVE_HEAP_LOW_PERCENT.md) |
+| `PERF_ADAPTIVE_MAX_STEP_PERCENT` | `25` | [perf-module/PERF_ADAPTIVE_MAX_STEP_PERCENT.md](perf-module/PERF_ADAPTIVE_MAX_STEP_PERCENT.md) |
+| `PERF_ADAPTIVE_COOLDOWN_MS` | `30000` | [perf-module/PERF_ADAPTIVE_COOLDOWN_MS.md](perf-module/PERF_ADAPTIVE_COOLDOWN_MS.md) |
+| `PERF_ADAPTIVE_STABILIZATION_SAMPLES` | `3` | [perf-module/PERF_ADAPTIVE_STABILIZATION_SAMPLES.md](perf-module/PERF_ADAPTIVE_STABILIZATION_SAMPLES.md) |
+
+### Monitoring / metrics persistence
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_MONITOR_INTERVAL_MS` | `1000` | [perf-module/PERF_MONITOR_INTERVAL_MS.md](perf-module/PERF_MONITOR_INTERVAL_MS.md) |
+| `PERF_METRICS_HISTORY_WINDOW` | `300` | [perf-module/PERF_METRICS_HISTORY_WINDOW.md](perf-module/PERF_METRICS_HISTORY_WINDOW.md) |
+| `PERF_WORKLOAD_METRICS_ENABLED` | `true` | [perf-module/PERF_WORKLOAD_METRICS_ENABLED.md](perf-module/PERF_WORKLOAD_METRICS_ENABLED.md) |
+| `PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED` | `false` | [perf-module/PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED.md](perf-module/PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED.md) |
+| `PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS` | `60000` | [perf-module/PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS.md](perf-module/PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS.md) |
+
+Validation gates enforced by `PerformanceTuningModuleBuilder`:
+
+- `PERF_HEAP_WARNING_PERCENT` must be less than `PERF_HEAP_CRITICAL_PERCENT`.
+- `PERF_ADAPTIVE_HEAP_LOW_PERCENT` must be less than `PERF_ADAPTIVE_HEAP_HIGH_PERCENT`.
+- `PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS` and `PERF_MONITOR_INTERVAL_MS` must be greater than `0`.
+- When `PERF_ADAPTIVE_ENABLED=true`: `PERF_ADAPTIVE_CHECK_INTERVAL_MS` and `PERF_ADAPTIVE_COOLDOWN_MS` must be greater than `0`.
+- When `PERF_GC_AUTO_REQUEST_ENABLED=true`: `PERF_GC_REQUEST_COOLDOWN_MS` must be greater than `0`.
+- When `PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED=true`: `PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS` must be greater than `0`.
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Execution configuration
+
+Controls the execution engine (`ExecutionModule`): workload/task/cycle scheduling, concurrency
+ceilings, queue bounds, cancellation, activity watching, drain budget, and metrics. All variables
+use the `EXECUTION_MODULE_` prefix and are optional; missing values fall back to the documented
+defaults. Feature guide: [core/execution/](../../../core/execution/).
+
+### Safety ceilings
+
+| Variable | Default | File |
+|----------|---------|------|
+| `EXECUTION_MODULE_ENABLED` | `true` | [execution/EXECUTION_MODULE_ENABLED.md](execution/EXECUTION_MODULE_ENABLED.md) |
+| `EXECUTION_MODULE_MAX_WORKLOADS` | `8` | [execution/EXECUTION_MODULE_MAX_WORKLOADS.md](execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
+| `EXECUTION_MODULE_MAX_CONCURRENCY` | `availableProcessors()` | [execution/EXECUTION_MODULE_MAX_CONCURRENCY.md](execution/EXECUTION_MODULE_MAX_CONCURRENCY.md) |
+| `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | `4` | [execution/EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD.md](execution/EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD.md) |
+| `EXECUTION_MODULE_QUEUE_CAPACITY` | `1024` | [execution/EXECUTION_MODULE_QUEUE_CAPACITY.md](execution/EXECUTION_MODULE_QUEUE_CAPACITY.md) |
+| `EXECUTION_MODULE_MAX_CYCLES` | `-1` | [execution/EXECUTION_MODULE_MAX_CYCLES.md](execution/EXECUTION_MODULE_MAX_CYCLES.md) |
+| `EXECUTION_MODULE_FAILURE_POLICY` | `FAIL_FAST` | [execution/EXECUTION_MODULE_FAILURE_POLICY.md](execution/EXECUTION_MODULE_FAILURE_POLICY.md) |
+| `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | `5000` | [execution/EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md](execution/EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md) |
+
+### Behavior toggles
+
+| Variable | Default | File |
+|----------|---------|------|
+| `EXECUTION_MODULE_CANCELLATION_ENABLED` | `true` | [execution/EXECUTION_MODULE_CANCELLATION_ENABLED.md](execution/EXECUTION_MODULE_CANCELLATION_ENABLED.md) |
+| `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` | `0` | [execution/EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS.md](execution/EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS.md) |
+| `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS` | `250` | [execution/EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md](execution/EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md) |
+| `EXECUTION_MODULE_METRICS_ENABLED` | `true` | [execution/EXECUTION_MODULE_METRICS_ENABLED.md](execution/EXECUTION_MODULE_METRICS_ENABLED.md) |
+| `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | `60000` | [execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md](execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md) |
+
+Validation gates are documented per variable; invalid non-empty values fail the
+`ExecutionModuleBuilder`. Directory-level index: [execution/README.md](execution/README.md).
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Network configuration
+
+Controls server port, SSL/TLS, and keystore/truststore paths.
+
+| Variable | Default | Details |
+|----------|---------|---------|
+| `MAIN_MODULE_APP_PORT` | `8080` | [main/MAIN_MODULE_APP_PORT.md](main/MAIN_MODULE_APP_PORT.md) |
+| `SSL_ENABLED` | `false` | [network/SSL_ENABLED.md](network/SSL_ENABLED.md) |
+| `SSL_CONTEXT_NAME` | `TLS` | [network/SSL_CONTEXT_NAME.md](network/SSL_CONTEXT_NAME.md) |
+| `TLS_VERSION` | `TLSv1.3` | [network/TLS_VERSION.md](network/TLS_VERSION.md) |
+| `mTLS_ENABLED` | `false` | [network/mTLS_ENABLED.md](network/mTLS_ENABLED.md) |
+| `KEY_STORE_PATH` | `not-set` | [network/KEY_STORE_PATH.md](network/KEY_STORE_PATH.md) |
+| `KEY_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/KEY_STORE_TYPE.md](network/KEY_STORE_TYPE.md) |
+| `TRUST_STORE_PATH` | `not-set` | [network/TRUST_STORE_PATH.md](network/TRUST_STORE_PATH.md) |
+| `TRUST_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/TRUST_STORE_TYPE.md](network/TRUST_STORE_TYPE.md) |
+| `KEY_STORE_ALIAS` | `not-set` | [network/KEY_STORE_ALIAS.md](network/KEY_STORE_ALIAS.md) |
+
+The third column links to the detailed contract. Store paths and `KEY_STORE_ALIAS` are required only
+when `SSL_ENABLED=true`; store types are optional then and default to `PKCS12`.
+
+**Loaded in:** Phase 2 (when `MAIN_MODULE_CORE_AUTO_START=true`)
+
+---
+
+## Vault configuration
+
+Controls whether secrets are fetched from HashiCorp Vault and where it lives.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `VAULT_USE` | `false` | [vault/VAULT_USE.md](vault/VAULT_USE.md) |
+| `VAULT_PROTOCOL` | `https` | [vault/VAULT_PROTOCOL.md](vault/VAULT_PROTOCOL.md) |
+| `VAULT_HOST` | no independent default; required when `VAULT_USE=true` | [vault/VAULT_HOST.md](vault/VAULT_HOST.md) |
+| `VAULT_PORT` | `8200` | [vault/VAULT_PORT.md](vault/VAULT_PORT.md) |
+
+`VAULT_HOST` is required only when `VAULT_USE=true`; protocol and port have independent defaults.
+
+**Loaded in:** Phase 2 (when `MAIN_MODULE_CORE_AUTO_START=true`)
+
+---
+
+## Clients configuration
+
+Controls the three built-in `HttpClient`s and default request timeouts.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `BUILD_CUSTOM_HTTP_CLIENT` | `false` | [clients/BUILD_CUSTOM_HTTP_CLIENT.md](clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
+| `CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | `5000` | [clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md](clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
+| `CUSTOM_HTTP_CLIENT_TLS_VERSION` | `TLSv1.3` | [clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md](clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
+| `BUILD_DEFAULT_HTTP_CLIENT` | `true` | [clients/BUILD_DEFAULT_HTTP_CLIENT.md](clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
+| `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | `5000` | [clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md](clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
+| `DEFAULT_HTTP_CLIENT_TLS_VERSION` | `TLSv1.3` | [clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md](clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
+| `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | `false` | [clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md](clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | `5000` | [clients/TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md](clients/TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` | `TLSv1.3` | [clients/TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION.md](clients/TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION.md) |
+| `HTTP_REQUESTS_TIME_OUT_MS` | `30000` | [clients/HTTP_REQUESTS_TIME_OUT_MS.md](clients/HTTP_REQUESTS_TIME_OUT_MS.md) |
+| `HTTP_RESPONSE_MAX_BODY_BYTES` | `1073741824` (1 GiB) | [clients/HTTP_RESPONSE_MAX_BODY_BYTES.md](clients/HTTP_RESPONSE_MAX_BODY_BYTES.md) |
+| `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` | `1073741824` (1 GiB) | [clients/HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md](clients/HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md) |
+| `CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED` | `true` | [clients/CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED.md](clients/CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED.md) |
+| `DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED` | `true` | [clients/DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED.md](clients/DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED` | `false` (opt-in) | [clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md](clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md) |
+| `HTTP_REQUESTS_RETRY_DELAY_MS` | `0` | [clients/HTTP_REQUESTS_RETRY_DELAY_MS.md](clients/HTTP_REQUESTS_RETRY_DELAY_MS.md) |
+| `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS` | `0` | [clients/HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS.md](clients/HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS.md) |
+| `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS` | `0` | [clients/HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md](clients/HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md) |
+| `HTTP_REQUESTS_RETRY_JITTER_MS` | `0` | [clients/HTTP_REQUESTS_RETRY_JITTER_MS.md](clients/HTTP_REQUESTS_RETRY_JITTER_MS.md) |
+| `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | empty (all stages) | [clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
+
+Per-client values are required only when that client is enabled.
+
+**Loaded in:** Phase 2 (when `MAIN_MODULE_CORE_AUTO_START=true`)
+
+---
+
+## Secrets
+
+Secrets are never given defaults. They are required only for the active secret-loading path.
+
+| Variable | Required when | File |
+|----------|---------------|------|
+| `KEY_STORE_PWD` | `SSL_ENABLED=true` and `VAULT_USE=false` | [secrets/KEY_STORE_PWD.md](secrets/KEY_STORE_PWD.md) |
+| `TRUST_STORE_PWD` | `SSL_ENABLED=true` and `VAULT_USE=false` | [secrets/TRUST_STORE_PWD.md](secrets/TRUST_STORE_PWD.md) |
+| `NTW_VAULT_SECRET_PATH` | `SSL_ENABLED=true` and `VAULT_USE=true` | [secrets/NTW_VAULT_SECRET_PATH.md](secrets/NTW_VAULT_SECRET_PATH.md) |
+| `NTW_VAULT_SECRET_TOKEN` | `SSL_ENABLED=true` and `VAULT_USE=true` | [secrets/NTW_VAULT_SECRET_TOKEN.md](secrets/NTW_VAULT_SECRET_TOKEN.md) |
+
+**Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
+remote loader and removed from memory after successful loading.
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

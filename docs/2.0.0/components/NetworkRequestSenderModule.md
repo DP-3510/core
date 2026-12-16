@@ -48,11 +48,15 @@ new NetworkRequestSenderModule(client, maxAttempts, retryDelayMs,
   timeout window with zero bytes received.
 - `InputStream` bodies are buffered into a replayable `BufferedHttpResponse`
   (body becomes a `ByteArrayInputStream`) before the result returns. Buffering
-  is bounded by `HTTP_RESPONSE_MAX_BODY_BYTES`
-  (`ClientsModule`, env-configurable, default 1 GiB): exceeding the cap fails
-  the request with a `body-read`-stage `response-body-size-limit` error, the
-  reader thread is cleaned up like the stall path, and the partial body is
-  discarded — never returned as a truncated success.
+  is bounded per response by `HTTP_RESPONSE_MAX_BODY_BYTES`
+  (`ClientsModule`, env-configurable, default 1 GiB) and in aggregate across
+  all concurrent reads by `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` (ur-15 /
+  DEV-003, default 1 GiB, shared `HttpResponseBodyBudgetModule` reservation
+  counter): exceeding either cap fails the request with a `body-read`-stage
+  error (`response-body-size-limit` / `aggregate-body-budget` local cause —
+  the aggregate rejection reports WARNING status), the reader thread is
+  cleaned up like the stall path, and the partial body is discarded — never
+  returned as a truncated success.
 - The URI is sanitized (userinfo/query/fragment stripped) before appearing in
   messages or the progress name `http-request-<host>`.
 - One step-progress session per request: `maxAttempts` steps, `advanceStep()`

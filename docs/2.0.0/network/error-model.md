@@ -111,6 +111,17 @@ Remote cause [ConnectException: Connection refused]. Retry scheduled in [500] ms
   Retrying immediately.
   ```
 
+- **Aggregate body budget** (ur-15 / DEV-003) uses the same grammar with a
+  WARNING-status result when the shared in-flight budget
+  (`HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES`, default 1 GiB) cannot reserve the
+  next chunk:
+
+  ```text
+  HTTP request failed at stage [body-read], attempt [1/5], target [https://example.com/big].
+  Local cause [aggregate-body-budget: the aggregate in-flight response-body budget of [1073741824] bytes was exhausted; [8192] bytes were received before the rejection].
+  Retrying immediately.
+  ```
+
   The partial body is always discarded — a truncated body is never returned as
   a success. Like other body-read failures this result carries no stack trace.
 

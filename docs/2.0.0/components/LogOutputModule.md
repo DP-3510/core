@@ -44,3 +44,16 @@ an interactive response rather than an operational `ProcessingResult` event. Whe
 capture is enabled (`FILE_LOGGING_TERMINAL_CAPTURE`, default `true`), the same bytes are still mirrored
 into the session log `terminal-session.log` inside the run directory, because the capture wrapper sits
 on `System.out`/`System.err` below this boundary; see [File logging](FileLogging.md).
+
+## Event pipeline (2.0.0-beta)
+
+`LogOutputModule` also hosts the log event interception pipeline (ur-11):
+`emitEvent(LogEvent)` runs registered `LxLogInterceptorInt` interceptors in registration order,
+then the `LogEventProcessorModule` gating stage, then the `LogEventRouterModule` which owns
+formatting, error-stream derivation and the built-in console/file fan-out under the same output
+lock. `ProcessingResult` construction enters through this path; the flattened `print(...)`
+overloads remain for pre-formatted callers. Interceptors can be added/removed at runtime via
+`registerLogInterceptor`/`unregisterLogInterceptor`; an interceptor error drops the event and a
+processor error suppresses it, while router failures degrade to the stream-failure reporter
+without propagating to the producer. Lock order is `OUTPUT_LOCK → ROUTES_LOCK` (the route table
+is the only nested acquisition; `ROUTES_LOCK` is a leaf).

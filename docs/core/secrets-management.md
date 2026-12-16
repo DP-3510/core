@@ -1,0 +1,203 @@
+# Secrets management
+
+**Source:** `io.github.dp3510.core.secrets`, `io.github.dp3510.core.loaders.{env,remote}.secrets`, `io.github.dp3510.core.tools.adapters`, `io.github.dp3510.core.setters` — `SecretManagerModule`, `DataLoadControllerModule`, `NetworkSecretsEnvLoaderModule`, `VaultSecretsEnvLoaderModule`, `NetworkSecretsLoaderModule`, `VaultServerAdapterModule`, `SslSetterModule`
+**API surface:** `LxSecretStoreInt` (`io.github.dp3510.core.interfaces.environment`), `LxRemoteSecretsSourceInt` (`io.github.dp3510.core.interfaces.environment`), `LxDataLoadControllerInt` (`io.github.dp3510.core.interfaces.environment`)
+**Audience:** consumers, operators, contributors
+
+## Purpose
+
+Core keeps every secret — keystore/truststore passwords, Vault coordinates — in a
+single process-scoped store behind `LxSecretStoreInt`, seeded as
+`SecretManagerModule` under the typed key `LxSecretStoreInt.class` in the module
+registry. At bootstrap, `DataLoadControllerModule` fills the store in a fixed
+order: environment variables first, then (when Vault is enabled) the Vault
+server coordinates, then the remote secrets themselves. Consumers never read env
+vars for secrets directly — they fetch `char[]` copies through the store or use
+the `use`/`useAndClear` scoped-access helpers. This page is the consolidated
+feature doc; per-class mechanics live in
+[SecretManagerModule.md](SecretManagerModule.md),
+[VaultServerAdapterModule.md](VaultServerAdapterModule.md),
+and [network/SslSetterModule.md](network/SslSetterModule.md).
+
+## The store contract
+
+`SecretManagerModule` backs `LxSecretStoreInt` with a
+`ConcurrentHashMap<String, char[]>`. Every access that fetches or mutates a
+stored array is serialized on the map monitor, so a stored array is never zeroed
+while a copy is being made.
+
+| Operation | Semantics |
+|-----------|-----------|
+| `put(key, secret)` | Stores a defensive copy; **zeroes the previously stored array** — rotating a secret leaves no live copy of the old material. |
+| `get(key)` | Returns a defensive copy; `WARNING` "not stored" result when absent. Process-scoped secrets may live for the application lifetime. |
+| `use(key, action)` | Runs `SecretAction` on a private copy; stored secret untouched; copy zeroed in `finally`. No-op on null key/action or missing key. |
+| `useAndClear(key, action)` | Removes the entry, zeroes the stored array inside the lock, runs the action on a private copy, zeroes the copy after. |
+| `remove(key)` / `clear()` | Zero the removed array(s) inside the lock before releasing. |
+| `exist(key)` / `keySet()` | Presence check / snapshot of key names (never values). |
+
+Prefer `use()`/`useAndClear()` over `get()` — they keep `char[]` handling
+centralized and are no-ops for missing keys. Known hygiene boundary: immutable
+`String` escapes remain downstream (Spring `Ssl` setters, Vault URI/header
+values, Jackson intermediates, `System.getenv`) — see
+[operations/known-issues.md](../operations/known-issues.md) "Secret material in immutable
+strings".
+
+## Bootstrap load order
+
+`CoreStarterModule.processing` invokes the loaders through
+`DataLoadControllerModule` at fixed points (see
+[bootstrap-and-lifecycle.md](bootstrap-and-lifecycle.md)):
+
+1. **Guard:** if `NETWORK_MODULE.SSL_ENABLED` and no `LxSecretStoreInt` is
+   registered, bootstrap fails (`FAILED`) before any secret path runs.
+2. `loadEnvSecrets()` → `NetworkSecretsEnvLoaderModule` (gates evaluated in
+   this order — `execute()` checks `VAULT_USE` first, then `tryToLoad()`):
+   - Skipped (`INFO` success) when `VAULT_MODULE.VAULT_USE` is true — env
+     secrets are the non-Vault path.
+   - Fails (`ERROR`) when `NETWORK_MODULE` is missing — checked before the
+     SSL gate inside `tryToLoad`.
+   - Skipped (`INFO` success) when `SSL_ENABLED` is false.
+   - Fails (`ERROR`) when no `LxSecretStoreInt` is seeded — reachable only on
+     the SSL-enabled path (the bootstrap SSL guard normally fails earlier).
+   - Loads `KEY_STORE_PWD` and `TRUST_STORE_PWD` via
+     `environment.parseCharArray` **only when the key is not already in the
+     store**; a missing/unparseable var fails the step (`ERROR`).
+3. HTTP clients are built (`DEFAULT`, `TRUST_EVERY_ONE`, then `CUSTOM` — the
+   custom client may be built early here when its secrets are already
+   available, so Vault can be reached through it).
+4. `loadRemoteSecrets()`:
+   - `VaultSecretsEnvLoaderModule` — requires `VAULT_USE` **and**
+     `SSL_ENABLED`; stores `NTW_VAULT_SECRET_PATH` and `NTW_VAULT_SECRET_TOKEN`
+     from env as `char[]` (the Vault *coordinates*, not the secrets).
+   - `NetworkSecretsLoaderModule` — requires `SSL_ENABLED`, `VAULT_USE`, and
+     both coordinate keys present; fetches `KEY_STORE_PWD`/`TRUST_STORE_PWD`
+     from Vault and **removes the coordinate keys afterwards**.
+
+A failed loader fails bootstrap — core never starts with half-loaded secrets.
+
+### Vault fetch
+
+`VaultServerAdapterModule.fetchSecrets` issues
+`GET {VAULT_ADDR}/v1/{secret-path}` with the `X-Vault-Token` header through an
+`LxNetworkClientInt`, requires HTTP 200, and reads the `/data/data` JSON node.
+Failures are `LogStatus.SECURITY` (auth/permission class), not `ERROR`.
+
+### HTTP client fallback chain
+
+`NetworkSecretsLoaderModule` tries clients in order **CUSTOM → DEFAULT →
+TRUST_EVERY_ONE**, each gated by its `*_FALLBACK_ENABLED` flag. When
+`CLIENTS_MODULE` is missing or `ARE_SET` is false the secure defaults apply:
+custom+default enabled, trust-every-one **disabled**. Identical client instances
+are de-duplicated. If the insecure client is the one that succeeds, a
+`LogStatus.SECURITY` message records the fallback — see
+[http-clients.md](http-clients.md).
+
+## Configuration
+
+Vault connection (parsed by `builders/env/modules/VaultModuleBuilder.java` into
+`modules/VaultModule.java`; per-var pages under
+[reference/configuration/variables/vault/](../reference/configuration/variables/vault/) and
+[reference/configuration/variables/secrets/](../reference/configuration/variables/secrets/)):
+
+| Variable | Default | Since | Notes |
+|----------|---------|-------|-------|
+| `VAULT_USE` | `false` | 2.0 | Enables the Vault path; disables env-secret loading. |
+| `VAULT_PROTOCOL` | `https` | 2.0 | Only `http`/`https` accepted (case-insensitive, stored lowercase). |
+| `VAULT_PORT` | `8200` | 2.0 | Parsed via `parsePort`. |
+| `VAULT_HOST` | required when `VAULT_USE=true` | 2.0 | `VAULT_ADDR` = `protocol://host:port`. |
+
+Secret env vars (no defaults — required on their respective paths):
+
+| Variable | Loaded by | Since | Notes |
+|----------|-----------|-------|-------|
+| `KEY_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | mTLS client key when `mTLS_ENABLED`. |
+| `TRUST_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | Always required for `CUSTOM_HTTP_CLIENT` and Tomcat SSL. |
+| `NTW_VAULT_SECRET_PATH` | `VaultSecretsEnvLoaderModule` | 2.0 | Vault KV path; embedded in request URI. |
+| `NTW_VAULT_SECRET_TOKEN` | `VaultSecretsEnvLoaderModule` | 2.0 | Sent as `X-Vault-Token`. |
+
+## Usage
+
+```java
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+
+LxSecretStoreInt secrets = ModuleManager.getSecretManager();
+
+// scoped use — preferred; copy is zeroed after the action
+secrets.use("KEY_STORE_PWD", secret -> {
+    // secret is a private char[] copy
+});
+
+// fetch a copy when you must hold it (clear it yourself afterwards)
+ProcessingResult<char[]> pwd = secrets.get("TRUST_STORE_PWD");
+```
+
+Operators: `$ sec-stats` prints the secret status (key names only, never
+values — `status/AllSecretsStatusCommand`), `$ ld-ntw-sec` reloads network
+secrets, and `$ rm-sec` removes secrets — all registered in
+`setters/CommandSetterModule.java` under
+`terminal/available_commands/{status,modules_secrets_management}/`.
+
+## Behavior notes
+
+- Store access is monitor-serialized per operation; `ProcessingResult` objects
+  are constructed **outside** the lock (T-0002 rule).
+- `get` on a missing key returns `WARNING`, not `ERROR` — absence is
+  expected-but-unusual, not a crash.
+- `use`/`useAndClear` swallow a throwing `SecretAction` into an `EXCEPTION`
+  result — a hostile callback cannot crash the manager, but a blocking one
+  holds the calling thread.
+- After a successful remote load the coordinate keys are removed, so a second
+  `loadRemoteSecrets` fails fast with "Vault coordinates are missing" instead
+  of silently reusing stale coordinates.
+- `SslSetterModule` (Spring `WebServerFactoryCustomizer`) consumes
+  `KEY_STORE_PWD`/`TRUST_STORE_PWD` via `use()`; `mTLS_ENABLED` maps to
+  `Ssl.ClientAuth.NEED`.
+
+## Diagrams
+
+Bootstrap secret-load order (`CoreStarterModule.processing` →
+`DataLoadControllerModule`; verified against `loadEnvSecrets` /
+`loadRemoteSecrets` and the two env loaders):
+
+```mermaid
+flowchart TD
+    A["SSL guard: NETWORK_MODULE.SSL_ENABLED requires LxSecretStoreInt registered"] --> B["loadEnvSecrets: NetworkSecretsEnvLoaderModule"]
+    B --> C{"skipped?"}
+    C -- "VAULT_USE=true" --> D["env path skipped — Vault coordinates come next"]
+    C -- "SSL_ENABLED=false" --> D
+    C -- "otherwise" --> C2{"NETWORK_MODULE present + LxSecretStoreInt seeded?"}
+    C2 -- "no" --> CE["ERROR: NETWORK_MODULE not built / secret store missing — fails bootstrap"]
+    C2 -- "yes" --> E["store KEY_STORE_PWD + TRUST_STORE_PWD from env via parseCharArray (only when key absent; failure fails bootstrap)"]
+    E --> F
+    D --> F["build DEFAULT_HTTP_CLIENT, then TRUST_EVERY_ONE when enabled; early CUSTOM attempt when secrets already suffice"]
+    F --> G["loadRemoteSecrets step 1: VaultSecretsEnvLoaderModule stores NTW_VAULT_SECRET_PATH + NTW_VAULT_SECRET_TOKEN coordinates — skipped unless VAULT_USE + SSL_ENABLED"]
+    G --> H{"NetworkSecretsLoaderModule gates"}
+    H -- "SSL_ENABLED=false or VAULT_USE=false" --> Z["remote load skipped (success)"]
+    H -- "VAULT_USE + SSL_ENABLED" --> I{"coordinate keys present?"}
+    I -- "no" --> Y["ERROR: Vault coordinates are missing — fails bootstrap"]
+    I -- "yes" --> J["fetchSecrets: GET VAULT_ADDR/v1/path with X-Vault-Token via LxNetworkClientInt"]
+    J --> K{"client fallback chain"}
+    K -- "1st" --> L["CUSTOM_HTTP_CLIENT when CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED"]
+    L -- "fallback" --> M["DEFAULT_HTTP_CLIENT when DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED"]
+    M -- "fallback" --> N["TRUST_EVERY_ONE_HTTP_CLIENT only when built AND TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED (SECURITY-logged)"]
+    N --> O["validate /data/data node, store KEY_STORE_PWD + TRUST_STORE_PWD, remove the coordinate keys"]
+```
+
+Any loader failure fails bootstrap — core never starts with half-loaded secrets.
+
+## Related
+
+- [SecretManagerModule.md](SecretManagerModule.md),
+  [VaultServerAdapterModule.md](VaultServerAdapterModule.md),
+  [network/SslSetterModule.md](network/SslSetterModule.md)
+- [reference/configuration/variables/secrets/](../reference/configuration/variables/secrets/),
+  [reference/configuration/variables/vault/](../reference/configuration/variables/vault/),
+  [reference/configuration/variables/clients/](../reference/configuration/variables/clients/)
+- [expl/vault/vault-expectations.md](../../expl/vault/vault-expectations.md)
+- [http-clients.md](http-clients.md), [network-request-sender.md](network-request-sender.md),
+  [bootstrap-and-lifecycle.md](bootstrap-and-lifecycle.md)
+
+---
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

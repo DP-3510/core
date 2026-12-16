@@ -1,0 +1,13 @@
+{
+  "name": "core-docs-checks",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Documentation validation tooling for DP-3510/core (external-audit doc-05, decision D25: blocking doc CI).",
+  "scripts": {
+    "check": "./check-docs.sh"
+  },
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0",
+    "markdownlint-cli2": "0.24.2"
+  }
+}

@@ -124,6 +124,22 @@ matters in hot loops that create many `INFO` results (about 5x cheaper per muted
   also happens only after the output toggle allows printing, so muted `*WithDataOutput` results do
   not format their payloads.
 
+## Emission pipeline (2.0.0-beta)
+
+Construction no longer writes to `LogOutputModule` directly: the result is wrapped in a
+`LogEvent` (carrying the result's own `createdAt`, so the routed line stays byte-identical) and
+emitted through the interception pipeline hosted by `LogOutputModule` —
+interceptors → processor (per-status `*_OUT_PUT`/`FILE_LOGGING_*` gating) → router (formatting,
+error-stream derivation, console/file fan-out). Consequences:
+
+- Custom `LxLogInterceptorInt` implementations can observe, replace or **drop** every
+  `ProcessingResult` event; a processor error **suppresses** the line. These stages did not
+  exist before, so a faulty interceptor can now silence output that previously always printed.
+- `*WithoutOutput` factories bypass the pipeline entirely (they must — emitting a result from
+  inside the pipeline would recurse), so quiet bulk paths still cost nothing.
+- The `RegistryOperationEvent` payloads emitted by registry mutations (ur-13) travel the same
+  pipeline; sinks see them as ordinary events with `dataOutput=false`.
+
 
 ## Output boundary
 

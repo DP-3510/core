@@ -29,7 +29,9 @@ never zeroed while a copy is being made and `get`/`use`/`useAndClear` always ret
 populated copy or a not-found error — never a partially cleared array.
 
 - `put(key, secret)` stores a defensive copy and **zeroes the previously stored array** —
-  rotating a secret leaves no live copy of the old material in the heap.
+  rotating a secret leaves no live copy of the old material in the heap. Empty keys are
+  rejected with an `ERROR` result (the backing universal registry refuses `""` keys; the
+  pre-registry `ConcurrentHashMap` silently accepted them).
 - `remove(key)`, `clear()`, and `useAndClear(key, action)` zero the removed array inside the
   lock before releasing it; the action still runs outside the lock on the private copy, which
   is zeroed afterwards.

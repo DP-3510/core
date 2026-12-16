@@ -35,3 +35,7 @@ target/
 
 # Local pipeline planning artifacts
 plan/
+
+# Doc-check tooling dependencies (tools/docs)
+node_modules/
+__pycache__/

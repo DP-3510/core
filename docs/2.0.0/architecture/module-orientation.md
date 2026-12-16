@@ -128,7 +128,7 @@ modules. Consumers never implement them.
 
 ## Fixed vs replaceable boundary
 
-The registry reserves exactly four fixed-root keys (`ModuleManagerModule.FIXED_ROOT_KEYS`):
+The registry reserves five fixed-root keys (`ModuleManagerModule.FIXED_ROOT_KEYS`):
 
 | Fixed root (non-replaceable, owned by `core/`) | Replaceable (typed/keyed registry) |
 |---|---|
@@ -136,6 +136,7 @@ The registry reserves exactly four fixed-root keys (`ModuleManagerModule.FIXED_R
 | `terminal` — `TerminalModule` (+ `TerminalCommandControllerModule`, console/input tools) | `FileLoggingControllerModule`/`FileLogSinkModule`, loaders |
 | `terminal-progress-controller` — `TerminalProgressControllerModule` (+ renderers) | `SecretManagerModule`, `EnvironmentModule`, HTTP client builders' products |
 | `network-request-sender` — `NetworkRequestSenderModule` | perf monitor/module, audit tooling, all `tools/*` helpers, all commands, execution engine modules |
+| `registry-manager` — `RegistryManagerModule` (ur bootstrap-owned, keyed only — no fixed-root type) | |
 
 Fixed root = the substrate every other module needs to exist (I/O, progress
 rendering, network egress, the registry itself). Everything else may be replaced
