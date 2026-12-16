@@ -214,6 +214,9 @@ Notes:
   [universal-registry.md](universal-registry.md#behavior-notes).
 - Per-store lock semantics, tombstones, and the registry-of-registries gates
   are documented in [universal-registry.md](universal-registry.md).
+- Runnable walkthrough: a consumer-owned `LOCKED` store with the
+  unlock/mutate/lock cycle and the atomic `mutateUnlocked` batch —
+  [module-registry/examples/custom-locked-store.md](module-registry/examples/custom-locked-store.md).
 
 ## Behavior notes
 
