@@ -8,11 +8,18 @@ execution engine. Implements the `ExecutionSchedulerInt` SPI and is exposed as
 
 - `scheduleWorkload(...)` — registers a run for scheduling.
 - `markTaskRunRunning(...)` / `markTaskRunFinished(...)` — task-run state transitions feeding
-  `fetchTaskRunState` / `fetchWorkloadStates` (the data behind `$ exe-status`).
+  `fetchTaskRunState` / `fetchWorkloadStates`.
 - `releaseWorkload(...)` — frees scheduling state when a run ends.
 
 An internal `SchedulerBookkeepingListener` (`LxExecutionListenerInt`) keeps the scheduler's view in
-sync with engine lifecycle events.
+sync with engine lifecycle events; its `onWorkloadFinished` fold terminates any bookkeeping entry
+still `QUEUED`/`RUNNING` so a finished run never reports a live state.
+
+**Diagnostic projection only (ki-12 / D6):** the `taskRunStates` bookkeeping uses the separate
+`TaskRunState` enum and may lag the authoritative `LifecycleControllerInt` track. The
+`fetch*`/`mark*` SPI surface has no production consumers — `$ exe-status` reads
+`LxExecutionManagerInt.fetchWorkloadStates()` lifecycle snapshots instead. Use the manager SPI
+and listener events for lifecycle truth.
 
 ## Task scheduling strategies
 

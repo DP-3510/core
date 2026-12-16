@@ -28,6 +28,16 @@ Console output and file output are independent branches of the same synchronized
 replaceable sink installed through `setSink(...)` is the console/primary sink. `FileLoggingControllerModule`
 installs and removes the file sink separately; see [File logging](FileLogging.md).
 
+The installed file sink is `AsyncFileLogSinkModule`, an ordered asynchronous wrapper around
+`FileLogSinkModule`: `print` under the output lock performs a queue enqueue (capacity 8192) that is
+drained FIFO by a dedicated daemon writer thread, so blocking file I/O no longer serializes every
+log line JVM-wide. Per-sink ordering is preserved — enqueue order equals write order — while
+console↔file temporal correlation can lag by the queue depth. When the queue is full the blocking
+put applies backpressure to producers; audit lines are never dropped silently — an entry that loses
+the race with `close()` is either still written by the draining writer or reported through the
+stream-failure channel. `FileLoggingControllerModule.stop()`/`close()` drains the queue before closing the
+delegate and renaming the run directory; a hard JVM kill can lose the queued-but-unwritten tail.
+
 `printCommandOutput(String)` is the shared console boundary for non-log terminal command blocks. It
 uses the same output lock but never reaches the `FileLogSinkModule` status files, because command output is
 an interactive response rather than an operational `ProcessingResult` event. When terminal session

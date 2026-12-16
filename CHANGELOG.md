@@ -84,6 +84,26 @@ and the project uses semantic versioning once published.
   (`base * 2^(attempt-1)`, capped by the max), jitter adds a random offset, and a non-empty
   stage allowlist fails non-matching stages fast instead of retrying. All defaults reproduce
   the previous fixed-delay/retry-everything behavior exactly.
+- Minimal OOM degraded mode (ki-10 / D4): `ModuleManager.isOutOfMemoryDetected()` flips on the
+  first caught `OutOfMemoryError` (exposed via `CoreRuntimeStatus` /
+  `$ runtime-status`); `RuntimeDegradedModeModule.reportOutOfMemory` emits exactly one bounded
+  emergency report with a preallocated `System.err` fallback; `catch (OutOfMemoryError)` is
+  wired ahead of the `Throwable`/`Exception` handlers on the execution and terminal hot paths
+  so counters, permits and exactly-once claims still release; observability shed guards skip
+  `ExecutionTaskLogSupport.emit*`, `PerfMetricsFacade.record*` and progress-session creation
+  while degraded. Full degraded mode (memory reserve, admission freeze) remains future work.
+- Opt-in cancellation abandon watchdog (ki-11 / D5): new
+  `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` env var and
+  `ExecutionModule` field (long, default `0` = disabled — bit-identical
+  status quo). When `> 0`, the lazily created daemon
+  `execution-abandon-watchdog` thread force-finalizes runs that stay
+  unresponsive past the timeout: interrupt escalation
+  (`interruptThreads=true`) → 250 ms grace → the shared `forceFinalizeRun`
+  path with reason `cancellation-abandoned`. Applies to every cooperative
+  cancel entry point including `FAIL_FAST` sibling cancels; exactly-once
+  notification guarantees are preserved (the zombie's late completion emits
+  nothing). New `ExecutionModule` constructor overload keeps the previous
+  12-argument signature source-compatible.
 
 ### Changed
 
@@ -123,6 +143,20 @@ and the project uses semantic versioning once published.
   trust-everything client is no longer an implicit fallback — it is only tried when
   `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` is set explicitly; an unconfigured
   deployment (missing or non-`ARE_SET` `CLIENTS_MODULE`) also excludes it.
+- Execution run state is now single-sourced (ki-12 / D6): `WorkloadRun.getState()` and
+  `TaskRun.getState()` derive from the bound `LifecycleControllerInt` instead of a volatile
+  mirror field. `setState` was removed from both engine-internal models and
+  `TaskRun.trySetTerminalOutcome` no longer takes a lifecycle-state argument; unbound instances
+  (tests, hand-built descriptors) fall back to the recorded outcome. The scheduler's
+  `taskRunStates` bookkeeping (`ExecutionSchedulerInt.fetch*`/`mark*`) is formally a
+  diagnostic-only projection — lifecycle truth remains `fetchWorkloadStates()` plus listener
+  events.
+- File logging writes are now asynchronous: `FileLoggingControllerModule` installs
+  `AsyncFileLogSinkModule`, an ordered bounded-queue wrapper (capacity 8192, blocking-put
+  backpressure) drained by a dedicated daemon writer thread, so blocking file I/O no longer
+  runs inside `LogOutputModule`'s output lock. Per-file line order is unchanged; orderly
+  shutdown still drains the queue before the run directory is renamed, while a hard JVM kill
+  can now lose the queued-but-unwritten tail.
 
 ### Fixed
 

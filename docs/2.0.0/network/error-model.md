@@ -84,9 +84,16 @@ Remote cause [ConnectException: Connection refused]. Retry scheduled in [500] ms
   stripped (`scheme://host[:port]/path` survives), so credentials embedded in
   URLs never appear in logs or progress names.
 - **Retry note** is one of:
-  - `Retry scheduled in [<retryDelayMs>] ms.` — another attempt follows after a delay;
-  - `Retrying immediately.` — another attempt follows with `retryDelayMs = 0`;
-  - `No retry will follow; this was the last attempt.` — the budget is spent.
+  - `Retry scheduled in [<delayMs>] ms.` — another attempt follows after the
+    configured delay (fixed `HTTP_REQUESTS_RETRY_DELAY_MS`, or the exponential
+    backoff value when `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS` is set);
+  - `Retry scheduled in [<delayMs>] ms plus up to [<jitterMs>] ms jitter.` —
+    same, with `HTTP_REQUESTS_RETRY_JITTER_MS` random jitter added at sleep time;
+  - `Retrying immediately.` — another attempt follows with zero configured delay;
+  - `No retry will follow; this was the last attempt.` — the attempt budget is
+    spent **or** the failure's stage is outside the
+    `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` allowlist (empty = every stage
+    retryable).
 - **Body stall** uses the same grammar with a synthetic local cause:
 
   ```text

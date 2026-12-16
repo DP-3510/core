@@ -11,17 +11,27 @@ contract in [../network/error-model.md](../network/error-model.md).
 
 ```java
 new NetworkRequestSenderModule()                          // resolves the preferred shared HttpClient per send
-new NetworkRequestSenderModule(client)                     // pinned client, 5 attempts, 0 ms retry delay
+new NetworkRequestSenderModule(client)                     // pinned client, 5 attempts
 new NetworkRequestSenderModule(client, maxAttempts)        // pinned client, explicit attempts
-new NetworkRequestSenderModule(client, maxAttempts, retryDelayMs) // full control
+new NetworkRequestSenderModule(client, maxAttempts, retryDelayMs) // + fixed retry delay
+new NetworkRequestSenderModule(client, maxAttempts, retryDelayMs,
+    retryBackoffBaseMs, retryBackoffMaxMs, retryJitterMs,
+    retryableFailureStages)                                // full retry-policy control
 ```
 
 - The **no-arg** constructor leaves the client unset: every send resolves
   `ModuleManager.getPreferredHttpClient()` (`CUSTOM` → `DEFAULT` →
   `TRUST_EVERY_ONE`, first non-null), so the fixed-root instance always tracks
   rebuilt HTTP clients.
-- `retryDelayMs` is clamped to `>= 0`; `maxAttempts <= 0` and `timeout <= 0` are
-  rejected by validation.
+- Retry timing uses `-1` as "not configured": an explicitly passed non-negative
+  value always wins; unset values fall back to the `CLIENTS_MODULE` environment
+  configuration (`HTTP_REQUESTS_RETRY_*`, see
+  [../network/README.md](../network/README.md#configuration-surface)) and
+  finally to the historical defaults — fixed `0` ms delay, every failure stage
+  retryable. A non-zero backoff base replaces the fixed delay with exponential
+  backoff (`base * 2^(attempt-1)`, capped by the max); jitter adds a random
+  offset; a non-empty stage set fails non-matching stages fast.
+- `maxAttempts <= 0` and `timeout <= 0` are rejected by validation.
 
 ## Contract (`LxNetworkClientInt`)
 
@@ -57,7 +67,9 @@ stage-tagged `ProcessingResult` messages of the form
 `HTTP request failed at stage [<tag>], attempt [N/M], target [<sanitized>].
 <Local|Remote|Unclassified> cause [...]. <retry note>` — full grammar in
 [../network/error-model.md](../network/error-model.md). Interrupted sends never
-retry and restore the interrupt flag.
+retry and restore the interrupt flag, and a failure whose stage is outside the
+configured retryable-stage allowlist aborts the loop on the first attempt —
+the retry note in the message reflects the same gate.
 
 ## Registration
 

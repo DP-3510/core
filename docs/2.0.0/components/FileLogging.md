@@ -234,6 +234,14 @@ for the full interaction flow and sample output.
   interleaved inside one write operation.
 - `FileLogSinkModule` never reports its own write failures through `ProcessingResult`; that would recurse
   back into logging. It reports the first failure directly to standard error instead.
+- File entries are written asynchronously: `FileLoggingControllerModule` installs
+  `AsyncFileLogSinkModule`, which enqueues each entry onto a bounded ordered queue (capacity 8192)
+  drained by a dedicated daemon writer thread, so disk latency no longer blocks the shared output
+  lock. File line order is identical to the enqueue order; a full queue applies backpressure to
+  producers instead of dropping lines. An entry that loses the race with `close()` is either still
+  written during the drain or reported through the stream-failure channel — never dropped
+  silently. Orderly shutdown drains the queue before the run directory is renamed; a hard JVM kill
+  can lose the queued-but-unwritten tail (bounded by the queue depth).
 
 File logging starts after its configuration has been built. A small number of very early bootstrap
 messages required to discover that configuration can therefore appear only in the console. When
@@ -353,6 +361,8 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 - `LogSessionDirectoryNaming` — shared naming rules for the app-session and date-session directory
   names, used by the controller and by the log-audit target resolver;
 - `FileLogSinkModule` — status filtering, lazy writers, all-in-one/per-type/mixed file selection;
+- `AsyncFileLogSinkModule` — ordered bounded-queue async wrapper installed by the controller so
+  file I/O stays off the `OUTPUT_LOCK` producers;
 - `TerminalSessionCaptureControllerModule` — optional session mirror of console output and submitted
   input into `terminal-session.log` (see [Terminal session capture](#terminal-session-capture));
 - `TaskLogSessionControllerModule` — per-task `<slug>.log` / `<slug>.perf.log` writers under

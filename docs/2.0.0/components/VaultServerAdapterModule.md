@@ -8,7 +8,12 @@ KV v2. The legacy misspelled `VaultServerAddapter` alias was removed in `2.0.0`;
 with the `X-Vault-Token` header, sends it through the provided client, and returns the `/data/data`
 node of the response as a `ProcessingResult<JsonNode>`.
 
-`NetworkSecretsLoaderModule` tries any built custom HTTP client first, then the default secure HTTP client. When
-`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`, the trust-all client is available as a final explicit
-fallback for Vault servers using custom or otherwise untrusted certificates. A `SECURITY` log is
-emitted when that insecure fallback is used.
+`NetworkSecretsLoaderModule` tries the built HTTP clients in the fixed order custom → default →
+trust-every-one, gated per client by the `*_HTTP_CLIENT_FALLBACK_ENABLED` flags on `ClientsModule`
+(custom and default default to `true`; trust-every-one defaults to `false` — opt-in). The
+trust-all client is therefore **not** an implicit fallback: it is tried only when it was built
+(`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`) **and**
+`TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true`. A successful fetch through it still emits a
+`SECURITY` log. See
+[../arguments/clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md](../arguments/clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md)
+and [../known-issues.md](../known-issues.md#trust-all-vault-fallback-is-dangerous).

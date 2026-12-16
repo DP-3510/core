@@ -2,7 +2,10 @@
 
 `io.github.dp3510.core.lifecycle.ShutdownControllerModule` — replaceable process-shutdown boundary.
 
-`shutdown(status)` runs an ordered sequence where **every step has its own failure isolation** —
+`shutdown(status)` is **re-entry safe**: the first caller claims the shutdown under a lock and
+runs the sequence; a concurrent caller receives an in-progress `WARNING` result, and a caller
+after completion receives the stored result — the cleanup steps never execute twice. It runs an
+ordered sequence where **every step has its own failure isolation** —
 a `RuntimeException` or failed `ProcessingResult` from one step is logged and never skips the
 remaining steps or JVM exit:
 

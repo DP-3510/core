@@ -462,7 +462,8 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     // factories, and re-seeds the post-construction defaults, so tests do
     // not fight static registry state left by earlier classes.
     // Production code must never call this; it is not part of
-    // LxModuleRegistryInt and is intentionally absent from the docs.
+    // LxModuleRegistryInt and is absent from the consumer contract docs;
+    // see known-issues.md.
     public void resetForTests() {
         try {
             this.TYPED_MODULES.clear();

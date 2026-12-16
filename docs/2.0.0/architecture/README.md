@@ -192,11 +192,13 @@ circular references and redacts sensitive values based on `@Sensitive` annotatio
 `ModuleManager.getSecretManager()`) stores defensive `char[]` copies, supports `exist`,
 `get`, `put`, `remove`, `use`, `use-and-clear` operations, and avoids printing secret values.
 
-Vault loading tries clients in this order:
+Vault loading tries clients in this order, each gated by its
+`*_HTTP_CLIENT_FALLBACK_ENABLED` flag on `ClientsModule`:
 
-1. custom HTTP client, when built;
-2. default secure client, when built;
-3. trust-all client, only when `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`.
+1. custom HTTP client, when built and `CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED=true` (default);
+2. default secure client, when built and `DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED=true` (default);
+3. trust-all client, only when `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` **and**
+   `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` (default `false` — opt-in).
 
 The trust-all fallback emits a `SECURITY` log whenever used. It exists for Vault servers with custom
 certificates but must not be a substitute for proper truststore configuration.

@@ -129,3 +129,10 @@ limit and the `-XX:+DisableExplicitGC` detection (see
 mechanisms are a documented limitation). When disabled, policy requests are
 denied with a logged reason — the interactive `$ gc` command remains an
 unconditional operator override regardless.
+
+Known limitation: core has only a minimal OOM cut — first-detection flag
+(`ModuleManager.isOutOfMemoryDetected()`), one bounded emergency report, and
+observability shed guards; there is still no memory reserve, admission freeze, or
+per-module shed policy, and under true heap exhaustion even the bounded report path
+can fail. See [known-issues.md](../known-issues.md#runtime-resilience) and
+[platform-support.md](../platform-support.md#out-of-memory-behavior).

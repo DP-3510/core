@@ -57,6 +57,13 @@ Klines klines = klineResult.getData();
 | `ERROR` | failed precondition or step |
 | `EXCEPTION` | caught exception — always pass the `Throwable` |
 
+The `success(...)` vs `error(...)` choice under `WARNING` follows a codified rule:
+`error(WARNING)` means the operation was refused, failed, or its target does not exist;
+`success(WARNING)` means the operation reached its end-state but the result is degraded or
+partial — see [conventions/result-statuses.md](../conventions/result-statuses.md). Consumers
+should still branch on `getLogStatus()`/`getData()` when the degraded-vs-clean distinction
+matters.
+
 
 ## Exception diagnostics
 

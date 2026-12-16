@@ -8,6 +8,11 @@ States are defined by `CoreLifecycleState`:
 - `BASIC_STARTED`
 - `STARTED`
 - `FAILED`
+- `SHUTTING_DOWN` — written when `ShutdownControllerModule.shutdown` begins its sequence
+- `TERMINATED` — written when the shutdown sequence completes, regardless of step failures
+
+`SHUTTING_DOWN`/`TERMINATED` are telemetry only — they gate nothing (registry mutations stay
+legal in every state; see [known-issues.md](../known-issues.md)).
 
 Read the current status through:
 
