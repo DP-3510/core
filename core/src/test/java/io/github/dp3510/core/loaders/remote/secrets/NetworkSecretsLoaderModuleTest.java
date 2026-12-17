@@ -26,6 +26,7 @@ import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,6 +48,7 @@ public class NetworkSecretsLoaderModuleTest {
     private final HttpClient originalCustomClient = ModuleManager.getCustomHttpClient();
     private final HttpClient originalDefaultClient = ModuleManager.getDefaultHttpClient();
     private final HttpClient originalTrustClient = ModuleManager.getTrustEveryOneHttpClient();
+    private final LxSecretStoreInt originalSecretManager = ModuleManager.getSecretManager();
 
     @AfterEach
     public void restoreModules() {
@@ -57,6 +59,9 @@ public class NetworkSecretsLoaderModuleTest {
         ModuleManager.setCustomHttpClient(originalCustomClient);
         ModuleManager.setDefaultHttpClient(originalDefaultClient);
         ModuleManager.setTrustEveryOneHttpClient(originalTrustClient);
+
+        if (originalSecretManager != null)
+            ModuleManager.replaceModule(LxSecretStoreInt.class, originalSecretManager);
 
         LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
         secretManager.remove("NTW_VAULT_SECRET_PATH");
@@ -165,6 +170,66 @@ public class NetworkSecretsLoaderModuleTest {
             assertNotEquals(JsonNode.class, field.getType(),
                 "NetworkSecretsLoaderModule must not retain the Vault JsonNode in field [" + field.getName() + "].");
         }
+    }
+
+    // F-01/BUG-001: both secrets stored -> the Vault coordinates are removed
+    @Test
+    public void testVaultCoordinatesRemovedAfterSecretsStored() throws Exception {
+        startVaultStub();
+        prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient(),
+            true, true, true);
+
+        ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
+
+        assertTrue(result.getSuccess());
+        assertEquals("key-secret", new String(ModuleManager.getSecretManager().get("KEY_STORE_PWD").getData()));
+        assertEquals("trust-secret", new String(ModuleManager.getSecretManager().get("TRUST_STORE_PWD").getData()));
+        assertFalse(ModuleManager.getSecretManager().exist("NTW_VAULT_SECRET_PATH"));
+        assertFalse(ModuleManager.getSecretManager().exist("NTW_VAULT_SECRET_TOKEN"));
+    }
+
+    // F-01/BUG-001: the second put fails -> error, the first secret is rolled
+    // back and the Vault coordinates are kept
+    @Test
+    public void testSecondSecretPutFailureRollsBackFirstSecret() throws Exception {
+        startVaultStub();
+        prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient(),
+            true, true, true);
+
+        LxSecretStoreInt delegate = ModuleManager.getSecretManager();
+        FailingPutSecretManager failingManager = new FailingPutSecretManager(delegate, "TRUST_STORE_PWD");
+        ModuleManager.replaceModule(LxSecretStoreInt.class, failingManager);
+
+        ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
+
+        assertFalse(result.getSuccess());
+        assertEquals(1, failingManager.getRemoveCount(), "the first stored secret must be rolled back");
+        assertFalse(delegate.exist("KEY_STORE_PWD"), "the rolled back secret must not remain stored");
+        assertFalse(delegate.exist("TRUST_STORE_PWD"));
+        assertTrue(delegate.exist("NTW_VAULT_SECRET_PATH"), "Vault coordinates must be kept on failure");
+        assertTrue(delegate.exist("NTW_VAULT_SECRET_TOKEN"));
+    }
+
+    // F-01/BUG-001: the first put fails -> error before the second put and the
+    // Vault coordinates are kept
+    @Test
+    public void testFirstSecretPutFailureKeepsVaultCoordinates() throws Exception {
+        startVaultStub();
+        prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient(),
+            true, true, true);
+
+        LxSecretStoreInt delegate = ModuleManager.getSecretManager();
+        FailingPutSecretManager failingManager = new FailingPutSecretManager(delegate, "KEY_STORE_PWD");
+        ModuleManager.replaceModule(LxSecretStoreInt.class, failingManager);
+
+        ProcessingResult<Boolean> result = new NetworkSecretsLoaderModule().execute();
+
+        assertFalse(result.getSuccess());
+        assertEquals(0, failingManager.getRemoveCount(), "nothing was stored, so nothing may be rolled back");
+        assertFalse(delegate.exist("KEY_STORE_PWD"));
+        assertFalse(delegate.exist("TRUST_STORE_PWD"), "the second put must not run after the first failure");
+        assertTrue(delegate.exist("NTW_VAULT_SECRET_PATH"), "Vault coordinates must be kept on failure");
+        assertTrue(delegate.exist("NTW_VAULT_SECRET_TOKEN"));
     }
 
     private void startVaultStub() throws Exception {
@@ -428,6 +493,87 @@ public class NetworkSecretsLoaderModuleTest {
         @Override
         public WebSocket.Builder newWebSocketBuilder() {
             throw new UnsupportedOperationException();
+        }
+    }
+
+    // LxSecretStoreInt decorator delegating to the real store while failing
+    // put() for one configured key, used to prove put-result checks and the
+    // rollback path in NetworkSecretsLoaderModule.putSecrets
+    private static class FailingPutSecretManager implements LxSecretStoreInt {
+
+        private final LxSecretStoreInt delegate;
+        private final String failOnPutKey;
+        private int removeCount = 0;
+
+        public FailingPutSecretManager(
+            LxSecretStoreInt delegate,
+            String failOnPutKey
+        ) {
+            this.delegate = delegate;
+            this.failOnPutKey = failOnPutKey;
+        }
+
+        public int getRemoveCount() {
+            return this.removeCount;
+        }
+
+        @Override
+        public ProcessingResult<Boolean> put(
+            String key,
+            char[] secret
+        ) {
+            if (key != null && key.equals(this.failOnPutKey))
+                return ProcessingResult.error(ProcessingResult.LogStatus.ERROR, "Simulated secret store failure for [" + key + "].");
+
+            return this.delegate.put(key, secret);
+        }
+
+        @Override
+        public boolean exist(
+            String key
+        ) {
+            return this.delegate.exist(key);
+        }
+
+        @Override
+        public ProcessingResult<char[]> get(
+            String key
+        ) {
+            return this.delegate.get(key);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> remove(
+            String key
+        ) {
+            this.removeCount++;
+            return this.delegate.remove(key);
+        }
+
+        @Override
+        public Set<String> keySet() {
+            return this.delegate.keySet();
+        }
+
+        @Override
+        public void clear() {
+            this.delegate.clear();
+        }
+
+        @Override
+        public void use(
+            String key,
+            SecretAction action
+        ) {
+            this.delegate.use(key, action);
+        }
+
+        @Override
+        public void useAndClear(
+            String key,
+            SecretAction action
+        ) {
+            this.delegate.useAndClear(key, action);
         }
     }
 }

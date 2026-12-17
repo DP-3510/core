@@ -115,21 +115,44 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         return value.asString();
     }
 
+    // stores every Vault secret and reports failure per key; when a later put
+    // fails, the secrets stored by the earlier puts are removed again so no
+    // partial state remains — Vault coordinates are deleted by execute() only
+    // after this method reports success
     private ProcessingResult<Boolean> putSecrets(
         JsonNode dataNode
     ) {
-        LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
+        try {
+            LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
 
-        String keyStorePassword = requireText(dataNode, "KEY_STORE_PWD");
-        String trustStorePassword = requireText(dataNode, "TRUST_STORE_PWD");
+            String keyStorePassword = requireText(dataNode, "KEY_STORE_PWD");
+            String trustStorePassword = requireText(dataNode, "TRUST_STORE_PWD");
 
-        if (keyStorePassword == null || trustStorePassword == null)
-            return ProcessingResult.error(LogStatus.ERROR, "Failed to store network secrets because the Vault response is incomplete.");
+            if (keyStorePassword == null || trustStorePassword == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to store network secrets because the Vault response is incomplete.");
 
-        secretManager.put("KEY_STORE_PWD", keyStorePassword.toCharArray());
-        secretManager.put("TRUST_STORE_PWD", trustStorePassword.toCharArray());
+            ProcessingResult<Boolean> putKeyStoreResult = secretManager.put("KEY_STORE_PWD", keyStorePassword.toCharArray());
 
-        return ProcessingResult.success(LogStatus.INFO, "Network secrets were stored successfully.", true);
+            if (!putKeyStoreResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to store the network secret [KEY_STORE_PWD].");
+
+            ProcessingResult<Boolean> putTrustStoreResult = secretManager.put("TRUST_STORE_PWD", trustStorePassword.toCharArray());
+
+            if (!putTrustStoreResult.getSuccess()) {
+                // best-effort rollback of the secret stored by the first put
+                ProcessingResult<Boolean> rollbackResult = secretManager.remove("KEY_STORE_PWD");
+
+                if (!rollbackResult.getSuccess())
+                    ProcessingResult.error(LogStatus.ERROR, "Failed to roll back the network secret [KEY_STORE_PWD] after [TRUST_STORE_PWD] could not be stored.");
+
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to store the network secret [TRUST_STORE_PWD].");
+            }
+
+            return ProcessingResult.success(LogStatus.INFO, "Network secrets were stored successfully.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing network secrets.", e);
+        }
     }
 
     @Override

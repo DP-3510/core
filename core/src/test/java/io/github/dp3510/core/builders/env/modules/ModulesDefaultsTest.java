@@ -127,6 +127,7 @@ public class ModulesDefaultsTest {
         assertTrue(result.getData().CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED);
         assertTrue(result.getData().DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED);
         assertFalse(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED);
+        assertFalse(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE);
         assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_DELAY_MS);
         assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS);
         assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS);
@@ -173,6 +174,19 @@ public class ModulesDefaultsTest {
         assertFalse(result.getData().CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED);
         assertFalse(result.getData().DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED);
         assertTrue(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED);
+    }
+
+    // SEC-001: the trust-all client requires a second explicit opt-in env flag
+    @Test
+    public void testClientsModuleParsesTrustEveryOneHttpClientOverride() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE", "true");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertTrue(result.getData().TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE);
     }
 
     @Test

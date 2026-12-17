@@ -18,13 +18,22 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.cert.CertificateException;
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLException;
 // mvn
 // own
@@ -46,16 +55,22 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // reported at the caller's context stage ([unknown] for the send window,
 // [body-read] for the body window)
 //
-// TRUST BOUNDARY (B-EXCEPTION-ECHO): the consolidated final failure result
-// embeds the deepest cause's getMessage() verbatim (see classifyFailure) and
-// is emitted to the configured console/file sinks by toFinalResult. Only the
+// TRUST BOUNDARY (B-EXCEPTION-ECHO / SEC-002): the consolidated final failure
+// result embeds the deepest cause's getMessage() (see classifyFailure) and is
+// emitted to the configured console/file sinks by toFinalResult. Only the
 // sanitized [target] is redacted — exception message text is
 // consumer/peer-controlled (custom HttpClient implementations, TLS peers and
 // BodyHandlers may embed arbitrary strings, including secret material), so
 // callers must treat echoed cause messages as untrusted log content. Core
 // never places its own managed secrets (the Vault token header, the
-// secret-store path) into these messages; scrubbing arbitrary exception text
-// cannot be exhaustive, so the boundary is documented rather than filtered.
+// secret-store path) into these messages. Embedded cause text IS sanitized
+// before echo (audit F-02 / SEC-002): sanitizeExceptionMessage strips control
+// characters, redacts values of known sensitive request headers and caps the
+// length, and the throwable attached for the stack-trace payload is replaced
+// by a sanitized mirror chain (sanitizeThrowableForEcho) because
+// ExceptionDiagnostics prints raw chain messages; scrubbing arbitrary
+// exception text cannot be
+// exhaustive, so the boundary is still documented rather than fully filtered.
 public class NetworkRequestSenderModule implements LxNetworkClientInt {
 
     // requests carrying this header address a secret store (Vault): the URI
@@ -64,8 +79,34 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     private static final String SECRET_STORE_TOKEN_HEADER = "X-Vault-Token";
     private static final String REDACTED_URI_PATH = "/***";
 
+    // SEC-002 (F-02): echoed cause messages are sanitized before they reach the
+    // consolidated failure result — control characters are stripped (log/ANSI
+    // injection), values of known sensitive request headers are redacted and
+    // the text is capped so a hostile peer cannot flood the log sinks
+    private static final int MAX_EXCEPTION_MESSAGE_LENGTH = 500;
+    private static final String TRUNCATED_EXCEPTION_MESSAGE_MARKER = "...[truncated]";
+    private static final String REDACTED_SENSITIVE_HEADER_VALUE = "[redacted]";
+    private static final Set<String> SENSITIVE_HEADER_NAMES = Set.of(
+        "authorization",
+        "proxy-authorization",
+        "x-api-key",
+        "api-key",
+        "x-auth-token",
+        "x-vault-token",
+        "cookie");
+
+    // BUG-004 (F-02): hard ceiling for the configured body-reader pool size so
+    // a misconfigured env value cannot create an unbounded thread pool
+    private static final int MAX_BODY_READER_POOL_SIZE = 64;
+
     private HttpClient client;
     private int maxAttempts = 5;
+
+    // BUG-004 (F-02): lazily created shared bounded pool of daemon threads
+    // that drains streaming response bodies; the module has no close hook and
+    // daemon threads never block JVM shutdown, matching the HttpClient
+    // selector-thread lifecycle model
+    private volatile ExecutorService bodyReaderExecutor;
 
     // retry timing fields use -1 as "not configured": an explicitly passed
     // non-negative value always wins, while unset values fall back to the
@@ -258,6 +299,127 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         }
     }
 
+    // BUG-002 (F-02): the env opt-in that allows retrying non-idempotent
+    // methods; unset or non-ARE_SET CLIENTS_MODULE keeps the safe default
+    private boolean resolveRetryNonIdempotentMethods() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            return clientsModule != null
+            && clientsModule.ARE_SET
+            && clientsModule.HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the non-idempotent retry opt-in.", e);
+            return false;
+        }
+    }
+
+    // idempotent methods per RFC 9110 semantics: repeating them cannot
+    // duplicate a server-side effect, so they keep the full retry budget
+    private boolean isIdempotentMethod(
+        String method
+    ) {
+        if (method == null)
+            return false;
+
+        return "GET".equalsIgnoreCase(method)
+        || "HEAD".equalsIgnoreCase(method)
+        || "OPTIONS".equalsIgnoreCase(method)
+        || "PUT".equalsIgnoreCase(method)
+        || "DELETE".equalsIgnoreCase(method)
+        || "TRACE".equalsIgnoreCase(method);
+    }
+
+    // stages that prove the request bytes never left this JVM: a DNS, connect
+    // or TLS failure means nothing was sent, so even a non-idempotent retry
+    // cannot duplicate a server-side effect
+    private boolean isDefinitelyPreSendStage(
+        NetworkRequestStage stage
+    ) {
+        return stage == NetworkRequestStage.DNS_RESOLVE
+        || stage == NetworkRequestStage.CONNECT
+        || stage == NetworkRequestStage.TLS_HANDSHAKE;
+    }
+
+    // BUG-002 (F-02): per-send retry gate on top of the stage allowlist —
+    // idempotent methods retry every allowlisted stage; non-idempotent methods
+    // retry only when the env opt-in is set AND the failure stage is provably
+    // pre-send (timeouts, body reads and unclassified failures are ambiguous:
+    // the request may already have been delivered, so they never retry)
+    private boolean isRetryPermittedForMethod(
+        NetworkRequestStage stage,
+        boolean idempotentMethod
+    ) {
+        try {
+            if (idempotentMethod)
+                return true;
+
+            if (!resolveRetryNonIdempotentMethods())
+                return false;
+
+            return isDefinitelyPreSendStage(stage);
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the HTTP method retry permission.", e);
+            return false;
+        }
+    }
+
+    // BUG-002 (F-02): the effective attempt budget for one send — non-
+    // idempotent methods collapse to a single attempt unless the env opt-in
+    // is set; the result feeds both the retry loop and the step-progress
+    // total so progress reporting stays accurate
+    private int resolveEffectiveMaxAttempts(
+        HttpRequest request
+    ) {
+        try {
+            if (request == null || this.maxAttempts <= 1)
+                return this.maxAttempts;
+
+            if (isIdempotentMethod(request.method()) || resolveRetryNonIdempotentMethods())
+                return this.maxAttempts;
+
+            return 1;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the effective HTTP request attempt budget.", e);
+            return 1;
+        }
+    }
+
+    // SEC-002 (F-02): values of known sensitive request headers are collected
+    // once per send so classifyFailure can redact them when a peer echoes
+    // them back inside an exception message; java.net.http already returns
+    // header names in lowercase
+    private Set<String> collectSensitiveHeaderValues(
+        HttpRequest request
+    ) {
+        try {
+            Set<String> sensitiveValues = new HashSet<>();
+            if (request == null)
+                return sensitiveValues;
+
+            Map<String, List<String>> headers = request.headers().map();
+            for (Map.Entry<String, List<String>> header : headers.entrySet()) {
+                if (!SENSITIVE_HEADER_NAMES.contains(header.getKey().toLowerCase()))
+                    continue;
+
+                List<String> headerValues = header.getValue();
+                for (int i = 0; i < headerValues.size(); i++) {
+                    String headerValue = headerValues.get(i);
+                    if (headerValue != null && !headerValue.isEmpty())
+                        sensitiveValues.add(headerValue);
+                }
+            }
+
+            return sensitiveValues;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while collecting the sensitive HTTP header values.", e);
+            return new HashSet<>();
+        }
+    }
+
     private boolean checkBeforeProcessing(
         String uri,
         HttpRequest request,
@@ -326,12 +488,18 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
 
         // one step-progress session per request; best-effort, skipped silently
         // when no progress controller is available (headless runs)
-        LxProgressSessionInt progress = startRequestProgress(target);
+        // BUG-002 (F-02): the effective attempt budget collapses to a single
+        // attempt for non-idempotent methods unless the env opt-in is set, and
+        // SEC-002 (F-02): sensitive header values are collected once so echoed
+        // cause messages can be redacted
+        int effectiveMaxAttempts = resolveEffectiveMaxAttempts(request);
+        Set<String> sensitiveHeaderValues = collectSensitiveHeaderValues(request);
+        LxProgressSessionInt progress = startRequestProgress(target, effectiveMaxAttempts);
         long maxResponseBodyBytes = resolveMaxResponseBodyBytes();
         long aggregateMaxBodyBytes = resolveAggregateMaxBodyBytes();
         ProcessingResult<HttpResponse<T>> sendResult = null;
         try {
-            sendResult = sendWithRetries(request, bodyHandler, effectiveClient, target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, progress);
+            sendResult = sendWithRetries(request, bodyHandler, effectiveClient, target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, progress, effectiveMaxAttempts, sensitiveHeaderValues);
         }
         catch (RuntimeException e) {
             sendResult = ProcessingResult.error(LogStatus.EXCEPTION, "Unexpected runtime exception while sending the HTTP request for target [" + target + "].", e);
@@ -351,11 +519,16 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         long timeout,
         long maxResponseBodyBytes,
         long aggregateMaxBodyBytes,
-        LxProgressSessionInt progress
+        LxProgressSessionInt progress,
+        int effectiveMaxAttempts,
+        Set<String> sensitiveHeaderValues
     ) {
-        for (int i = 0; i < maxAttempts; i++) {
+        // BUG-002 (F-02): the per-send method gate — non-idempotent requests
+        // retry only pre-send failures and only when the env opt-in is set
+        boolean idempotentMethod = isIdempotentMethod(request == null ? null : request.method());
+        for (int i = 0; i < effectiveMaxAttempts; i++) {
             int attempt = i + 1;
-            int attemptsLeft = maxAttempts - i - 1;
+            int attemptsLeft = effectiveMaxAttempts - i - 1;
             boolean willRetry = attemptsLeft >= 1;
             advanceRequestProgress(progress, target);
 
@@ -370,45 +543,47 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                 HttpResponse<T> response = responseFuture.get(timeout, TimeUnit.MILLISECONDS);
 
                 // stream bodies are read here, under stall timeout
-                AttemptOutcome<HttpResponse<T>> bufferedOutcome = tryToBufferStreamBody(response, target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, attempt, maxAttempts, willRetry);
+                AttemptOutcome<HttpResponse<T>> bufferedOutcome = tryToBufferStreamBody(response, target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, attempt, effectiveMaxAttempts, willRetry, sensitiveHeaderValues);
                 ProcessingResult<HttpResponse<T>> bufferedResponseResult = bufferedOutcome.result;
                 if (!bufferedResponseResult.getSuccess()) {
                     // the interrupt flag survives into the classified [interrupted] result;
-                    // non-allowlisted failure stages fail fast instead of retrying
+                    // non-allowlisted failure stages fail fast instead of retrying, and
+                    // non-idempotent methods retry only provably pre-send failures
                     if (Thread.currentThread().isInterrupted()
                     || !willRetry
-                    || !isRetryableStage(bufferedOutcome.stage))
+                    || !isRetryableStage(bufferedOutcome.stage)
+                    || !isRetryPermittedForMethod(bufferedOutcome.stage, idempotentMethod))
                         return toFinalResult(bufferedResponseResult);
 
                     if (!sleepBeforeRetry(target, attempt, attemptsLeft))
-                        return ProcessingResult.error(LogStatus.ERROR, "The thread was interrupted before retrying the HTTP request for target [" + target + "] at attempt [" + attempt + "/" + maxAttempts + "].");
+                        return ProcessingResult.error(LogStatus.ERROR, "The thread was interrupted before retrying the HTTP request for target [" + target + "] at attempt [" + attempt + "/" + effectiveMaxAttempts + "].");
 
                     continue;
                 }
 
-                return ProcessingResult.success(LogStatus.INFO, "The HTTP request was sent successfully for target [" + target + "] at attempt [" + attempt + "/" + maxAttempts + "].", bufferedResponseResult.getData());
+                return ProcessingResult.success(LogStatus.INFO, "The HTTP request was sent successfully for target [" + target + "] at attempt [" + attempt + "/" + effectiveMaxAttempts + "].", bufferedResponseResult.getData());
             }
             catch (TimeoutException e) {
                 if (responseFuture != null)
                     responseFuture.cancel(true);
-                AttemptOutcome<HttpResponse<T>> failureOutcome = classifyFailure(NetworkRequestStage.TIMEOUT, e, target, attempt, maxAttempts, willRetry);
+                AttemptOutcome<HttpResponse<T>> failureOutcome = classifyFailure(NetworkRequestStage.TIMEOUT, e, target, attempt, effectiveMaxAttempts, willRetry, sensitiveHeaderValues);
                 ProcessingResult<HttpResponse<T>> failureResult = failureOutcome.result;
-                if (!willRetry || !isRetryableStage(failureOutcome.stage))
-                    return toFinalResult(failureResult, e);
+                if (!willRetry || !isRetryableStage(failureOutcome.stage) || !isRetryPermittedForMethod(failureOutcome.stage, idempotentMethod))
+                    return toFinalResult(failureResult, e, sensitiveHeaderValues);
 
                 if (!sleepBeforeRetry(target, attempt, attemptsLeft))
-                    return ProcessingResult.error(LogStatus.ERROR, "The thread was interrupted before retrying the HTTP request for target [" + target + "] at attempt [" + attempt + "/" + maxAttempts + "].");
+                    return ProcessingResult.error(LogStatus.ERROR, "The thread was interrupted before retrying the HTTP request for target [" + target + "] at attempt [" + attempt + "/" + effectiveMaxAttempts + "].");
 
                 continue;
             }
             catch (ExecutionException | CompletionException e) {
-                AttemptOutcome<HttpResponse<T>> failureOutcome = classifyFailure(NetworkRequestStage.UNKNOWN, e, target, attempt, maxAttempts, willRetry);
+                AttemptOutcome<HttpResponse<T>> failureOutcome = classifyFailure(NetworkRequestStage.UNKNOWN, e, target, attempt, effectiveMaxAttempts, willRetry, sensitiveHeaderValues);
                 ProcessingResult<HttpResponse<T>> failureResult = failureOutcome.result;
-                if (!willRetry || !isRetryableStage(failureOutcome.stage))
-                    return toFinalResult(failureResult, e);
+                if (!willRetry || !isRetryableStage(failureOutcome.stage) || !isRetryPermittedForMethod(failureOutcome.stage, idempotentMethod))
+                    return toFinalResult(failureResult, e, sensitiveHeaderValues);
 
                 if (!sleepBeforeRetry(target, attempt, attemptsLeft))
-                    return ProcessingResult.error(LogStatus.ERROR, "The thread was interrupted before retrying the HTTP request for target [" + target + "] at attempt [" + attempt + "/" + maxAttempts + "].");
+                    return ProcessingResult.error(LogStatus.ERROR, "The thread was interrupted before retrying the HTTP request for target [" + target + "] at attempt [" + attempt + "/" + effectiveMaxAttempts + "].");
 
                 continue;
             }
@@ -416,11 +591,11 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                 if (responseFuture != null)
                     responseFuture.cancel(true);
                 Thread.currentThread().interrupt();
-                AttemptOutcome<HttpResponse<T>> interruptedOutcome = classifyFailure(NetworkRequestStage.INTERRUPTED, e, target, attempt, maxAttempts, false);
-                return toFinalResult(interruptedOutcome.result, e);
+                AttemptOutcome<HttpResponse<T>> interruptedOutcome = classifyFailure(NetworkRequestStage.INTERRUPTED, e, target, attempt, effectiveMaxAttempts, false, sensitiveHeaderValues);
+                return toFinalResult(interruptedOutcome.result, e, sensitiveHeaderValues);
             }
             catch (RuntimeException e) {
-                return ProcessingResult.error(LogStatus.EXCEPTION, "Unexpected runtime exception while sending the HTTP request at stage [unknown], attempt [" + attempt + "/" + maxAttempts + "], target [" + target + "].", e);
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Unexpected runtime exception while sending the HTTP request at stage [unknown], attempt [" + attempt + "/" + effectiveMaxAttempts + "], target [" + target + "].", e);
             }
         }
         return ProcessingResult.error(LogStatus.ERROR, "All HTTP request attempts were exhausted; failed to send the request for target [" + target + "].");
@@ -474,15 +649,18 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     // Per-attempt results are always built via errorWithoutOutput: the retry loop emits
     // ONE consolidated final result (promoted by toFinalResult on the last attempt) and
     // per-attempt detail goes to the step-progress session, not to log spam.
-    // The echoed cause class/message below is verbatim consumer/peer-controlled
-    // text — see the TRUST BOUNDARY note on the class for the sink exposure
+    // The echoed cause class/message below is consumer/peer-controlled text —
+    // see the TRUST BOUNDARY note on the class; it is sanitized by
+    // sanitizeExceptionMessage (control characters stripped, sensitive header
+    // values redacted, length capped) before it reaches the result message
     private <R> AttemptOutcome<R> classifyFailure(
         NetworkRequestStage stage,
         Throwable throwable,
         String target,
         int attempt,
         int maxAttempts,
-        boolean willRetry
+        boolean willRetry,
+        Set<String> sensitiveHeaderValues
     ) {
         try {
             if (throwable == null)
@@ -521,11 +699,11 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                 outcomeStage = stage == null ? NetworkRequestStage.UNKNOWN : stage;
                 // report the deepest unmatched cause: ExecutionException/
                 // CompletionException wrappers are never reported as the cause (§1.2)
-                causeDescription = "Unclassified cause [" + deepestCause.getClass().getSimpleName() + ": " + deepestCause.getMessage() + "]";
+                causeDescription = "Unclassified cause [" + deepestCause.getClass().getSimpleName() + ": " + sanitizeExceptionMessage(deepestCause.getMessage(), sensitiveHeaderValues) + "]";
             }
             else {
                 outcomeStage = matchedStage;
-                causeDescription = describeCause(matched) + " [" + matched.getClass().getSimpleName() + ": " + matched.getMessage() + "]";
+                causeDescription = describeCause(matched) + " [" + matched.getClass().getSimpleName() + ": " + sanitizeExceptionMessage(matched.getMessage(), sensitiveHeaderValues) + "]";
             }
 
             // the retry note reflects the same stage gate the retry loop applies,
@@ -656,18 +834,64 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         }
     }
 
+    // SEC-002 (F-02): the throwable attached to the final result is echoed
+    // into the stack-trace payload by ExceptionDiagnostics, which prints every
+    // chain element's raw getMessage() — bypassing the message sanitization.
+    // The attached cause is therefore replaced by a sanitized MIRROR chain:
+    // each link keeps the original stack trace and carries
+    // "originalClassName: sanitizedMessage" as its message, so the diagnostics
+    // output stays structurally identical (class names, chain order, root
+    // cause) while peer-controlled text — including sensitive header values —
+    // cannot reach the log sinks through this channel either. The walk is
+    // depth-capped like classifyFailure so a cyclic cause chain cannot loop
+    private Throwable sanitizeThrowableForEcho(
+        Throwable cause,
+        Set<String> sensitiveHeaderValues
+    ) {
+        try {
+            if (cause == null)
+                return null;
+
+            Throwable mirrorHead = null;
+            Throwable mirrorTail = null;
+            Throwable current = cause;
+            int depth = 0;
+            while (current != null && depth < 10) {
+                String echoDescription = current.getClass().getName() + ": " + current.getMessage();
+                Exception mirrorLink = new Exception(sanitizeExceptionMessage(echoDescription, sensitiveHeaderValues));
+                mirrorLink.setStackTrace(current.getStackTrace());
+
+                if (mirrorHead == null)
+                    mirrorHead = mirrorLink;
+                else
+                    mirrorTail.initCause(mirrorLink);
+                mirrorTail = mirrorLink;
+
+                current = current.getCause();
+                depth++;
+            }
+
+            return mirrorHead;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sanitizing the HTTP failure cause for echo.", e);
+            return null;
+        }
+    }
+
     // promotes a quiet per-attempt result into the single consolidated final
     // result; the optional cause keeps the stack trace on send-window failures
     private <R> ProcessingResult<R> toFinalResult(
         ProcessingResult<R> attemptResult,
-        Throwable cause
+        Throwable cause,
+        Set<String> sensitiveHeaderValues
     ) {
         try {
             if (attemptResult == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the HTTP request attempt result is null.");
 
             if (cause != null)
-                return ProcessingResult.error(attemptResult.getLogStatus(), attemptResult.getMessage(), cause);
+                return ProcessingResult.error(attemptResult.getLogStatus(), attemptResult.getMessage(), sanitizeThrowableForEcho(cause, sensitiveHeaderValues));
 
             return ProcessingResult.error(attemptResult.getLogStatus(), attemptResult.getMessage());
         }
@@ -679,7 +903,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     private <R> ProcessingResult<R> toFinalResult(
         ProcessingResult<R> attemptResult
     ) {
-        return toFinalResult(attemptResult, null);
+        return toFinalResult(attemptResult, null, null);
     }
 
     private boolean sleepBeforeRetry(
@@ -715,7 +939,8 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     // the innermost live session; best-effort — a missing or failing controller
     // never fails the request
     private LxProgressSessionInt startRequestProgress(
-        String target
+        String target,
+        int totalSteps
     ) {
         try {
             ModuleManager.initTerminalProgressController();
@@ -725,7 +950,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
 
             ProcessingResult<LxProgressSessionInt> progressStartResult = progressController.startStepProgress(
                 "http-request-" + resolveProgressHost(target),
-                this.maxAttempts,
+                totalSteps,
                 "HTTP request to [" + target + "];");
             if (!progressStartResult.getSuccess() || progressStartResult.getData() == null)
                 return null;
@@ -886,6 +1111,54 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         }
     }
 
+    // SEC-002 (F-02): sanitizes a peer/consumer-controlled exception message
+    // before it is echoed into the consolidated failure result — strips ISO
+    // control characters (log/ANSI injection), redacts values of known
+    // sensitive request headers collected for this send, then caps the length;
+    // a null message keeps the historical "null" rendering of string concat
+    private String sanitizeExceptionMessage(
+        String message,
+        Set<String> sensitiveHeaderValues
+    ) {
+        try {
+            if (message == null)
+                return "null";
+
+            String sanitized = stripControlCharacters(message);
+
+            if (sensitiveHeaderValues != null) {
+                for (String sensitiveValue : sensitiveHeaderValues) {
+                    if (sensitiveValue == null || sensitiveValue.isEmpty())
+                        continue;
+
+                    sanitized = sanitized.replace(sensitiveValue, REDACTED_SENSITIVE_HEADER_VALUE);
+                }
+            }
+
+            if (sanitized.length() > MAX_EXCEPTION_MESSAGE_LENGTH)
+                sanitized = sanitized.substring(0, MAX_EXCEPTION_MESSAGE_LENGTH) + TRUNCATED_EXCEPTION_MESSAGE_MARKER;
+
+            return sanitized;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while sanitizing the HTTP failure cause message.", e);
+            return "<unsanitizable-message>";
+        }
+    }
+
+    private String stripControlCharacters(
+        String value
+    ) {
+        StringBuilder stripped = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char currentChar = value.charAt(i);
+            if (!Character.isISOControl(currentChar))
+                stripped.append(currentChar);
+        }
+
+        return stripped.toString();
+    }
+
     @SuppressWarnings("unchecked")
     private <T> AttemptOutcome<HttpResponse<T>> tryToBufferStreamBody(
         HttpResponse<T> response,
@@ -895,7 +1168,8 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         long aggregateMaxBodyBytes,
         int attempt,
         int maxAttempts,
-        boolean willRetry
+        boolean willRetry,
+        Set<String> sensitiveHeaderValues
     ) {
         try {
             if (response == null)
@@ -903,7 +1177,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             if (!(response.body() instanceof InputStream))
                 return new AttemptOutcome<>(ProcessingResult.successWithoutOutput(LogStatus.INFO, "The response body is not a stream; buffering is not needed for target [" + target + "].", response), null);
 
-            AttemptOutcome<byte[]> bodyResult = readStreamBody((InputStream) response.body(), target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, attempt, maxAttempts, willRetry);
+            AttemptOutcome<byte[]> bodyResult = readStreamBody((InputStream) response.body(), target, timeout, maxResponseBodyBytes, aggregateMaxBodyBytes, attempt, maxAttempts, willRetry, sensitiveHeaderValues);
             if (!bodyResult.result.getSuccess())
                 return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(bodyResult.result.getLogStatus(), "The response body stream could not be read; " + bodyResult.result.getMessage()), bodyResult.stage);
 
@@ -924,34 +1198,48 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         long aggregateMaxBodyBytes,
         int attempt,
         int maxAttempts,
-        boolean willRetry
+        boolean willRetry,
+        Set<String> sensitiveHeaderValues
     ) {
         HttpResponseBodyReaderModule bodyReader = new HttpResponseBodyReaderModule(bodyStream, maxResponseBodyBytes, aggregateMaxBodyBytes);
         // the retry note reflects the same stage gate the retry loop applies
         boolean retryAllowed = willRetry && isRetryableStage(NetworkRequestStage.BODY_READ);
         try {
-            Thread readerThread = new Thread(bodyReader);
-            readerThread.setName("http-body-reader-thread");
-            readerThread.setDaemon(true);
-            readerThread.start();
+            // BUG-004 (F-02): the body is drained on the shared bounded
+            // executor instead of a fresh thread per response; the stall
+            // join/timeout semantics below are unchanged — only the worker
+            // scheduling differs
+            ExecutorService executor = resolveBodyReaderExecutor();
+            if (executor == null)
+                return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.ERROR,
+                "Cannot read the response body stream for target [" + target + "] because the body reader executor is unavailable."), NetworkRequestStage.BODY_READ);
+
+            Future<?> readerFuture = executor.submit(bodyReader);
 
             // body is aborted only when no bytes were received during whole timeout
             long lastReadBytes = 0;
             while (true) {
-                readerThread.join(timeout);
-                if (!readerThread.isAlive())
+                try {
+                    readerFuture.get(timeout, TimeUnit.MILLISECONDS);
                     break;
-
-                long currentReadBytes = bodyReader.getReadBytes();
-                if (currentReadBytes == lastReadBytes) {
-                    bodyReader.close();
-                    readerThread.interrupt();
-                    return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.ERROR,
-                    buildFailureMessage(NetworkRequestStage.BODY_READ.getTag(),
-                    "Local cause [body-stall: no bytes received within [" + timeout + "] ms; [" + currentReadBytes + "] bytes were received before the stall]",
-                    target, attempt, maxAttempts, retryAllowed)), NetworkRequestStage.BODY_READ);
                 }
-                lastReadBytes = currentReadBytes;
+                catch (TimeoutException e) {
+                    long currentReadBytes = bodyReader.getReadBytes();
+                    if (currentReadBytes == lastReadBytes) {
+                        bodyReader.close();
+                        readerFuture.cancel(true);
+                        return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.ERROR,
+                        buildFailureMessage(NetworkRequestStage.BODY_READ.getTag(),
+                        "Local cause [body-stall: no bytes received within [" + timeout + "] ms; [" + currentReadBytes + "] bytes were received before the stall]",
+                        target, attempt, maxAttempts, retryAllowed)), NetworkRequestStage.BODY_READ);
+                    }
+                    lastReadBytes = currentReadBytes;
+                }
+                catch (ExecutionException e) {
+                    // the reader died on an uncatchable error; the post-checks
+                    // below report the failure exactly like a dead thread did
+                    break;
+                }
             }
 
             if (!bodyReader.getSuccess()) {
@@ -973,7 +1261,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                     "Local cause [aggregate-body-budget: the aggregate in-flight response-body budget of [" + aggregateMaxBodyBytes + "] bytes was exhausted; [" + bodyReader.getReadBytes() + "] bytes were received before the rejection]",
                     target, attempt, maxAttempts, retryAllowed)), NetworkRequestStage.BODY_READ);
 
-                return classifyFailure(NetworkRequestStage.BODY_READ, bodyReader.getException(), target, attempt, maxAttempts, willRetry);
+                return classifyFailure(NetworkRequestStage.BODY_READ, bodyReader.getException(), target, attempt, maxAttempts, willRetry, sensitiveHeaderValues);
             }
 
             return new AttemptOutcome<>(ProcessingResult.successWithoutOutput(LogStatus.INFO, "The response body stream was read for target [" + target + "]; bytes [" + bodyReader.getReadBytes() + "].", bodyReader.getBody()), null);
@@ -981,12 +1269,92 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         catch (InterruptedException e) {
             bodyReader.close();
             Thread.currentThread().interrupt();
-            return classifyFailure(NetworkRequestStage.BODY_READ, e, target, attempt, maxAttempts, willRetry);
+            return classifyFailure(NetworkRequestStage.BODY_READ, e, target, attempt, maxAttempts, willRetry, sensitiveHeaderValues);
         }
         catch (RuntimeException e) {
             bodyReader.close();
             return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.EXCEPTION, "Exception while reading the response body stream for target [" + target + "] at attempt [" + attempt + "/" + maxAttempts + "]."), NetworkRequestStage.BODY_READ);
         }
+    }
+
+    // BUG-004 (F-02): the pool size comes from CLIENTS_MODULE when configured;
+    // a missing module, an unset module or a non-positive value falls back to
+    // the safe framework default, same resolution contract as the body caps
+    private int resolveBodyReaderPoolSize() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            if (clientsModule == null || !clientsModule.ARE_SET || clientsModule.HTTP_BODY_READER_POOL_SIZE <= 0)
+                return (int) ClientsModule.DEFAULT_HTTP_BODY_READER_POOL_SIZE;
+
+            long configuredPoolSize = clientsModule.HTTP_BODY_READER_POOL_SIZE;
+            if (configuredPoolSize > MAX_BODY_READER_POOL_SIZE)
+                configuredPoolSize = MAX_BODY_READER_POOL_SIZE;
+
+            return (int) configuredPoolSize;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP body reader pool size.", e);
+            return (int) ClientsModule.DEFAULT_HTTP_BODY_READER_POOL_SIZE;
+        }
+    }
+
+    // BUG-004 (F-02): lazily creates the single shared bounded pool on first
+    // stream read; double-checked locking keeps concurrent first sends on one
+    // executor, and a shutdown executor is replaced defensively
+    private ExecutorService resolveBodyReaderExecutor() {
+        try {
+            ExecutorService executor = this.bodyReaderExecutor;
+            if (executor != null && !executor.isShutdown())
+                return executor;
+
+            synchronized (this) {
+                executor = this.bodyReaderExecutor;
+                if (executor == null || executor.isShutdown()) {
+                    executor = createBodyReaderExecutor(resolveBodyReaderPoolSize());
+                    this.bodyReaderExecutor = executor;
+                }
+
+                return executor;
+            }
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP body reader executor.", e);
+            return null;
+        }
+    }
+
+    // BUG-004 (F-02): fixed-size pool of daemon threads named
+    // "http-body-reader-N"; bounded so concurrent streaming responses cannot
+    // spawn unbounded threads, daemon so they never block JVM shutdown, and
+    // core-thread timeout lets idle readers die since the module has no
+    // close hook of its own
+    private ExecutorService createBodyReaderExecutor(
+        int poolSize
+    ) {
+        // a bounded LinkedBlockingQueue backlog plus a nonzero keep-alive lets
+        // idle core threads die (allowCoreThreadTimeOut rejects a zero
+        // keep-alive), so the pool self-cleans between bursts of stream reads
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+            poolSize,
+            poolSize,
+            60L,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<Runnable>(),
+            new ThreadFactory() {
+                private final AtomicInteger threadCounter = new AtomicInteger(0);
+
+                @Override
+                public Thread newThread(
+                    Runnable runnable
+                ) {
+                    Thread thread = new Thread(runnable);
+                    thread.setName("http-body-reader-" + this.threadCounter.incrementAndGet());
+                    thread.setDaemon(true);
+                    return thread;
+                }
+            });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
     }
 
 }

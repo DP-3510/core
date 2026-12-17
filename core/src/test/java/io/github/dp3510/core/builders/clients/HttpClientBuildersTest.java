@@ -34,13 +34,33 @@ public class HttpClientBuildersTest {
 
     @Test
     public void testTrustEveryOneHttpClientUsesConfiguredTlsVersionAndDisablesHostnameVerification() {
-        ModuleManager.setClientsModule(module("TLSv1.3", false, true));
+        ModuleManager.setClientsModule(trustEveryOneModule("TLSv1.3", true, true));
 
         ProcessingResult<HttpClient> result = new TrustEveryOneHttpClientBuilder().build();
 
         assertTrue(result.getSuccess());
         assertArrayEquals(new String[] {"TLSv1.3"}, result.getData().sslParameters().getProtocols());
         assertEquals("", result.getData().sslParameters().getEndpointIdentificationAlgorithm());
+    }
+
+    // SEC-001: the trust-all client is a double opt-in — BUILD_TRUST_EVERY_ONE_HTTP_CLIENT
+    // alone must refuse the build because TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE is missing
+    @Test
+    public void testTrustEveryOneHttpClientRefusedWithoutOverride() {
+        ModuleManager.setClientsModule(trustEveryOneModule("TLSv1.3", true, false));
+
+        ProcessingResult<HttpClient> result = new TrustEveryOneHttpClientBuilder().build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testTrustEveryOneHttpClientRefusedWhenBuildFlagDisabled() {
+        ModuleManager.setClientsModule(trustEveryOneModule("TLSv1.3", false, true));
+
+        ProcessingResult<HttpClient> result = new TrustEveryOneHttpClientBuilder().build();
+
+        assertFalse(result.getSuccess());
     }
 
     @Test
@@ -128,6 +148,46 @@ public class HttpClientBuildersTest {
             true,
             true,
             false
+        );
+    }
+
+    private ClientsModule trustEveryOneModule(
+        String tlsVersion,
+        boolean buildTrustEveryOne,
+        boolean override
+    ) {
+        return new ClientsModule(
+            5000,
+            tlsVersion,
+            false,
+
+            5000,
+            tlsVersion,
+            false,
+
+            5000,
+            tlsVersion,
+            buildTrustEveryOne,
+
+            30000,
+            ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES,
+
+            true,
+            true,
+            false,
+
+            0,
+            0,
+            0,
+            0,
+            null,
+
+            ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+            override,
+
+            false,
+            ClientsModule.DEFAULT_HTTP_BODY_READER_POOL_SIZE
         );
     }
 

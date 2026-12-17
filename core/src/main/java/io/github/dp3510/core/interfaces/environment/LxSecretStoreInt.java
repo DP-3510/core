@@ -10,11 +10,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * {@code char[]} so they can be zeroed after use.
  *
  * <p>Implemented by {@code SecretManagerModule}, which synchronizes all
- * access on an internal lock. {@link #get(String)} returns the stored
- * array reference — callers that need isolation should copy it. The
- * {@code use}/{@code useAndClear} methods hand the action a private copy
- * and zero both the copy and (for {@code useAndClear}) the stored secret
- * afterwards, so actions never observe a torn or reused buffer.
+ * access on an internal lock. {@link #put(String, char[])} stores a
+ * defensive copy of the given array and {@link #get(String)} returns a
+ * defensive copy of the stored array, so callers never share a mutable
+ * buffer with the store. The {@code use}/{@code useAndClear} methods hand
+ * the action a private copy and zero both the copy and (for
+ * {@code useAndClear}) the stored secret afterwards, so actions never
+ * observe a torn or reused buffer.
  *
  * @since 2.0.0-beta
  */
@@ -24,7 +26,7 @@ public interface LxSecretStoreInt {
      * Stores a secret under {@code key}.
      *
      * @param key the secret key
-     * @param secret the secret value; stored by reference
+     * @param secret the secret value; a defensive copy is stored
      * @return {@code true} when stored; an error {@link ProcessingResult}
      *         on invalid arguments
      */
