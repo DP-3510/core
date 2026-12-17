@@ -28,6 +28,20 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * {@code LxExecutionManagerInt.fetchWorkloadStates()} plus
  * {@code LxExecutionListenerInt} events.
  *
+ * <p><b>Dispatch-state marking contract (AUD-001):</b> implementations
+ * SHOULD mark each {@link TaskRun}'s {@code TaskDispatchState} while
+ * dispatching — {@code tryMarkSubmissionStarted()} before the
+ * {@code WorkerPoolInt.submit} call, {@code tryMarkDispatchAccepted()}
+ * immediately after a successful submit (the acceptance linearization
+ * point), {@code tryMarkDispatchRejected()} plus
+ * {@code TaskRunExecutionSupport.failTaskRunDispatch} on rejection —
+ * and SHOULD reconcile undispatched slots through
+ * {@code TaskRunExecutionSupport.reconcileUndispatchedTaskRuns} before
+ * returning an error. Slots proven {@code ACCEPTED} are never
+ * synthesized FAILED by dispatch-error paths; unmarked slots are treated
+ * as ambiguous and are never falsified either — they finalize through
+ * real terminal events or explicit force-finalization.
+ *
  * @since 2.0.0-beta
  */
 public interface ExecutionSchedulerInt {

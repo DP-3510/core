@@ -19,6 +19,17 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * reported through the {@code LxExecutionListenerInt} callbacks
  * registered on the {@code WorkloadRun}.
  *
+ * <p><b>Dispatch-state marking contract (AUD-001):</b> implementations
+ * SHOULD mark each {@link TaskRun}'s {@code TaskDispatchState} while
+ * dispatching ({@code tryMarkSubmissionStarted()} before submit,
+ * {@code tryMarkDispatchAccepted()} immediately after a successful
+ * {@code WorkerPoolInt.submit}, {@code tryMarkDispatchRejected()} plus
+ * {@code TaskRunExecutionSupport.failTaskRunDispatch} on rejection) and
+ * SHOULD reconcile undispatched slots through
+ * {@code TaskRunExecutionSupport.reconcileUndispatchedTaskRuns} before
+ * returning an error, accounting every slot against the shared
+ * {@code WorkloadRun.getPendingTaskCount()} counter armed on the run.
+ *
  * @since 2.0.0-beta
  */
 public interface TaskSchedulerInt {

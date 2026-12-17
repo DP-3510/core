@@ -74,6 +74,8 @@ public class SequentialTaskSchedulerModule implements TaskSchedulerInt {
         List<TaskRun> taskRuns,
         LxWorkloadContextInt workloadContext
     ) {
+        WorkloadRun run = null;
+
         try {
             if (!validateScheduleArgs(taskRuns, workloadContext))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot schedule tasks, validations are not passed.");
@@ -82,8 +84,6 @@ public class SequentialTaskSchedulerModule implements TaskSchedulerInt {
                 ProcessingResult.success(LogStatus.INFO, "No task runs to schedule.", true);
                 return ProcessingResult.success(true);
             }
-
-            WorkloadRun run = null;
 
             for (int i = 0; i < taskRuns.size(); i++) {
                 if (taskRuns.get(i) == null) {
@@ -104,8 +104,21 @@ public class SequentialTaskSchedulerModule implements TaskSchedulerInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot schedule tasks, validations are not passed.");
             }
 
+            // arm the shared run-level pending-slot counter (D-EXE-3) —
+            // idempotent fallback for direct scheduler use without the
+            // manager; every terminal accounting path decrements it
+            // exactly once through TaskRunExecutionSupport.completeTaskRunSlot
+            run.tryArmPendingTaskCount(taskRuns.size());
+
+            final AtomicInteger pendingTaskCount = run.getPendingTaskCount();
+
+            // mark every slot SUBMISSION_IN_PROGRESS before the single
+            // group submit — ACCEPTED/REJECTED is claimed for all slots
+            // together on the atomic accept-or-reject result (D-EXE-1)
+            for (int i = 0; i < taskRuns.size(); i++)
+                taskRuns.get(i).tryMarkSubmissionStarted();
+
             final List<TaskRun> scheduledRuns = taskRuns;
-            final AtomicInteger remainingTaskRuns = new AtomicInteger(taskRuns.size());
 
             ExecutionTask executionTask = new ExecutionTask(
                 run.getRunId(),
@@ -114,7 +127,7 @@ public class SequentialTaskSchedulerModule implements TaskSchedulerInt {
                     @Override
                     public void run() {
                         for (int i = 0; i < scheduledRuns.size(); i++)
-                            TaskRunExecutionSupport.runTaskRunAndNotify(scheduledRuns.get(i), remainingTaskRuns);
+                            TaskRunExecutionSupport.runTaskRunAndNotify(scheduledRuns.get(i), pendingTaskCount);
                     }
                 }
             );
@@ -125,15 +138,27 @@ public class SequentialTaskSchedulerModule implements TaskSchedulerInt {
                 // rejected dispatch — every scheduled slot must still reach a
                 // terminal notification exactly once or the workload-finished
                 // latch can never complete
-                for (int i = 0; i < taskRuns.size(); i++)
-                    TaskRunExecutionSupport.failTaskRunDispatch(taskRuns.get(i), remainingTaskRuns);
+                for (int i = 0; i < taskRuns.size(); i++) {
+                    taskRuns.get(i).tryMarkDispatchRejected();
+                    TaskRunExecutionSupport.failTaskRunDispatch(taskRuns.get(i), pendingTaskCount, "Worker pool rejected the sequential dispatch.");
+                }
 
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot schedule tasks, worker pool rejected the dispatch.");
             }
 
+            for (int i = 0; i < taskRuns.size(); i++)
+                taskRuns.get(i).tryMarkDispatchAccepted();
+
             return ProcessingResult.success(LogStatus.INFO, "Scheduled [" + taskRuns.size() + "] task runs sequentially for workload run [" + run.getRunId() + "].", true);
         }
         catch (Exception e) {
+            // mid-dispatch exception escape — reconcile every slot that
+            // provably never reached a worker through the shared pending
+            // counter; ACCEPTED slots are skipped, never falsified
+            // (AUD-001, D-EXE-4)
+            if (run != null)
+                TaskRunExecutionSupport.reconcileUndispatchedTaskRuns(run, taskRuns, run.getPendingTaskCount(), "Exception while scheduling tasks sequentially.");
+
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while scheduling tasks.", e);
         }
     }

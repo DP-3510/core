@@ -147,6 +147,13 @@ public class ExecutionSchedulerModule implements ExecutionSchedulerInt {
 
             registerRunBookkeeping(run);
 
+            // shared pending-counter arm fallback (AUD-001, D-EXE-3): when
+            // driven through ExecutionManagerModule the counter is already
+            // armed to the built task-run count and this CAS is a no-op;
+            // direct scheduler use still gets a correctly armed counter so
+            // leaf task schedulers/strategies finalize the run exactly once
+            run.tryArmPendingTaskCount(taskRuns.size());
+
             if (strategyType == ExecutionStrategyType.SEQUENTIAL_SINGLE)
                 return scheduleSequential(run, taskRuns, workloadContext);
 

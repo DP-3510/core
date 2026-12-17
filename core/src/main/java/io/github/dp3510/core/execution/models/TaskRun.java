@@ -29,6 +29,7 @@ public final class TaskRun {
     private volatile long finishedAtNanos;
     private volatile long itemsProcessed;
     private volatile String errorMessage;
+    private volatile TaskDispatchState dispatchState;
     private final AtomicBoolean terminalNotificationSent;
     private final AtomicBoolean observabilityFinishedEmitted;
 
@@ -44,6 +45,7 @@ public final class TaskRun {
         this.task = task;
         this.workloadRun = workloadRun;
         this.createdAtNanos = System.nanoTime();
+        this.dispatchState = TaskDispatchState.NOT_SUBMITTED;
         this.terminalNotificationSent = new AtomicBoolean(false);
         this.observabilityFinishedEmitted = new AtomicBoolean(false);
     }
@@ -95,6 +97,7 @@ public final class TaskRun {
     public void setItemsProcessed(long itemsProcessed) { this.itemsProcessed = itemsProcessed; }
     public String getErrorMessage() { return this.errorMessage; }
     public void setErrorMessage(String errorMessage) { this.errorMessage = errorMessage; }
+    public TaskDispatchState getDispatchState() { return this.dispatchState; }
 
     // OTHER
     // exactly-once guard for the consumer-facing onTaskRunFinished
@@ -141,5 +144,78 @@ public final class TaskRun {
     // second finish marker or close an already-closed perf scope
     public boolean tryClaimObservabilityFinishedEmission() {
         return this.observabilityFinishedEmitted.compareAndSet(false, true);
+    }
+
+    // dispatch-state marks (AUD-001, D-EXE-1/D-EXE-2): synchronized
+    // check-and-set transitions on the TaskRun monitor, same pattern as
+    // trySetTerminalOutcome — they allocate nothing and log nothing so
+    // the acceptance claim can be taken as the next non-throwing
+    // statement after a successful WorkerPoolInt.submit (the defined
+    // acceptance linearization point). Each returns true only when THIS
+    // call performed the transition; read getDispatchState() for the
+    // current value. Guards:
+    // - submission start requires a live, unmarked slot
+    // - acceptance is denied once REJECTED, and is denied for a terminal
+    //   outcome without execution evidence (a synthesized/force-finalized
+    //   slot must not be retro-labeled ACCEPTED); an instant completion
+    //   with worker-start evidence (outcome != null && startedAtNanos > 0)
+    //   may still be claimed ACCEPTED because execution proves acceptance
+    // - rejection is denied once ACCEPTED — an accepted slot is never
+    //   falsified by a dispatch-reconciliation path (D-EXE-5)
+    // - execution start claims ACCEPTED from any non-accepted state as
+    //   proof of acceptance (worker start is the fallback linearization
+    //   for slots whose dispatcher never marked)
+    public synchronized boolean tryMarkSubmissionStarted() {
+        if (this.outcome != null)
+            return false;
+
+        if (this.dispatchState != TaskDispatchState.NOT_SUBMITTED)
+            return false;
+
+        this.dispatchState = TaskDispatchState.SUBMISSION_IN_PROGRESS;
+
+        return true;
+    }
+
+    public synchronized boolean tryMarkDispatchAccepted() {
+        if (this.dispatchState == TaskDispatchState.ACCEPTED)
+            return false;
+
+        if (this.dispatchState == TaskDispatchState.REJECTED)
+            return false;
+
+        if (this.outcome != null && this.startedAtNanos <= 0L)
+            return false;
+
+        this.dispatchState = TaskDispatchState.ACCEPTED;
+
+        return true;
+    }
+
+    public synchronized boolean tryMarkDispatchRejected() {
+        if (this.dispatchState == TaskDispatchState.ACCEPTED)
+            return false;
+
+        if (this.outcome != null)
+            return false;
+
+        if (this.dispatchState == TaskDispatchState.REJECTED)
+            return false;
+
+        this.dispatchState = TaskDispatchState.REJECTED;
+
+        return true;
+    }
+
+    public synchronized boolean tryMarkExecutionStarted() {
+        if (this.dispatchState == TaskDispatchState.ACCEPTED)
+            return false;
+
+        if (this.outcome != null && this.startedAtNanos <= 0L)
+            return false;
+
+        this.dispatchState = TaskDispatchState.ACCEPTED;
+
+        return true;
     }
 }

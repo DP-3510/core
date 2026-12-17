@@ -17,6 +17,7 @@ import io.github.dp3510.core.execution.models.ActiveWorkloadRun;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
 import io.github.dp3510.core.execution.models.RegisteredWorkload;
+import io.github.dp3510.core.execution.models.TaskDispatchState;
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunResult;
@@ -525,6 +526,17 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 activeRun.registerTaskRun(taskRun, taskLifecycles.get(taskRun.getTaskRunId()), taskProgress);
             }
 
+            // shared pending-slot counter arm (AUD-001, D-EXE-3): armed
+            // once to the built task-run count BEFORE any dispatch path
+            // runs, so every terminal accounting path — accepted slot
+            // completion, rejected/undispatched slot synthesis, null
+            // slot — decrements the same counter and the
+            // workload-finished notification can only fire after every
+            // built slot reached exactly one terminal accounting. The
+            // scheduler/strategy tryArm fallbacks are no-ops against
+            // this already-armed counter
+            run.tryArmPendingTaskCount(builtTaskRuns.size());
+
             attachRegisteredListeners(run, registered);
 
             // atomic admission reservation — the ceiling check at the
@@ -581,7 +593,12 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             // pre-dispatch build failure — fail every slot synchronously so
             // per-task + workload-finished events still fire exactly once
             if (buildError != null) {
-                ProcessingResult<Boolean> ignored = failAllTaskRuns(run, builtTaskRuns, buildError);
+                // pre-dispatch build failure — at this point no slot can
+                // have been accepted, so the shared-counter reconcile
+                // marks every slot REJECTED and fails it exactly once
+                // through run.getPendingTaskCount(); per-task +
+                // workload-finished events still fire exactly once
+                TaskRunExecutionSupport.reconcileUndispatchedTaskRuns(run, builtTaskRuns, run.getPendingTaskCount(), buildError);
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], run [" + runId + "] failed during preparation: " + buildError);
             }
 
@@ -595,16 +612,47 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             ProcessingResult<Boolean> scheduleResult = this.scheduler.scheduleWorkload(run, workloadContext);
 
             if (!scheduleResult.getSuccess()) {
-                if (activeRun.getTerminalTaskCount().get() == 0) {
-                    // nothing was dispatched — fail every slot so the run
-                    // still reaches a terminal outcome exactly once
-                    ProcessingResult<Boolean> ignored = failAllTaskRuns(run, builtTaskRuns, "schedule-failed: " + scheduleResult.getMessage());
+                // AUD-001 (D-EXE-4) — mark-based dispatch reconciliation;
+                // the terminalTaskCount heuristic is gone: terminal
+                // notifications prove nothing about acceptance because an
+                // accepted task may still be in flight when the scheduler
+                // returns its error
+
+                // narrow pass first: synthesize FAILED only for slots
+                // explicitly marked REJECTED with no terminal outcome
+                // (a foreign conforming scheduler may mark rejected
+                // without synthesizing) plus null-slot accounting; it
+                // never touches NOT_SUBMITTED, SUBMISSION_IN_PROGRESS or
+                // ACCEPTED slots
+                failDispatchRejectedTaskRunsQuietly(run, builtTaskRuns, "schedule-failed: " + scheduleResult.getMessage());
+
+                int provenAccepted = countProvenAcceptedTaskRuns(builtTaskRuns);
+                int ambiguous = countAmbiguousTaskRuns(builtTaskRuns);
+
+                if (provenAccepted > 0) {
+                    // partial dispatch already entered — accepted tasks
+                    // finalize through the listener path and are never
+                    // falsified by this error; ambiguous slots are left
+                    // untouched for real terminal events or explicit
+                    // force-finalization (D-EXE-6)
+                    ProcessingResult.error(LogStatus.WARNING, "Workload run [" + runId + "] schedule returned an error after partial dispatch; the run will finalize through listener events.");
+                }
+                else if (ambiguous == 0) {
+                    // proven zero-accepted — every slot is terminal or
+                    // REJECTED-synthesized above, so the shared counter
+                    // already fired the workload-finished notification
+                    // exactly once
                     return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], run [" + runId + "] could not be dispatched: " + scheduleResult.getMessage());
                 }
-
-                // partial dispatch already entered — the run aggregates
-                // normally through the listener path
-                ProcessingResult.error(LogStatus.WARNING, "Workload run [" + runId + "] schedule returned an error after partial dispatch; the run will finalize through listener events.");
+                else {
+                    // acceptance unknown — a non-conforming foreign
+                    // scheduler returned an error without marking its
+                    // slots; the manager must NOT synthesize FAILED for
+                    // possibly-accepted tasks, so the run stays tracked
+                    // and can still finish via real terminal events or
+                    // explicit force-finalization (D-EXE-6, OQ-2)
+                    ProcessingResult.error(LogStatus.WARNING, "Workload run [" + runId + "] schedule returned an error with unmarked task runs; acceptance is unknown, the run stays tracked and will finalize through listener events or explicit force-finalization.");
+                }
             }
 
             return ProcessingResult.success(LogStatus.INFO, "Workload [" + workloadId + "] run [" + runId + "] dispatched for execution.", runId);
@@ -981,21 +1029,76 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         }
     }
 
-    private ProcessingResult<Boolean> failAllTaskRuns(
+    // AUD-001 (D-EXE-4) — schedule-error reconciliation helpers. The
+    // manager never guesses acceptance: it counts only PROVEN accepted
+    // slots (dispatch-state ACCEPTED or worker-start evidence
+    // startedAtNanos > 0) and treats bare NOT_SUBMITTED /
+    // SUBMISSION_IN_PROGRESS slots with no terminal outcome as
+    // ambiguous — a non-conforming foreign scheduler may have accepted
+    // them without marking, so they are never synthesized FAILED here
+    // (explicit force-finalization remains the escape, D-EXE-6)
+    private void failDispatchRejectedTaskRunsQuietly(
         WorkloadRun run,
         List<TaskRun> taskRuns,
         String reason
     ) {
         try {
-            AtomicInteger remaining = new AtomicInteger(taskRuns.size());
-
-            for (int i = 0; i < taskRuns.size(); i++)
-                TaskRunExecutionSupport.failTaskRunDispatch(taskRuns.get(i), remaining, reason);
-
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "All [" + taskRuns.size() + "] task runs of [" + run.getRunId() + "] failed before dispatch.", true);
+            TaskRunExecutionSupport.failDispatchRejectedTaskRuns(run, taskRuns, run == null ? null : run.getPendingTaskCount(), reason);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while failing all task runs.", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while failing dispatch-rejected task runs.", e);
+        }
+    }
+
+    private int countProvenAcceptedTaskRuns(
+        List<TaskRun> taskRuns
+    ) {
+        try {
+            int provenAccepted = 0;
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+
+                if (taskRun == null)
+                    continue;
+
+                if (taskRun.getDispatchState() == TaskDispatchState.ACCEPTED || taskRun.getStartedAtNanos() > 0L)
+                    provenAccepted++;
+            }
+
+            return provenAccepted;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while counting proven accepted task runs.", e);
+            return 0;
+        }
+    }
+
+    private int countAmbiguousTaskRuns(
+        List<TaskRun> taskRuns
+    ) {
+        try {
+            int ambiguous = 0;
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+
+                if (taskRun == null)
+                    continue;
+
+                if (taskRun.getOutcome() != null)
+                    continue;
+
+                if (taskRun.getDispatchState() == TaskDispatchState.NOT_SUBMITTED
+                    || taskRun.getDispatchState() == TaskDispatchState.SUBMISSION_IN_PROGRESS)
+                    ambiguous++;
+            }
+
+            return ambiguous;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while counting ambiguous task runs.", e);
+            return 0;
         }
     }
 

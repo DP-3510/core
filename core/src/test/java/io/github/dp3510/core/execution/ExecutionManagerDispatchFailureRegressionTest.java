@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.ExecutionTask;
+import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunResult;
 import io.github.dp3510.core.execution.models.TaskRunState;
@@ -52,19 +53,25 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// DEV-001 regression (plan/universal-registry ur-14): pins the
-// ExecutionManagerModule partial-submission contract that the dev-defects
-// audit verdict ALREADY-FIXED (research/dev-defects-verification.md,
-// fix introduced by the 2.0.0 rewrite commit 4d3e154):
-//   1. scheduleWorkload error with ZERO dispatched slots -> failAllTaskRuns
-//      synchronously terminates every slot FAILED ("schedule-failed: ...")
-//      and the run still emits exactly one onWorkloadFinished;
+// DEV-001 regression (plan/universal-registry ur-14), re-aligned to the
+// AUD-001 marking contract (core-2-0-stage-1 D-EXE-4/D-EXE-5): acceptance
+// intent is expressed through TaskRun dispatch-state marks and the
+// manager's schedule-error branch distinguishes proven-zero-accepted
+// from ambiguous foreign dispatch — the terminalTaskCount heuristic and
+// the unconditional failAllTaskRuns are gone:
+//   1. scheduleWorkload error with every slot marked REJECTED (proven
+//      zero-accepted) -> failDispatchRejectedTaskRuns synchronously
+//      terminates every slot FAILED ("schedule-failed: ...") and the
+//      runWorkload call reports the "could not be dispatched" error;
+//      the run still emits exactly one onWorkloadFinished;
 //   2. scheduleWorkload error AFTER partial dispatch -> WARNING only, the
 //      runWorkload call still reports dispatched and the run finalizes
 //      through the listener aggregation path exactly once;
 //   3. a per-slot WorkerPoolInt.submit rejection -> that slot reaches a
 //      terminal FAILED notification exactly once while accepted siblings
-//      complete normally.
+//      complete normally; a fully rejected dispatch is proven
+//      zero-accepted, so runWorkload reports the dispatch error while
+//      the listener events still fire exactly once.
 public class ExecutionManagerDispatchFailureRegressionTest {
 
     // HELPERS
@@ -149,8 +156,9 @@ public class ExecutionManagerDispatchFailureRegressionTest {
         CREATED_POOLS.clear();
     }
 
-    // ZERO DISPATCH — scheduleWorkload fails before any slot reaches a
-    // terminal notification, so the manager must failAllTaskRuns
+    // ZERO DISPATCH — scheduleWorkload fails after marking every slot
+    // REJECTED (proven zero-acceptance), so the manager's narrow
+    // failDispatchRejectedTaskRuns pass must failAllTaskRuns-equivalent
     // synchronously: every built slot gets a FAILED "schedule-failed"
     // outcome, exactly one onTaskRunFinished per slot, exactly one
     // onWorkloadFinished(FAILED), and runWorkload reports the error
@@ -174,8 +182,9 @@ public class ExecutionManagerDispatchFailureRegressionTest {
 
         assertFalse(runResult.getSuccess(), "a zero-dispatch schedule failure must surface as a runWorkload error");
 
-        // failAllTaskRuns ran synchronously inside runWorkload — every
-        // slot already notified FAILED exactly once, no worker ever ran
+        // failDispatchRejectedTaskRuns ran synchronously inside
+        // runWorkload — every slot already notified FAILED exactly once,
+        // no worker ever ran
         assertEquals(3, listener.taskFinishedCount.get(), "every built slot must emit exactly one onTaskRunFinished");
 
         for (int i = 0; i < listener.taskResults.size(); i++) {
@@ -201,10 +210,11 @@ public class ExecutionManagerDispatchFailureRegressionTest {
     }
 
     // PARTIAL DISPATCH — the scheduler accepts some slots and reports an
-    // error after partial rejection: terminalTaskCount > 0 at return, so
-    // the manager must take the WARNING path — runWorkload still reports
-    // the run as dispatched and the run finalizes through listener
-    // aggregation with mixed COMPLETED/FAILED outcomes exactly once
+    // error after partial rejection: proven-accepted slots exist at
+    // return, so the manager must take the WARNING path — runWorkload
+    // still reports the run as dispatched and the run finalizes through
+    // listener aggregation with mixed COMPLETED/FAILED outcomes exactly
+    // once
     @Test
     public void testPartialDispatchAggregatesThroughListeners() throws Exception {
         ExecutionModule executionModule = prepareExecutionModule();
@@ -271,9 +281,12 @@ public class ExecutionManagerDispatchFailureRegressionTest {
     }
 
     // PER-SLOT REJECTION — the sequential scheduler submits one
-    // ExecutionTask for the whole run; the pool rejects it and every
-    // scheduled slot must still reach a terminal FAILED notification
-    // exactly once so the workload-finished latch can complete
+    // ExecutionTask for the whole run; the pool rejects it, every slot
+    // is marked REJECTED and synthesized FAILED inside scheduleWorkload,
+    // and the manager sees proven zero-accepted slots — runWorkload
+    // reports the dispatch error while every slot still reached a
+    // terminal FAILED notification exactly once so the workload-finished
+    // latch could complete
     @Test
     public void testSequentialDispatchRejectionFailsEverySlotExactlyOnce() throws Exception {
         ExecutionModule executionModule = prepareExecutionModule();
@@ -298,9 +311,13 @@ public class ExecutionManagerDispatchFailureRegressionTest {
         ProcessingResult<String> runResult = manager.runWorkload("wl-reject-dispatch");
 
         // the rejections are synthesized synchronously inside
-        // scheduleWorkload, so terminalTaskCount > 0 at return and the
-        // manager takes the WARNING/aggregation path — still a success
-        assertTrue(runResult.getSuccess(), "a fully rejected dispatch still finalizes through listener events");
+        // scheduleWorkload and every slot carries the REJECTED mark, so
+        // the manager counts proven zero-accepted slots — the run has
+        // already finalized through the shared pending counter and
+        // runWorkload reports the "could not be dispatched" error
+        assertFalse(runResult.getSuccess(), "a fully rejected dispatch is proven zero-accepted and must surface as a runWorkload error");
+        assertTrue(runResult.getMessage() != null && runResult.getMessage().contains("could not be dispatched"),
+            "the failure must come from dispatch, got [" + runResult.getMessage() + "]");
 
         assertTrue(manager.awaitTermination(15000L).getData());
 
@@ -606,8 +623,13 @@ public class ExecutionManagerDispatchFailureRegressionTest {
 
     // delegates every call to a real ExecutionSchedulerModule except
     // scheduleWorkload, which fails WITHOUT dispatching or notifying any
-    // slot — the exact precondition of the manager's terminalTaskCount==0
-    // -> failAllTaskRuns branch
+    // slot — the exact precondition of the manager's proven-zero-accepted
+    // "could not be dispatched" branch. Per the AUD-001 marking contract
+    // the fake MUST express its zero-acceptance intent by marking every
+    // TaskRun REJECTED before returning the error; an unmarked error
+    // return is ambiguous (a foreign scheduler may have accepted work
+    // without marking) and would take the conservative tracked-run path
+    // instead
     private static class FailingScheduler implements ExecutionSchedulerInt {
 
         private final ExecutionSchedulerInt delegate;
@@ -623,6 +645,16 @@ public class ExecutionManagerDispatchFailureRegressionTest {
             WorkloadRun run,
             LxWorkloadContextInt workloadContext
         ) {
+            // proven zero-acceptance intent (AUD-001, D-EXE-4): every
+            // built slot is marked REJECTED before the error returns so
+            // the manager's failDispatchRejectedTaskRuns pass synthesizes
+            // the FAILED outcomes through the shared pending counter —
+            // unmarked slots would be ambiguous and stay tracked
+            List<TaskRun> taskRuns = run.getTaskRuns();
+
+            for (int i = 0; i < taskRuns.size(); i++)
+                taskRuns.get(i).tryMarkDispatchRejected();
+
             return ProcessingResult.error(LogStatus.ERROR, "schedule exploded before any dispatch on purpose.");
         }
 
