@@ -226,8 +226,8 @@ terminal.start();
 ```
 
 Command names are normalized case-insensitively. Use `replaceCommand` to override built-ins and
-`removeCommand` to disable commands. Use `ModuleManager.initTerminal(true)` when the terminal thread
-must be a daemon.
+`removeCommand` to disable commands. The terminal thread is a daemon by default;
+use `ModuleManager.initTerminal(false)` when it must be non-daemon (keep the JVM alive).
 
 Long-running upper-layer work can reuse core's terminal progress output through
 `ModuleManager.getTerminalProgressController()`: `TerminalProgressRunnerModule` for synchronous

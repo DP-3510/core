@@ -119,7 +119,14 @@ Root mutation requires the composition-root token path — see
   exactly one `ProcessingResult` (one log line). `RegistryOperationEventEmitter`
   (`core/registry/RegistryOperationEventEmitter.java:51`) additionally emits
   one structured `LogEvent<RegistryOperationEvent>` per mutation entry point
-  through the log pipeline; the payload never carries the entry object, so
+  through the log pipeline; the event `operation` is a `RegistryOperationKind`
+  — `TYPED_REGISTER`/`TYPED_REPLACE`/`TYPED_REMOVE`/`KEYED_REGISTER`/
+  `KEYED_REPLACE`/`KEYED_REMOVE` (entry mutations), `REQUEST_LOCK`/
+  `REQUEST_UNLOCK`/`MUTATION_BATCH` (lock-state transitions),
+  `REGISTRY_REGISTER`/`REGISTRY_UNREGISTER`/`BOOTSTRAP_COMPLETE`/
+  `UNLOCK_TOKEN_ISSUED` (retired — no producer remains)/
+  `PROTECTION_MODE_SELECTED`/`ROOT_MUTATION_DENIED` (registry-manager
+  mutations). The payload never carries the entry object, so
   stored `char[]` secrets cannot leak into sinks. Pipeline plumbing results
   use the quiet `*WithoutOutput` factories and never recurse into the
   pipeline.
