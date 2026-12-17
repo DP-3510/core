@@ -11,6 +11,21 @@ execution engine. Implements the `ExecutionSchedulerInt` SPI and is exposed as
   `fetchTaskRunState` / `fetchWorkloadStates`.
 - `releaseWorkload(...)` — frees scheduling state when a run ends.
 
+## Dispatch accounting
+
+`scheduleWorkload(...)` also arms the run's shared `pendingTaskCount`
+(`WorkloadRun.tryArmPendingTaskCount`, fallback when the manager has not armed
+it yet). Dispatch acceptance is tracked per `TaskRun` through the engine-internal
+`TaskDispatchState` marks — `tryMarkSubmissionStarted` before each
+`WorkerPoolInt.submit`, `tryMarkDispatchAccepted`/`tryMarkDispatchRejected`
+immediately after the atomic submit return — driven by the built-in strategy
+and task-scheduler modules. `ExecutionManagerModule` reconciles a
+`scheduleWorkload` error by these marks: proven-zero-accepted dispatches fail
+every slot exactly once and return an error; partially-accepted or ambiguous
+(unmarked foreign) dispatches leave accepted slots untouched for real terminal
+events or explicit force-finalization. The `terminalTaskCount` counter is
+diagnostic-only and no longer decides dispatch correctness.
+
 An internal `SchedulerBookkeepingListener` (`LxExecutionListenerInt`) keeps the scheduler's view in
 sync with engine lifecycle events; its `onWorkloadFinished` fold terminates any bookkeeping entry
 still `QUEUED`/`RUNNING` so a finished run never reports a live state.
@@ -35,4 +50,4 @@ scheduler module):
 [ExecutionStrategies](ExecutionStrategies.md). Selection rules are documented in
 [batch-and-data-strategies.md](batch-and-data-strategies.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

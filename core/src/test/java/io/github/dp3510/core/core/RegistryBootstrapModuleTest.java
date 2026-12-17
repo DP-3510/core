@@ -14,9 +14,15 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.registry.RootProtectionMode;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
+import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
+import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
+import io.github.dp3510.core.interfaces.security.SecurityTokenState;
+import io.github.dp3510.core.modules.RootProtectionModule;
 import io.github.dp3510.core.registry.RegistryManagerModule;
 import io.github.dp3510.core.registry.RegistryModule;
-import io.github.dp3510.core.registry.RegistryUnlockToken;
+import io.github.dp3510.core.registry.RegistryMutationBatch;
 import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.tools.EnvironmentModule;
@@ -189,10 +195,19 @@ public class RegistryBootstrapModuleTest {
         LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
 
         // bootstrap-time registrations are allowed while IN_PROGRESS:
-        // a non-root registry and a mutation on the still-UNLOCKED root
+        // a non-root registry and a mutation on the still-UNLOCKED root.
+        // rgp-4a: direct root entry mutation is rejected even while
+        // UNLOCKED — the window mutation goes through the atomic
+        // mutateUnlocked(token, batch) path instead
         assertTrue(registryManager.registerRegistry(new RegistryModule("during-bootstrap", false)).getSuccess());
         LxRegistryInt rootRegistry = registryManager.getRootRegistry();
-        assertTrue(rootRegistry.register("ur-03-test", "bootstrap-entry", new Object()).getSuccess());
+
+        ProcessingResult<LxTokenInt> windowTokenResult = registryBootstrap.issueRootUnlockToken();
+        assertTrue(windowTokenResult.getSuccess(), "Root unlock token issuance failed: " + windowTokenResult.getMessage());
+
+        RegistryMutationBatch bootstrapBatch = new RegistryMutationBatch();
+        bootstrapBatch.addKeyedRegister("ur-03-test", "bootstrap-entry", new Object());
+        assertTrue(((RegistryModule) rootRegistry).mutateUnlocked(windowTokenResult.getData(), bootstrapBatch).getSuccess());
 
         ProcessingResult<RegistryBootstrapPhase> completed = registryBootstrap.completeBootstrap();
         assertTrue(completed.getSuccess());
@@ -264,6 +279,15 @@ public class RegistryBootstrapModuleTest {
         LxRegistryInt rootRegistry = registryManager.getRootRegistry();
         assertEquals(RegistryLockState.UNLOCKED, rootRegistry.getLockState(), "The bootstrap window keeps the root UNLOCKED while IN_PROGRESS.");
 
+        // sec-05 (section 03 D2): under STRICT_PROTECTION — the absent
+        // config default — root token issuance is permitted only while
+        // the bootstrap phase is IN_PROGRESS, so the composition root
+        // must mint the capability during the window, before
+        // completeBootstrap latches the mode and closes issuance
+        ProcessingResult<LxTokenInt> tokenResult = registryBootstrap.issueRootUnlockToken();
+        assertTrue(tokenResult.getSuccess(), "Root unlock token issuance failed: " + tokenResult.getMessage());
+        assertEquals(RegistryBootstrapModule.ROOT_REGISTRY_ID, tokenResult.getData().getScope().getTargetSecurityId());
+
         assertTrue(registryBootstrap.completeBootstrap().getSuccess());
         assertEquals(RegistryLockState.LOCKED, rootRegistry.getLockState(), "Root protection must be LOCKED once bootstrap completes.");
 
@@ -277,15 +301,18 @@ public class RegistryBootstrapModuleTest {
         assertFalse(rootRegistry.requestUnlock().getSuccess());
         assertEquals(RegistryLockState.LOCKED, rootRegistry.getLockState());
 
-        // the composition root issues the capability token; consuming it
-        // still requires the concrete RegistryModule implementation
-        ProcessingResult<RegistryUnlockToken> tokenResult = registryBootstrap.issueRootUnlockToken();
-        assertTrue(tokenResult.getSuccess(), "Root unlock token issuance failed: " + tokenResult.getMessage());
-        assertEquals(RegistryBootstrapModule.ROOT_REGISTRY_ID, tokenResult.getData().getRegistryId());
-
+        // the composition root issued the capability token during the
+        // window; consuming it still requires the concrete
+        // RegistryModule implementation
         assertTrue(((RegistryModule) rootRegistry).requestUnlock(tokenResult.getData()).getSuccess());
         assertEquals(RegistryLockState.UNLOCKED, rootRegistry.getLockState());
-        assertTrue(rootRegistry.register("ur-04-test", "post-unlock", new Object()).getSuccess());
+
+        // rgp-4a: even while UNLOCKED the root authorizes entry mutation
+        // only inside the atomic mutateUnlocked(token, batch) window
+        RegistryMutationBatch postUnlockBatch = new RegistryMutationBatch();
+        postUnlockBatch.addKeyedRegister("ur-04-test", "post-unlock", new Object());
+        assertTrue(((RegistryModule) rootRegistry).mutateUnlocked(tokenResult.getData(), postUnlockBatch).getSuccess());
+        assertTrue(rootRegistry.exists("post-unlock"));
 
         // and the root can be LOCKed again explicitly
         assertTrue(rootRegistry.requestLock().getSuccess());
@@ -338,10 +365,75 @@ public class RegistryBootstrapModuleTest {
 
     @Test
     public void testIssueRootUnlockTokenRequiresOpenedManager() {
-        ProcessingResult<RegistryUnlockToken> result = new RegistryBootstrapModule().issueRootUnlockToken();
+        ProcessingResult<LxTokenInt> result = new RegistryBootstrapModule().issueRootUnlockToken();
 
         assertFalse(result.getSuccess());
         assertEquals(LogStatus.ERROR, result.getLogStatus());
+    }
+
+    @Test
+    public void testRootUnlockTokenScopeValidatesForRootAndDeniesForeignTargets() {
+        // sec-05 acceptance: the issued token is ACTIVE and validates for
+        // UNLOCK and WRITE on core-root, and is denied for other targets
+        // and for operations outside its scope
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess());
+
+        ProcessingResult<LxTokenInt> tokenResult = registryBootstrap.issueRootUnlockToken();
+        assertTrue(tokenResult.getSuccess(), "Root unlock token issuance failed: " + tokenResult.getMessage());
+
+        LxTokenInt token = tokenResult.getData();
+        assertEquals(SecurityTokenState.ACTIVE, token.getState(), "A freshly issued token must be ACTIVE.");
+        assertEquals(RegistryBootstrapModule.ROOT_REGISTRY_ID, token.getScope().getTargetSecurityId());
+
+        LxTokenManagerInt tokenManager = ModuleManager.getTokenManager();
+        assertNotNull(tokenManager, "The token manager must be available after bootstrap open.");
+
+        assertTrue(tokenManager.validateToken(token, SecurityOperationKind.UNLOCK, RegistryBootstrapModule.ROOT_REGISTRY_ID).getSuccess(),
+            "The root unlock token must validate for UNLOCK on core-root.");
+        assertTrue(tokenManager.validateToken(token, SecurityOperationKind.WRITE, RegistryBootstrapModule.ROOT_REGISTRY_ID).getSuccess(),
+            "The root unlock token must validate for WRITE on core-root.");
+        assertFalse(tokenManager.validateToken(token, SecurityOperationKind.UNLOCK, "foreign-target").getSuccess(),
+            "The root unlock token must be denied for a foreign target.");
+        assertFalse(tokenManager.validateToken(token, SecurityOperationKind.WRITE, "foreign-target").getSuccess(),
+            "The root unlock token must be denied for WRITE on a foreign target.");
+        assertFalse(tokenManager.validateToken(token, SecurityOperationKind.READ, RegistryBootstrapModule.ROOT_REGISTRY_ID).getSuccess(),
+            "The root unlock token must be denied for operations outside its scope.");
+    }
+
+    @Test
+    public void testRootUnlockTokenIssuanceDeniedAfterCompletionUnderStrictProtection() {
+        // sec-05 gate (section 03 D2): STRICT_PROTECTION — the absent
+        // config default — closes root token issuance once the bootstrap
+        // phase is COMPLETED; issuance during IN_PROGRESS stays open
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess());
+
+        assertTrue(registryBootstrap.issueRootUnlockToken().getSuccess(), "Issuance must be permitted while the bootstrap phase is IN_PROGRESS.");
+
+        assertTrue(registryBootstrap.completeBootstrap().getSuccess());
+        assertEquals(RootProtectionMode.STRICT_PROTECTION, ModuleManager.getRegistryManager().getProtectionMode());
+
+        ProcessingResult<LxTokenInt> denied = registryBootstrap.issueRootUnlockToken();
+        assertFalse(denied.getSuccess(), "Post-COMPLETED issuance must be denied under STRICT_PROTECTION.");
+        assertEquals(LogStatus.SECURITY, denied.getLogStatus());
+    }
+
+    @Test
+    public void testRootUnlockTokenIssuancePermittedAfterCompletionUnderDynamicAccess() {
+        // sec-05 gate (section 03 D2): DYNAMIC_ACCESS keeps the same
+        // centralized issuance path available after COMPLETED
+        ModuleManager.getModuleRegistry().storeModule(RootProtectionModule.class, new RootProtectionModule("DYNAMIC_ACCESS", 4));
+
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess());
+        assertTrue(registryBootstrap.completeBootstrap().getSuccess());
+        assertEquals(RootProtectionMode.DYNAMIC_ACCESS, ModuleManager.getRegistryManager().getProtectionMode());
+
+        ProcessingResult<LxTokenInt> result = registryBootstrap.issueRootUnlockToken();
+        assertTrue(result.getSuccess(), "Post-COMPLETED issuance must stay permitted under DYNAMIC_ACCESS: " + result.getMessage());
+        assertEquals(SecurityTokenState.ACTIVE, result.getData().getState());
+        assertEquals(RegistryBootstrapModule.ROOT_REGISTRY_ID, result.getData().getScope().getTargetSecurityId());
     }
 
     @Test

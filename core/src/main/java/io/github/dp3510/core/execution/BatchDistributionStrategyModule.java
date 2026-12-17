@@ -88,7 +88,15 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
                 return ProcessingResult.success(true);
             }
 
-            final AtomicInteger remainingTaskRuns = new AtomicInteger(taskRuns.size());
+            // shared run-level pending-slot counter (AUD-001, D-EXE-3):
+            // replaces the old per-dispatcher remainingTaskRuns counter;
+            // tryArm is the direct-use fallback — a no-op when the
+            // execution manager already armed the counter to the built
+            // task-run count
+            final AtomicInteger pendingTaskCount = run.getPendingTaskCount();
+
+            run.tryArmPendingTaskCount(taskRuns.size());
+
             boolean allAccepted = true;
 
             for (int i = 0; i < taskRuns.size(); i++) {
@@ -98,7 +106,7 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
                     ProcessingResult.error(LogStatus.ERROR, "Task run at index [" + i + "] is null.");
                     // null slot still consumes a counter slot so the
                     // workload-finished event cannot be lost
-                    TaskRunExecutionSupport.completeTaskRunSlot(run, remainingTaskRuns);
+                    TaskRunExecutionSupport.completeTaskRunSlot(run, pendingTaskCount);
                     allAccepted = false;
                     continue;
                 }
@@ -109,20 +117,30 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
                     new Runnable() {
                         @Override
                         public void run() {
-                            TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, remainingTaskRuns);
+                            TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, pendingTaskCount);
                         }
                     }
                 );
+
+                // dispatch-state marks (AUD-001, D-EXE-1): submission start
+                // before the submit call, ACCEPTED as the next
+                // non-throwing statement after a successful submit (the
+                // defined acceptance linearization point), REJECTED plus a
+                // synthesized terminal FAILED on pool rejection
+                taskRun.tryMarkSubmissionStarted();
 
                 ProcessingResult<Boolean> submitResult = this.workerPool.submit(executionTask);
 
                 if (!submitResult.getSuccess()) {
                     ProcessingResult.error(LogStatus.ERROR, "Worker pool rejected task run [" + taskRun.getTaskRunId() + "] during batch distribution.");
+                    taskRun.tryMarkDispatchRejected();
                     // rejected dispatch — synthesize the terminal FAILED
                     // notification for this slot
-                    TaskRunExecutionSupport.failTaskRunDispatch(taskRun, remainingTaskRuns);
+                    TaskRunExecutionSupport.failTaskRunDispatch(taskRun, pendingTaskCount);
                     allAccepted = false;
                 }
+                else
+                    taskRun.tryMarkDispatchAccepted();
             }
 
             if (!allAccepted)
@@ -131,6 +149,17 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
             return ProcessingResult.success(LogStatus.INFO, "Dispatched [" + taskRuns.size() + "] task runs for dynamic batch distribution on workload run [" + run.getRunId() + "].", true);
         }
         catch (Exception e) {
+            // mid-dispatch exception escape (AUD-001, D-EXE-4): reconcile
+            // every provably undispatched slot through the shared pending
+            // counter — ACCEPTED slots are skipped, so live work is never
+            // falsified by the dispatch-error path
+            TaskRunExecutionSupport.reconcileUndispatchedTaskRuns(
+                run,
+                run == null ? null : run.getTaskRuns(),
+                run == null ? null : run.getPendingTaskCount(),
+                "Workload dispatch failed during batch distribution."
+            );
+
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing workload.", e);
         }
     }

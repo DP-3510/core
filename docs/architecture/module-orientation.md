@@ -192,45 +192,55 @@ Registers (populated during bootstrap):
   factory producing the module instance, used by fixed-root wiring and
   upper-layer replacement.
 
-## Orientation audit (recount 2026-12-17, post-ur wave)
+## Orientation audit (recount 2026-12-17, post-core-2.0-stage-1 waves)
 
 Audit rule: every public top-level type in `core/src/main` is a `*Module`
 implementing ≥1 role interface (directly or via `extends`), a value type, an
-enum, an annotation, or a role interface itself. Sweep over 332 public types:
+enum, an annotation, or a role interface itself. Sweep over 360 public types:
 
-- **98 interfaces** — 85 in `interfaces/` across the 12 role subpackages
+- **105 interfaces** — 92 in `interfaces/` across the 13 role subpackages
   (commands, configuration, environment, execution, lifecycle — incl.
   `Processing`, logging, modules, network, performance, progress, registry,
-  terminal), 11 engine-internal `...Int` in `execution/spi/`,
+  security, terminal), 11 engine-internal `...Int` in `execution/spi/`,
   `lifecycle/ShutdownHandler`, and `modules/perf/MemoryAllocationProbeInt`
   (perf-plane probe SPI).
-- **24 enums/annotations** — top-level enums incl. `CoreLifecycleState`,
+- **32 enums/annotations** — top-level enums incl. `CoreLifecycleState`,
   `ExecutionLifecycleState`, the `execution/models` outcome/state enums
   (`TaskRunState`, `TaskRunOutcome`, `WorkloadOutcome`, `CycleRunOutcome`,
   `ExecutionFailurePolicy`, `DataStrategyType`, `ExecutionStrategyType`,
-  `BatchDistributionMode`, `TaskSchedulingMode`), the registry state enums
-  (`RegistryLockState`, `RegistryEntryState`, `RegistryBootstrapPhase`,
-  `RegistryOperationKind`), perf enums (`MemoryPressureState`, `GcPauseKind`,
-  `AdaptiveDirectiveTarget`, `CleanupPoint`), `TaskLogFinishStatus`,
-  `NetworkRequestStage`, `TerminalProgressMode`, `TerminalProgressStatus`,
+  `BatchDistributionMode`, `TaskSchedulingMode`, `TaskDispatchState`), the
+  registry state enums (`RegistryLockState`, `RegistryEntryState`,
+  `RegistryBootstrapPhase`, `RegistryOperationKind`, `RootProtectionMode`),
+  the security enums (`ModuleProtectionState`, `SecurityOperationKind`,
+  `SecurityTokenState`, `TokenOperationKind`), the core-output enums
+  (`LogEventCategory`, `CoreOperationKind`), perf enums
+  (`MemoryPressureState`, `GcPauseKind`, `AdaptiveDirectiveTarget`,
+  `CleanupPoint`), `TaskLogFinishStatus`, `NetworkRequestStage`,
+  `TerminalProgressMode`, `TerminalProgressStatus`,
   and the `@Sensitive` annotation. (`LogStatus` is a nested enum inside
   `ProcessingResult`, not a top-level type.)
-- **125 classes** implementing ≥1 interface directly (all `*Module` service
+- **135 classes** implementing ≥1 interface directly (all `*Module` service
   classes, all `*Command`, all `*Builder`, execution model contract impls,
   `BufferedHttpResponse implements HttpResponse<T>`, `ExecutionTask implements
   Runnable`, `TerminalProgressCommandAdapter`, `SslSetterModule implements
-  WebServerFactoryCustomizer`).
+  WebServerFactoryCustomizer`, the `security/` policy and token modules
+  (`OpenSecurityPolicyModule`, `TokenAuthorizationPolicyModule`,
+  `RootRegistrySecurityPolicyModule`, `TokenManagerModule`, `TokenModule`,
+  `TokenScopeModule`, `TokenSecretModule`, `RegistryUnlockTokenTypeModule`),
+  and `RootProtectionModule`/`RootProtectionModuleBuilder`).
 - **5 classes** conforming via `extends` (role interface inherited):
   4 data-strategy modules via
   `AbstractDataStrategyModule implements LxDataStrategyInt`
   (`CopyPerTask`/`ReloadPerTask`/`SharedMutable`/`SharedReadOnly`),
   `ExecutionCancellationTokenModule` via `ExecutionCancellationToken implements
   LxCancellationTokenInt`.
-- **Remainder — 80 classes**: value types, snapshots, statics, and utilities
+- **Remainder — 83 classes**: value types, snapshots, statics, and utilities
   (`ProcessingResult`, `Output`, `Parse`, `CoreVersion`, `ModuleManager`,
   `CoreRuntimeStatus`, `CoreLifecycleStatus`, `BuilderRegistry`,
   `ModuleFactoryRegistry`, registry value types
-  (`RegistryOperationEvent`, `RegistryUnlockToken`, `RegistryMutationBatch`),
+  (`RegistryOperationEvent`, `RegistryMutationBatch`), security value types
+  (`TokenRecordModule`, `TokenOperationEvent`), core-output value types
+  (`CoreOperationEvent`),
   all `execution/models/*` and `modules/perf/models/*` POJOs/snapshots,
   `PerformanceMetrics`, `CallerUtil`, `ExceptionDiagnostics`, `LogEvent`,
   `LogSessionDirectoryNaming`, `AnsiText`, `EnvironmentInspectorTool`,
@@ -244,7 +254,7 @@ enum, an annotation, or a role interface itself. Sweep over 332 public types:
   `RuntimeDegradedModeModule`, `LogEventPipelineModule`,
   `HttpResponseBodyBudgetModule`, `PerfMetricsPersistenceModule`,
   `RegistryBootstrapModule`).
-  Sum: 98 + 24 + 125 + 5 + 80 = 332.
+  Sum: 105 + 32 + 135 + 5 + 83 = 360.
 
 ### Documented exceptions
 
@@ -287,4 +297,4 @@ execution-model contract implementations listed above.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

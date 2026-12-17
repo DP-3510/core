@@ -31,6 +31,13 @@ public class LogEventProcessorModule implements LxLogProcessorInt {
             if (event == null)
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [event] is null.");
 
+            // CORE-category events are created regardless of display
+            // config: they bypass the all-channels-off suppression and
+            // always reach the router/interceptor chain; the router's
+            // dedicated CORE-event toggles decide actual output
+            if (event.getCategory() == LogEventCategory.CORE)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Core-category log event passed the output policy.", event);
+
             LogStatus logStatus = event.getLogStatus();
             if (!isConsoleOutputEnabled(logStatus) && !isFileOutputEnabled(logStatus))
                 return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "Log event was suppressed by the output policy.", event);

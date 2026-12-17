@@ -44,11 +44,16 @@ import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
+import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
+import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
+import io.github.dp3510.core.tools.debugging.CoreOperationKind;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -85,6 +90,15 @@ public class ModuleManager {
 
     public static ModuleFactoryRegistry getModuleFactoryRegistry() {
         return registry().getModuleFactoryRegistry();
+    }
+
+    // Module registry security contract (sec-07): the LxModuleSecInt
+    // surface of the core-module-registry MODULE_STORE. READ/WRITE module
+    // operations stay token-free — the contract gates only the
+    // LOCK/UNLOCK/PROTECT/UNPROTECT protection transitions through
+    // checkPermission
+    public static LxModuleSecInt getModuleRegistrySecurity() {
+        return registry().getSecurityContract();
     }
 
     // Universal registry manager (ur-03): stored as the keyed additional
@@ -175,7 +189,14 @@ public class ModuleManager {
 
         storeModule(LxEnvironmentInt.class, environment);
 
-        ProcessingResult.success(LogStatus.INFO, "The ENVIRONMENT module was set.");
+        emitModuleEvent(
+            true,
+            LogStatus.INFO,
+            "The ENVIRONMENT module was set.",
+            CoreOperationKind.MODULE_REPLACED,
+            LxEnvironmentInt.class.getName(),
+            null
+        );
     }
 
     public static boolean existEnvironmentVariable(
@@ -257,48 +278,48 @@ public class ModuleManager {
         // Setters
     public static void setMainModule(MainModule mainModule) {
         storeModule(MainModule.class, mainModule);
-        ProcessingResult.success(LogStatus.INFO, "The MAIN_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The MAIN_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, MainModule.class.getName(), null);
     }
     public static void setDebuggingModule(DebuggingModule debuggingModule) {
         storeModule(DebuggingModule.class, debuggingModule);
-        ProcessingResult.success(LogStatus.INFO, "The DEBUGGING_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The DEBUGGING_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, DebuggingModule.class.getName(), null);
     }
     public static void setFileLoggingModule(FileLoggingModule fileLoggingModule) {
         storeModule(FileLoggingModule.class, fileLoggingModule);
-        ProcessingResult.success(LogStatus.INFO, "The FILE_LOGGING_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The FILE_LOGGING_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, FileLoggingModule.class.getName(), null);
     }
     public static void setFileLoggingControllerModule(FileLoggingControllerModule fileLoggingController) {
         storeModule(FileLoggingControllerModule.class, fileLoggingController);
-        ProcessingResult.success(LogStatus.INFO, "The FILE_LOGGING_CONTROLLER module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The FILE_LOGGING_CONTROLLER module was set.", CoreOperationKind.MODULE_REPLACED, FileLoggingControllerModule.class.getName(), null);
     }
 
     public static void setNetworkModule(NetworkModule networkModule) {
         storeModule(NetworkModule.class, networkModule);
-        ProcessingResult.success(LogStatus.INFO, "The NETWORK_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The NETWORK_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, NetworkModule.class.getName(), null);
     }
     public static void setVaultModule(VaultModule vaultModule) {
         storeModule(VaultModule.class, vaultModule);
-        ProcessingResult.success(LogStatus.INFO, "The VAULT_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The VAULT_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, VaultModule.class.getName(), null);
     }
 
     public static void setClientsModule(ClientsModule clientsModule) {
         storeModule(ClientsModule.class, clientsModule);
-        ProcessingResult.success(LogStatus.INFO, "The CLIENTS_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The CLIENTS_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, ClientsModule.class.getName(), null);
     }
 
     public static void setPerformanceModule(PerformanceModule performanceModule) {
         storeModule(PerformanceModule.class, performanceModule);
-        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, PerformanceModule.class.getName(), null);
     }
 
     public static void setPerformanceTuningModule(PerformanceTuningModule performanceTuningModule) {
         storeModule(PerformanceTuningModule.class, performanceTuningModule);
-        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_TUNING_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_TUNING_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, PerformanceTuningModule.class.getName(), null);
     }
 
     public static void setExecutionModule(ExecutionModule executionModule) {
         storeModule(ExecutionModule.class, executionModule);
-        ProcessingResult.success(LogStatus.INFO, "The EXECUTION_MODULE module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, ExecutionModule.class.getName(), null);
     }
 
     // Lifecycle
@@ -315,7 +336,14 @@ public class ModuleManager {
         // FAILED is the terminal bootstrap boundary — emit it once as a CORE
         // milestone regardless of which bootstrap step produced it
         if (state == CoreLifecycleState.FAILED)
-            ProcessingResult.success(LogStatus.CORE, "Core lifecycle entered the terminal [FAILED] state: " + message);
+            emitModuleEvent(
+                true,
+                LogStatus.CORE,
+                "Core lifecycle entered the terminal [FAILED] state: " + message,
+                CoreOperationKind.LIFECYCLE_STATE_CHANGED,
+                state.name(),
+                message
+            );
     }
 
     // App version
@@ -416,6 +444,14 @@ public class ModuleManager {
         return getModule(LxSecretStoreInt.class);
     }
 
+    // Security — token manager (sec-04): the seeded LxTokenManagerInt
+    // typed module; replaceable through the standard typed-module
+    // replaceModule path like any other seeded module (Q-4), null only
+    // when a consumer removed the entry
+    public static LxTokenManagerInt getTokenManager() {
+        return getModule(LxTokenManagerInt.class);
+    }
+
     // Network client (fixed root)
         // Getters
     public static LxNetworkClientInt getNetworkClient() {
@@ -446,7 +482,7 @@ public class ModuleManager {
     ) {
         registry().storeFixedRootModule(LxNetworkClientInt.class, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, networkClient);
 
-        ProcessingResult.success(LogStatus.INFO, "The NETWORK_CLIENT module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The NETWORK_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, null);
     }
 
     public static void initNetworkClient() {
@@ -464,7 +500,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The NETWORK_CLIENT module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The NETWORK_CLIENT module was initialized.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, null);
     }
 
     // Tools
@@ -502,16 +538,16 @@ public class ModuleManager {
     public static void setObjectMapper(ObjectMapper objectMapper) {
         storeModule(ObjectMapper.class, objectMapper);
 
-        ProcessingResult.success(LogStatus.INFO, "OBJECT_MAPPER was set.");
+        emitModuleEvent(true, LogStatus.INFO, "OBJECT_MAPPER was set.", CoreOperationKind.MODULE_REPLACED, ObjectMapper.class.getName(), null);
     }
     public static void setScanner(Scanner scanner) {
         storeModule(Scanner.class, scanner);
 
-        ProcessingResult.success(LogStatus.INFO, "SCANNER was set.");
+        emitModuleEvent(true, LogStatus.INFO, "SCANNER was set.", CoreOperationKind.MODULE_REPLACED, Scanner.class.getName(), null);
     }
 
     public static void setCustomHttpClient(HttpClient customHttpClient) {
-        ProcessingResult.success(LogStatus.INFO, "The CUSTOM_HTTP_CLIENT module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The CUSTOM_HTTP_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, "CUSTOM_HTTP_CLIENT", null);
 
         ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
         if (httpClientModules == null)
@@ -520,7 +556,7 @@ public class ModuleManager {
         httpClientModules.setCustomHttpClient(customHttpClient);
     }
     public static void setDefaultHttpClient(HttpClient defaultHttpClient) {
-        ProcessingResult.success(LogStatus.INFO, "The DEFAULT_HTTP_CLIENT module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The DEFAULT_HTTP_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, "DEFAULT_HTTP_CLIENT", null);
 
         ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
         if (httpClientModules == null)
@@ -529,7 +565,7 @@ public class ModuleManager {
         httpClientModules.setDefaultHttpClient(defaultHttpClient);
     }
     public static void setTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) {
-        ProcessingResult.success(LogStatus.INFO, "The TRUST_EVERY_ONE_HTTP_CLIENT module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The TRUST_EVERY_ONE_HTTP_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, "TRUST_EVERY_ONE_HTTP_CLIENT", null);
 
         ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
         if (httpClientModules == null)
@@ -550,7 +586,7 @@ public class ModuleManager {
         // entries must be written atomically through the 3-arg fixed-root store
         registry().storeFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
 
-        ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was set.", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, null);
     }
 
     public static void initTerminalProgressController() {
@@ -567,7 +603,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was initialized.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, null);
     }
 
     // Performance monitor
@@ -580,7 +616,7 @@ public class ModuleManager {
     ) {
         storeModule(LxPerformanceMonitorInt.class, performanceMonitor);
 
-        ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MONITOR module was set.");
+        emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_MONITOR module was set.", CoreOperationKind.MODULE_REPLACED, LxPerformanceMonitorInt.class.getName(), null);
     }
 
     public static void initPerformanceMonitor() {
@@ -596,7 +632,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The PERFORMANCE_MONITOR module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_MONITOR module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxPerformanceMonitorInt.class.getName(), null);
     }
 
     // Perf module umbrella + live ceilings (PERF-03)
@@ -633,7 +669,7 @@ public class ModuleManager {
 
         if (appActivityController != null) {
             appActivityController.start();
-            ProcessingResult.success(LogStatus.INFO, "The APP_ACTIVITY module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The APP_ACTIVITY module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxAppActivityInt.class.getName(), null);
         }
     }
 
@@ -674,7 +710,7 @@ public class ModuleManager {
         }
 
         if (executionMetricsRegistry != null)
-            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_METRICS module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_METRICS module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxExecutionMetricsInt.class.getName(), null);
     }
 
     // Execution cancellation (global root token; engine internals fetch it
@@ -706,7 +742,7 @@ public class ModuleManager {
         }
 
         if (cancellationToken != null)
-            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_CANCELLATION_TOKEN module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_CANCELLATION_TOKEN module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxCancellationTokenInt.class.getName(), null);
     }
 
     // Execution engine wiring (EXE-11 — completes the EXE-17 deferred §6.5
@@ -778,7 +814,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_WORKER_POOL module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_WORKER_POOL module was initialized.", CoreOperationKind.MODULE_REGISTERED, WorkerPoolInt.class.getName(), null);
     }
 
     public static void initExecutionScheduler() {
@@ -788,7 +824,7 @@ public class ModuleManager {
         WorkerPoolInt workerPool = getExecutionWorkerPool();
 
         if (workerPool == null) {
-            ProcessingResult.error(LogStatus.ERROR, "Cannot initialize the execution scheduler, the worker pool is not available.");
+            emitModuleEvent(false, LogStatus.ERROR, "Cannot initialize the execution scheduler, the worker pool is not available.", CoreOperationKind.MODULE_REGISTERED, ExecutionSchedulerInt.class.getName(), null);
             return;
         }
 
@@ -814,7 +850,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_SCHEDULER module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_SCHEDULER module was initialized.", CoreOperationKind.MODULE_REGISTERED, ExecutionSchedulerInt.class.getName(), null);
     }
 
     public static void initCycleController() {
@@ -841,7 +877,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The CYCLE_CONTROLLER module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The CYCLE_CONTROLLER module was initialized.", CoreOperationKind.MODULE_REGISTERED, CycleControllerInt.class.getName(), null);
     }
 
     public static void initExecutionResolver() {
@@ -860,7 +896,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_RESOLVER module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_RESOLVER module was initialized.", CoreOperationKind.MODULE_REGISTERED, ConfigurationResolverInt.class.getName(), null);
     }
 
     public static void initExecutionManager() {
@@ -882,7 +918,7 @@ public class ModuleManager {
         ConfigurationResolverInt configurationResolver = getModule(ConfigurationResolverInt.class);
 
         if (workerPool == null || executionScheduler == null || cycleController == null || configurationResolver == null) {
-            ProcessingResult.error(LogStatus.ERROR, "Cannot initialize the execution manager, engine dependencies are not available.");
+            emitModuleEvent(false, LogStatus.ERROR, "Cannot initialize the execution manager, engine dependencies are not available.", CoreOperationKind.MODULE_REGISTERED, LxExecutionManagerInt.class.getName(), null);
             return;
         }
 
@@ -903,7 +939,7 @@ public class ModuleManager {
         }
 
         if (wasInitialized)
-            ProcessingResult.success(LogStatus.INFO, "The EXECUTION_MANAGER module was initialized.");
+            emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_MANAGER module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxExecutionManagerInt.class.getName(), null);
     }
 
     // Terminal
@@ -921,7 +957,7 @@ public class ModuleManager {
         ) {
             registry().storeFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY, terminal);
 
-            ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was set.");
+            emitModuleEvent(true, LogStatus.MESSAGE, "The TERMINAL module was set.", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.TERMINAL_KEY, null);
         }
 
         // daemon by default: the interactive input loop must not pin JVM
@@ -939,7 +975,7 @@ public class ModuleManager {
 
             synchronized (ModuleManager.class) {
                 if (getModule(TerminalModule.class) == null) {
-                    ProcessingResult.success(LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.");
+                    emitModuleEvent(true, LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_KEY, null);
                     TerminalModule terminal = new TerminalModule(daemonThread);
                     registry().storeFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY, terminal);
                 }
@@ -952,5 +988,29 @@ public class ModuleManager {
         T module
     ) {
         registry().storeModule(type, module);
+    }
+
+    // CORE-3 (section 03 D7): module-registry state announcements are
+    // management events — emitted as CORE-category pipeline events via
+    // CoreOperationEventEmitter; the returned quiet result is discarded,
+    // exactly like the former fire-and-forget ProcessingResult.success/
+    // error call. message, logStatus and outcome are preserved
+    // byte-for-byte; only the output category changes (ROUTINE -> CORE)
+    private static void emitModuleEvent(
+        boolean success,
+        LogStatus logStatus,
+        String message,
+        CoreOperationKind kind,
+        String subject,
+        String detail
+    ) {
+        CoreOperationEventEmitter.emit(
+            success,
+            logStatus,
+            message,
+            null,
+            null,
+            new CoreOperationEvent(kind, subject, detail, success, logStatus)
+        );
     }
 }

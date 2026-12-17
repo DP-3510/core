@@ -28,8 +28,8 @@ while a copy is being made.
 
 | Operation | Semantics |
 |-----------|-----------|
-| `put(key, secret)` | Stores a defensive copy; **zeroes the previously stored array** — rotating a secret leaves no live copy of the old material. |
-| `get(key)` | Returns a defensive copy; `WARNING` "not stored" result when absent. Process-scoped secrets may live for the application lifetime. |
+| `put(key, secret)` | Stores a defensive copy and **zeroes the previously stored array** — the caller's input array is copied on the way in and never retained, so rotating a secret leaves no live copy of the old material. |
+| `get(key)` | Returns a defensive copy of the stored array — callers never share a mutable buffer with the store; `WARNING` "not stored" result when absent. Process-scoped secrets may live for the application lifetime. |
 | `use(key, action)` | Runs `SecretAction` on a private copy; stored secret untouched; copy zeroed in `finally`. No-op on null key/action or missing key. |
 | `useAndClear(key, action)` | Removes the entry, zeroes the stored array inside the lock, runs the action on a private copy, zeroes the copy after. |
 | `remove(key)` / `clear()` | Zero the removed array(s) inside the lock before releasing. |
@@ -189,6 +189,20 @@ anywhere in the pipeline:
   *outside* the store monitor (`SECRET_LOCK`), so it does not stall other
   store operations — but it can stall whatever called `use()`, including
   bootstrap or an HTTP request path.
+- **Vault adapter `String`-copy lifetime.** `VaultServerAdapterModule` must
+  hand the `char[]` coordinates to `HttpRequest`'s `String`-only URI/header
+  APIs, so `buildVaultRequest` creates immutable `String` copies of the secret
+  path and token — the narrowest scope the API allows. Both `char[]` copies
+  are wiped in `finally` on every path (each local is assigned right after
+  its own `get()` returns, so a mid-sequence throwable still covers the first
+  secret), and the `String` references are nulled immediately after use. The
+  residual exposure cannot be eliminated with `String`-based APIs: immutable
+  copies stay reachable through the built `HttpRequest` (URI + `X-Vault-Token`
+  header) until it is garbage-collected. `buildVaultRequest` never propagates
+  a throwable — `URISyntaxException`/`IllegalArgumentException` messages can
+  embed the secret path/token verbatim, so only a static error message is
+  emitted and no secret value reaches any `ProcessingResult`, stack trace, or
+  log line from that method.
 
 ## Diagrams
 
@@ -238,4 +252,4 @@ Any loader failure fails bootstrap — core never starts with half-loaded secret
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

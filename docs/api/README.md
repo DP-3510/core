@@ -25,13 +25,16 @@ built-in implementation) and shows real usage patterns taken from core's own
 | [interfaces/configuration.md](interfaces/configuration.md) | `interfaces/configuration` | 10 | Execution-engine consumers |
 | [interfaces/execution.md](interfaces/execution.md) | `interfaces/execution` | 20 | Execution-engine consumers |
 | [interfaces/performance.md](interfaces/performance.md) | `interfaces/performance` | 9 | Perf-module consumers |
-| [interfaces/registry.md](interfaces/registry.md) | `interfaces/registry` | 6 | Universal registry (ur wave) — see [core/universal-registry.md](../core/universal-registry.md) |
+| [interfaces/registry.md](interfaces/registry.md) | `interfaces/registry` | 7 | Universal registry (ur wave) — see [core/universal-registry.md](../core/universal-registry.md) |
+| [interfaces/security.md](interfaces/security.md) | `interfaces/security` | 10 | Module security contract + token infrastructure (core-2.0 stage 1) — see [core/module-security.md](../core/module-security.md) |
 | [spi/execution-spi.md](spi/execution-spi.md) | `execution/spi` | 11 | Contributors — engine-internal, NOT consumer contracts |
 
-Totals: **99 types** — 88 files in `interfaces/` (84 `Lx*Int` contracts +
-`Processing` + the 3 `interfaces/registry` enums) plus 11 `execution/spi/`
-interfaces. The ur wave added 7 contracts after the mat-02 baseline (3
-registry + 4 log-pipeline).
+Totals: **110 types** — 99 files in `interfaces/` (91 `Lx*Int` contracts +
+`Processing` + 7 enums: 4 `interfaces/registry` + 3 `interfaces/security`) plus
+11 `execution/spi/` interfaces. The ur wave added 7 contracts after the mat-02
+baseline (3 registry + 4 log-pipeline); the core-2.0 stage-1 security wave added
+the 10-type `interfaces/security` package plus the `RootProtectionMode` registry
+enum.
 
 ## Utility components
 
@@ -69,4 +72,4 @@ Concrete public utility classes consumers call directly (migrated from
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

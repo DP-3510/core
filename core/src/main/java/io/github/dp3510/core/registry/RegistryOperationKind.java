@@ -42,8 +42,17 @@ public enum RegistryOperationKind {
     REGISTRY_UNREGISTER,
     /** {@code completeBootstrap()} phase transition. */
     BOOTSTRAP_COMPLETE,
-    /** {@code issueUnlockToken(registryId)} capability mint. */
-    UNLOCK_TOKEN_ISSUED;
+    /** RETIRED (sec-03): the manager-side unlock-token mint moved to the
+        universal token infrastructure; kept for audit-enum stability,
+        no producer remains. */
+    UNLOCK_TOKEN_ISSUED,
+    /** {@code selectProtectionMode(mode)} one-time root protection mode latch. */
+    PROTECTION_MODE_SELECTED,
+    /** Root entry mutation denied because it bypassed the privileged
+        {@code mutateUnlocked(token, batch)} window or failed token
+        validation (RGP-4a/RGP-4b); distinguishable from a generic
+        {@code MUTATION_BATCH} failure via {@code detail}. */
+    ROOT_MUTATION_DENIED;
 
     // HELPERS — outcome-derived states shared by the emitters
     public boolean isEntryMutation(

@@ -11,6 +11,13 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryEntryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
+import io.github.dp3510.core.interfaces.security.LxSecurityPolicyInt;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
+import io.github.dp3510.core.interfaces.security.LxTokenScopeInt;
+import io.github.dp3510.core.interfaces.security.ModuleProtectionState;
+import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
+import io.github.dp3510.core.security.OpenSecurityPolicyModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -26,10 +33,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // must never run inside a registry lock (T-0002 ABBA rule)
 //
 // ur-04 root protection (D-UR-2, no exceptions): on a ROOT registry the
-// no-arg requestUnlock() is always rejected — UNLOCK requires a
-// RegistryUnlockToken bound to this registry id, minted only through
-// RegistryManagerModule.issueUnlockToken and handed out by the
-// composition root (RegistryBootstrapModule.issueRootUnlockToken).
+// no-arg requestUnlock() is always rejected — UNLOCK requires an
+// LxTokenInt credential whose scope binds this registry id and permits
+// the operation, issued through the universal token infrastructure
+// (sec-03, D-SEC-8: the retired specialized unlock-token class is
+// subsumed by the registered "registry-unlock" token type) and handed
+// out by the composition root
+// (RegistryBootstrapModule.issueRootUnlockToken).
 // Non-root registries keep the unprivileged contract transition: their
 // LOCK/UNLOCK is a consumer-owned coordination domain, not the protected
 // boundary. Root lock/unlock transitions and root batch mutations report
@@ -48,6 +58,24 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // lockIfUnlocked() gives the registry manager an atomic UNLOCKED-consume
 // for the root-unregister gate, closing the TOCTOU window named in
 // review-ur-02
+//
+// rgp-4a root mutation gate: a persistently-UNLOCKED root authorizes NO
+// direct entry mutation — the six apply* entry bodies reject
+// ROOT && !IN_PRIVILEGED_BATCH before the LOCK_STATE check, so every
+// root entry mutation must present the token inside mutateUnlocked's
+// atomic window. IN_PRIVILEGED_BATCH is set inside applyUnlockedBatch
+// after token validation passes and cleared on EVERY exit path
+// (success, op rejection, rollback, unexpected throwable), and it is
+// only ever read/written under MUTATION_LOCK
+//
+// sec-02 security contract adoption (D-SEC-3): the registry exposes its
+// LxModuleSecInt surface through getSecurityContract() — a delegating
+// view, because the frozen LxRegistryInt/LxModuleSecInt requestLock()
+// signatures clash on the ProcessingResult generic (documented on the
+// view class). The default OpenSecurityPolicyModule permits everything,
+// so non-root behavior is identical; sec-03 migrated the privileged
+// paths to LxTokenInt and selective policies such as
+// TokenAuthorizationPolicyModule plug in through the ctor overload
 public class RegistryModule implements LxRegistryInt {
 
     // VARIABLES
@@ -57,9 +85,13 @@ public class RegistryModule implements LxRegistryInt {
     private final Object MUTATION_LOCK;
 
     private RegistryLockState LOCK_STATE;
+    private boolean IN_PRIVILEGED_BATCH;
     private final LinkedHashMap<String, RegistryEntryModule> ENTRIES;
     private final LinkedHashMap<Class<?>, String> TYPED_INDEX;
     private final LinkedHashMap<String, String> KEYED_INDEX;
+
+    private final LxSecurityPolicyInt SECURITY_POLICY;
+    private final LxModuleSecInt SECURITY_CONTRACT;
 
     // CONSTRUCTORS
     // default initial state is UNLOCKED: the bootstrap availability window
@@ -77,6 +109,26 @@ public class RegistryModule implements LxRegistryInt {
         boolean root,
         RegistryLockState initialLockState
     ) {
+        this(registryId, root, initialLockState, null);
+    }
+
+    // sec-02 policy injection point (section 02, interface point 2):
+    // sec-03 selects the root registry's token-authorized policy through
+    // this overload; a null policy falls back to the open default
+    public RegistryModule(
+        String registryId,
+        boolean root,
+        LxSecurityPolicyInt securityPolicy
+    ) {
+        this(registryId, root, RegistryLockState.UNLOCKED, securityPolicy);
+    }
+
+    public RegistryModule(
+        String registryId,
+        boolean root,
+        RegistryLockState initialLockState,
+        LxSecurityPolicyInt securityPolicy
+    ) {
         this.REGISTRY_ID = registryId != null && !registryId.isEmpty() ? registryId : "not-set";
         this.ROOT = root;
 
@@ -86,6 +138,9 @@ public class RegistryModule implements LxRegistryInt {
         this.ENTRIES = new LinkedHashMap<>();
         this.TYPED_INDEX = new LinkedHashMap<>();
         this.KEYED_INDEX = new LinkedHashMap<>();
+
+        this.SECURITY_POLICY = securityPolicy != null ? securityPolicy : new OpenSecurityPolicyModule();
+        this.SECURITY_CONTRACT = new SecurityContractView();
     }
 
     // GETTERS & SETTERS
@@ -107,6 +162,13 @@ public class RegistryModule implements LxRegistryInt {
             return RegistryLockState.LOCKED;
         }
     }
+
+    // SECURITY CONTRACT (sec-02)
+    // the LxModuleSecInt surface of THIS registry — a stable per-instance
+    // view delegating to the same LOCK_STATE/MUTATION_LOCK machinery;
+    // see SecurityContractView for why a view is used instead of a
+    // direct implements clause
+    public LxModuleSecInt getSecurityContract() { return this.SECURITY_CONTRACT; }
 
     // VALIDATORS
     private boolean validateTypedMutationArgs(
@@ -155,19 +217,48 @@ public class RegistryModule implements LxRegistryInt {
         }
     }
 
+    // SECURITY GATE (sec-02, D-SEC-3)
+    // the single pre-execution gate of the security contract: delegates
+    // the decision to this registry's LxSecurityPolicyInt with the
+    // security-contract view as the protected-object argument, so
+    // target.getSecurityId() resolves to this registry id. The default
+    // OpenSecurityPolicyModule permits everything quietly, so gating the
+    // legacy entry points below preserves behavior exactly; sec-03
+    // swaps the root registry's policy for token authorization
+    public ProcessingResult<Boolean> checkPermission(
+        SecurityOperationKind operation,
+        Object authorization
+    ) {
+        try {
+            if (operation == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [security operation] is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot check permission because variable [security operation] is null.");
+            }
+
+            return this.SECURITY_POLICY.authorize(operation, this.SECURITY_CONTRACT, authorization);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking permission on registry [" + this.REGISTRY_ID + "].", e);
+        }
+    }
+
     // LOCK STATE & TRANSITIONS
     // transitions are atomic under MUTATION_LOCK and idempotent: requesting
     // the already-active state succeeds and reports the current state.
     // D-UR-2 privilege rule: on a ROOT registry the contract no-arg
     // requestUnlock() is ALWAYS rejected — root UNLOCK requires the
-    // RegistryUnlockToken overload below; requestLock() stays unprivileged
+    // LxTokenInt overload below; requestLock() stays unprivileged
     // because locking only ever restricts mutations. Root transitions are
     // security events and report LogStatus.WARNING instead of INFO
     @Override
     public ProcessingResult<RegistryLockState> requestUnlock() {
         try {
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.UNLOCK, null);
+            if (!permission.getSuccess())
+                return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.REQUEST_UNLOCK, null, null, "permission-denied");
+
             if (this.ROOT)
-                return rejectOperation(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] requires a RegistryUnlockToken to be UNLOCKED.", RegistryOperationKind.REQUEST_UNLOCK, null, null, "root-unlock-requires-token");
+                return rejectOperation(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] requires a valid unlock token to be UNLOCKED.", RegistryOperationKind.REQUEST_UNLOCK, null, null, "root-unlock-requires-token");
 
             DeferredResult<RegistryLockState> result = new DeferredResult<>();
 
@@ -184,16 +275,23 @@ public class RegistryModule implements LxRegistryInt {
 
     // privileged UNLOCK (impl-only, not on LxRegistryInt — the contract
     // delegates privilege enforcement to the implementation): the token
-    // must be non-null and bound to THIS registry id; a token minted for
-    // another registry is rejected. Non-root registries accept a null
-    // token (equivalent to the no-arg transition) but still reject a
-    // foreign-bound token
+    // is an LxTokenInt whose scope must bind THIS registry id and permit
+    // UNLOCK; authorization itself is the security policy's decision
+    // (TokenAuthorizationPolicyModule validates through
+    // LxTokenManagerInt.validateToken, the open default permits). A
+    // token scoped to another registry is rejected. Non-root registries
+    // accept a null token (equivalent to the no-arg transition) but
+    // still reject a foreign-scoped token
     public ProcessingResult<RegistryLockState> requestUnlock(
-        RegistryUnlockToken unlockToken
+        LxTokenInt unlockToken
     ) {
         try {
-            if (!isUnlockTokenApplicable(unlockToken))
-                return rejectOperation(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected UNLOCK because the RegistryUnlockToken is missing or bound to another registry.", RegistryOperationKind.REQUEST_UNLOCK, null, null, "unlock-token-rejected");
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.UNLOCK, unlockToken);
+            if (!permission.getSuccess())
+                return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.REQUEST_UNLOCK, null, null, "permission-denied");
+
+            if (!isUnlockTokenApplicable(SecurityOperationKind.UNLOCK, unlockToken))
+                return rejectOperation(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected UNLOCK because the token is missing, foreign-scoped or does not permit UNLOCK.", RegistryOperationKind.REQUEST_UNLOCK, null, null, "unlock-token-rejected");
 
             DeferredResult<RegistryLockState> result = new DeferredResult<>();
 
@@ -211,6 +309,10 @@ public class RegistryModule implements LxRegistryInt {
     @Override
     public ProcessingResult<RegistryLockState> requestLock() {
         try {
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.LOCK, null);
+            if (!permission.getSuccess())
+                return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.REQUEST_LOCK, null, null, "permission-denied");
+
             DeferredResult<RegistryLockState> result = new DeferredResult<>();
 
             synchronized (this.MUTATION_LOCK) {
@@ -233,14 +335,19 @@ public class RegistryModule implements LxRegistryInt {
     // requires, replacing the racy three-call sequence. The batch is
     // all-or-nothing: the first failing op rolls back every earlier op
     // from pre-batch snapshots. Privilege mirrors requestUnlock(token): a
-    // ROOT registry requires a RegistryUnlockToken bound to its id
+    // ROOT registry requires an LxTokenInt scoped to its id that permits
+    // WRITE
     public ProcessingResult<Boolean> mutateUnlocked(
-        RegistryUnlockToken unlockToken,
+        LxTokenInt unlockToken,
         RegistryMutationBatch mutations
     ) {
         try {
             if (mutations == null || mutations.getMutations().isEmpty())
                 return rejectOperation(LogStatus.ERROR, "Cannot mutate registry [" + this.REGISTRY_ID + "] because the mutation batch is null or empty.", RegistryOperationKind.MUTATION_BATCH, null, null, "empty-or-null-batch");
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, unlockToken);
+            if (!permission.getSuccess())
+                return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.MUTATION_BATCH, null, null, "permission-denied");
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -771,22 +878,22 @@ public class RegistryModule implements LxRegistryInt {
     // op list is defensively copied inside the lock because the caller
     // keeps the RegistryMutationBatch reference and may mutate its live op
     // list concurrently (F4). Privilege mirrors requestUnlock(token): ROOT
-    // requires a token bound to this registry id; a foreign-bound token is
-    // rejected for any registry. Op argument validation is pure (no
-    // logging) because this runs inside MUTATION_LOCK — T-0002 forbids
-    // ProcessingResult here
+    // requires a token scoped to this registry id and permitting WRITE; a
+    // foreign-scoped token is rejected for any registry. Op argument
+    // validation is pure (no logging) because this runs inside
+    // MUTATION_LOCK — T-0002 forbids ProcessingResult here
     private void applyUnlockedBatch(
-        RegistryUnlockToken unlockToken,
+        LxTokenInt unlockToken,
         RegistryMutationBatch mutations,
         DeferredResult<Boolean> result
     ) {
-        if (this.ROOT && !isUnlockTokenApplicable(unlockToken)) {
-            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejected the mutation batch because the RegistryUnlockToken is missing or bound to another registry.");
+        if (this.ROOT && !isUnlockTokenApplicable(SecurityOperationKind.WRITE, unlockToken)) {
+            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejected the mutation batch because the token is missing, foreign-scoped or does not permit WRITE.");
             return;
         }
 
-        if (!this.ROOT && unlockToken != null && !this.REGISTRY_ID.equals(unlockToken.getRegistryId())) {
-            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the mutation batch because the RegistryUnlockToken is bound to another registry.");
+        if (!this.ROOT && unlockToken != null && !isUnlockTokenApplicable(SecurityOperationKind.WRITE, unlockToken)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the mutation batch because the token is foreign-scoped or does not permit WRITE.");
             return;
         }
 
@@ -797,6 +904,13 @@ public class RegistryModule implements LxRegistryInt {
         LinkedHashMap<String, RegistryEntryModule> entriesSnapshot = new LinkedHashMap<>(this.ENTRIES);
         LinkedHashMap<Class<?>, String> typedIndexSnapshot = new LinkedHashMap<>(this.TYPED_INDEX);
         LinkedHashMap<String, String> keyedIndexSnapshot = new LinkedHashMap<>(this.KEYED_INDEX);
+
+        // rgp-4a: from this point until the finally below the batch ops
+        // are the ONLY authorized entry mutations on a ROOT registry; the
+        // flag is cleared on every exit — success, op rejection, rollback
+        // and unexpected throwable alike — so a failed or finished batch
+        // never leaves direct mutation authorized
+        this.IN_PRIVILEGED_BATCH = true;
 
         try {
             // defensive copy of the caller-owned op list (F4): external
@@ -842,6 +956,9 @@ public class RegistryModule implements LxRegistryInt {
                 throw (Error) t;
 
             result.reject(LogStatus.EXCEPTION, "The mutation batch on registry [" + this.REGISTRY_ID + "] failed with an unexpected exception.", t);
+        }
+        finally {
+            this.IN_PRIVILEGED_BATCH = false;
         }
     }
 
@@ -925,17 +1042,39 @@ public class RegistryModule implements LxRegistryInt {
         }
     }
 
-    // token applicability: ROOT always requires a non-null token bound to
-    // this registry id; non-root accepts null (unprivileged transition) but
-    // rejects a token bound to a different registry
+    // token applicability (sec-03): ROOT always requires a non-null
+    // LxTokenInt whose scope binds this registry id AND permits the
+    // requested operation; non-root accepts null (unprivileged
+    // transition) but rejects a token that is foreign-scoped or lacks
+    // the operation. The scope read is a pure snapshot access — safe
+    // inside MUTATION_LOCK and free of secret material
     private boolean isUnlockTokenApplicable(
-        RegistryUnlockToken unlockToken
+        SecurityOperationKind operation,
+        LxTokenInt unlockToken
     ) {
         try {
             if (this.ROOT)
-                return unlockToken != null && this.REGISTRY_ID.equals(unlockToken.getRegistryId());
+                return unlockToken != null && isTokenApplicableToRegistry(operation, unlockToken);
 
-            return unlockToken == null || this.REGISTRY_ID.equals(unlockToken.getRegistryId());
+            return unlockToken == null || isTokenApplicableToRegistry(operation, unlockToken);
+        }
+        catch (Exception e) {
+            return false;
+        }
+    }
+
+    // scope binding check: the token's LxTokenScopeInt must name THIS
+    // registry id as its target and list the operation among its
+    // permitted kinds; a null scope or a forged handle without scope
+    // fails closed
+    private boolean isTokenApplicableToRegistry(
+        SecurityOperationKind operation,
+        LxTokenInt unlockToken
+    ) {
+        try {
+            LxTokenScopeInt scope = unlockToken.getScope();
+
+            return scope != null && scope.permits(operation, this.REGISTRY_ID);
         }
         catch (Exception e) {
             return false;
@@ -951,6 +1090,11 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
+            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
+            return;
+        }
+
         if (this.LOCK_STATE == RegistryLockState.LOCKED) {
             result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] is LOCKED; the typed entry [" + type.getName() + "] cannot be registered.");
             return;
@@ -993,6 +1137,11 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
+            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
+            return;
+        }
+
         if (this.LOCK_STATE == RegistryLockState.LOCKED) {
             result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] is LOCKED; the typed entry [" + type.getName() + "] cannot be replaced.");
             return;
@@ -1029,6 +1178,11 @@ public class RegistryModule implements LxRegistryInt {
         Class<?> type,
         DeferredResult<Boolean> result
     ) {
+        if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
+            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
+            return;
+        }
+
         if (this.LOCK_STATE == RegistryLockState.LOCKED) {
             result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] is LOCKED; the typed entry [" + type.getName() + "] cannot be removed.");
             return;
@@ -1076,6 +1230,11 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
+            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
+            return;
+        }
+
         if (this.LOCK_STATE == RegistryLockState.LOCKED) {
             result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] is LOCKED; the keyed entry [" + key + "] cannot be registered.");
             return;
@@ -1116,6 +1275,11 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
+            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
+            return;
+        }
+
         if (this.LOCK_STATE == RegistryLockState.LOCKED) {
             result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] is LOCKED; the keyed entry [" + key + "] cannot be replaced.");
             return;
@@ -1149,6 +1313,11 @@ public class RegistryModule implements LxRegistryInt {
         String key,
         DeferredResult<Boolean> result
     ) {
+        if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
+            result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
+            return;
+        }
+
         if (this.LOCK_STATE == RegistryLockState.LOCKED) {
             result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] is LOCKED; the keyed entry [" + key + "] cannot be removed.");
             return;
@@ -1297,6 +1466,163 @@ public class RegistryModule implements LxRegistryInt {
         Class<?> type
     ) {
         return type != null ? type.getName() : null;
+    }
+
+    // SECURITY CONTRACT VIEW (sec-02, D-SEC-3)
+    // RegistryModule cannot implement LxModuleSecInt directly: the
+    // frozen contracts clash on requestLock() — LxRegistryInt declares
+    // ProcessingResult<RegistryLockState> requestLock() while
+    // LxModuleSecInt declares ProcessingResult<ModuleProtectionState>
+    // requestLock(); identical erasure with incompatible generics, and
+    // the raw-type escape is rejected by -Xlint:all -Werror plus typed
+    // call sites. This view IS the registry's security surface: every
+    // call delegates to the same LOCK_STATE/MUTATION_LOCK machinery, so
+    // the registry remains the single protected object and the
+    // linearization domain is unchanged. ModuleProtectionState is
+    // mapped from RegistryLockState and UNPROTECTED is never reported —
+    // the lock domain always exists
+    private final class SecurityContractView implements LxModuleSecInt {
+
+        // GETTERS & SETTERS
+        @Override
+        public String getSecurityId() { return REGISTRY_ID; }
+
+        @Override
+        public ModuleProtectionState getProtectionState() {
+            return toModuleProtectionState(getLockState());
+        }
+
+        @Override
+        public LxSecurityPolicyInt getSecurityPolicy() { return SECURITY_POLICY; }
+
+        // TRANSITIONS
+        // every transition funnels through checkPermission first (the
+        // contract gate), then delegates to the existing registry
+        // transition machinery so root token rules, idempotence and
+        // event emission are preserved verbatim; results are re-wrapped
+        // quietly because the delegated call already emitted its own
+        // pipeline event and log line
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestLock() {
+            try {
+                ProcessingResult<Boolean> permission = RegistryModule.this.checkPermission(SecurityOperationKind.LOCK, null);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                return toSecurityResult(RegistryModule.this.requestLock());
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting LOCK through the security contract of registry [" + REGISTRY_ID + "].", e);
+            }
+        }
+
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestUnlock(
+            Object authorization
+        ) {
+            try {
+                // an LxTokenInt credential keeps its privileged path
+                // (sec-03): the delegated requestUnlock(LxTokenInt) runs
+                // the checkPermission gate itself, so the view must NOT
+                // pre-check it — a second validation would consume a
+                // single-use token twice and double-emit token audit
+                // events (review-sec-02 note: the credential must reach
+                // the token-aware inner gate, not the null-credential
+                // no-arg path)
+                if (authorization instanceof LxTokenInt)
+                    return toSecurityResult(RegistryModule.this.requestUnlock((LxTokenInt) authorization));
+
+                ProcessingResult<Boolean> permission = RegistryModule.this.checkPermission(SecurityOperationKind.UNLOCK, authorization);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                // any other credential falls back to the contract
+                // no-arg transition (non-root open policy); the inner
+                // call re-checks UNLOCK with a null credential, which a
+                // token policy denies
+                return toSecurityResult(RegistryModule.this.requestUnlock());
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting UNLOCK through the security contract of registry [" + REGISTRY_ID + "].", e);
+            }
+        }
+
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestProtect(
+            Object authorization
+        ) {
+            try {
+                ProcessingResult<Boolean> permission = RegistryModule.this.checkPermission(SecurityOperationKind.PROTECT, authorization);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                // PROTECT maps to the LOCKED transition: a protected
+                // registry's safe state is LOCKED; UNLOCK stays
+                // available through requestUnlock
+                return toSecurityResult(RegistryModule.this.requestLock());
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting PROTECT through the security contract of registry [" + REGISTRY_ID + "].", e);
+            }
+        }
+
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestUnprotect(
+            Object authorization
+        ) {
+            try {
+                ProcessingResult<Boolean> permission = RegistryModule.this.checkPermission(SecurityOperationKind.UNPROTECT, authorization);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                // a registry's lock domain always exists — it can never
+                // become UNPROTECTED (D-SEC-3), so the transition is
+                // refused even when the policy authorizes the operation
+                return ProcessingResult.error(LogStatus.WARNING, "The registry [" + REGISTRY_ID + "] cannot be unprotected; its lock domain always exists.");
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting UNPROTECT through the security contract of registry [" + REGISTRY_ID + "].", e);
+            }
+        }
+
+        // PRE-EXECUTION GATE
+        @Override
+        public ProcessingResult<Boolean> checkPermission(
+            SecurityOperationKind operation,
+            Object authorization
+        ) {
+            return RegistryModule.this.checkPermission(operation, authorization);
+        }
+
+        // TOOLS
+        private ModuleProtectionState toModuleProtectionState(
+            RegistryLockState lockState
+        ) {
+            return lockState == RegistryLockState.LOCKED ? ModuleProtectionState.LOCKED : ModuleProtectionState.UNLOCKED;
+        }
+
+        // quiet re-wrap of a delegated transition outcome: the inner call
+        // already emitted its pipeline event and log line, so the typed
+        // adapter must not emit a second one; the data payload is mapped
+        // RegistryLockState -> ModuleProtectionState
+        private ProcessingResult<ModuleProtectionState> toSecurityResult(
+            ProcessingResult<RegistryLockState> transition
+        ) {
+            if (transition == null || !Boolean.TRUE.equals(transition.getSuccess()))
+                return toSecurityResultError(transition);
+
+            return ProcessingResult.successWithoutOutput(transition.getLogStatus(), transition.getMessage(), toModuleProtectionState(transition.getData()));
+        }
+
+        private ProcessingResult<ModuleProtectionState> toSecurityResultError(
+            ProcessingResult<?> result
+        ) {
+            LogStatus logStatus = result != null && result.getLogStatus() != null ? result.getLogStatus() : LogStatus.ERROR;
+            String message = result != null ? result.getMessage() : "The security transition was denied.";
+
+            return ProcessingResult.errorWithoutOutput(logStatus, message);
+        }
+
     }
 
     // INTERNAL TYPES

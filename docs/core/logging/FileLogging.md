@@ -16,6 +16,8 @@ FILE_LOGGING_TASK_LOGS_ENABLED=true
 FILE_LOGGING_TASKS_DIRECTORY_NAME=tasks
 
 FILE_LOGGING_CORE_OUT_PUT=true
+FILE_LOGGING_CORE_EVENT_OUT_PUT=true
+FILE_LOGGING_CORE_EVENT_FILE_NAME=core-events.log
 FILE_LOGGING_INFO_OUT_PUT=false
 FILE_LOGGING_MESSAGE_OUT_PUT=true
 FILE_LOGGING_SECURITY_OUT_PUT=true
@@ -50,6 +52,19 @@ mode: an entry whose status is disabled is never written to any file.
   `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`. In `MIXED` mode an entry is written only once when its
   per-type file name happens to equal `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`.
 
+Independently of `FILE_LOGGING_MODE`, `LogEventCategory.CORE` events (core
+infrastructure management/security audit events — registry operations,
+protection-mode changes, token lifecycle, lifecycle and shutdown steps) are
+written to the dedicated `FILE_LOGGING_CORE_EVENT_FILE_NAME` file
+(`core-events.log` by default) in every mode, gated only by
+`FILE_LOGGING_CORE_EVENT_OUT_PUT` with immediate flush — they are never mixed
+into `core.log`, the per-status files, or `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`.
+The routed line keeps its severity prefix; the category is structural, not
+textual. `FILE_LOGGING_CORE_EVENT_FILE_NAME` must be a valid file name and
+differ from `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` and
+`FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` — an invalid value fails the
+file-logging configuration build.
+
 The file-output toggles are independent from the console `DEBUGGING_MODULE_INFO_OUT_PUT`-style toggles. For example,
 `INFO` can be written to a file even when it is muted in the console, and enabling a console toggle
 alone never activates file output. Entries printed without a status — direct
@@ -78,6 +93,7 @@ date-session directories:
             error.log
             exception.log
             core.log                             # PER_TYPE CORE file; ALL_IN_ONE file (ALL_IN_ONE / MIXED modes)
+            core-events.log                      # CORE-category audit events, every mode (FILE_LOGGING_CORE_EVENT_FILE_NAME)
             terminal-session.log                 # full terminal transcript (capture)
             tasks/                               # per-task logs (FILE_LOGGING_TASK_LOGS_ENABLED)
 ```
@@ -371,4 +387,4 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 - `ConsoleLogSinkModule` — existing console output as an explicit sink module;
 - `LogOutputModule` — synchronized fan-out boundary.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

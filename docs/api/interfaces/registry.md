@@ -22,6 +22,7 @@ registries manager, the per-registry contract, and the read-only entry view.
 | `RegistryLockState` | `UNLOCKED`, `LOCKED` | Mutation gate of one registry; a LOCKED registry rejects every mutating operation until an explicit UNLOCK transition succeeds |
 | `RegistryEntryState` | `ACTIVE`, `REMOVED` | Entry lifecycle; ACTIVE entries are live, REMOVED entries survive only as tombstone metadata |
 | `RegistryBootstrapPhase` | `IN_PROGRESS`, `COMPLETED` | Manager bootstrap marker; transitions exactly once `IN_PROGRESS → COMPLETED` |
+| `RootProtectionMode` | `STRICT_PROTECTION`, `DYNAMIC_ACCESS` | Root-protection mode of `core-root`, latched once at bootstrap close; both modes require a token for every root mutation and differ only in the post-bootstrap token issuance window (`LxRegistryManagerInt.getProtectionMode`) |
 
 ## `LxRegistryInt` — per-registry contract
 
@@ -99,6 +100,7 @@ public interface LxRegistryManagerInt {
 
     public RegistryBootstrapPhase getBootstrapPhase();
     public ProcessingResult<RegistryBootstrapPhase> completeBootstrap(); // rejected (WARNING) when already COMPLETED
+    public RootProtectionMode getProtectionMode();   // latched mode; null before bootstrap close
 }
 ```
 
@@ -113,6 +115,17 @@ root's `lockIfUnlocked()` atomic transition so a removed root ends LOCKED):
 - `unregisterRegistry` on the root is rejected unless the root's own
   `LxRegistryInt.getLockState()` is `UNLOCKED` — the manager consults the
   registry's lock state, never a parallel gate.
+
+Root-registry privilege is token-gated (core-2.0 stage 1): the impl-only
+`RegistryModule.requestUnlock(LxTokenInt)` and
+`mutateUnlocked(LxTokenInt, RegistryMutationBatch)` overloads accept an
+`LxTokenInt` credential scoped to the registry id — authorization is delegated
+to the registry's `LxSecurityPolicyInt` (`checkPermission`), and the production
+root runs the fail-closed `RootRegistrySecurityPolicyModule`. The
+`RegistryUnlockToken` capability class no longer exists; root credentials are
+`registry-unlock`-type tokens issued through `LxTokenManagerInt` — see
+[core/module-security.md](../../core/module-security.md) and
+[core/universal-registry.md](../../core/universal-registry.md).
 
 **Usage** — obtain the manager through the composition root
 (`ModuleManager.getRegistryManager()`); the intended shape mirrors the module
@@ -129,4 +142,4 @@ MyContract contract = registry.get(MyContract.class);
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16 *(ur-20 sweep: contracts implemented and wired; doc pointers updated)*
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17 *(core-2.0 stage 1: RootProtectionMode enum + token-gated root privilege documented)*

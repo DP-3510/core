@@ -74,6 +74,8 @@ public class ParallelTaskSchedulerModule implements TaskSchedulerInt {
         List<TaskRun> taskRuns,
         LxWorkloadContextInt workloadContext
     ) {
+        WorkloadRun run = null;
+
         try {
             if (!validateScheduleArgs(taskRuns, workloadContext))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot schedule tasks, validations are not passed.");
@@ -82,8 +84,6 @@ public class ParallelTaskSchedulerModule implements TaskSchedulerInt {
                 ProcessingResult.success(LogStatus.INFO, "No task runs to schedule.", true);
                 return ProcessingResult.success(true);
             }
-
-            WorkloadRun run = null;
 
             for (int i = 0; i < taskRuns.size(); i++) {
                 if (taskRuns.get(i) == null) {
@@ -104,7 +104,13 @@ public class ParallelTaskSchedulerModule implements TaskSchedulerInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot schedule tasks, validations are not passed.");
             }
 
-            final AtomicInteger remainingTaskRuns = new AtomicInteger(taskRuns.size());
+            // arm the shared run-level pending-slot counter (D-EXE-3) —
+            // idempotent fallback for direct scheduler use without the
+            // manager; every terminal accounting path decrements it
+            // exactly once through TaskRunExecutionSupport.completeTaskRunSlot
+            run.tryArmPendingTaskCount(taskRuns.size());
+
+            final AtomicInteger pendingTaskCount = run.getPendingTaskCount();
             boolean allAccepted = true;
 
             for (int i = 0; i < taskRuns.size(); i++) {
@@ -116,10 +122,15 @@ public class ParallelTaskSchedulerModule implements TaskSchedulerInt {
                     new Runnable() {
                         @Override
                         public void run() {
-                            TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, remainingTaskRuns);
+                            TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, pendingTaskCount);
                         }
                     }
                 );
+
+                // submission-in-progress mark before the submit call —
+                // ACCEPTED/REJECTED is claimed immediately after the
+                // atomic accept-or-reject result (D-EXE-1 linearization)
+                taskRun.tryMarkSubmissionStarted();
 
                 ProcessingResult<Boolean> submitResult = this.workerPool.submit(executionTask);
 
@@ -127,8 +138,12 @@ public class ParallelTaskSchedulerModule implements TaskSchedulerInt {
                     ProcessingResult.error(LogStatus.ERROR, "Worker pool rejected task run [" + taskRun.getTaskRunId() + "] during parallel dispatch.");
                     // rejected dispatch — the slot must still reach a terminal
                     // notification exactly once (synthesized FAILED result)
-                    TaskRunExecutionSupport.failTaskRunDispatch(taskRun, remainingTaskRuns);
+                    taskRun.tryMarkDispatchRejected();
+                    TaskRunExecutionSupport.failTaskRunDispatch(taskRun, pendingTaskCount, "Worker pool rejected task run [" + taskRun.getTaskRunId() + "] during parallel dispatch.");
                     allAccepted = false;
+                }
+                else {
+                    taskRun.tryMarkDispatchAccepted();
                 }
             }
 
@@ -138,6 +153,13 @@ public class ParallelTaskSchedulerModule implements TaskSchedulerInt {
             return ProcessingResult.success(LogStatus.INFO, "Scheduled [" + taskRuns.size() + "] task runs in parallel for workload run [" + run.getRunId() + "].", true);
         }
         catch (Exception e) {
+            // mid-dispatch exception escape — reconcile every slot that
+            // provably never reached a worker through the shared pending
+            // counter; ACCEPTED slots are skipped, never falsified
+            // (AUD-001, D-EXE-4)
+            if (run != null)
+                TaskRunExecutionSupport.reconcileUndispatchedTaskRuns(run, taskRuns, run.getPendingTaskCount(), "Exception while scheduling tasks in parallel.");
+
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while scheduling tasks.", e);
         }
     }

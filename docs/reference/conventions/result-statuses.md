@@ -38,6 +38,32 @@ security event) — those are not milestones. `CORE` is deliberately rare: never
 for per-module or per-request outcomes, and never spam it — "not spammed" is enforced by
 call-site discipline, not by hiding the status (both `*_OUT_PUT` toggles default `true`).
 
+### Category vs severity — `LogEventCategory` is a separate dimension
+
+`LogStatus` is **severity only**. Since `2.0.0-beta`, every `LogEvent` also carries a
+`LogEventCategory` (`tools/debugging/LogEventCategory.java`): `ROUTINE` (default) or `CORE`.
+Category decides **which channel policy applies**, never how severe the outcome is:
+
+- `ROUTINE` events are gated by the per-status `*_OUT_PUT` toggles (console) and
+  `FILE_LOGGING_*` toggles (file), exactly as before.
+- `CORE`-category events are core-infrastructure management/security audit events
+  (registry operations, protection-mode selection, module-registry management ops,
+  lifecycle state changes, shutdown steps, token lifecycle). They are created
+  regardless of display config, bypass the all-channels-off processor suppression,
+  and are gated only by the dedicated CORE-event toggles
+  (`DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`, `FILE_LOGGING_CORE_EVENT_OUT_PUT` /
+  `FILE_LOGGING_CORE_EVENT_FILE_NAME` → `core-events.log`) — never by
+  `WARNING_OUT_PUT` or any other severity toggle.
+
+The two `CORE` names are deliberately orthogonal: a `LogStatus.CORE` severity marks a
+lifecycle *milestone* and stays `ROUTINE` category (it keeps the per-status toggles),
+while a `LogEventCategory.CORE` event keeps its real severity (`WARNING`, `SECURITY`,
+…) for stream selection and the severity prefix — a denied root mutation is a
+`WARNING`-grade security event, not a milestone. Do not retag management operations to
+`LogStatus.CORE` to get them into the CORE channel; emit them with category `CORE`
+through the event emitters (`RegistryOperationEventEmitter`,
+`CoreOperationEventEmitter`, `TokenOperationEventEmitter`).
+
 ## Caller guidance
 
 - Branch on `getSuccess()` for "did the operation happen".
@@ -57,4 +83,4 @@ The remaining `success(WARNING)` sites are justified under the rule above:
 - `LogsAuditCommand` — a partial audit completed and its stats are carried in `data`.
 - `NetworkRequestSenderModule` — a log-only retry notice whose return value is discarded.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

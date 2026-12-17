@@ -318,13 +318,15 @@ flowchart TD
     F -- "rejected" --> G["discardUnadmittedRun: FAILED onWorkloadFinished exactly once, no slot consumed"]
     F -- "reserved" --> H["activeRuns.put + owner token + RunAggregationListener"]
     H --> I{"pre-dispatch build error / empty run?"}
-    I -- "build error" --> J["failAllTaskRuns: every slot FAILED synchronously"]
+    I -- "build error" --> J["reconcileUndispatchedTaskRuns: every slot marked REJECTED + FAILED synchronously"]
     I -- "empty" --> K["completeEmptyRun: synthesized terminal notification"]
-    I -- "tasks" --> L["scheduler.scheduleWorkload"]
-    L --> M{"strategy type"}
+    I -- "tasks" --> L["scheduler.scheduleWorkload (arms shared pendingTaskCount)"]
+    L --> LS{"schedule result"}
+    LS -- "error" --> LR["mark-based reconcile: REJECTED slots FAILED once; ACCEPTED/ambiguous slots untouched (foreign unmarked runs stay tracked until force-finalize)"]
+    LS -- "accepted" --> M{"strategy type"}
     M -- "SEQUENTIAL_SINGLE" --> N["SEQUENTIAL TaskSchedulerInt.scheduleTasks"]
     M -- "other" --> O["ExecutionStrategyInt.executeWorkload by type"]
-    N --> P["workerPool.submit per task run"]
+    N --> P["workerPool.submit per task run — atomic accept/reject: tryMarkDispatchAccepted / tryMarkDispatchRejected"]
     O --> P
     P --> Q["runSubmittedTask: acquirePermit (Semaphore sized to live ceiling, tighten-only) then task.run"]
     Q --> R["terminal task notification exactly once + listener events"]
@@ -332,6 +334,15 @@ flowchart TD
     S --> T["fireWorkloadFinished: activeRuns.remove + inFlightRuns decrement + latch countdown"]
     T --> U["runWorkloadSync / awaitTermination unblocks"]
 ```
+
+Dispatch correctness is tracked independently of terminal events: each
+`TaskRun` carries an engine-internal `TaskDispatchState`
+(`NOT_SUBMITTED`/`SUBMISSION_IN_PROGRESS`/`ACCEPTED`/`REJECTED`) claimed around
+every atomic `WorkerPoolInt.submit`, and each `WorkloadRun` a shared
+`pendingTaskCount`; the schedule-error reconcile above trusts those marks, so
+a possibly-accepted task is never finalized by a dispatch error — an
+unmarked foreign scheduler that returns error leaves the run tracked until
+real terminal events or explicit force-finalization.
 
 Each run and task carries a `LifecycleControllerModule` enforcing the
 `ExecutionLifecycleState` transition table (`execution/models/`); the detailed
@@ -407,4 +418,4 @@ read by `CoreVersion` (`core/`) at runtime.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

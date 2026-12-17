@@ -1,0 +1,346 @@
+# Module security contract and token infrastructure
+
+**Source:** `io.github.dp3510.core.interfaces.security` — `LxModuleSecInt`, `LxSecurityPolicyInt`, `LxTokenInt`, `LxTokenManagerInt`, `LxTokenScopeInt`, `LxTokenSecretInt`, `LxTokenTypeInt`, `ModuleProtectionState`, `SecurityOperationKind`, `SecurityTokenState`; `io.github.dp3510.core.security` — `TokenManagerModule`, `TokenModule`, `TokenRecordModule`, `TokenScopeModule`, `TokenSecretModule`, `TokenAuthorizationPolicyModule`, `RootRegistrySecurityPolicyModule`, `OpenSecurityPolicyModule`, `RegistryUnlockTokenTypeModule`, `TokenOperationEvent`, `TokenOperationKind`, `TokenOperationEventEmitter`
+**API surface:** [api/interfaces/security.md](../api/interfaces/security.md), [api/interfaces/registry.md](../api/interfaces/registry.md) — `ModuleManager.getTokenManager()` / `ModuleManager.getModuleRegistrySecurity()`
+**Audience:** consumers, contributors
+
+File references below are relative to `core/src/main/java/io/github/dp3510/core/`.
+
+## Purpose
+
+Core 2.0 stage 1 (AUD-002) added two cooperating layers. The **module security
+contract** (`LxModuleSecInt`) is an opt-in contract implemented BY the protected
+object — a registry, the module registry, or any user module — exposing a
+protection state, LOCK/UNLOCK/PROTECT/UNPROTECT transitions, and a single
+pre-execution gate `checkPermission`. The **token infrastructure**
+(`LxTokenManagerInt` + `LxTokenInt` + the `LxTokenTypeInt`/`LxTokenScopeInt`/
+`LxTokenSecretInt` support contracts) is the credential machinery behind
+selective security policies: it issues, tracks, validates, expires, consumes
+and revokes scoped, secret-bearing tokens whose proof material is `char[]`
+end to end. Protection is strictly opt-in: functional modules that never
+implement the contract (or report `UNPROTECTED`) are unaffected, and the
+default `OpenSecurityPolicyModule` permits everything so adopting the contract
+changes no observable behavior.
+
+## Configuration
+
+| Variable / knob | Default | Since | Notes |
+|-----------------|---------|-------|-------|
+| `ROOT_PROTECTION_MODE` | `STRICT_PROTECTION` | 2.0 | `RootProtectionModule` field latched once at `RegistryBootstrapModule.completeBootstrap()`; `STRICT_PROTECTION` or `DYNAMIC_ACCESS` — see [universal-registry.md](universal-registry.md) for the issuance-gate matrix |
+| `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` | `8` | 2.0 | Active-token cap for the `registry-unlock` type (`RegistryUnlockTokenTypeModule.getMaxActiveTokens` reads it lazily, `>= 1` enforced by `RootProtectionModuleBuilder`) |
+
+Per-variable pages: [reference/configuration/variables/root-protection/](../reference/configuration/variables/root-protection/).
+
+## Usage
+
+### Consuming the token manager
+
+`TokenManagerModule` is seeded as a regular typed module
+(`ModuleManagerModule.seedDefaults`, `core/core/ModuleManagerModule.java`);
+`ModuleManager.getTokenManager()` returns the live `LxTokenManagerInt`
+(`core/core/ModuleManager.java:451`). It is replaceable through the standard
+typed-module `replaceModule` path like any other seeded module — a
+security-relevant consequence: both `TokenAuthorizationPolicyModule` and
+`RootRegistrySecurityPolicyModule` resolve `ModuleManager.getTokenManager()`
+lazily on every authorization decision, so
+`replaceModule(LxTokenManagerInt.class, permissiveImpl)` swaps the oracle that
+decides every root mutation (a fail-open risk in the same consumer-misuse
+class as removing seeded modules).
+
+```java
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.security.*;
+import io.github.dp3510.core.security.TokenScopeModule;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+
+LxTokenManagerInt tokens = ModuleManager.getTokenManager();
+
+// register a consumer token type, then issue a scoped credential
+ProcessingResult<Boolean> registered =
+tokens.registerTokenType(new MyTokenTypeModule());          // implements LxTokenTypeInt
+
+Set<SecurityOperationKind> ops = new LinkedHashSet<>();
+ops.add(SecurityOperationKind.WRITE);
+LxTokenScopeInt scope = new TokenScopeModule("my-security-id", ops);
+
+ProcessingResult<LxTokenInt> issued =
+tokens.issueToken("my-token-type", "owner-principal", scope);
+if (!issued.getSuccess())
+    return ProcessingResult.error(issued.getLogStatus(), "Cannot issue the token.");
+
+LxTokenInt token = issued.getData();
+
+// present the token wherever an LxModuleSecInt target gates an operation
+ProcessingResult<Boolean> allowed =
+tokenManager.validateToken(token, SecurityOperationKind.WRITE, "my-security-id");
+```
+
+### Root unlock tokens (composition root only)
+
+The only built-in privileged credential is the `registry-unlock` token type
+(`security/RegistryUnlockTokenTypeModule.java`, `TYPE_ID = "registry-unlock"`):
+scope = one `targetSecurityId` + permitted operations restricted to
+`{UNLOCK, WRITE}`, no TTL, not single-use, capped by
+`ROOT_PROTECTION_MAX_ACTIVE_TOKENS`. `RegistryBootstrapModule.issueRootUnlockToken()`
+(`core/core/RegistryBootstrapModule.java:312`) is the ONLY supported issuance
+path for `core-root` — it lazily registers the type and mints a token scoped to
+`core-root` through `ModuleManager.getTokenManager()`, gated by
+`RegistryManagerModule.isRootTokenIssUancePermitted()` (impl-only; a foreign
+`LxRegistryManagerInt` cannot prove the gate and is rejected). Consumers
+consume the handle through the impl-only `RegistryModule.requestUnlock(LxTokenInt)`
+/ `mutateUnlocked(LxTokenInt, batch)` overloads — the cast to the concrete
+class is the second half of the privilege boundary, the same trust model as
+`storeFixedRootModule`.
+
+**Issuance-gate scope.** `isRootTokenIssuancePermitted()` is consulted only on
+the sanctioned `RegistryBootstrapModule.issueRootUnlockToken()` composition-root
+path — it protects only that path, not the token surface. In-process callers can
+still mint `core-root`-scoped `{UNLOCK, WRITE}` credentials through the public
+`LxTokenManagerInt.issueToken`/`registerTokenType` API:
+`RegistryUnlockTokenTypeModule.validateScope` is target-agnostic (any non-empty
+target security id) and any permissive user token type works. Under
+`STRICT_PROTECTION` the mode is therefore a composition-root policy, not an
+in-process security boundary — see
+[operations/known-issues.md](../operations/known-issues.md) "Root protection is
+token-gated end to end".
+
+### Opting a user module into protection
+
+A user module opts in by implementing `LxModuleSecInt` and routing sensitive
+operations through `checkPermission` before acting; the policy it reports via
+`getSecurityPolicy()` decides which credentials authorize which
+`SecurityOperationKind`. Plugging `TokenAuthorizationPolicyModule` makes every
+gate a full `validateToken` pipeline call; `OpenSecurityPolicyModule` keeps the
+adoption behavior-neutral.
+
+### Trusted-identity boundary (SEC-002)
+
+`LxTokenManagerInt` has no concept of principals, accounts, sessions, or an
+identity provider — `TokenManagerModule` stays domain- and
+identity-provider-independent by design. The `owner` argument of
+`issueToken(tokenTypeId, owner, scope)` and the `revoker` argument of every
+revocation call are therefore **unauthenticated claims**: plain `String`s
+recorded and compared verbatim, never proven. An arbitrary string is NOT proof
+of identity — any in-process caller can pass any value.
+
+Every identity-bearing call path and what the library actually verifies:
+
+- `issueToken(tokenTypeId, owner, scope)` records `owner` verbatim on the
+  token record; it authenticates nothing. Whoever supplies `owner` at issuance
+  chooses which revoker string the record will later accept.
+- `revokeToken(tokenId, revoker)` and `revokeTokensForTarget(targetSecurityId,
+  revoker)` permit a revocation only when `revoker` equals the record's stored
+  `owner` verbatim or is a member of the privileged-revoker set
+  (`TokenManagerModule.isRevokerPermitted`, `security/TokenManagerModule.java`).
+- `registerPrivilegedRevoker(revoker)` — impl-only on the concrete
+  `TokenManagerModule`, not part of `LxTokenManagerInt` — admits a revoker
+  string into that set; it authenticates nothing either.
+- `TokenAuthorizationPolicyModule` binds a credential to
+  `LxModuleSecInt.getSecurityId()` — a target identifier, not a principal — and
+  performs no identity check beyond the token validation pipeline itself.
+
+Consequences:
+
+- Supplying truthful owner/revoker identities is the **composition root's /
+  caller's responsibility**. Core cannot and does not authenticate them; audit
+  events report the stored `owner` claim, which is itself caller-supplied.
+- In-process callers are already trusted: they can call `issueToken`,
+  `registerTokenType`, and `registerPrivilegedRevoker` directly — the same
+  trust class as the documented public-issuance limitation in
+  [operations/known-issues.md](../operations/known-issues.md) ("Root protection
+  is token-gated end to end"). The boundary is stated here, not enforced; no
+  credential machinery is added.
+- The same trusted-input class covers FOREIGN `LxTokenInt` handles presented
+  to a registry: `RegistryModule.isTokenApplicableToRegistry` invokes the
+  handle's own `getScope()`/`permits()` under registry `MUTATION_LOCK`, so a
+  hand-rolled `LxTokenInt` can run user code there (a blocking `permits()`
+  stalls that registry's mutations). Core-issued handles carry the built-in
+  immutable scope snapshot and run no user code — see "SPI invocation
+  boundary" above.
+
+## Behavior notes
+
+- **Contract shape.** `LxModuleSecInt` fixes the transition request shape and
+  the `checkPermission` gate, not the concurrency mechanism — implementations
+  MUST linearize state reads and transitions under one monitor per object.
+  Requesting the already-active state is an idempotent success. An error
+  `ProcessingResult` from `checkPermission` means the operation MUST NOT
+  execute.
+- **View pattern.** `RegistryModule` and `ModuleManagerModule` do NOT implement
+  `LxModuleSecInt` directly — `LxRegistryInt.requestLock()` and
+  `LxModuleSecInt.requestLock()` clash on the `ProcessingResult` generic under
+  `-Werror`, so each exposes `getSecurityContract()` returning a private
+  delegating view (`RegistryModule.SecurityContractView`,
+  `ModuleManagerModule.SecurityContractView`). `ModuleManager.getModuleRegistrySecurity()`
+  is the facade accessor for the module-registry view. On `LxTokenInt`
+  credentials the view delegates straight to the privileged
+  `requestUnlock(LxTokenInt)` path WITHOUT a pre-check — a second validation
+  would double-consume single-use tokens and double-emit audit events.
+- **Token lifecycle.** `issueToken` is two-phase (AUD-SEC-003b): a lock-free
+  phase reads the `RegisteredTokenType` holder and runs every user SPI call —
+  `validateScope`, the per-call `getMaxActiveTokens` policy read, and the
+  scope-normalization getters — with NO monitor held; the locked phase
+  re-verifies holder identity (`"type-changed"`) and then runs lazy expiry →
+  active-limit count → unique id → `SecureRandom` secret generation → record
+  insert → handle build atomically under `TOKEN_LOCK`. ANY post-insert failure
+  removes the record and wipes both secret copies — failed issuance leaves no
+  partial token.
+  `validateToken` is likewise two-phase (AUD-SEC-003c): a lock-free preview
+  captures the record `VERSION` epoch, the scope `permits` verdict, the type
+  `authorizeUse` result and the constant-time secret compare (against a
+  `copySecret` master snapshot wiped in `finally`), then the commit re-enters
+  `TOKEN_LOCK`, re-fetches the record and re-verifies record identity +
+  `VERSION` epoch + `ACTIVE` state — a transition landing between preview and
+  commit denies `"state-changed"` via the epoch recheck, while one caught by
+  the `ACTIVE`/lazy-expiry rechecks denies `"not-active"` — before consulting
+  the preview verdicts in the original
+  order (scope → type policy → secret) and the single-use consume.
+  Audit events (`TOKEN_ISSUED`, `TOKEN_TYPE_REGISTERED`,
+  `TOKEN_VALIDATED`, `TOKEN_VALIDATION_DENIED`, `TOKEN_REVOKED`,
+  `TOKEN_EXPIRED`, `TOKEN_CONSUMED`) are emitted post-lock and never carry
+  secret material.
+- **Scope snapshot (AUD-SEC-001).** The scope stored on the record AND carried
+  by the issued handle is ONE shared immutable `TokenScopeModule` snapshot,
+  normalized from the caller-supplied `LxTokenScopeInt` at issuance
+  (`TokenManagerModule.prepareIssuancePlan`): the two getter calls are user
+  SPI and run outside `TOKEN_LOCK`, and a normalized scope with a null/empty
+  target id or operation set rejects issuance with `"scope-rejected"`.
+  Post-issuance mutation of a foreign `LxTokenScopeInt` therefore cannot
+  alter the token's effective privileges — `validateToken`, revocation and
+  `RegistryModule.isTokenApplicableToRegistry` all dispatch `permits()` on
+  the built-in snapshot, which executes zero user code.
+- **SPI invocation boundary (AUD-SEC-003).** No user-defined SPI executes
+  inside `TOKEN_LOCK` on any token path: issuance callbacks
+  (`validateScope`/`getMaxActiveTokens`/scope getters) run in the lock-free
+  phase A, `SECRET_LENGTH_CHARS`/`DEFAULT_TTL_MICROS`/`SINGLE_USE` are bound
+  once at `registerTokenType` into the `RegisteredTokenType` holder, and ALL
+  `validateToken` user SPI (`authorizeUse`, the presented handle's
+  `getSecret()`/`useSecret`/`TokenSecretAction`, scope `permits`) runs in the
+  lock-free preview. Atomicity is preserved by the record `VERSION` epoch
+  recheck at commit — any revoke/consume/expiry transition bumps `VERSION`
+  inside `setState`, so the loser of a race observes `"state-changed"`
+  (or `"not-active"` when caught by the `ACTIVE`/expiry rechecks). A blocking
+  callback stalls only its own call, never the manager-wide
+  serialization. The one remaining user-code-under-lock surface is
+  `RegistryModule.isTokenApplicableToRegistry` for FOREIGN `LxTokenInt`
+  handles presented to a registry (a foreign `getScope()`/`permits()` can run
+  under registry `MUTATION_LOCK`) — the same trusted-input class as
+  "Trusted-identity boundary" below; core-issued handles carry built-in
+  scopes and run no user code there either.
+- **Two-copy secret model.** The stored `TokenRecordModule` holds the master
+  `char[]`; the issued `TokenModule` handle holds an independent defensive
+  copy inside `TokenSecretModule`. The token id is a public identifier, never
+  the secret — a forged handle with a copied id but no matching secret fails
+  validation by construction, and the record's scope SNAPSHOT — the same
+  immutable `TokenScopeModule` instance the handle carries — is what
+  `validateToken` consults.
+- **Revocation race semantics.** `revokeToken`, `revokeTokensForTarget`,
+  `validateToken` and single-use consume all linearize under the same
+  `TOKEN_LOCK`: whoever acquires the lock first wins. `validateToken`'s
+  linearization point is its phase-B commit — the record identity +
+  `VERSION` epoch + `ACTIVE`-state recheck makes any transition that landed
+  between the lock-free preview and the commit deny (`"state-changed"` via
+  the epoch recheck, `"not-active"` via the `ACTIVE`/lazy-expiry rechecks), so
+  revoke-first ⇒ every later validation is denied and validate-first ⇒ that
+  authorization completed; in-flight work finishes — revocation blocks NEW
+  authorizations after the
+  linearization point and never yanks in-flight work. Reuse after
+  revocation/expiry is impossible: the record secret is wiped, so even a
+  retained handle fails the secret compare (and the state check fails first).
+  Revokers must equal the record owner or be a registered privileged revoker
+  (`TokenManagerModule.registerPrivilegedRevoker`, impl-only composition-root
+  surface) — see "Trusted-identity boundary" above: those strings are
+  unauthenticated claims, not proven identities.
+- **Expiration is lazy.** `expiresAtMicros == null` ⇒ no expiry (the type
+  decides the default TTL). Due `ACTIVE` records flip to `EXPIRED` with secret
+  wipe on the next state read, validation, issuance, `getTokenIds`, or
+  `sweepExpiredTokens()` pass — all inside `TOKEN_LOCK`. `REVOKED`/`EXPIRED`
+  records release their active-token slot automatically.
+- **Single-use is a revocation.** `LxTokenTypeInt.isSingleUse()` consumes a
+  token on its first successful `validateToken`: `ACTIVE → REVOKED` with a
+  `TOKEN_CONSUMED` audit detail inside the same lock hold — the audit-fixed
+  tri-state (`ACTIVE`/`REVOKED`/`EXPIRED`), not a fourth state.
+- **Storage.** Records live as keyed entries in a dedicated NON-ROOT
+  `RegistryModule` (`core-token-registry`, `TokenManagerModule.TOKEN_STORE`)
+  that self-registers lazily via `ModuleManager.registerConsumerRegistryStore`
+  on first use — it works inside and after the bootstrap window. Lock order
+  is strictly `TOKEN_LOCK → MUTATION_LOCK` (leaf), the proven
+  `SECRET_LOCK → MUTATION_LOCK` order; T-0002 holds — every
+  `ProcessingResult`/audit event is built AFTER monitor release.
+- **JVM limitations (documented, not hidden — D-SEC-10).** `char[]` discipline
+  cannot defeat `String` intermediates the JVM/GC may retain, heap dumps, or
+  reflection; `@Sensitive` (`tools/security/Sensitive.java`) remains a marker
+  only. No secret ever appears in `toString()`, `ProcessingResult`
+  data/messages, exceptions, metrics, or audit payloads. See
+  [operations/known-issues.md](../operations/known-issues.md) "Secret material
+  in immutable strings".
+- **Impl-cast trust boundaries.** `isRootTokenIssUancePermitted()`,
+  `selectProtectionMode`, `mutateUnlocked`, `requestUnlock(LxTokenInt)` and
+  `registerPrivilegedRevoker` are impl-only — reachable only by casting to the
+  concrete class, the same trust model as `storeFixedRootModule`. A foreign
+  `LxRegistryManagerInt`/`LxRegistryInt` implementation cannot prove the
+  issuance gate and is rejected.
+- **Test-scoped escapes.** `TokenManagerModule.getRegistryStore()` exposes the
+  raw `RegistryModule`: `get(key)` returns live records and direct mutations
+  bypass `TOKEN_LOCK` and the wipe discipline — test/bootstrap inspection
+  only, same dangerous-use contract as the other `getRegistryStore()`
+  accessors. Registries built without a policy argument keep the open
+  `OpenSecurityPolicyModule` default; only the factory-built production root
+  carries `RootRegistrySecurityPolicyModule`.
+- **Stage-2 follow-up (token-manager trust root).** Because
+  `LxTokenManagerInt` is a replaceable seeded module and the STRICT issuance
+  gate covers only `issueRootUnlockToken`, stage 2 should consider a
+  fixed-root token manager and/or centralized issuance gating so neither
+  credential minting nor the authorization oracle can be swapped by an
+  in-process consumer.
+
+## Diagrams
+
+### Token lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> ACTIVE : issueToken — two-phase: lock-free SPI<br/>(holder read → validateScope → getMaxActiveTokens<br/>→ scope snapshot) then atomic under TOKEN_LOCK<br/>(holder recheck → lazy expiry → limit check → id →<br/>secret → insert → handle)
+    ACTIVE --> REVOKED : revokeToken / revokeTokensForTarget<br/>(owner or privileged revoker; secret wiped)
+    ACTIVE --> REVOKED : validateToken success on single-use type<br/>(TOKEN_CONSUMED detail — not a 4th state)
+    ACTIVE --> EXPIRED : expiresAtMicros due — lazy transition on next<br/>locked read/validation/issue/sweep (secret wiped)
+    REVOKED --> [*] : slot released; retained handles fail secret compare
+    EXPIRED --> [*] : slot released; retained handles fail secret compare
+```
+
+### Authorization flow
+
+```mermaid
+flowchart LR
+    OP["protected operation"] --> GATE["LxModuleSecInt.checkPermission<br/>(SecurityOperationKind, authorization)"]
+    GATE --> POL["LxSecurityPolicyInt.authorize<br/>target = security-contract view"]
+    POL -->|"LxTokenInt credential"| VM["LxTokenManagerInt.validateToken<br/>two-phase: lock-free preview →<br/>TOKEN_LOCK commit with VERSION epoch recheck"]
+    VM --> V1["preview (lock-free): record fetch + non-ACTIVE early-out<br/>→ scope permits → type authorizeUse<br/>→ constant-time char[] match — all user SPI outside the lock<br/>commit (TOKEN_LOCK): record re-fetch → identity + VERSION + ACTIVE<br/>recheck (state-changed / not-active) → lazy expiry →<br/>built-in rechecks → preview verdicts in order → single-use consume"]
+    V1 -->|"success"| ALLOW["operation proceeds"]
+    V1 -->|"error result"| DENY["operation MUST NOT execute<br/>TOKEN_VALIDATION_DENIED audit event"]
+    POL -->|"null credential"| OPEN{"policy decides"}
+    OPEN -->|"OpenSecurityPolicyModule"| ALLOW
+    OPEN -->|"RootRegistrySecurityPolicyModule"| LOCKONLY["LOCK only — every other op denied"]
+```
+
+## Related
+
+- [universal-registry.md](universal-registry.md) — `core-root` protection
+  modes, root-mutation token flow, store inventory (`core-token-registry`),
+  CORE-category audit routing
+- [secrets-management.md](secrets-management.md) — `char[]` secret hygiene and
+  the documented `String`-escape boundary the token model shares
+- [module-registry.md](module-registry.md) — `ModuleManagerModule` seeded
+  modules and the `getSecurityContract()` view
+- [api/interfaces/security.md](../api/interfaces/security.md) — contract
+  signatures for every `interfaces/security` type
+- [api/interfaces/registry.md](../api/interfaces/registry.md) — registry
+  contracts the token store and root registry implement
+- [testing/guarantees-registry.md](../testing/guarantees-registry.md) —
+  "Root protection, tokens & core output" guarantee rows
+- [operations/known-issues.md](../operations/known-issues.md) — JVM secret
+  hygiene limitations
+
+---
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

@@ -53,6 +53,14 @@ public interface WorkerPoolInt {
      * back via {@code LxExecutionListenerInt} callbacks, never through
      * the return value.
      *
+     * <p><b>Atomic accept-or-reject contract (AUD-001):</b> an
+     * implementation MUST decide acceptance atomically — return an error
+     * {@link ProcessingResult} before acceptance and never enqueue and
+     * then throw. The dispatcher's acceptance mark
+     * ({@code TaskRun.tryMarkDispatchAccepted()}) is taken as the next
+     * non-throwing statement after a successful return, so a
+     * post-acceptance throw would leave the slot unaccounted.
+     *
      * @param task the {@link ExecutionTask} to run
      * @return {@code true} when queued; an error {@link ProcessingResult}
      *         when the pool is shut down or the queue rejects the task

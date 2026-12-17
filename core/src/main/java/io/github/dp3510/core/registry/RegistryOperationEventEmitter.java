@@ -4,6 +4,7 @@ package io.github.dp3510.core.registry;
 // own
 import io.github.dp3510.core.tools.debugging.ExceptionDiagnostics;
 import io.github.dp3510.core.tools.debugging.LogEvent;
+import io.github.dp3510.core.tools.debugging.LogEventCategory;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -59,14 +60,22 @@ final class RegistryOperationEventEmitter {
         try {
             String stackTrace = cause != null ? ExceptionDiagnostics.build(cause) : null;
 
+            // CORE-3 (section 03 D5/D7): every registry operation is a
+            // core management/security audit event — the LogEvent always
+            // carries category CORE so it is created regardless of
+            // display config and gated only by the dedicated CORE-event
+            // channel toggles, never by the per-status *_OUT_PUT policy;
+            // severity (logStatus) and the routed line stay unchanged
             LogEvent<RegistryOperationEvent> event = new LogEvent<>(
+                null,
                 logStatus,
                 success,
                 message,
                 null,
                 operationEvent,
                 stackTrace,
-                false
+                false,
+                LogEventCategory.CORE
             );
 
             LogOutputModule.getInstance().emitEvent(event);

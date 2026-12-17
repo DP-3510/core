@@ -5,6 +5,9 @@ package io.github.dp3510.core.core;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.loaders.DataLoadControllerModule;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
+import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
+import io.github.dp3510.core.tools.debugging.CoreOperationKind;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -56,13 +59,13 @@ public class CoreStarterModule {
         try {
             if (environment == null) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed because the seeded module [LxEnvironmentInt] is not registered.");
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot start core bootstrap because the seeded module [LxEnvironmentInt] is not registered.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Cannot start core bootstrap because the seeded module [LxEnvironmentInt] is not registered.", null, null, "seeded-modules");
             }
 
             return ProcessingResult.success(LogStatus.INFO, "The seeded modules required for core bootstrap are registered.", true);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating seeded modules for core bootstrap.", e);
+            return emitBootstrapResult(false, LogStatus.EXCEPTION, "Exception while validating seeded modules for core bootstrap.", null, e, "seeded-modules");
         }
     }
 
@@ -98,7 +101,7 @@ public class CoreStarterModule {
             if (!registryManagerResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while opening the registry bootstrap phase.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while opening the registry bootstrap phase. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while opening the registry bootstrap phase. Core startup was stopped.", null, null, "registry-bootstrap-phase");
             }
 
             ModuleBuilderControllerModule moduleBuilderController = new ModuleBuilderControllerModule();
@@ -112,7 +115,7 @@ public class CoreStarterModule {
             if (!basicModuleResult.getSuccess() || !basicToolsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building basic modules.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building basic modules. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while building basic modules. Core startup was stopped.", null, null, "basic-modules");
             }
 
             // app activity propagation over the IS_APP_ACTIVE flag; MainModule
@@ -124,7 +127,7 @@ public class CoreStarterModule {
             if (fileLoggingModule == null) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while starting file logging.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed because the seeded module [FileLoggingModule] is not registered. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed because the seeded module [FileLoggingModule] is not registered. Core startup was stopped.", null, null, "file-logging-module");
             }
 
             FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(fileLoggingModule);
@@ -133,7 +136,7 @@ public class CoreStarterModule {
                 bootstrapProgressModule.advance();
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while starting file logging.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while starting file logging. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while starting file logging. Core startup was stopped.", null, null, "file-logging-start");
             }
             ModuleManager.setFileLoggingControllerModule(fileLoggingController);
             bootstrapProgressModule.advance();
@@ -148,7 +151,7 @@ public class CoreStarterModule {
             if (mainModule == null) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed because the seeded module [MainModule] is not registered.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed because the seeded module [MainModule] is not registered. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed because the seeded module [MainModule] is not registered. Core startup was stopped.", null, null, "main-module");
             }
 
             boolean coreAutoStart = mainModule.CORE_AUTO_START;
@@ -169,7 +172,7 @@ public class CoreStarterModule {
             if (!additionalModuleResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building additional modules.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building additional modules. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while building additional modules. Core startup was stopped.", null, null, "additional-modules");
             }
 
             // the secret store is dereferenced by every SSL/Vault secret path
@@ -183,7 +186,7 @@ public class CoreStarterModule {
             ) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed because the seeded module [LxSecretStoreInt] is not registered.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed because the seeded module [LxSecretStoreInt] is not registered while SSL is enabled. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed because the seeded module [LxSecretStoreInt] is not registered while SSL is enabled. Core startup was stopped.", null, null, "secret-store");
             }
 
             DataLoadControllerModule dataLoadController = new DataLoadControllerModule(currentEnvironment);
@@ -193,7 +196,7 @@ public class CoreStarterModule {
             if (!envSecretsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while loading environment secrets.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while loading environment secrets. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while loading environment secrets. Core startup was stopped.", null, null, "env-secrets");
             }
 
             ProcessingResult<Boolean> defaultHttpClientResult = moduleBuilderController.buildDefaultHttpClient();
@@ -202,7 +205,7 @@ public class CoreStarterModule {
             if (!defaultHttpClientResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building DEFAULT_HTTP_CLIENT.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building DEFAULT_HTTP_CLIENT. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while building DEFAULT_HTTP_CLIENT. Core startup was stopped.", null, null, "default-http-client");
             }
 
             ProcessingResult<Boolean> trustEveryOneHttpClientResult = moduleBuilderController.buildTrustEveryOneHttpClient();
@@ -211,7 +214,7 @@ public class CoreStarterModule {
             if (!trustEveryOneHttpClientResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building TRUST_EVERY_ONE_HTTP_CLIENT.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building TRUST_EVERY_ONE_HTTP_CLIENT. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while building TRUST_EVERY_ONE_HTTP_CLIENT. Core startup was stopped.", null, null, "trust-every-one-http-client");
             }
 
             // build CUSTOM_HTTP_CLIENT ahead of remote loading when its secrets are already available,
@@ -237,7 +240,7 @@ public class CoreStarterModule {
             if (!remoteSecretsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while loading remote secrets.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while loading remote secrets. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while loading remote secrets. Core startup was stopped.", null, null, "remote-secrets");
             }
 
             ProcessingResult<Boolean> httpClientsResult = moduleBuilderController.buildHttpClientsWithResult();
@@ -246,7 +249,7 @@ public class CoreStarterModule {
             if (!httpClientsResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while building configured HTTP clients.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while building configured HTTP clients. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while building configured HTTP clients. Core startup was stopped.", null, null, "http-clients");
             }
 
             ModuleManager.initNetworkClient();
@@ -260,7 +263,7 @@ public class CoreStarterModule {
             if (!perfModuleResult.getSuccess()) {
                 ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "Core bootstrap failed while assembling the perf module.");
                 bootstrapProgressModule.completeFailed();
-                return ProcessingResult.error(LogStatus.ERROR, "Core bootstrap failed while assembling the perf module. Core startup was stopped.");
+                return emitBootstrapResult(false, LogStatus.ERROR, "Core bootstrap failed while assembling the perf module. Core startup was stopped.", null, null, "perf-module");
             }
 
             // ur-03 (spec section 16): every seedDefaults/fixed-root store
@@ -285,7 +288,34 @@ public class CoreStarterModule {
             if (bootstrapProgressModule != null)
                 bootstrapProgressModule.completeFailed();
 
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting core.", e);
+            return emitBootstrapResult(false, LogStatus.EXCEPTION, "Exception while starting core.", null, e, "core-bootstrap");
         }
+    }
+
+    // CORE-3 (section 03 D7): core bootstrap step failures are
+    // management state changes — emitted as CORE-category pipeline
+    // events via CoreOperationEventEmitter; the returned quiet
+    // *WithoutOutput result preserves message, severity, payload and
+    // stack trace byte-for-byte while the event carries the structured
+    // CoreOperationEvent payload (one event per outcome, no duplicate
+    // lines). The LogStatus.CORE milestone banners stay plain
+    // ProcessingResult emissions (category ROUTINE) per D5 — they are
+    // severity milestones, not management operation events
+    private ProcessingResult<Boolean> emitBootstrapResult(
+        boolean success,
+        LogStatus logStatus,
+        String message,
+        Boolean data,
+        Throwable cause,
+        String detail
+    ) {
+        return CoreOperationEventEmitter.emit(
+            success,
+            logStatus,
+            message,
+            data,
+            cause,
+            new CoreOperationEvent(CoreOperationKind.LIFECYCLE_STATE_CHANGED, "core-bootstrap", detail, success, logStatus)
+        );
     }
 }

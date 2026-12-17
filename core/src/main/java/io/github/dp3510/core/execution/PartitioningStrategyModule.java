@@ -101,7 +101,15 @@ public class PartitioningStrategyModule implements ExecutionStrategyInt, Dataset
             if (partitionCount > taskRuns.size())
                 partitionCount = taskRuns.size();
 
-            final AtomicInteger remainingTaskRuns = new AtomicInteger(taskRuns.size());
+            // shared run-level pending-slot counter (AUD-001, D-EXE-3):
+            // replaces the old per-dispatcher remainingTaskRuns counter;
+            // tryArm is the direct-use fallback — a no-op when the
+            // execution manager already armed the counter to the built
+            // task-run count
+            final AtomicInteger pendingTaskCount = run.getPendingTaskCount();
+
+            run.tryArmPendingTaskCount(taskRuns.size());
+
             boolean allAccepted = true;
 
             // contiguous declared-order groups; each non-empty group is
@@ -126,13 +134,24 @@ public class PartitioningStrategyModule implements ExecutionStrategyInt, Dataset
                                 TaskRun taskRun = taskRuns.get(i);
 
                                 if (taskRun != null)
-                                    TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, remainingTaskRuns);
+                                    TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, pendingTaskCount);
                                 else
-                                    TaskRunExecutionSupport.completeTaskRunSlot(run, remainingTaskRuns);
+                                    TaskRunExecutionSupport.completeTaskRunSlot(run, pendingTaskCount);
                             }
                         }
                     }
                 );
+
+                // dispatch-state marks (AUD-001, D-EXE-1): the whole
+                // partition group is marked SUBMISSION_IN_PROGRESS before
+                // the submit call, ACCEPTED on success, REJECTED plus a
+                // synthesized terminal FAILED per slot on pool rejection
+                for (int j = groupStart; j < groupEnd; j++) {
+                    TaskRun groupTaskRun = taskRuns.get(j);
+
+                    if (groupTaskRun != null)
+                        groupTaskRun.tryMarkSubmissionStarted();
+                }
 
                 ProcessingResult<Boolean> submitResult = this.workerPool.submit(executionTask);
 
@@ -144,13 +163,23 @@ public class PartitioningStrategyModule implements ExecutionStrategyInt, Dataset
                     for (int j = groupStart; j < groupEnd; j++) {
                         TaskRun rejectedRun = taskRuns.get(j);
 
-                        if (rejectedRun != null)
-                            TaskRunExecutionSupport.failTaskRunDispatch(rejectedRun, remainingTaskRuns);
+                        if (rejectedRun != null) {
+                            rejectedRun.tryMarkDispatchRejected();
+                            TaskRunExecutionSupport.failTaskRunDispatch(rejectedRun, pendingTaskCount);
+                        }
                         else
-                            TaskRunExecutionSupport.completeTaskRunSlot(run, remainingTaskRuns);
+                            TaskRunExecutionSupport.completeTaskRunSlot(run, pendingTaskCount);
                     }
 
                     allAccepted = false;
+                }
+                else {
+                    for (int j = groupStart; j < groupEnd; j++) {
+                        TaskRun groupTaskRun = taskRuns.get(j);
+
+                        if (groupTaskRun != null)
+                            groupTaskRun.tryMarkDispatchAccepted();
+                    }
                 }
             }
 
@@ -160,6 +189,18 @@ public class PartitioningStrategyModule implements ExecutionStrategyInt, Dataset
             return ProcessingResult.success(LogStatus.INFO, "Dispatched [" + partitionCount + "] pinned partitions for workload run [" + run.getRunId() + "].", true);
         }
         catch (Exception e) {
+            // mid-dispatch exception escape (AUD-001, D-EXE-4): reconcile
+            // every provably undispatched slot across ALL task runs
+            // through the shared pending counter — ACCEPTED slots are
+            // skipped, so live work is never falsified by the
+            // dispatch-error path
+            TaskRunExecutionSupport.reconcileUndispatchedTaskRuns(
+                run,
+                run == null ? null : run.getTaskRuns(),
+                run == null ? null : run.getPendingTaskCount(),
+                "Workload dispatch failed during partitioning execution."
+            );
+
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing workload.", e);
         }
     }

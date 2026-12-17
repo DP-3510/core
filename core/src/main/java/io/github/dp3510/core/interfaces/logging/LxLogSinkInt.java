@@ -2,6 +2,7 @@ package io.github.dp3510.core.interfaces.logging;
 // java
 // mvn
 // own
+import io.github.dp3510.core.tools.debugging.LogEventCategory;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 /**
@@ -41,5 +42,24 @@ public interface LxLogSinkInt {
         ProcessingResult.LogStatus logStatus
     ) {
         print(output, errorStream);
+    }
+
+    /**
+     * Category-aware overload; the default implementation delegates to
+     * {@link #print(String, boolean, ProcessingResult.LogStatus)}
+     * ignoring the category, so foreign sinks keep working unchanged.
+     *
+     * @param output the text to write
+     * @param errorStream {@code true} targets the error stream
+     * @param logStatus the severity/status of the line
+     * @param category the {@link LogEventCategory} of the producing event
+     */
+    public default void print(
+        String output,
+        boolean errorStream,
+        ProcessingResult.LogStatus logStatus,
+        LogEventCategory category
+    ) {
+        print(output, errorStream, logStatus);
     }
 }

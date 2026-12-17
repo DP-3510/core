@@ -497,6 +497,23 @@ public class AsyncFileLogSinkModuleTest {
         }
     }
 
+    @Test
+    public void testCoreCategorySurvivesAsyncDispatchToDedicatedFile() throws Exception {
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(new FileLogSinkModule(tempDir, fetchFileLoggingModule()));
+
+        sink.print("async routine line", false, LogStatus.MESSAGE);
+        sink.print("async core event", false, LogStatus.WARNING, LogEventCategory.CORE);
+        sink.close();
+
+        String coreEventsContent = new String(Files.readAllBytes(tempDir.resolve("core-events.log")), StandardCharsets.UTF_8);
+        assertTrue(coreEventsContent.contains("async core event"));
+        assertFalse(coreEventsContent.contains("async routine line"));
+
+        String content = readLogContent();
+        assertTrue(content.contains("async routine line"));
+        assertFalse(content.contains("async core event"));
+    }
+
     private Thread findWriterThread() {
         for (Thread thread : Thread.getAllStackTraces().keySet()) {
             if ("file-log-writer".equals(thread.getName()) && thread.isAlive())

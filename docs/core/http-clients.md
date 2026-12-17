@@ -64,6 +64,7 @@ families (`CUSTOM_HTTP_CLIENT_*`, `DEFAULT_HTTP_CLIENT_*`,
 | `*_CONNECTION_TIME_OUT_MS` | `5000` | 2.0 | `HttpClient.connectTimeout`. |
 | `*_TLS_VERSION` | `TLSv1.3` | 2.0 | Pinned via `SSLParameters.setProtocols`. |
 | `BUILD_*_HTTP_CLIENT` | custom `false`, default `true`, trust-every-one `false` | 2.0 | Gates whether the client is built at all. |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | `false` | 2.0 | Second explicit opt-in (SEC-001): the trust-every-one build is refused unless **both** `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` and this flag are `true`, in every environment. |
 | `*_HTTP_CLIENT_FALLBACK_ENABLED` | custom `true`, default `true`, trust-every-one `false` | 2.0 | Consumed by `NetworkSecretsLoaderModule`'s Vault fetch chain, not by the builders. |
 
 Shared request knobs (same builder):
@@ -110,7 +111,9 @@ store — so Vault itself can be fetched through the custom client — then runs
   `NetworkSecretsLoaderModule` applies the documented secure defaults
   (custom+default on, trust-every-one off).
 - The trust-every-one client disables **both** chain validation and hostname
-  verification; its use is always logged at `SECURITY` level by consumers
+  verification; its build is a double opt-in (`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT`
+  **and** `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE`, SEC-001) and its use is always
+  logged at `SECURITY` level by consumers
   (e.g. `NetworkSecretsLoaderModule` logs when Vault secrets arrive through it).
 - `SSL_CONTEXT_NAME` default is `"TLS"` (from `NetworkModuleBuilder`),
   `KEY_STORE_TYPE`/`TRUST_STORE_TYPE` default `"PKCS12"`.
@@ -123,7 +126,7 @@ Build and selection wiring (verified against `ModuleBuilderControllerModule` and
 ```mermaid
 flowchart TD
     A["buildAdditionalModules registers builders for vault-module, network-module, clients-module"] --> B["buildDefaultHttpClient when BUILD_DEFAULT_HTTP_CLIENT (default true)"]
-    B --> C["buildTrustEveryOneHttpClient when BUILD_TRUST_EVERY_ONE_HTTP_CLIENT (default false)"]
+    B --> C["buildTrustEveryOneHttpClient when BUILD_TRUST_EVERY_ONE_HTTP_CLIENT + TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE (both default false)"]
     C --> D["early CUSTOM attempt: BUILD_CUSTOM_HTTP_CLIENT + SSL_ENABLED + TRUST_STORE_PWD present (+ KEY_STORE_PWD when mTLS_ENABLED)"]
     D --> E["loadRemoteSecrets consumes CUSTOM to DEFAULT to TRUST_EVERY_ONE fallback chain"]
     E --> F["buildHttpClientsWithResult builds every enabled client not yet built; CUSTOM needs full prerequisites"]

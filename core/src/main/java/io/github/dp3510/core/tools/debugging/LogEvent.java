@@ -47,6 +47,7 @@ public class LogEvent<T> {
     private final T data;
     private final String stackTrace;
     private final boolean dataOutput;
+    private final LogEventCategory category;
 
     // CONSTRUCTORS
     /**
@@ -75,7 +76,7 @@ public class LogEvent<T> {
         String stackTrace,
         boolean dataOutput
     ) {
-        this(ZonedDateTime.now(), logStatus, success, message, callerContext, data, stackTrace, dataOutput);
+        this(ZonedDateTime.now(), logStatus, success, message, callerContext, data, stackTrace, dataOutput, LogEventCategory.ROUTINE);
     }
 
     /**
@@ -106,6 +107,41 @@ public class LogEvent<T> {
         String stackTrace,
         boolean dataOutput
     ) {
+        this(createdAt, logStatus, success, message, callerContext, data, stackTrace, dataOutput, LogEventCategory.ROUTINE);
+    }
+
+    /**
+     * Creates an event with an explicit timestamp and output category
+     * (used by generators replaying recorded events and by management
+     * emitters producing {@link LogEventCategory#CORE} audit events).
+     *
+     * @param createdAt the event timestamp; {@code null} falls back to
+     *        the current time
+     * @param logStatus the severity/status; when {@code null} it is
+     *        derived from {@code success}
+     * @param success the success flag of the producing operation
+     * @param message the raw message; {@code null} is stored as
+     *        {@code "-"}
+     * @param callerContext optional caller description; may be
+     *        {@code null}
+     * @param data optional payload reference; kept unformatted
+     * @param stackTrace optional stack trace text; may be {@code null}
+     * @param dataOutput {@code true} when the data payload should
+     *        participate in routed output
+     * @param category the output category; {@code null} falls back to
+     *        {@link LogEventCategory#ROUTINE}
+     */
+    public LogEvent(
+        ZonedDateTime createdAt,
+        LogStatus logStatus,
+        Boolean success,
+        String message,
+        String callerContext,
+        T data,
+        String stackTrace,
+        boolean dataOutput,
+        LogEventCategory category
+    ) {
         this.createdAt = createdAt != null ? createdAt : ZonedDateTime.now();
         this.logStatus = logStatus != null ? logStatus : (Boolean.TRUE.equals(success) ? LogStatus.INFO : LogStatus.ERROR);
         this.success = success;
@@ -114,6 +150,7 @@ public class LogEvent<T> {
         this.data = data;
         this.stackTrace = stackTrace;
         this.dataOutput = dataOutput;
+        this.category = category != null ? category : LogEventCategory.ROUTINE;
     }
 
     // GETTERS & SETTERS
@@ -125,4 +162,5 @@ public class LogEvent<T> {
     public T getData() { return this.data; }
     public String getStackTrace() { return this.stackTrace; }
     public boolean isDataOutput() { return this.dataOutput; }
+    public LogEventCategory getCategory() { return this.category; }
 }

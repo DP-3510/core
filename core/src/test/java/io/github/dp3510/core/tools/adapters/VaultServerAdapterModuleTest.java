@@ -314,6 +314,89 @@ public class VaultServerAdapterModuleTest {
         }
     }
 
+    @Test
+    public void testFetchSecretsErrorResultsNeverContainSecretValues() {
+        // SEC-003/F-04: no failure leg may echo the secret path or token into
+        // the result message — the immutable String copies are confined to
+        // buildVaultRequest and must never reach ProcessingResult text
+        LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
+
+        // missing token leg
+        secretManager.remove(TOKEN_KEY);
+        ProcessingResult<JsonNode> missingTokenResult = new VaultServerAdapterModule().fetchSecrets(
+            new StubVaultHttpClient(), secretManager, PATH_KEY, TOKEN_KEY);
+        assertFalse(missingTokenResult.getSuccess());
+        assertResultHidesSecrets(missingTokenResult, "secret/data/test", "token-value");
+
+        // restore the token, then exercise transport, status and parse legs
+        secretManager.put(TOKEN_KEY, "token-value".toCharArray());
+
+        StubVaultHttpClient sendFailureClient = new StubVaultHttpClient();
+        sendFailureClient.sendFailure = new ConnectException("connection refused");
+        ProcessingResult<JsonNode> sendFailureResult = new VaultServerAdapterModule().fetchSecrets(
+            sendFailureClient, secretManager, PATH_KEY, TOKEN_KEY);
+        assertFalse(sendFailureResult.getSuccess());
+        assertResultHidesSecrets(sendFailureResult, "secret/data/test", "token-value");
+
+        StubVaultHttpClient statusClient = new StubVaultHttpClient();
+        statusClient.statusCode = 403;
+        statusClient.body = "{\"errors\":[\"permission denied\"]}";
+        ProcessingResult<JsonNode> statusResult = new VaultServerAdapterModule().fetchSecrets(
+            statusClient, secretManager, PATH_KEY, TOKEN_KEY);
+        assertFalse(statusResult.getSuccess());
+        assertResultHidesSecrets(statusResult, "secret/data/test", "token-value");
+
+        StubVaultHttpClient malformedClient = new StubVaultHttpClient();
+        malformedClient.body = "this-is-not-json";
+        ProcessingResult<JsonNode> malformedResult = new VaultServerAdapterModule().fetchSecrets(
+            malformedClient, secretManager, PATH_KEY, TOKEN_KEY);
+        assertFalse(malformedResult.getSuccess());
+        assertResultHidesSecrets(malformedResult, "secret/data/test", "token-value");
+
+        // request-build leg: an illegal URI character fails inside
+        // buildVaultRequest — URISyntaxException.getMessage() embeds the full
+        // URI (secret path), so the adapter must emit only a static message:
+        // the secret path must reach neither the result nor the routed logs
+        ModuleManager.setDebuggingModule(TestSupport.allOutputEnabledModule());
+        TestSupport.installCaptureSink(this.captured);
+        secretManager.put(PATH_KEY, "bad path/with space".toCharArray());
+        ProcessingResult<JsonNode> buildFailureResult = new VaultServerAdapterModule().fetchSecrets(
+            new StubVaultHttpClient(), secretManager, PATH_KEY, TOKEN_KEY);
+        assertFalse(buildFailureResult.getSuccess());
+        assertResultHidesSecrets(buildFailureResult, "bad path/with space", "token-value");
+        String capturedText = TestSupport.fetchCapturedText(this.captured);
+        assertFalse(capturedText.contains("bad path/with space"),
+            "routed log output leaks the secret path: [" + capturedText + "]");
+        assertFalse(capturedText.contains("token-value"),
+            "routed log output leaks the secret token: [" + capturedText + "]");
+
+        // header-value leg: a token containing an illegal header character
+        // makes HttpRequest.Builder.header throw IllegalArgumentException
+        // whose message echoes the value verbatim — the throwable must be
+        // dropped so the credential reaches neither the result nor the logs
+        secretManager.put(PATH_KEY, "secret/data/test".toCharArray());
+        secretManager.put(TOKEN_KEY, "tok\nen-value".toCharArray());
+        ProcessingResult<JsonNode> headerFailureResult = new VaultServerAdapterModule().fetchSecrets(
+            new StubVaultHttpClient(), secretManager, PATH_KEY, TOKEN_KEY);
+        assertFalse(headerFailureResult.getSuccess());
+        assertResultHidesSecrets(headerFailureResult, "secret/data/test", "tok\nen-value");
+        String headerLegCapturedText = TestSupport.fetchCapturedText(this.captured);
+        assertFalse(headerLegCapturedText.contains("tok\nen-value"),
+            "routed log output leaks the secret token: [" + headerLegCapturedText + "]");
+        assertFalse(headerLegCapturedText.contains("en-value"),
+            "routed log output leaks a fragment of the secret token: [" + headerLegCapturedText + "]");
+    }
+
+    private void assertResultHidesSecrets(
+        ProcessingResult<JsonNode> result,
+        String secretPath,
+        String secretToken
+    ) {
+        String message = result.getMessage() == null ? "" : result.getMessage();
+        assertFalse(message.contains(secretPath), "result message leaks the secret path: [" + message + "]");
+        assertFalse(message.contains(secretToken), "result message leaks the secret token: [" + message + "]");
+    }
+
     // SUPPORT
     private void installVaultPrerequisites() {
         ModuleManager.setVaultModule(new VaultModule(true, "http", "vault.test", 8200));

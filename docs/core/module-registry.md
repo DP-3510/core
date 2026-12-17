@@ -208,10 +208,14 @@ Notes:
   typed `replaceModule`/`removeModule` and all keyed fixed-root operations are
   rejected — see the asymmetry table above.
 - `RegistryModule` is the sole `LxRegistryInt` implementation; `mutateUnlocked`
-  and the token-accepting `requestUnlock` overloads exist only on the concrete
-  class, not on the interface. Root-registry UNLOCK requires a
-  `RegistryUnlockToken` minted by the composition root — see
-  [universal-registry.md](universal-registry.md#behavior-notes).
+  and the token-accepting `requestUnlock(LxTokenInt)` overloads exist only on
+  the concrete class, not on the interface. Root-registry UNLOCK/WRITE
+  requires an `LxTokenInt` of the `registry-unlock` token type scoped to the
+  registry id, minted through `ModuleManager.getTokenManager()` by the
+  composition root (`RegistryBootstrapModule.issueRootUnlockToken()`) — the
+  retired `RegistryUnlockToken` class no longer exists. See
+  [universal-registry.md](universal-registry.md#behavior-notes) and
+  [module-security.md](module-security.md).
 - Per-store lock semantics, tombstones, and the registry-of-registries gates
   are documented in [universal-registry.md](universal-registry.md).
 - Runnable walkthrough: a consumer-owned `LOCKED` store with the
@@ -246,4 +250,4 @@ Notes:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

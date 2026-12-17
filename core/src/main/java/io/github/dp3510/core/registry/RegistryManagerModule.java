@@ -9,6 +9,8 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.registry.RootProtectionMode;
+import io.github.dp3510.core.security.RootRegistrySecurityPolicyModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -32,6 +34,7 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
 
     private final LinkedHashMap<String, LxRegistryInt> REGISTRIES;
     private RegistryBootstrapPhase BOOTSTRAP_PHASE;
+    private volatile RootProtectionMode PROTECTION_MODE;
 
     // CONSTRUCTORS
     // the bootstrap phase always starts IN_PROGRESS; completeBootstrap()
@@ -207,48 +210,92 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         }
     }
 
-    // UNLOCK PRIVILEGE (ur-04, D-UR-2)
-    // mints a RegistryUnlockToken bound to one registered registry; the
-    // token is the UNLOCK privilege consumed by RegistryModule
-    // .requestUnlock(token) and .mutateUnlocked(token, batch). This method
-    // exists ONLY on the concrete class — it is deliberately not part of
-    // LxRegistryManagerInt, so consumers holding the interface cannot mint
-    // tokens without an explicit implementation cast. Composition-root
-    // only: the supported issuance path is
-    // RegistryBootstrapModule.issueRootUnlockToken; direct calls on a
-    // concrete manager are the same trust level as
-    // ModuleManagerModule.storeFixedRootModule
-    public ProcessingResult<RegistryUnlockToken> issueUnlockToken(
-        String registryId
+    // ROOT PROTECTION MODE (RGP-2, section 03 D1/D2)
+    // the mode is selected exactly once while BOOTSTRAP_PHASE is
+    // IN_PROGRESS and latched into PROTECTION_MODE; same-mode re-selection
+    // is idempotent so a failed completeBootstrap() retry is not rejected,
+    // a different mode is WARNING-rejected ("mode fixed after selection")
+    // and any selection after COMPLETED is rejected ("no runtime
+    // re-selection"). selectProtectionMode exists ONLY on the concrete
+    // class — it is deliberately not part of LxRegistryManagerInt, so the
+    // composition root selects the mode through an explicit implementation
+    // cast (same trust model as the fixed-root store bypass). getProtectionMode is a
+    // read contract on the interface; isRootTokenIssuancePermitted is the
+    // impl-only issuance-policy query consumed by the token layer
+    public ProcessingResult<RootProtectionMode> selectProtectionMode(
+        RootProtectionMode mode
     ) {
         try {
-            if (registryId == null || registryId.isEmpty())
-                return rejectOperation(LogStatus.ERROR, "Cannot issue an unlock token because variable [registry id] is null or empty.", RegistryOperationKind.UNLOCK_TOKEN_ISSUED, registryId, null);
+            if (mode == null)
+                return rejectOperation(LogStatus.ERROR, "Cannot select the root protection mode because variable [mode] is null.", RegistryOperationKind.PROTECTION_MODE_SELECTED, null, null);
 
-            DeferredResult<RegistryUnlockToken> result = new DeferredResult<>();
+            DeferredResult<RootProtectionMode> result = new DeferredResult<>();
 
             synchronized (this.REGISTRIES_LOCK) {
-                if (!this.REGISTRIES.containsKey(registryId)) {
-                    result.reject(LogStatus.ERROR, "Cannot issue an unlock token because the registry [" + registryId + "] is not registered.");
-                }
-                else {
-                    result.complete(true, LogStatus.INFO, "An unlock token for registry [" + registryId + "] was issued.", new RegistryUnlockToken(registryId));
-                }
+                applySelectProtectionMode(mode, result);
             }
 
-            return toOperationResult(result, RegistryOperationKind.UNLOCK_TOKEN_ISSUED, registryId, null);
+            return toOperationResult(result, RegistryOperationKind.PROTECTION_MODE_SELECTED, null, mode.name());
         }
         catch (Exception e) {
-            return failOperation(LogStatus.EXCEPTION, "Exception while issuing an unlock token for registry [" + registryId + "].", e, RegistryOperationKind.UNLOCK_TOKEN_ISSUED, registryId, null);
+            return failOperation(LogStatus.EXCEPTION, "Exception while selecting the root protection mode [" + mode + "].", e, RegistryOperationKind.PROTECTION_MODE_SELECTED, null, null);
         }
     }
+
+    @Override
+    public RootProtectionMode getProtectionMode() {
+        try {
+            return this.PROTECTION_MODE;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the root protection mode.", e);
+            return null;
+        }
+    }
+
+    // impl-only — consumed by the token layer (ASSUMPTION-B3): issuance is
+    // permitted for the whole bootstrap window in both modes, and after
+    // COMPLETED only under DYNAMIC_ACCESS; PROTECTION_MODE == null can only
+    // occur while IN_PROGRESS, so the first clause covers it
+    public boolean isRootTokenIssuancePermitted() {
+        try {
+            RegistryBootstrapPhase phase;
+            synchronized (this.REGISTRIES_LOCK) {
+                phase = this.BOOTSTRAP_PHASE;
+            }
+
+            if (phase == RegistryBootstrapPhase.IN_PROGRESS)
+                return true;
+
+            return phase == RegistryBootstrapPhase.COMPLETED
+                && this.PROTECTION_MODE == RootProtectionMode.DYNAMIC_ACCESS;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the root token issuance permission.", e);
+            return false;
+        }
+    }
+
+    // UNLOCK PRIVILEGE (ur-04, D-UR-2 -> sec-03, D-SEC-8)
+    // the specialized unlock-token mint is REMOVED: issuance moved to the
+    // universal token infrastructure — LxTokenManagerInt.issueToken under
+    // the registered "registry-unlock" token type
+    // (RegistryUnlockTokenTypeModule), reachable through
+    // ModuleManager.getTokenManager() and the composition root
+    // (RegistryBootstrapModule.issueRootUnlockToken). No parallel token
+    // system remains
 
     // BOOTSTRAP WIRING
     // convenience factory covering the "root registry self-registration"
     // deliverable of ur-02: builds a manager, installs a fresh root
     // RegistryModule while the phase is still IN_PROGRESS and returns the
     // wired manager; ur-03 replaces this ad-hoc wiring with the real
-    // CoreStarter bootstrap boundary
+    // CoreStarter bootstrap boundary. rgp-4b (review-sec-03 O-1): the
+    // factory-built root carries RootRegistrySecurityPolicyModule, so
+    // every privileged operation is token-validated through
+    // LxTokenManagerInt.validateToken while the unprivileged LOCK
+    // transition stays open — callers needing a different policy build
+    // the RegistryModule directly and register it themselves
     public static ProcessingResult<RegistryManagerModule> createWithRootRegistry(
         String rootRegistryId
     ) {
@@ -257,7 +304,7 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Variable [root registry id] is null or empty.");
 
             RegistryManagerModule manager = new RegistryManagerModule();
-            RegistryModule rootRegistry = new RegistryModule(rootRegistryId, true);
+            RegistryModule rootRegistry = new RegistryModule(rootRegistryId, true, new RootRegistrySecurityPolicyModule());
 
             ProcessingResult<Boolean> registrationResult = manager.registerRegistry(rootRegistry);
             if (!registrationResult.getSuccess())
@@ -338,6 +385,33 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         this.REGISTRIES.remove(registryId);
 
         result.complete(true, LogStatus.INFO, "The registry [" + registryId + "] was unregistered.", Boolean.TRUE);
+    }
+
+    // lock-guarded protection-mode selection body; only fills the deferred
+    // outcome and never constructs a ProcessingResult inside
+    // REGISTRIES_LOCK (T-0002)
+    private void applySelectProtectionMode(
+        RootProtectionMode mode,
+        DeferredResult<RootProtectionMode> result
+    ) {
+        if (this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.COMPLETED) {
+            result.reject(LogStatus.WARNING, "The root protection mode cannot be selected because the bootstrap phase is already COMPLETED.");
+            return;
+        }
+
+        if (this.PROTECTION_MODE != null) {
+            if (this.PROTECTION_MODE == mode) {
+                result.complete(true, LogStatus.INFO, "The root protection mode [" + mode + "] was already selected.", this.PROTECTION_MODE);
+                return;
+            }
+
+            result.reject(LogStatus.WARNING, "The root protection mode [" + this.PROTECTION_MODE + "] is already selected; re-selection with a different mode is rejected.");
+            return;
+        }
+
+        this.PROTECTION_MODE = mode;
+
+        result.complete(true, LogStatus.INFO, "The root protection mode [" + mode + "] was selected.", this.PROTECTION_MODE);
     }
 
     private LxRegistryInt findRootRegistry() {

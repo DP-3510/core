@@ -117,9 +117,17 @@ public class LogEventRouterModule implements LxLogRouterInt {
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [event] is null.");
 
             LogStatus logStatus = event.getLogStatus();
+            LogEventCategory category = event.getCategory();
             String outputLine = formatEvent(event);
             boolean errorStream = isErrorStream(logStatus);
-            boolean consoleOutput = LogEventProcessorModule.isConsoleOutputEnabled(logStatus);
+            // CORE-category events are gated only by the dedicated
+            // CORE_EVENT_OUT_PUT console toggle — never by the per-status
+            // *_OUT_PUT toggles (a CORE-category WARNING is not mixed
+            // into WARNING_OUT_PUT); ROUTINE events keep the per-status
+            // policy unchanged
+            boolean consoleOutput = category == LogEventCategory.CORE
+                ? isCoreEventConsoleOutputEnabled()
+                : LogEventProcessorModule.isConsoleOutputEnabled(logStatus);
 
             // OUTPUT_LOCK serializes every sink write exactly like the
             // pre-pipeline print(); ROUTES_LOCK is only taken to snapshot
@@ -127,12 +135,12 @@ public class LogEventRouterModule implements LxLogRouterInt {
             // ROUTES_LOCK and registerRoute (ROUTES_LOCK only) can never
             // join a cycle
             synchronized (logOutput.getOutputLock()) {
-                logOutput.dispatchLocked(outputLine, errorStream, logStatus, consoleOutput);
+                logOutput.dispatchLocked(outputLine, errorStream, logStatus, consoleOutput, category);
 
                 ArrayList<LxLogSinkInt> additionalSinks = fetchAdditionalSinks();
                 for (int i = 0; i < additionalSinks.size(); i++) {
                     try {
-                        additionalSinks.get(i).print(outputLine, errorStream, logStatus);
+                        additionalSinks.get(i).print(outputLine, errorStream, logStatus, category);
                     }
                     catch (Exception e) {
                         // sink failures bypass ProcessingResult through the
@@ -201,6 +209,13 @@ public class LogEventRouterModule implements LxLogRouterInt {
         return logStatus == LogStatus.ERROR
             || logStatus == LogStatus.EXCEPTION
             || logStatus == LogStatus.SECURITY;
+    }
+
+    // dedicated console channel toggle for CORE-category events
+    // (DebuggingModule.CORE_EVENT_OUT_PUT); absent module falls back to
+    // the documented default (enabled), mirroring fetchDebuggingModule
+    private boolean isCoreEventConsoleOutputEnabled() {
+        return fetchDebuggingModule().CORE_EVENT_OUT_PUT;
     }
 
     private DebuggingModule fetchDebuggingModule() {

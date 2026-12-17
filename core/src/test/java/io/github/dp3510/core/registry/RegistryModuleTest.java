@@ -13,6 +13,7 @@ import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryEntryInt;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -102,12 +103,23 @@ public class RegistryModuleTest {
 
     @Test
     public void testKeyedEntryLifecycle() {
+        // rgp-4a: a ROOT registry authorizes entry mutation only inside
+        // the atomic mutateUnlocked(token, batch) window — a persistently
+        // UNLOCKED root still rejects every direct register/replace/remove,
+        // so this lifecycle is driven through one-op batches
         RegistryModule registry = new RegistryModule("keyed-lifecycle", true);
+        LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("keyed-lifecycle");
+        assertNotNull(token);
 
         assertTrue(registry.isRoot());
 
-        assertTrue(registry.register("test-owner", "service-a", "endpoint-a").getSuccess());
-        assertTrue(registry.register("test-owner", "count", 41).getSuccess());
+        RegistryMutationBatch registerService = new RegistryMutationBatch();
+        registerService.addKeyedRegister("test-owner", "service-a", "endpoint-a");
+        assertTrue(registry.mutateUnlocked(token, registerService).getSuccess());
+
+        RegistryMutationBatch registerCount = new RegistryMutationBatch();
+        registerCount.addKeyedRegister("test-owner", "count", 41);
+        assertTrue(registry.mutateUnlocked(token, registerCount).getSuccess());
 
         assertEquals("endpoint-a", registry.get("service-a"));
         assertTrue(registry.exists("service-a"));
@@ -142,11 +154,15 @@ public class RegistryModuleTest {
         assertEquals("service-a", keys.get(0));
         assertEquals("count", keys.get(1));
 
-        assertTrue(registry.replace("new-owner", "service-a", "endpoint-b").getSuccess());
+        RegistryMutationBatch replaceService = new RegistryMutationBatch();
+        replaceService.addKeyedReplace("new-owner", "service-a", "endpoint-b");
+        assertTrue(registry.mutateUnlocked(token, replaceService).getSuccess());
         assertEquals("endpoint-b", registry.get("service-a"));
         assertEquals("new-owner", registry.getEntry("service-a").getData().getOwner());
 
-        assertTrue(registry.remove("count").getSuccess());
+        RegistryMutationBatch removeCount = new RegistryMutationBatch();
+        removeCount.addKeyedRemove("count");
+        assertTrue(registry.mutateUnlocked(token, removeCount).getSuccess());
         assertFalse(registry.exists("count"));
         assertNull(registry.get("count"));
     }
@@ -394,7 +410,7 @@ public class RegistryModuleTest {
     }
 
     @Test
-    public void testLockedMutationWarningRespectsWarningOutPut() {
+    public void testLockedMutationCoreEventRespectsCoreEventOutPut() {
         DebuggingModule originalDebugging = ModuleManager.getDebuggingModule();
         RecordingSink sink = new RecordingSink();
         LogOutputModule.getInstance().setSink(sink);
@@ -404,22 +420,26 @@ public class RegistryModuleTest {
             registry.requestLock();
             sink.LINES.clear();
 
-            // WARNING_OUT_PUT = false gates the WARNING ProcessingResult off
-            ModuleManager.setDebuggingModule(new DebuggingModule(0, false, false, false, false, true, true));
+            // CORE-3: the denied-mutation event is CORE category, so the
+            // console route is gated only by CORE_EVENT_OUT_PUT — every
+            // per-status toggle off (WARNING_OUT_PUT included) must not
+            // suppress it
+            ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, false, false, false, false, false, false));
+
+            ProcessingResult<Boolean> bypassed = registry.register("test-owner", String.class, "value");
+            assertFalse(bypassed.getSuccess());
+            assertEquals(LogStatus.WARNING, bypassed.getLogStatus());
+            assertFalse(sink.LINES.isEmpty(), "The CORE-category WARNING line must reach the sink even while WARNING_OUT_PUT is false.");
+            assertTrue(sink.LINES.get(sink.LINES.size() - 1).contains("[WARNING]"));
+
+            // CORE_EVENT_OUT_PUT = false mutes the dedicated channel
+            sink.LINES.clear();
+            ModuleManager.setDebuggingModule(new DebuggingModule(0, true, false, false, false, false, false, false, false));
 
             ProcessingResult<Boolean> gated = registry.register("test-owner", String.class, "value");
             assertFalse(gated.getSuccess());
             assertEquals(LogStatus.WARNING, gated.getLogStatus());
-            assertTrue(sink.LINES.isEmpty(), "The WARNING line must not reach the sink while WARNING_OUT_PUT is false.");
-
-            // WARNING_OUT_PUT = true lets the same rejection reach the sink
-            ModuleManager.setDebuggingModule(new DebuggingModule(0, false, false, false, true, true, true));
-
-            ProcessingResult<Boolean> emitted = registry.register("test-owner", String.class, "value");
-            assertFalse(emitted.getSuccess());
-            assertEquals(LogStatus.WARNING, emitted.getLogStatus());
-            assertFalse(sink.LINES.isEmpty(), "The WARNING line must reach the sink while WARNING_OUT_PUT is true.");
-            assertTrue(sink.LINES.get(sink.LINES.size() - 1).contains("[WARNING]"));
+            assertTrue(sink.LINES.isEmpty(), "The CORE-category WARNING line must not reach the sink while CORE_EVENT_OUT_PUT is false.");
         }
         finally {
             ModuleManager.setDebuggingModule(originalDebugging);

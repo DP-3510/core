@@ -85,8 +85,9 @@ UNLOCK -> ops -> restore inside a single monitor hold, so the temporary
 UNLOCKED state is never observable and concurrent mutations cannot interleave.
 The batch is all-or-nothing — the first failing op rolls back every earlier
 op. A non-root store accepts a `null` unlock token (a foreign-bound token is
-still rejected); only root registries require a `RegistryUnlockToken` minted by
-the composition root.
+still rejected); only root registries require an `LxTokenInt` of the
+`registry-unlock` token type minted through `ModuleManager.getTokenManager()`
+by the composition root (`RegistryBootstrapModule.issueRootUnlockToken()`).
 
 ```java
 RegistryMutationBatch batch = new RegistryMutationBatch();
@@ -111,11 +112,12 @@ executes.
   `requestUnlock()` on an UNLOCKED one succeed and report the current state —
   `INFO` on non-root stores (`WARNING` marks root-registry transitions).
 - **Root is different.** `root=true` stores reject the no-arg `requestUnlock()`
-  unconditionally and require a `RegistryUnlockToken` bound to the registry id;
-  consumer stores like this one never need a token. Only the composition root
-  can mint tokens, so consumers cannot escalate a non-root store into root
-  semantics — and `ModuleManager.registerConsumerRegistryStore` silently
-  ignores root-flagged stores.
+  unconditionally and require an `LxTokenInt` of the `registry-unlock` token
+  type bound to the registry id; consumer stores like this one never need a
+  token. Only the composition root can issue root tokens through
+  `ModuleManager.getTokenManager()`, so consumers cannot escalate a non-root
+  store into root semantics — and `ModuleManager.registerConsumerRegistryStore`
+  silently ignores root-flagged stores.
 - **Tombstones.** `remove` leaves a `REMOVED` entry retaining its payload for
   the store's lifetime; re-`register` replaces the tombstone. Do not use a
   registry store for high-churn data — see
@@ -124,4 +126,4 @@ executes.
   `COMPLETED` it also rejects additional root-flagged registries. Store ids
   should be unique kebab-case strings.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

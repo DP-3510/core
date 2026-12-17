@@ -121,7 +121,17 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
     // D1 — deterministic interleaving: the worker is inside processTask
     // when failTaskRunDispatch claims the slot FAILED; after release the
     // worker's COMPLETED computation loses the claim, the recorded
-    // outcome stays FAILED and exactly one onTaskRunFinished fires
+    // outcome stays FAILED and exactly one onTaskRunFinished fires.
+    //
+    // AUD-001 scope note (D-EXE-5): this test pins the CAS MECHANISM —
+    // trySetTerminalOutcome/tryClaimTerminalNotification stay first-wins
+    // for every genuine terminal writer. It is NOT a policy statement
+    // that dispatch-error paths may fail an accepted slot: after the
+    // marking contract, no schedule-error reconciliation path calls
+    // failTaskRunDispatch on an ACCEPTED or worker-started slot, so the
+    // in-flight FAILED claim here remains reachable only through
+    // explicit force-finalization/shutdown semantics or a direct
+    // support-level invocation like this one
     @Test
     public void testDispatchFailureWinsOverInFlightWorkerExactlyOnce() throws Exception {
         WorkloadRun run = newWorkloadRun("run-dispatch-race");

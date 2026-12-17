@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
 import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
+import io.github.dp3510.core.execution.models.TaskDispatchState;
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunResult;
@@ -60,6 +61,13 @@ public final class TaskRunExecutionSupport {
             // via the finally block without re-executing or re-notifying
             if (taskRun.getOutcome() != null)
                 return;
+
+            // worker start is proof of acceptance (D-EXE-1): a slot that
+            // reached a worker without a prior dispatcher mark is
+            // retro-marked ACCEPTED so dispatch reconciliation can never
+            // mistake a live slot for an undispatched one. CAS-style
+            // mark — allocates nothing, logs nothing
+            taskRun.tryMarkExecutionStarted();
 
             // interrupt escalation wiring (D19 ENABLE): register this
             // worker thread on the concrete task cancellation token —
@@ -192,6 +200,102 @@ public final class TaskRunExecutionSupport {
         }
         finally {
             completeTaskRunSlot(run, remainingTaskRuns);
+        }
+    }
+
+    // dispatch-error reconciliation (AUD-001, D-EXE-4): invoked by a
+    // dispatcher/strategy catch path before returning an error so every
+    // slot that provably never reached a worker is failed exactly once
+    // through the SHARED run pending counter — replacing the old
+    // per-dispatcher remainingTaskRuns counters that let a manager-side
+    // fail-all finalize a run while accepted workers were still live.
+    // Per slot:
+    // - null -> consume the counter slot directly (never through
+    //   failTaskRunDispatch, whose null-taskRun path would decrement
+    //   with run == null and could consume the last slot without firing)
+    // - outcome != null -> already accounted, skip
+    // - dispatchState == ACCEPTED -> live/accepted, skip — this is the
+    //   AUD-001 fix: an accepted slot is never synthesized FAILED here
+    // - otherwise (NOT_SUBMITTED, SUBMISSION_IN_PROGRESS, REJECTED with
+    //   no outcome) -> mark REJECTED then failTaskRunDispatch; under the
+    //   WorkerPoolInt.submit atomic accept-or-reject contract a
+    //   non-accepted slot at reconciliation time is proven undispatched
+    public static void reconcileUndispatchedTaskRuns(
+        WorkloadRun run,
+        List<TaskRun> taskRuns,
+        AtomicInteger pendingTaskCount,
+        String reason
+    ) {
+        try {
+            if (taskRuns == null)
+                return;
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+
+                if (taskRun == null) {
+                    completeTaskRunSlot(run, pendingTaskCount);
+                    continue;
+                }
+
+                if (taskRun.getOutcome() != null)
+                    continue;
+
+                if (taskRun.getDispatchState() == TaskDispatchState.ACCEPTED)
+                    continue;
+
+                taskRun.tryMarkDispatchRejected();
+                failTaskRunDispatch(taskRun, pendingTaskCount, reason);
+            }
+        }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("reconciling undispatched task runs", oom);
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reconciling undispatched task runs.", t);
+        }
+    }
+
+    // narrow manager-side pass (AUD-001, D-EXE-4): synthesizes FAILED
+    // only for slots explicitly marked REJECTED with no terminal outcome
+    // yet (a foreign conforming scheduler may mark rejected without
+    // synthesizing), plus null-slot counter accounting. It NEVER touches
+    // NOT_SUBMITTED, SUBMISSION_IN_PROGRESS or ACCEPTED slots — those are
+    // either ambiguous (acceptance unknown, left for real terminal events
+    // or explicit force-finalization) or live accepted work that must not
+    // be falsified
+    public static void failDispatchRejectedTaskRuns(
+        WorkloadRun run,
+        List<TaskRun> taskRuns,
+        AtomicInteger pendingTaskCount,
+        String reason
+    ) {
+        try {
+            if (taskRuns == null)
+                return;
+
+            for (int i = 0; i < taskRuns.size(); i++) {
+                TaskRun taskRun = taskRuns.get(i);
+
+                if (taskRun == null) {
+                    completeTaskRunSlot(run, pendingTaskCount);
+                    continue;
+                }
+
+                if (taskRun.getOutcome() != null)
+                    continue;
+
+                if (taskRun.getDispatchState() != TaskDispatchState.REJECTED)
+                    continue;
+
+                failTaskRunDispatch(taskRun, pendingTaskCount, reason);
+            }
+        }
+        catch (OutOfMemoryError oom) {
+            RuntimeDegradedModeModule.reportOutOfMemory("failing dispatch-rejected task runs", oom);
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while failing dispatch-rejected task runs.", t);
         }
     }
 

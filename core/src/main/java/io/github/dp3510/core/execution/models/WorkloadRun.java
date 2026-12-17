@@ -3,6 +3,7 @@ package io.github.dp3510.core.execution.models;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
 import io.github.dp3510.core.execution.spi.LifecycleControllerInt;
@@ -28,6 +29,7 @@ public final class WorkloadRun {
     private volatile WorkloadOutcome outcome;
     private volatile long finishedAtNanos;
     private final AtomicBoolean finishedNotificationSent;
+    private final AtomicInteger pendingTaskCount;
 
     // CONSTRUCTORS
     public WorkloadRun(
@@ -40,6 +42,7 @@ public final class WorkloadRun {
         this.taskRuns = new CopyOnWriteArrayList<>();
         this.listeners = new CopyOnWriteArrayList<>();
         this.finishedNotificationSent = new AtomicBoolean(false);
+        this.pendingTaskCount = new AtomicInteger(-1);
     }
 
     // GETTERS & SETTERS
@@ -85,6 +88,26 @@ public final class WorkloadRun {
     // OTHER
     public void addTaskRun(TaskRun taskRun) { this.taskRuns.add(taskRun); }
     public void addListener(LxExecutionListenerInt listener) { this.listeners.add(listener); }
+
+    // shared run-level pending-slot counter (AUD-001, D-EXE-3): replaces
+    // the per-dispatcher remainingTaskRuns counters with ONE counter owned
+    // by the run; armed once to the built task-run count before dispatch
+    // (-1 = unarmed sentinel, empty workloads never arm). Every terminal
+    // accounting path — accepted slot completion, rejected/undispatched
+    // slot synthesis, null slot — decrements it exactly once through
+    // TaskRunExecutionSupport.completeTaskRunSlot, so the
+    // workload-finished notification can only fire after every built slot
+    // reached exactly one terminal accounting. Arming is idempotent: the
+    // CAS only sets the counter while it is still -1, so a manager arm
+    // followed by a dispatcher fallback arm with the same size is a no-op
+    public boolean tryArmPendingTaskCount(
+        int taskRunCount
+    ) {
+        return this.pendingTaskCount.compareAndSet(-1, taskRunCount);
+    }
+
+    public AtomicInteger getPendingTaskCount() { return this.pendingTaskCount; }
+    public boolean isPendingTaskCountArmed() { return this.pendingTaskCount.get() >= 0; }
 
     // exactly-once guard for the consumer-facing onWorkloadFinished
     // notification — claimed by whichever terminal path fires first

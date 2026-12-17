@@ -71,18 +71,18 @@ public class VaultServerAdapterModule implements LxRemoteSecretsSourceInt {
             if (secretToken == null || secretToken.length == 0)
                 return ProcessingResult.error(LogStatus.SECURITY, "Cannot fetch Vault secrets because the secret token is missing.");
 
-            String currentUri =
-            vaultModule.VAULT_ADDR + "/v1/" + new String(secretPath);
+            // the immutable String copies of the secrets exist only inside
+            // buildVaultRequest — the narrowest scope the String-based
+            // HttpRequest API allows
+            ProcessingResult<HttpRequest> requestResult =
+                buildVaultRequest(vaultModule, secretPath, secretToken);
+
+            if (!requestResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot fetch Vault secrets because the Vault request could not be built.");
 
             LxNetworkClientInt requestsSender = new NetworkRequestSenderModule(client);
 
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(new URI(currentUri))
-                .header("X-Vault-Token", new String(secretToken))
-                .GET()
-            .build();
-
-            ProcessingResult<HttpResponse<String>> responseResult = requestsSender.trySend(request, HttpResponse.BodyHandlers.ofString());
+            ProcessingResult<HttpResponse<String>> responseResult = requestsSender.trySend(requestResult.getData(), HttpResponse.BodyHandlers.ofString());
             if (!responseResult.getSuccess())
                 return ProcessingResult.error(LogStatus.SECURITY, "The request to Vault could not be sent.");
 
@@ -103,6 +103,61 @@ public class VaultServerAdapterModule implements LxRemoteSecretsSourceInt {
                 Arrays.fill(secretPath, '\0');
             if (secretToken != null)
                 Arrays.fill(secretToken, '\0');
+        }
+    }
+
+    // HttpRequest URI/header APIs only accept String, so the char[] secrets
+    // must be copied into immutable Strings for request construction. Strings
+    // cannot be wiped: residual copies stay reachable through the built
+    // HttpRequest (URI + header values) until it is garbage-collected — this
+    // exposure cannot be fully eliminated with String-based APIs. Both String
+    // references are nulled right after use. NO throwable propagates from this
+    // method: every value handled here is secret-adjacent and exception
+    // messages can embed them verbatim — URISyntaxException.getMessage()
+    // carries the full URI (secret path) and IllegalArgumentException from
+    // header() echoes an illegal header value (the token) — and ProcessingResult
+    // would route the throwable into console/file logs via LogEvent.stackTrace,
+    // so only a static message is emitted and no secret value reaches any
+    // ProcessingResult message, stack trace, or log line from this method.
+    private ProcessingResult<HttpRequest> buildVaultRequest(
+        VaultModule vaultModule,
+        char[] secretPath,
+        char[] secretToken
+    ) {
+        String secretPathString = null;
+        String secretTokenString = null;
+
+        try {
+            // path first: the URI is built and the String reference dropped
+            // before the token copy is created, so the two immutable copies
+            // are never held simultaneously longer than required
+            secretPathString = new String(secretPath);
+            URI vaultUri = new URI(vaultModule.VAULT_ADDR + "/v1/" + secretPathString);
+            secretPathString = null;
+
+            secretTokenString = new String(secretToken);
+
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(vaultUri)
+                .header("X-Vault-Token", secretTokenString)
+                .GET()
+            .build();
+
+            secretTokenString = null;
+
+            return ProcessingResult.success(LogStatus.INFO, "The Vault request was built.", request);
+        }
+        catch (Exception e) {
+            // the throwable is intentionally NOT propagated: every exception
+            // reachable here can embed secret-adjacent text in its message
+            // (URISyntaxException echoes the URI with the secret path;
+            // IllegalArgumentException echoes an illegal header value — the
+            // token), and ProcessingResult would route it into logs
+            return ProcessingResult.error(LogStatus.ERROR, "Cannot build the Vault request because the Vault address or secrets produced an invalid request.");
+        }
+        finally {
+            secretPathString = null;
+            secretTokenString = null;
         }
     }
 }

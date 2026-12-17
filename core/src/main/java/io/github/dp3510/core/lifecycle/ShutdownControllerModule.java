@@ -8,6 +8,9 @@ import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
+import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
+import io.github.dp3510.core.tools.debugging.CoreOperationKind;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -100,7 +103,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
         catch (Throwable t) {
             // an escaped Error must still release the latch so later
             // shutdown calls are not stuck on "in progress" forever
-            shutdownResult = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing the shutdown sequence.", t);
+            shutdownResult = emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while executing the shutdown sequence.", null, t, "shutdown-sequence", null);
         }
 
         // claim release + completed-result store are atomic under the
@@ -146,7 +149,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
         }
         catch (Exception e) {
             stepsFailed = true;
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the performance monitor during shutdown.", e);
+            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping the performance monitor during shutdown.", null, e, "shutdown-step", "performance-monitor-stop");
         }
 
         // perf umbrella stops before file logging so in-flight perf
@@ -162,7 +165,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
         }
         catch (Exception e) {
             stepsFailed = true;
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the perf module during shutdown.", e);
+            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping the perf module during shutdown.", null, e, "shutdown-step", "perf-module-stop");
         }
 
         try {
@@ -175,7 +178,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
         }
         catch (Exception e) {
             stepsFailed = true;
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping file logging during shutdown.", e);
+            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping file logging during shutdown.", null, e, "shutdown-step", "file-logging-stop");
         }
 
         // the exit handler runs unconditionally as the last isolated
@@ -185,11 +188,11 @@ public class ShutdownControllerModule implements LxStoppableInt {
         }
         catch (Exception e) {
             stepsFailed = true;
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing the shutdown handler.", e);
+            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while executing the shutdown handler.", null, e, "shutdown-step", "shutdown-handler");
         }
 
         if (stepsFailed)
-            return ProcessingResult.error(LogStatus.ERROR, "The shutdown sequence was completed with failures for status [" + status + "].", true);
+            return emitShutdownResult(false, LogStatus.ERROR, "The shutdown sequence was completed with failures for status [" + status + "].", true, null, "shutdown-sequence", "steps-failed");
 
         return ProcessingResult.success(LogStatus.INFO, "The shutdown sequence was completed for status [" + status + "].", true);
     }
@@ -235,10 +238,37 @@ public class ShutdownControllerModule implements LxStoppableInt {
             return isFailedStep(drainResult);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while draining execution workloads during shutdown.", e);
+            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while draining execution workloads during shutdown.", null, e, "shutdown-step", "execution-drain");
 
             return true;
         }
+    }
+
+    // CORE-3 (section 03 D7): shutdown step failures and the failed
+    // sequence outcome are management events — emitted as CORE-category
+    // pipeline events via CoreOperationEventEmitter; the returned quiet
+    // *WithoutOutput result preserves message, severity and stack trace
+    // byte-for-byte while the event carries the structured
+    // CoreOperationEvent payload (one event per outcome, no duplicate
+    // lines). message, logStatus, success, data payload and cause mirror
+    // the pre-migration ProcessingResult.error call exactly
+    private static ProcessingResult<Boolean> emitShutdownResult(
+        boolean success,
+        LogStatus logStatus,
+        String message,
+        Boolean data,
+        Throwable cause,
+        String subject,
+        String detail
+    ) {
+        return CoreOperationEventEmitter.emit(
+            success,
+            logStatus,
+            message,
+            data,
+            cause,
+            new CoreOperationEvent(CoreOperationKind.SHUTDOWN_STEP, subject, detail, success, logStatus)
+        );
     }
 
     // a shutdown step failed when it threw (handled by the caller's

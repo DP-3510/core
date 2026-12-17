@@ -10,14 +10,26 @@ import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
 import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
+import io.github.dp3510.core.interfaces.security.LxSecurityPolicyInt;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
+import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
+import io.github.dp3510.core.interfaces.security.ModuleProtectionState;
+import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.modules.*;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.registry.RegistryMutationBatch;
+import io.github.dp3510.core.security.OpenSecurityPolicyModule;
+import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
+import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
+import io.github.dp3510.core.tools.debugging.CoreOperationKind;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -34,6 +46,27 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // putIfAbsent/update-only replace contracts, the silent fixed-root
 // storeModule skip and the null-module typed remove — are preserved on
 // this facade, which remains the LxModuleRegistryInt implementation
+//
+// sec-07 security contract adoption (section 02 addendum, Q-6 = YES):
+// the module registry exposes its LxModuleSecInt surface through
+// getSecurityContract() — a delegating view over the MODULE_STORE
+// lock/token machinery, same pattern as RegistryModule's view (the
+// view keeps the frozen LxModuleRegistryInt surface untouched and the
+// linearization domain is the store's own MUTATION_LOCK). The default
+// OpenSecurityPolicyModule permits everything, so functional-module
+// registration/replacement/removal stays token-free — dynamic
+// replaceability is a hard requirement; LOCK/UNLOCK/PROTECT/UNPROTECT
+// transitions funnel through checkPermission so a stricter injected
+// policy (token authorization, sec-03/04) can gate them
+//
+// sec-04 token-manager wiring (section 02 SEC-04): LxTokenManagerInt is
+// seeded as a REGULAR typed module — deliberately NOT a fixed root
+// (Q-2 default; replaceability decision Q-4): consumers may swap or
+// remove it through the standard typed-module replaceModule/removeModule
+// path like any other seeded module, and nothing hardcodes the concrete
+// TokenManagerModule. Its dedicated TOKEN_STORE registry self-registers
+// lazily through ModuleManager.registerConsumerRegistryStore on first
+// use, so it works both inside and after the bootstrap window
 public final class ModuleManagerModule implements LxModuleRegistryInt {
 
     // VARIABLES
@@ -75,11 +108,27 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     private final BuilderRegistry BUILDER_REGISTRY;
     private final ModuleFactoryRegistry MODULE_FACTORY_REGISTRY;
 
+    private final LxSecurityPolicyInt SECURITY_POLICY;
+    private final LxModuleSecInt SECURITY_CONTRACT;
+
     // CONSTRUCTORS
     public ModuleManagerModule() {
+        this(null);
+    }
+
+    // sec-07 policy injection point: a null policy falls back to the
+    // open default so the no-arg composition path is unchanged; a
+    // stricter policy (token authorization) is plugged in here by the
+    // composition root once sec-03/04 land
+    public ModuleManagerModule(
+        LxSecurityPolicyInt securityPolicy
+    ) {
         this.MODULE_STORE = new RegistryModule(MODULE_STORE_ID, false);
         this.BUILDER_REGISTRY = new BuilderRegistry();
         this.MODULE_FACTORY_REGISTRY = new ModuleFactoryRegistry();
+
+        this.SECURITY_POLICY = securityPolicy != null ? securityPolicy : new OpenSecurityPolicyModule();
+        this.SECURITY_CONTRACT = new SecurityContractView();
 
         seedDefaults();
     }
@@ -92,6 +141,12 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     // entries; a NON-ROOT consumer-owned registry that the bootstrap wiring
     // registers with the registry-of-registries
     public RegistryModule getRegistryStore() { return this.MODULE_STORE; }
+
+    // SECURITY CONTRACT (sec-07)
+    // the LxModuleSecInt surface of THIS module registry — a stable
+    // per-instance view delegating to the MODULE_STORE lock machinery;
+    // see SecurityContractView for the delegation shape
+    public LxModuleSecInt getSecurityContract() { return this.SECURITY_CONTRACT; }
 
     // VALIDATORS
     public boolean isFixedRootKey(
@@ -184,6 +239,31 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         }
     }
 
+    // SECURITY GATE (sec-07)
+    // the single pre-execution gate of the security contract: delegates
+    // the decision to this registry's LxSecurityPolicyInt with the
+    // security-contract view as the protected-object argument, so
+    // target.getSecurityId() resolves to the MODULE_STORE registry id.
+    // The default OpenSecurityPolicyModule permits everything quietly;
+    // module add/replace/remove never call this gate — functional-module
+    // registration stays token-free by design
+    public ProcessingResult<Boolean> checkPermission(
+        SecurityOperationKind operation,
+        Object authorization
+    ) {
+        try {
+            if (operation == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [security operation] is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot check permission because variable [security operation] is null.");
+            }
+
+            return this.SECURITY_POLICY.authorize(operation, this.SECURITY_CONTRACT, authorization);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking permission on the module registry [" + MODULE_STORE_ID + "].", e);
+        }
+    }
+
     // TYPED REGISTRY
     public <T> boolean addModule(
         Class<T> type,
@@ -215,7 +295,19 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
 
             if (isFixedRootType(type)) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module [" + type.getName() + "] cannot be replaced.");
+                // CORE-3 (section 03 D7): fixed-root denials are
+                // management-state security events — emitted as a
+                // CORE-category pipeline event; the returned quiet
+                // result is discarded exactly like the former
+                // fire-and-forget ProcessingResult.error
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module [" + type.getName() + "] cannot be replaced.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.MODULE_REPLACED, type.getName(), null, false, LogStatus.WARNING)
+                );
                 return false;
             }
 
@@ -258,7 +350,14 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
 
             if (isFixedRootType(type)) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module [" + type.getName() + "] cannot be removed.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module [" + type.getName() + "] cannot be removed.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.MODULE_REMOVED, type.getName(), null, false, LogStatus.WARNING)
+                );
                 return false;
             }
 
@@ -317,7 +416,14 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
 
             if (isFixedRootKey(key)) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module key [" + key + "] cannot be registered again.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module key [" + key + "] cannot be registered again.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.MODULE_REGISTERED, key, null, false, LogStatus.WARNING)
+                );
                 return false;
             }
 
@@ -341,12 +447,26 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
 
             if (isFixedRootKey(key)) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module key [" + key + "] cannot be replaced.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module key [" + key + "] cannot be replaced.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.MODULE_REPLACED, key, null, false, LogStatus.WARNING)
+                );
                 return false;
             }
 
             if (!this.MODULE_STORE.exists(key)) {
-                ProcessingResult.error(LogStatus.WARNING, "The keyed module [" + key + "] is not registered.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The keyed module [" + key + "] is not registered.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.MODULE_REPLACED, key, null, false, LogStatus.WARNING)
+                );
                 return false;
             }
 
@@ -381,7 +501,14 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return false;
 
             if (isFixedRootKey(key)) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module key [" + key + "] cannot be removed.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module key [" + key + "] cannot be removed.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.MODULE_REMOVED, key, null, false, LogStatus.WARNING)
+                );
                 return false;
             }
 
@@ -449,12 +576,26 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return;
 
             if (!isFixedRootPair(type, key)) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module pair [type " + type.getName() + ", key " + key + "] is not declared and cannot be stored.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module pair [type " + type.getName() + ", key " + key + "] is not declared and cannot be stored.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.FIXED_ROOT_STORED, key, type.getName(), false, LogStatus.WARNING)
+                );
                 return;
             }
 
             if (module == null) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module [" + key + "] cannot be cleared.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module [" + key + "] cannot be cleared.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.FIXED_ROOT_STORED, key, null, false, LogStatus.WARNING)
+                );
                 return;
             }
 
@@ -478,12 +619,26 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     ) {
         try {
             if (!isFixedRootKey(key) || MODULE_REGISTRY_KEY.equals(key)) {
-                ProcessingResult.error(LogStatus.ERROR, "Variable [key] is not a reservable fixed root key [" + key + "].");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.ERROR,
+                    "Variable [key] is not a reservable fixed root key [" + key + "].",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.FIXED_ROOT_STORED, key, null, false, LogStatus.ERROR)
+                );
                 return;
             }
 
             if (module == null) {
-                ProcessingResult.error(LogStatus.WARNING, "The fixed root module key [" + key + "] cannot be cleared.");
+                CoreOperationEventEmitter.emit(
+                    false,
+                    LogStatus.WARNING,
+                    "The fixed root module key [" + key + "] cannot be cleared.",
+                    null,
+                    null,
+                    new CoreOperationEvent(CoreOperationKind.FIXED_ROOT_STORED, key, null, false, LogStatus.WARNING)
+                );
                 return;
             }
 
@@ -590,6 +745,11 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, ExecutionModule.class, new ExecutionModule());
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, CoreLifecycleStatus.class, new CoreLifecycleStatus(CoreLifecycleState.NOT_STARTED, "Core was not started."));
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxSecretStoreInt.class, new SecretManagerModule());
+        // sec-04: the centralized token manager is seeded as a normal
+        // typed module (not a fixed root — see the class header for the
+        // Q-2/Q-4 replaceability decision); its TOKEN_STORE self-registers
+        // lazily on first token operation
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxTokenManagerInt.class, new TokenManagerModule());
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, HttpClientModules.class, new HttpClientModules());
 
         // self-hosting registration: the registry registers itself under its
@@ -599,6 +759,152 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         seedBatch.addKeyedReplace(OWNER_MODULE_REGISTRY, MODULE_REGISTRY_KEY, this);
 
         this.MODULE_STORE.applySeedBatch(seedBatch);
+    }
+
+    // SECURITY CONTRACT VIEW (sec-07)
+    // the module registry's LxModuleSecInt surface: every call delegates
+    // to the MODULE_STORE's existing lock/token machinery, so the store
+    // remains the single protected object and the linearization domain
+    // is unchanged. ModuleProtectionState is mapped from the store's
+    // RegistryLockState and UNPROTECTED is never reported — the lock
+    // domain always exists
+    private final class SecurityContractView implements LxModuleSecInt {
+
+        // GETTERS & SETTERS
+        @Override
+        public String getSecurityId() { return MODULE_STORE.getRegistryId(); }
+
+        @Override
+        public ModuleProtectionState getProtectionState() {
+            return toModuleProtectionState(MODULE_STORE.getLockState());
+        }
+
+        @Override
+        public LxSecurityPolicyInt getSecurityPolicy() { return SECURITY_POLICY; }
+
+        // TRANSITIONS
+        // every transition funnels through checkPermission first (the
+        // contract gate), then delegates to the MODULE_STORE transition
+        // machinery so root token rules, idempotence and event emission
+        // are preserved verbatim; results are re-wrapped quietly because
+        // the delegated call already emitted its own pipeline event and
+        // log line
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestLock() {
+            try {
+                ProcessingResult<Boolean> permission = ModuleManagerModule.this.checkPermission(SecurityOperationKind.LOCK, null);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                return toSecurityResult(MODULE_STORE.requestLock());
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting LOCK through the security contract of the module registry.", e);
+            }
+        }
+
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestUnlock(
+            Object authorization
+        ) {
+            try {
+                // an LxTokenInt credential keeps its privileged path
+                // (sec-03): the delegated requestUnlock(LxTokenInt) runs
+                // the checkPermission gate itself, so the view must NOT
+                // pre-check it — a second validation would consume a
+                // single-use token twice and double-emit token audit
+                // events; any other credential falls back to the
+                // contract no-arg transition (non-root open policy)
+                if (authorization instanceof LxTokenInt)
+                    return toSecurityResult(MODULE_STORE.requestUnlock((LxTokenInt) authorization));
+
+                ProcessingResult<Boolean> permission = ModuleManagerModule.this.checkPermission(SecurityOperationKind.UNLOCK, authorization);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                return toSecurityResult(MODULE_STORE.requestUnlock());
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting UNLOCK through the security contract of the module registry.", e);
+            }
+        }
+
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestProtect(
+            Object authorization
+        ) {
+            try {
+                ProcessingResult<Boolean> permission = ModuleManagerModule.this.checkPermission(SecurityOperationKind.PROTECT, authorization);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                // PROTECT maps to the LOCKED transition: a protected
+                // module registry's safe state is LOCKED; UNLOCK stays
+                // available through requestUnlock
+                return toSecurityResult(MODULE_STORE.requestLock());
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting PROTECT through the security contract of the module registry.", e);
+            }
+        }
+
+        @Override
+        public ProcessingResult<ModuleProtectionState> requestUnprotect(
+            Object authorization
+        ) {
+            try {
+                ProcessingResult<Boolean> permission = ModuleManagerModule.this.checkPermission(SecurityOperationKind.UNPROTECT, authorization);
+                if (!permission.getSuccess())
+                    return toSecurityResultError(permission);
+
+                // the store's lock domain always exists — it can never
+                // become UNPROTECTED (D-SEC-3), so the transition is
+                // refused even when the policy authorizes the operation
+                return ProcessingResult.error(LogStatus.WARNING, "The module registry cannot be unprotected; its lock domain always exists.");
+            }
+            catch (Exception e) {
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting UNPROTECT through the security contract of the module registry.", e);
+            }
+        }
+
+        // PRE-EXECUTION GATE
+        @Override
+        public ProcessingResult<Boolean> checkPermission(
+            SecurityOperationKind operation,
+            Object authorization
+        ) {
+            return ModuleManagerModule.this.checkPermission(operation, authorization);
+        }
+
+        // TOOLS
+        private ModuleProtectionState toModuleProtectionState(
+            RegistryLockState lockState
+        ) {
+            return lockState == RegistryLockState.LOCKED ? ModuleProtectionState.LOCKED : ModuleProtectionState.UNLOCKED;
+        }
+
+        // quiet re-wrap of a delegated transition outcome: the inner call
+        // already emitted its pipeline event and log line, so the typed
+        // adapter must not emit a second one; the data payload is mapped
+        // RegistryLockState -> ModuleProtectionState
+        private ProcessingResult<ModuleProtectionState> toSecurityResult(
+            ProcessingResult<RegistryLockState> transition
+        ) {
+            if (transition == null || !Boolean.TRUE.equals(transition.getSuccess()))
+                return toSecurityResultError(transition);
+
+            return ProcessingResult.successWithoutOutput(transition.getLogStatus(), transition.getMessage(), toModuleProtectionState(transition.getData()));
+        }
+
+        private ProcessingResult<ModuleProtectionState> toSecurityResultError(
+            ProcessingResult<?> result
+        ) {
+            LogStatus logStatus = result != null && result.getLogStatus() != null ? result.getLogStatus() : LogStatus.ERROR;
+            String message = result != null ? result.getMessage() : "The security transition was denied.";
+
+            return ProcessingResult.errorWithoutOutput(logStatus, message);
+        }
+
     }
 
     // INTERNAL TYPES

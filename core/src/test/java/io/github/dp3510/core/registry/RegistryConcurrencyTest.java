@@ -21,6 +21,7 @@ import io.github.dp3510.core.interfaces.logging.LxLogInterceptorInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.tools.debugging.LogEvent;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -60,7 +61,10 @@ public class RegistryConcurrencyTest {
         // independent of the interleaving, so the per-group counters are
         // exact
         final RegistryModule root = new RegistryModule("ur18-root", true, RegistryLockState.LOCKED);
-        final RegistryUnlockToken token = new RegistryUnlockToken("ur18-root");
+        final LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("ur18-root");
+        final LxTokenInt foreignToken = RegistryTokenAuthorizationTest.issueRegistryToken("foreign-registry");
+        assertNotNull(token);
+        assertNotNull(foreignToken);
 
         final int contendersPerGroup = 6;
         final CountDownLatch start = new CountDownLatch(1);
@@ -86,7 +90,7 @@ public class RegistryConcurrencyTest {
                         else if (group == 1)
                             result = root.requestUnlock();
                         else
-                            result = root.requestUnlock(new RegistryUnlockToken("foreign-registry"));
+                            result = root.requestUnlock(foreignToken);
 
                         if (result.getSuccess()) {
                             if (group == 0)

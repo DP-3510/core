@@ -76,6 +76,28 @@ public class FileLogSinkModule implements LxLogSinkInt, AutoCloseable {
         emitDeferredFailure();
     }
 
+    @Override
+    public void print(
+        String output,
+        boolean errorStream,
+        LogStatus logStatus,
+        LogEventCategory category
+    ) {
+        // ROUTINE events (and legacy callers that pass no category) keep the
+        // pre-category path through the overridable 3-arg overload so
+        // subclass delegates keep intercepting routine lines unchanged
+        if (category == null || category == LogEventCategory.ROUTINE) {
+            print(output, errorStream, logStatus);
+            return;
+        }
+
+        synchronized (this) {
+            writeCoreEvent(output);
+        }
+
+        emitDeferredFailure();
+    }
+
     private void write(
         String output,
         LogStatus logStatus
@@ -104,6 +126,36 @@ public class FileLogSinkModule implements LxLogSinkInt, AutoCloseable {
             unflushedWrites++;
             if (unflushedWrites >= FLUSH_EVERY_LINES || requiresImmediateFlush(logStatus))
                 flushWriters();
+        }
+        catch (Exception e) {
+            reportFailure(e);
+        }
+    }
+
+    // CORE-category events take the dedicated audit channel: gated only by
+    // FILE_LOGGING_CORE_EVENT_OUT_PUT, written to
+    // FILE_LOGGING_CORE_EVENT_FILE_NAME in every FILE_LOGGING_MODE — never
+    // mixed into the per-status/all-in-one files and never gated by the
+    // per-status toggles. the line is flushed immediately because core
+    // management/security events must reach the audit file even when the
+    // process dies before the buffered flush threshold or line count
+    private void writeCoreEvent(
+        String output
+    ) {
+        FileLoggingModule currentModule = module;
+        if (closed || output == null)
+            return;
+        if (currentModule == null || !currentModule.FILE_LOGGING_ENABLED)
+            return;
+        if (!currentModule.FILE_LOGGING_CORE_EVENT_OUT_PUT)
+            return;
+
+        try {
+            String strippedOutput = stripConsoleColors(output);
+            writeToFile(currentModule.FILE_LOGGING_CORE_EVENT_FILE_NAME, strippedOutput);
+
+            unflushedWrites++;
+            flushWriters();
         }
         catch (Exception e) {
             reportFailure(e);

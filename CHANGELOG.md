@@ -138,9 +138,62 @@ and the project uses semantic versioning once published.
   emits one `RegistryOperationEvent` (`RegistryOperationKind`, 12 kinds)
   through the log pipeline; read paths, seed batches and test-support clears
   deliberately emit nothing.
+- Root protection modes and token-based root mutation (core-2.0 stage 1,
+  section 03): `RootProtectionMode` (`STRICT_PROTECTION` fail-safe default /
+  `DYNAMIC_ACCESS`) is selected once inside `RegistryBootstrapModule.completeBootstrap()`
+  and latched into `RegistryManagerModule` — same-mode re-selection is idempotent,
+  different-mode and post-`COMPLETED` selection are rejected, and the mode only
+  gates post-bootstrap token issuance (`isRootTokenIssuancePermitted`). Every
+  `core-root` mutation now requires an `LxTokenInt` scoped to the registry id —
+  `UNLOCK` for `requestUnlock(token)`, `WRITE` inside the atomic
+  `mutateUnlocked(token, batch)` window — minted through
+  `RegistryBootstrapModule.issueRootUnlockToken()` under the registered
+  `registry-unlock` token type (`RegistryUnlockTokenTypeModule`, scope
+  `{UNLOCK, WRITE}` on `core-root`, reusable until revoked, capped by
+  `ROOT_PROTECTION_MAX_ACTIVE_TOKENS`, default `8`). The specialized
+  `RegistryUnlockToken` class is removed in favor of the universal token
+  infrastructure (`TokenManagerModule`, `LxTokenManagerInt`). New env vars:
+  `ROOT_PROTECTION_MODE`, `ROOT_PROTECTION_MAX_ACTIVE_TOKENS`.
+- CORE log-event category (core-2.0 stage 1, section 03): `LogEvent` carries a
+  `LogEventCategory` (`ROUTINE`/`CORE`) orthogonal to `LogStatus` severity.
+  CORE-category events — registry operations, protection-mode selection,
+  module-registry management ops, lifecycle state changes, shutdown steps, and
+  token lifecycle (`CoreOperationEventEmitter`, retagged
+  `RegistryOperationEventEmitter`/`TokenOperationEventEmitter`) — are created
+  regardless of display config, bypass the all-channels-off processor
+  suppression, and route only through the dedicated toggles
+  `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` (console) and
+  `FILE_LOGGING_CORE_EVENT_OUT_PUT` / `FILE_LOGGING_CORE_EVENT_FILE_NAME`
+  (dedicated `core-events.log` audit file in every `FILE_LOGGING_MODE`,
+  immediate flush). `LxLogSinkInt` gained a 4-arg `print` overload carrying the
+  category; existing sinks keep working through the default delegation.
+- Universal module security contract and polymorphic token infrastructure
+  (core-2.0 stage 1, section 02 / AUD-002): new `interfaces/security` package —
+  `LxModuleSecInt` (opt-in protection contract: `ModuleProtectionState`,
+  LOCK/UNLOCK/PROTECT/UNPROTECT transitions, the `checkPermission` pre-execution
+  gate), `LxSecurityPolicyInt` decision SPI (`OpenSecurityPolicyModule` default,
+  `TokenAuthorizationPolicyModule`, `RootRegistrySecurityPolicyModule`),
+  `LxTokenInt`/`LxTokenManagerInt`/`LxTokenScopeInt`/`LxTokenSecretInt`/
+  `LxTokenTypeInt` plus the `SecurityOperationKind`, `SecurityTokenState` and
+  `ModuleProtectionState` enums. New `security/` implementations:
+  `TokenManagerModule` (seeded typed module behind
+  `ModuleManager.getTokenManager()`; atomic issue/validate/revoke under one
+  `TOKEN_LOCK`, lazy expiry, per-type active-token limits, single-use consume,
+  `char[]`-only secret handling with constant-time compare), `TokenModule`,
+  `TokenRecordModule`, `TokenScopeModule`, `TokenSecretModule`,
+  `RegistryUnlockTokenTypeModule` (`registry-unlock` type), and the
+  `TokenOperationEvent`/`TokenOperationKind`/`TokenOperationEventEmitter`
+  audit triple. `RegistryModule` and `ModuleManagerModule` expose their
+  `LxModuleSecInt` surface through `getSecurityContract()` views
+  (`ModuleManager.getModuleRegistrySecurity()`); the privileged registry
+  paths (`requestUnlock(LxTokenInt)`, `mutateUnlocked(LxTokenInt, batch)`)
+  now take universal tokens instead of the removed `RegistryUnlockToken`
+  capability class. User-defined token types are first-class via
+  `LxTokenManagerInt.registerTokenType`.
 
 ### Changed
 
+- Relicensed from GPLv2 to the Apache License, Version 2.0.
 - Progress reporting convention: progress-style output renders as nested progress bars;
   `LogStatus.MESSAGE` is reserved for genuine milestones. Documented in
   `docs/2.0.0/usage/progress-and-messages.md`.
@@ -226,6 +279,10 @@ and the project uses semantic versioning once published.
   action entirely — previously CHM mutations always reported success.
   Unreachable through the public API today (consumers cannot lock the
   store); documented for completeness.
+- `LxSecretStoreInt` Javadoc and the secrets-management docs now state the
+  actual copy semantics — `put` stores a defensive copy of the caller's
+  input array (never retained) and `get` returns a defensive copy — replacing
+  the earlier reference-semantics claim (BUG-003).
 
 ### Fixed
 
@@ -251,6 +308,36 @@ and the project uses semantic versioning once published.
   perf module, file logging, shutdown handler): a failing step can no longer skip the remaining
   cleanup or JVM exit, and the aggregate result reports the failure. `WARNING`-level step results
   stay non-fatal.
+
+### Security
+
+- Token scope is now an immutable snapshot (AUD-SEC-001): `issueToken`
+  normalizes any caller-supplied `LxTokenScopeInt` into a built-in
+  `TokenScopeModule` shared by the record and the handle, so mutating a
+  foreign scope object after issuance can no longer alter the token's
+  effective privileges; a normalized scope with a null/empty target id or
+  operation set now rejects issuance with `scope-rejected`.
+- All user-defined token SPI now runs outside `TOKEN_LOCK` (AUD-SEC-003):
+  issuance callbacks (`validateScope`, the per-call `getMaxActiveTokens`,
+  scope getters) execute in a lock-free phase, the cheap type scalars
+  (secret length, default TTL, single-use) are bound once at
+  `registerTokenType`, and `validateToken` splits into a lock-free preview —
+  `authorizeUse`, `getSecret()`/`useSecret`, and the secret compare — followed
+  by a `TOKEN_LOCK` commit that re-verifies record identity, the new record
+  `VERSION` epoch, and `ACTIVE` state. Any interleaved revoke/consume/expiry
+  transition now denies validation with the new `state-changed` audit detail
+  (transitions caught by the `ACTIVE`/lazy-expiry rechecks deny `not-active`);
+  revocation-vs-validation and consume-vs-validation linearization are
+  preserved, and a blocking callback stalls only its own call.
+- Documented the token trusted-identity boundary (AUD-SEC-002): the `owner`
+  argument of `LxTokenManagerInt.issueToken` and the `revoker` argument of
+  `revokeToken`, `revokeTokensForTarget`, and the impl-only
+  `registerPrivilegedRevoker` are unauthenticated claims verified only for
+  internal consistency (owner equality or privileged-set membership);
+  supplying truthful identities is the composition root's responsibility and
+  `TokenManagerModule` stays identity-provider-independent. The residual
+  foreign-`LxTokenInt`-handle caveat (`getScope()`/`permits()` under registry
+  `MUTATION_LOCK`) is documented alongside it.
 
 ## [1.5.1] - Unreleased
 

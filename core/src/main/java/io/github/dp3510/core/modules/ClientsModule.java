@@ -18,6 +18,11 @@ public class ClientsModule implements LxConfigurableInt {
     // ceiling bounds total buffered memory under concurrency (decision D-UR-4)
     public static final long DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES = 1073741824L;
 
+    // safe default for HTTP_BODY_READER_POOL_SIZE (audit F-02 / BUG-004): 4
+    // concurrent streaming-body readers on the shared bounded pool; bounds
+    // in-flight body buffering under the per-response caps above
+    public static final long DEFAULT_HTTP_BODY_READER_POOL_SIZE = 4;
+
     public final long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
     public final String CUSTOM_HTTP_CLIENT_TLS_VERSION;
     public final boolean BUILD_CUSTOM_HTTP_CLIENT;
@@ -33,6 +38,12 @@ public class ClientsModule implements LxConfigurableInt {
     public final boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT;
     public final boolean TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED;
 
+    // second explicit opt-in required on top of BUILD_TRUST_EVERY_ONE_HTTP_CLIENT
+    // before the insecure trust-all client may be built (SEC-001 double opt-in);
+    // there is no production-environment indicator in core, so the guard refuses
+    // the build unless BOTH flags are true in every environment
+    public final boolean TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE;
+
     public final long HTTP_REQUESTS_TIME_OUT_MS;
     public final long HTTP_RESPONSE_MAX_BODY_BYTES;
     public final long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
@@ -44,6 +55,16 @@ public class ClientsModule implements LxConfigurableInt {
     public final long HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS;
     public final long HTTP_REQUESTS_RETRY_JITTER_MS;
     public final Set<String> HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES;
+
+    // audit F-02 / BUG-002: non-idempotent methods (POST etc.) are retried only
+    // when this opt-in is set; even then only failures proven to happen before
+    // the request bytes left are retried
+    public final boolean HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS;
+
+    // audit F-02 / BUG-004: size of the shared bounded pool that drains
+    // streaming response bodies; values <= 0 fall back to
+    // DEFAULT_HTTP_BODY_READER_POOL_SIZE at send time
+    public final long HTTP_BODY_READER_POOL_SIZE;
     public final boolean ARE_SET;
 
     public ClientsModule() {
@@ -61,7 +82,8 @@ public class ClientsModule implements LxConfigurableInt {
         this.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION = "not-set";
         this.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT = false;
         this.TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED = false;
-        
+        this.TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE = false;
+
         this.HTTP_REQUESTS_TIME_OUT_MS = 0;
         this.HTTP_RESPONSE_MAX_BODY_BYTES = 0;
         this.HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES = 0;
@@ -71,6 +93,9 @@ public class ClientsModule implements LxConfigurableInt {
         this.HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS = 0;
         this.HTTP_REQUESTS_RETRY_JITTER_MS = 0;
         this.HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES = Collections.emptySet();
+
+        this.HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS = false;
+        this.HTTP_BODY_READER_POOL_SIZE = 0;
 
         this.ARE_SET = false;
     }
@@ -226,6 +251,138 @@ public class ClientsModule implements LxConfigurableInt {
 
         long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES
     ) {
+        this(
+            CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            CUSTOM_HTTP_CLIENT_TLS_VERSION,
+            BUILD_CUSTOM_HTTP_CLIENT,
+
+            DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            DEFAULT_HTTP_CLIENT_TLS_VERSION,
+            BUILD_DEFAULT_HTTP_CLIENT,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+            BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+            HTTP_REQUESTS_TIME_OUT_MS,
+            HTTP_RESPONSE_MAX_BODY_BYTES,
+
+            CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+            DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+            TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+            HTTP_REQUESTS_RETRY_DELAY_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+            HTTP_REQUESTS_RETRY_JITTER_MS,
+            HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+            HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+            false,
+            false,
+            DEFAULT_HTTP_BODY_READER_POOL_SIZE
+        );
+    }
+
+    public ClientsModule(
+        long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String CUSTOM_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_CUSTOM_HTTP_CLIENT,
+
+        long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String DEFAULT_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_DEFAULT_HTTP_CLIENT,
+
+        long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+        long HTTP_REQUESTS_TIME_OUT_MS,
+        long HTTP_RESPONSE_MAX_BODY_BYTES,
+
+        boolean CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+        long HTTP_REQUESTS_RETRY_DELAY_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+        long HTTP_REQUESTS_RETRY_JITTER_MS,
+        Set<String> HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+        long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE
+    ) {
+        this(
+            CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            CUSTOM_HTTP_CLIENT_TLS_VERSION,
+            BUILD_CUSTOM_HTTP_CLIENT,
+
+            DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            DEFAULT_HTTP_CLIENT_TLS_VERSION,
+            BUILD_DEFAULT_HTTP_CLIENT,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+            BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+            HTTP_REQUESTS_TIME_OUT_MS,
+            HTTP_RESPONSE_MAX_BODY_BYTES,
+
+            CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+            DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+            TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+            HTTP_REQUESTS_RETRY_DELAY_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+            HTTP_REQUESTS_RETRY_JITTER_MS,
+            HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+            HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE,
+
+            false,
+            DEFAULT_HTTP_BODY_READER_POOL_SIZE
+        );
+    }
+
+    public ClientsModule(
+        long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String CUSTOM_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_CUSTOM_HTTP_CLIENT,
+
+        long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String DEFAULT_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_DEFAULT_HTTP_CLIENT,
+
+        long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+        long HTTP_REQUESTS_TIME_OUT_MS,
+        long HTTP_RESPONSE_MAX_BODY_BYTES,
+
+        boolean CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+        long HTTP_REQUESTS_RETRY_DELAY_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+        long HTTP_REQUESTS_RETRY_JITTER_MS,
+        Set<String> HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+        long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE,
+
+        boolean HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS,
+        long HTTP_BODY_READER_POOL_SIZE
+    ) {
         this.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS = CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
         this.CUSTOM_HTTP_CLIENT_TLS_VERSION = CUSTOM_HTTP_CLIENT_TLS_VERSION;
         this.BUILD_CUSTOM_HTTP_CLIENT = BUILD_CUSTOM_HTTP_CLIENT;
@@ -240,7 +397,8 @@ public class ClientsModule implements LxConfigurableInt {
         this.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION = TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION;
         this.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT = BUILD_TRUST_EVERY_ONE_HTTP_CLIENT;
         this.TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED = TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED;
-        
+        this.TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE = TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE;
+
         this.HTTP_REQUESTS_TIME_OUT_MS = HTTP_REQUESTS_TIME_OUT_MS;
         this.HTTP_RESPONSE_MAX_BODY_BYTES = HTTP_RESPONSE_MAX_BODY_BYTES;
         this.HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES = HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
@@ -251,6 +409,9 @@ public class ClientsModule implements LxConfigurableInt {
         this.HTTP_REQUESTS_RETRY_JITTER_MS = HTTP_REQUESTS_RETRY_JITTER_MS;
         this.HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES =
         HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES == null ? Collections.emptySet() : HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES;
+
+        this.HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS = HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS;
+        this.HTTP_BODY_READER_POOL_SIZE = HTTP_BODY_READER_POOL_SIZE;
 
         this.ARE_SET = true;
     }

@@ -140,6 +140,11 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         environment.parseBoolean("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", false);
         ProcessingResult<Boolean> trustEveryOneHttpClientFallbackEnabledResult =
         environment.parseBoolean("TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED", false);
+        // SEC-001: second explicit opt-in for the insecure trust-all client;
+        // core has no production-environment indicator, so the build refuses
+        // unless BOTH BUILD_TRUST_EVERY_ONE_HTTP_CLIENT and this override are true
+        ProcessingResult<Boolean> trustEveryOneHttpClientOverrideResult =
+        environment.parseBoolean("TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE", false);
 
         ProcessingResult<Long> httpRequestsTimeOutMsResult =
         environment.parseLong("HTTP_REQUESTS_TIME_OUT_MS", DEFAULT_REQUEST_TIMEOUT_MS);
@@ -158,6 +163,14 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         environment.parseLong("HTTP_REQUESTS_RETRY_JITTER_MS", 0);
         ProcessingResult<String> httpRequestsRetryableFailureStagesResult =
         environment.parseString("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "");
+        // audit F-02 / BUG-002: explicit opt-in to retry non-idempotent
+        // methods; default false keeps POST-like requests single-attempt
+        ProcessingResult<Boolean> httpRequestsRetryNonIdempotentMethodsResult =
+        environment.parseBoolean("HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS", false);
+        // audit F-02 / BUG-004: bounded shared pool size for streaming
+        // response-body readers; default keeps 4 concurrent readers
+        ProcessingResult<Long> httpBodyReaderPoolSizeResult =
+        environment.parseLong("HTTP_BODY_READER_POOL_SIZE", ClientsModule.DEFAULT_HTTP_BODY_READER_POOL_SIZE);
 
         if (!customHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !customHttpClientTlsVersionResult.getSuccess() ||
@@ -173,6 +186,7 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             !trustEveryOneHttpClientTlsVersionResult.getSuccess() ||
             !buildTrustEveryOneHttpClientResult.getSuccess() ||
             !trustEveryOneHttpClientFallbackEnabledResult.getSuccess() ||
+            !trustEveryOneHttpClientOverrideResult.getSuccess() ||
 
             !httpRequestsTimeOutMsResult.getSuccess() ||
             !httpResponseMaxBodyBytesResult.getSuccess() ||
@@ -182,7 +196,9 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             !httpRequestsRetryBackoffBaseMsResult.getSuccess() ||
             !httpRequestsRetryBackoffMaxMsResult.getSuccess() ||
             !httpRequestsRetryJitterMsResult.getSuccess() ||
-            !httpRequestsRetryableFailureStagesResult.getSuccess()
+            !httpRequestsRetryableFailureStagesResult.getSuccess() ||
+            !httpRequestsRetryNonIdempotentMethodsResult.getSuccess() ||
+            !httpBodyReaderPoolSizeResult.getSuccess()
         )
             return null;
 
@@ -206,6 +222,8 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS", httpRequestsRetryBackoffMaxMsResult.getData()))
             return null;
         if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_JITTER_MS", httpRequestsRetryJitterMsResult.getData()))
+            return null;
+        if (!validatePositiveLong("HTTP_BODY_READER_POOL_SIZE", httpBodyReaderPoolSizeResult.getData()))
             return null;
 
         if (!validateTlsVersion("CUSTOM_HTTP_CLIENT_TLS_VERSION", customHttpClientTlsVersionResult.getData()))
@@ -246,7 +264,12 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             httpRequestsRetryJitterMsResult.getData(),
             retryableFailureStages,
 
-            httpResponseAggregateMaxBodyBytesResult.getData()
+            httpResponseAggregateMaxBodyBytesResult.getData(),
+
+            trustEveryOneHttpClientOverrideResult.getData(),
+
+            httpRequestsRetryNonIdempotentMethodsResult.getData(),
+            httpBodyReaderPoolSizeResult.getData()
         );
     }
 
