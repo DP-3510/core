@@ -12,6 +12,10 @@
 #
 # Once release tags exist, override the baseline ref via the environment:
 #   JAPICMP_BASELINE_REF=v2.0.0-beta-01 mvn verify
+#
+# Strict mode for release branches: set JAPICMP_BASELINE_REQUIRED=1 to fail the
+# build instead of silently falling back to an empty (current-jar) report:
+#   JAPICMP_BASELINE_REQUIRED=1 JAPICMP_BASELINE_REF=v2.0.0-beta-01 mvn verify
 set -uo pipefail
 
 # Guard: this script can also be invoked inside the baseline worktree's own
@@ -32,6 +36,10 @@ CURRENT_JAR="$(ls "${MODULE_DIR}"/target/core-*.jar 2>/dev/null | grep -v -e '-s
 mkdir -p "${OUT_DIR}"
 
 fallback_to_current() {
+    if [ "${JAPICMP_BASELINE_REQUIRED:-0}" = "1" ]; then
+        echo "japicmp-baseline: ERROR - baseline build failed and JAPICMP_BASELINE_REQUIRED=1; failing the build instead of producing an empty compatibility report."
+        exit 1
+    fi
     echo "japicmp-baseline: WARNING - baseline build failed; copying the current jar as baseline so the compatibility report still runs (empty diff)."
     if [ -n "${CURRENT_JAR}" ] && [ -f "${CURRENT_JAR}" ]; then
         cp "${CURRENT_JAR}" "${BASELINE_JAR}"
