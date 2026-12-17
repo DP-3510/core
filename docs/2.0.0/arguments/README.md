@@ -69,6 +69,8 @@ Controls which `ProcessingResult` log statuses are printed and the time toggle f
 | Variable | Default | File |
 |----------|---------|------|
 | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | `0` | [debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md](debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
+| `DEBUGGING_MODULE_CORE_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md](debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
+| `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md](debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) |
 | `DEBUGGING_MODULE_INFO_OUT_PUT` | `false` | [debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md](debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md) |
 | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md](debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_SECURITY_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md](debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md) |
@@ -92,6 +94,9 @@ Controls optional persistent file logging. File logging is disabled by default. 
 | `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | [file-logging/FILE_LOGGING_BASE_DIRECTORY.md](file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
 | `FILE_LOGGING_MODE` | `ALL_IN_ONE` | [file-logging/FILE_LOGGING_MODE.md](file-logging/FILE_LOGGING_MODE.md) |
 | `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | `core.log` | [file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md](file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md) |
+| `FILE_LOGGING_CORE_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_CORE_OUT_PUT.md](file-logging/FILE_LOGGING_CORE_OUT_PUT.md) |
+| `FILE_LOGGING_CORE_EVENT_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_CORE_EVENT_OUT_PUT.md](file-logging/FILE_LOGGING_CORE_EVENT_OUT_PUT.md) |
+| `FILE_LOGGING_CORE_EVENT_FILE_NAME` | `core-events.log` | [file-logging/FILE_LOGGING_CORE_EVENT_FILE_NAME.md](file-logging/FILE_LOGGING_CORE_EVENT_FILE_NAME.md) |
 | `FILE_LOGGING_INFO_OUT_PUT` | `false` | [file-logging/FILE_LOGGING_INFO_OUT_PUT.md](file-logging/FILE_LOGGING_INFO_OUT_PUT.md) |
 | `FILE_LOGGING_MESSAGE_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md](file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md) |
 | `FILE_LOGGING_SECURITY_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md](file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md) |
