@@ -38,7 +38,7 @@ into `LogEventPipelineModule.emit`
 | `RegistryEntryState` | `ACTIVE` / `REMOVED` tombstone states |
 | `RegistryLockState` | `UNLOCKED` / `LOCKED` — the per-registry mutation gate |
 | `RootProtectionMode` | `STRICT_PROTECTION` / `DYNAMIC_ACCESS` — the latched root-protection mode; both modes require a token for every root mutation and differ only in the token issuance window (`interfaces/registry/RootProtectionMode.java`) |
-| `LxTokenInt` / `LxTokenManagerInt` | Universal token handle and the centralized token store (`TokenManagerModule`): atomic `issueToken`, `validateToken` (record exists → ACTIVE/not-expired → scope permits → type `authorizeUse` → constant-time secret match → single-use consume), `revokeToken`/`revokeTokensForTarget`, `getTokenState`/`getTokenIds`/`sweepExpiredTokens` (`interfaces/security/`, `security/TokenManagerModule.java`) |
+| `LxTokenInt` / `LxTokenManagerInt` | Universal token handle and the centralized token store (`TokenManagerModule`): two-phase `issueToken`/`validateToken` — all user SPI (`validateScope`, `getMaxActiveTokens`, `authorizeUse`, `getSecret`/`useSecret`) runs in the lock-free preview phase and the `TOKEN_LOCK` commit re-verifies record identity + `VERSION` epoch + `ACTIVE` state (`"state-changed"` on an epoch mismatch, `"not-active"` on the `ACTIVE`/lazy-expiry rechecks) before the verdict order record exists → ACTIVE/not-expired → scope permits → type `authorizeUse` → constant-time secret match → single-use consume; `revokeToken`/`revokeTokensForTarget`, `getTokenState`/`getTokenIds`/`sweepExpiredTokens` (`interfaces/security/`, `security/TokenManagerModule.java`) |
 | `LxTokenScopeInt` / `LxTokenTypeInt` | Token scope (target security id + permitted `SecurityOperationKind`s) and per-type policy: active-token limit, secret length, default TTL, single-use flag, `validateScope`/`authorizeUse` (`interfaces/security/`) |
 | `LxSecurityPolicyInt` / `LxModuleSecInt` | Per-registry authorization policy plug-in point (`RegistryModule.checkPermission`) and the security-contract view a policy authorizes against; the production root runs the fail-closed `RootRegistrySecurityPolicyModule`, `OpenSecurityPolicyModule` is the open default for policy-less registries, `TokenAuthorizationPolicyModule` is the selective token-only variant |
 | `LogEventCategory` | `ROUTINE` / `CORE` — the structural output dimension on `LogEvent`, orthogonal to `LogStatus` severity (`tools/debugging/LogEventCategory.java`) |
@@ -151,10 +151,17 @@ Root mutation requires the composition-root token path — see
   (`security/RootRegistrySecurityPolicyModule.java`), a fail-closed policy
   that delegates every `LxTokenInt` credential to
   `TokenAuthorizationPolicyModule` → `LxTokenManagerInt.validateToken`
-  (record exists → `ACTIVE`/not-expired → scope permits → type
+  (two-phase preview → `TOKEN_LOCK` commit with `VERSION`-epoch recheck;
+  record exists → `ACTIVE`/not-expired → scope permits → type
   `authorizeUse` → constant-time secret match → single-use consume),
   permits a `null` credential only for the unprivileged `LOCK` transition,
-  and denies non-token credentials outright. `OpenSecurityPolicyModule`
+  and denies non-token credentials outright. The structural scope-binding
+  pre-check (`isTokenApplicableToRegistry` → `handle.getScope().permits(...)`)
+  runs under registry `MUTATION_LOCK`: for core-issued handles the scope is
+  the built-in immutable `TokenScopeModule` snapshot (zero user code); a
+  FOREIGN `LxTokenInt` handle can run user `permits()` there — same
+  trusted-input class as the token trusted-identity boundary
+  ([module-security.md](module-security.md)). `OpenSecurityPolicyModule`
   remains the default only for registries built without a policy argument.
 - **Protection-mode latch (one-time selection).**
   `RegistryBootstrapModule.completeBootstrap()` resolves the configured

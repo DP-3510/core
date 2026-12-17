@@ -96,7 +96,9 @@ public interface LxTokenManagerInt {
     public ProcessingResult<Boolean> registerTokenType(LxTokenTypeInt type);
     public ProcessingResult<LxTokenTypeInt> requireTokenType(String typeId);
 
-    // ISSUANCE — atomic under the token lock; failed issuance leaves no partial token
+    // ISSUANCE — two-phase: user SPI (validateScope, getMaxActiveTokens,
+    // scope getters) runs lock-free, then the record insert is atomic under
+    // the token lock; failed issuance leaves no partial token
     public ProcessingResult<LxTokenInt> issueToken(
         String tokenTypeId, String owner, LxTokenScopeInt scope
     );
@@ -108,8 +110,12 @@ public interface LxTokenManagerInt {
         String targetSecurityId, String revoker
     );
 
-    // VALIDATION — record exists -> ACTIVE/not-expired -> scope permits ->
-    // type authorizeUse -> constant-time secret match -> single-use consume
+    // VALIDATION — two-phase: a lock-free preview runs record lookup, scope
+    // permits, type authorizeUse and the constant-time secret match with NO
+    // monitor held; the TOKEN_LOCK commit re-verifies record identity +
+    // VERSION epoch + ACTIVE state ("state-changed" on an epoch mismatch,
+    // "not-active" on the ACTIVE/lazy-expiry rechecks), then lazy expiry ->
+    // verdicts in order -> single-use consume
     public ProcessingResult<Boolean> validateToken(
         LxTokenInt token, SecurityOperationKind operation, String targetSecurityId
     );
@@ -124,7 +130,12 @@ public interface LxTokenManagerInt {
 
 All lifecycle transitions linearize under the implementation's single token
 lock: revocation blocks NEW authorizations after the linearization point but
-never yanks in-flight work. Expiration is lazy — due records transition to
+never yanks in-flight work. No user-defined SPI executes inside that lock —
+issuance callbacks run in a lock-free phase and every `validateToken` user
+callback (`authorizeUse`, `getSecret()`/`useSecret`, scope `permits` on the
+stored snapshot) runs in the lock-free preview; atomicity is carried by the
+record `VERSION` epoch recheck at commit, so a blocking callback stalls only
+its own call. Expiration is lazy — due records transition to
 `EXPIRED` with secret wipe on the next locked pass. Audit events
 (`TOKEN_ISSUED`/`TOKEN_TYPE_REGISTERED`/`TOKEN_VALIDATED`/
 `TOKEN_VALIDATION_DENIED`/`TOKEN_REVOKED`/`TOKEN_EXPIRED`/`TOKEN_CONSUMED`)
@@ -164,7 +175,11 @@ public interface LxTokenScopeInt {
 
 `permits` requires BOTH the bound `targetSecurityId` and a permitted operation.
 Built-in: `TokenScopeModule` (defensive unmodifiable copy of the operation
-set).
+set). At issuance the manager normalizes any `LxTokenScopeInt` into ONE shared
+immutable `TokenScopeModule` snapshot bound to both the record and the handle
+— a null/empty normalized target or operation set rejects issuance with
+`"scope-rejected"`, and mutating a foreign scope object afterwards cannot
+alter the token's privileges.
 
 ## `LxTokenSecretInt` — controlled secret access
 
@@ -206,7 +221,13 @@ public interface LxTokenTypeInt {
 User-defined token types are first-class: register through
 `LxTokenManagerInt.registerTokenType` and issue through the same
 `issueToken` — limits, TTL, single-use, scope validation, revocation, audit and
-`char[]` sanitization are inherited uniformly. Built-in:
+`char[]` sanitization are inherited uniformly. The cheap policy scalars
+(`getSecretLengthChars`, `getDefaultTtlMicros`, `isSingleUse`) are bound once
+at registration — a type returning different values per call sees the
+registration-time values; `getMaxActiveTokens` is read per issuance call.
+`validateScope`/`authorizeUse` are invoked OUTSIDE the token manager's
+internal lock; `authorizeUse`'s verdict is honored only if the record's
+identity, state and `VERSION` epoch are unchanged at the commit point. Built-in:
 `RegistryUnlockTokenTypeModule` (`"registry-unlock"` — scope restricted to
 `{UNLOCK, WRITE}` on one registry id, no TTL, not single-use, cap from
 `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` default `8`).

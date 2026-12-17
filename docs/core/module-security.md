@@ -113,6 +113,51 @@ operations through `checkPermission` before acting; the policy it reports via
 gate a full `validateToken` pipeline call; `OpenSecurityPolicyModule` keeps the
 adoption behavior-neutral.
 
+### Trusted-identity boundary (SEC-002)
+
+`LxTokenManagerInt` has no concept of principals, accounts, sessions, or an
+identity provider — `TokenManagerModule` stays domain- and
+identity-provider-independent by design. The `owner` argument of
+`issueToken(tokenTypeId, owner, scope)` and the `revoker` argument of every
+revocation call are therefore **unauthenticated claims**: plain `String`s
+recorded and compared verbatim, never proven. An arbitrary string is NOT proof
+of identity — any in-process caller can pass any value.
+
+Every identity-bearing call path and what the library actually verifies:
+
+- `issueToken(tokenTypeId, owner, scope)` records `owner` verbatim on the
+  token record; it authenticates nothing. Whoever supplies `owner` at issuance
+  chooses which revoker string the record will later accept.
+- `revokeToken(tokenId, revoker)` and `revokeTokensForTarget(targetSecurityId,
+  revoker)` permit a revocation only when `revoker` equals the record's stored
+  `owner` verbatim or is a member of the privileged-revoker set
+  (`TokenManagerModule.isRevokerPermitted`, `security/TokenManagerModule.java`).
+- `registerPrivilegedRevoker(revoker)` — impl-only on the concrete
+  `TokenManagerModule`, not part of `LxTokenManagerInt` — admits a revoker
+  string into that set; it authenticates nothing either.
+- `TokenAuthorizationPolicyModule` binds a credential to
+  `LxModuleSecInt.getSecurityId()` — a target identifier, not a principal — and
+  performs no identity check beyond the token validation pipeline itself.
+
+Consequences:
+
+- Supplying truthful owner/revoker identities is the **composition root's /
+  caller's responsibility**. Core cannot and does not authenticate them; audit
+  events report the stored `owner` claim, which is itself caller-supplied.
+- In-process callers are already trusted: they can call `issueToken`,
+  `registerTokenType`, and `registerPrivilegedRevoker` directly — the same
+  trust class as the documented public-issuance limitation in
+  [operations/known-issues.md](../operations/known-issues.md) ("Root protection
+  is token-gated end to end"). The boundary is stated here, not enforced; no
+  credential machinery is added.
+- The same trusted-input class covers FOREIGN `LxTokenInt` handles presented
+  to a registry: `RegistryModule.isTokenApplicableToRegistry` invokes the
+  handle's own `getScope()`/`permits()` under registry `MUTATION_LOCK`, so a
+  hand-rolled `LxTokenInt` can run user code there (a blocking `permits()`
+  stalls that registry's mutations). Core-issued handles carry the built-in
+  immutable scope snapshot and run no user code — see "SPI invocation
+  boundary" above.
+
 ## Behavior notes
 
 - **Contract shape.** `LxModuleSecInt` fixes the transition request shape and
@@ -131,35 +176,81 @@ adoption behavior-neutral.
   credentials the view delegates straight to the privileged
   `requestUnlock(LxTokenInt)` path WITHOUT a pre-check — a second validation
   would double-consume single-use tokens and double-emit audit events.
-- **Token lifecycle.** `issueToken` is atomic under the manager's single
-  `TOKEN_LOCK`: type lookup → `validateScope` → lazy expiry pass → active
-  count below the type limit → unique id → `SecureRandom` secret generation →
-  record insert → handle build. ANY post-insert failure removes the record and
-  wipes both secret copies — failed issuance leaves no partial token.
-  `validateToken` runs record-exists → `ACTIVE`/not-expired (lazy expiry) →
-  scope permits `(operation, targetSecurityId)` → type `authorizeUse` →
-  constant-time `char[]` secret match → single-use consume, all inside
-  `TOKEN_LOCK`; audit events (`TOKEN_ISSUED`, `TOKEN_TYPE_REGISTERED`,
+- **Token lifecycle.** `issueToken` is two-phase (AUD-SEC-003b): a lock-free
+  phase reads the `RegisteredTokenType` holder and runs every user SPI call —
+  `validateScope`, the per-call `getMaxActiveTokens` policy read, and the
+  scope-normalization getters — with NO monitor held; the locked phase
+  re-verifies holder identity (`"type-changed"`) and then runs lazy expiry →
+  active-limit count → unique id → `SecureRandom` secret generation → record
+  insert → handle build atomically under `TOKEN_LOCK`. ANY post-insert failure
+  removes the record and wipes both secret copies — failed issuance leaves no
+  partial token.
+  `validateToken` is likewise two-phase (AUD-SEC-003c): a lock-free preview
+  captures the record `VERSION` epoch, the scope `permits` verdict, the type
+  `authorizeUse` result and the constant-time secret compare (against a
+  `copySecret` master snapshot wiped in `finally`), then the commit re-enters
+  `TOKEN_LOCK`, re-fetches the record and re-verifies record identity +
+  `VERSION` epoch + `ACTIVE` state — a transition landing between preview and
+  commit denies `"state-changed"` via the epoch recheck, while one caught by
+  the `ACTIVE`/lazy-expiry rechecks denies `"not-active"` — before consulting
+  the preview verdicts in the original
+  order (scope → type policy → secret) and the single-use consume.
+  Audit events (`TOKEN_ISSUED`, `TOKEN_TYPE_REGISTERED`,
   `TOKEN_VALIDATED`, `TOKEN_VALIDATION_DENIED`, `TOKEN_REVOKED`,
   `TOKEN_EXPIRED`, `TOKEN_CONSUMED`) are emitted post-lock and never carry
   secret material.
+- **Scope snapshot (AUD-SEC-001).** The scope stored on the record AND carried
+  by the issued handle is ONE shared immutable `TokenScopeModule` snapshot,
+  normalized from the caller-supplied `LxTokenScopeInt` at issuance
+  (`TokenManagerModule.prepareIssuancePlan`): the two getter calls are user
+  SPI and run outside `TOKEN_LOCK`, and a normalized scope with a null/empty
+  target id or operation set rejects issuance with `"scope-rejected"`.
+  Post-issuance mutation of a foreign `LxTokenScopeInt` therefore cannot
+  alter the token's effective privileges — `validateToken`, revocation and
+  `RegistryModule.isTokenApplicableToRegistry` all dispatch `permits()` on
+  the built-in snapshot, which executes zero user code.
+- **SPI invocation boundary (AUD-SEC-003).** No user-defined SPI executes
+  inside `TOKEN_LOCK` on any token path: issuance callbacks
+  (`validateScope`/`getMaxActiveTokens`/scope getters) run in the lock-free
+  phase A, `SECRET_LENGTH_CHARS`/`DEFAULT_TTL_MICROS`/`SINGLE_USE` are bound
+  once at `registerTokenType` into the `RegisteredTokenType` holder, and ALL
+  `validateToken` user SPI (`authorizeUse`, the presented handle's
+  `getSecret()`/`useSecret`/`TokenSecretAction`, scope `permits`) runs in the
+  lock-free preview. Atomicity is preserved by the record `VERSION` epoch
+  recheck at commit — any revoke/consume/expiry transition bumps `VERSION`
+  inside `setState`, so the loser of a race observes `"state-changed"`
+  (or `"not-active"` when caught by the `ACTIVE`/expiry rechecks). A blocking
+  callback stalls only its own call, never the manager-wide
+  serialization. The one remaining user-code-under-lock surface is
+  `RegistryModule.isTokenApplicableToRegistry` for FOREIGN `LxTokenInt`
+  handles presented to a registry (a foreign `getScope()`/`permits()` can run
+  under registry `MUTATION_LOCK`) — the same trusted-input class as
+  "Trusted-identity boundary" below; core-issued handles carry built-in
+  scopes and run no user code there either.
 - **Two-copy secret model.** The stored `TokenRecordModule` holds the master
   `char[]`; the issued `TokenModule` handle holds an independent defensive
   copy inside `TokenSecretModule`. The token id is a public identifier, never
   the secret — a forged handle with a copied id but no matching secret fails
-  validation by construction, and the record's scope (not the handle's
-  snapshot) is what `validateToken` consults.
+  validation by construction, and the record's scope SNAPSHOT — the same
+  immutable `TokenScopeModule` instance the handle carries — is what
+  `validateToken` consults.
 - **Revocation race semantics.** `revokeToken`, `revokeTokensForTarget`,
   `validateToken` and single-use consume all linearize under the same
-  `TOKEN_LOCK`: whoever acquires the lock first wins. Revoke-first ⇒ every
-  later validation is denied; validate-first ⇒ that authorization completed
-  and in-flight work finishes — revocation blocks NEW authorizations after the
+  `TOKEN_LOCK`: whoever acquires the lock first wins. `validateToken`'s
+  linearization point is its phase-B commit — the record identity +
+  `VERSION` epoch + `ACTIVE`-state recheck makes any transition that landed
+  between the lock-free preview and the commit deny (`"state-changed"` via
+  the epoch recheck, `"not-active"` via the `ACTIVE`/lazy-expiry rechecks), so
+  revoke-first ⇒ every later validation is denied and validate-first ⇒ that
+  authorization completed; in-flight work finishes — revocation blocks NEW
+  authorizations after the
   linearization point and never yanks in-flight work. Reuse after
   revocation/expiry is impossible: the record secret is wiped, so even a
   retained handle fails the secret compare (and the state check fails first).
   Revokers must equal the record owner or be a registered privileged revoker
   (`TokenManagerModule.registerPrivilegedRevoker`, impl-only composition-root
-  surface).
+  surface) — see "Trusted-identity boundary" above: those strings are
+  unauthenticated claims, not proven identities.
 - **Expiration is lazy.** `expiresAtMicros == null` ⇒ no expiry (the type
   decides the default TTL). Due `ACTIVE` records flip to `EXPIRED` with secret
   wipe on the next state read, validation, issuance, `getTokenIds`, or
@@ -209,7 +300,7 @@ adoption behavior-neutral.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ACTIVE : issueToken — atomic under TOKEN_LOCK<br/>(type lookup → validateScope → lazy expiry →<br/>limit check → id → secret → insert → handle)
+    [*] --> ACTIVE : issueToken — two-phase: lock-free SPI<br/>(holder read → validateScope → getMaxActiveTokens<br/>→ scope snapshot) then atomic under TOKEN_LOCK<br/>(holder recheck → lazy expiry → limit check → id →<br/>secret → insert → handle)
     ACTIVE --> REVOKED : revokeToken / revokeTokensForTarget<br/>(owner or privileged revoker; secret wiped)
     ACTIVE --> REVOKED : validateToken success on single-use type<br/>(TOKEN_CONSUMED detail — not a 4th state)
     ACTIVE --> EXPIRED : expiresAtMicros due — lazy transition on next<br/>locked read/validation/issue/sweep (secret wiped)
@@ -223,8 +314,8 @@ stateDiagram-v2
 flowchart LR
     OP["protected operation"] --> GATE["LxModuleSecInt.checkPermission<br/>(SecurityOperationKind, authorization)"]
     GATE --> POL["LxSecurityPolicyInt.authorize<br/>target = security-contract view"]
-    POL -->|"LxTokenInt credential"| VM["LxTokenManagerInt.validateToken<br/>under TOKEN_LOCK"]
-    VM --> V1["record exists → ACTIVE/not-expired<br/>→ scope permits → type authorizeUse<br/>→ constant-time char[] match → single-use consume"]
+    POL -->|"LxTokenInt credential"| VM["LxTokenManagerInt.validateToken<br/>two-phase: lock-free preview →<br/>TOKEN_LOCK commit with VERSION epoch recheck"]
+    VM --> V1["preview (lock-free): record fetch + non-ACTIVE early-out<br/>→ scope permits → type authorizeUse<br/>→ constant-time char[] match — all user SPI outside the lock<br/>commit (TOKEN_LOCK): record re-fetch → identity + VERSION + ACTIVE<br/>recheck (state-changed / not-active) → lazy expiry →<br/>built-in rechecks → preview verdicts in order → single-use consume"]
     V1 -->|"success"| ALLOW["operation proceeds"]
     V1 -->|"error result"| DENY["operation MUST NOT execute<br/>TOKEN_VALIDATION_DENIED audit event"]
     POL -->|"null credential"| OPEN{"policy decides"}

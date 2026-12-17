@@ -8,34 +8,49 @@ Current artifact: `2.0.0-beta-01-SNAPSHOT` (not on Maven Central — `mvn instal
 ## What it gives you
 
 - **Bootstrap & lifecycle** — `CoreBootstrapModule` facade / `CoreStarterModule` entry point,
-  `ProcessingResult` status everywhere, runtime snapshots, replaceable shutdown.
-  → [docs](docs/core/bootstrap-and-lifecycle.md)
+  `CoreLifecycleStatus`/`CoreRuntimeStatus` snapshots, `ShutdownControllerModule`
+  drain-and-escalate shutdown, replaceable `ShutdownHandler`.
+  → [docs](docs/core/bootstrap-and-lifecycle.md) · [bootstrap pages](docs/core/bootstrap/README.md)
 - **Configuration** — env-var-driven immutable `*Module` configs via `builders/env/`, injectable
   `EnvironmentModule` with typed parsing; 122 documented variables.
   → [docs](docs/reference/configuration/variables/README.md)
-- **Secrets** — `SecretManagerModule` (`char[]` only, defensive copies), Vault remote loading,
-  `@Sensitive` redaction.
-  → [docs](docs/core/secrets-management.md)
+- **Builders, factories & loaders** — `builders/env/modules` config builders,
+  `builders/clients` HTTP-client builders, `ModuleBuilderControllerModule` +
+  `BuilderRegistry`/`ModuleFactoryRegistry` keyed factories, `loaders/env` + `loaders/remote`
+  (remote config/secret fetch).
+  → [docs](docs/core/environment-and-module-builders.md) · [builders](docs/core/modules/ModuleBuilderControllerModule.md)
+- **Secrets** — `SecretManagerModule` (`char[]` only, defensive copies), Vault remote loading +
+  `VaultServerAdapterModule`, `@Sensitive` redaction.
+  → [docs](docs/core/secrets-management.md) · [@Sensitive](docs/api/components/Sensitive.md)
 - **Network & HTTP** — default/custom-TLS/trust-all client builders (trust-all = double opt-in),
-  `NetworkRequestSenderModule` with idempotency-aware bounded retry, Spring SSL wiring.
-  → [docs](docs/core/http-clients.md)
+  `NetworkRequestSenderModule` with idempotency-aware bounded retry + `NetworkRequestStage`
+  error model, `SslSetterModule` Spring wiring.
+  → [docs](docs/core/http-clients.md) · [network](docs/core/network/README.md)
 - **Logging & output** — `LogStatus`/`ProcessingResult` contract, synchronized `LogOutputModule`,
-  per-run file logs, `LogEventCategory.CORE` management events → dedicated `core-events.log`.
-  → [docs](docs/core/logging/README.md)
+  per-run file logs, `LogEventCategory.CORE` management events → dedicated `core-events.log`,
+  audit events, `ExceptionDiagnostics`, degraded-mode fallback.
+  → [docs](docs/core/logging/README.md) · [audit](docs/core/logging/audit.md)
+- **Tools & primitives** — `Parse`/`Output` value parsers & formatters, `tools/debugging`
+  log sinks/pipeline/router, `tools/progress` nested terminal progress renderers,
+  `tools/performance` metrics monitor.
+  → [docs](docs/core/output-and-progress-conventions.md) · [components](docs/api/components/README.md)
 - **Terminal** — interactive command loop, raw-mode console, editable input + history, built-in
-  `$` commands, nested `NAME [bar] PCT% ETA` progress bars.
+  `$` commands via `CommandSetterModule`, nested `NAME [bar] PCT% ETA` progress bars.
   → [docs](docs/core/terminal/README.md)
 - **Execution engine** — workloads of `TaskRun`s via pluggable schedulers/strategies/worker pool,
-  mark-based dispatch accounting, cooperative cancellation, drain-and-escalate shutdown, metrics.
+  mark-based dispatch accounting, cooperative cancellation, drain-and-escalate shutdown,
+  `ExecutionMetricsRegistryModule` observability.
   → [docs](docs/core/execution/README.md)
 - **Registry, security & tokens** — universal `RegistryModule` store; root mutations require scoped
   `LxTokenInt` through fail-closed `RootRegistrySecurityPolicyModule`; `TokenManagerModule`
-  (issue/validate/revoke/expire, `char[]` secrets, single `TOKEN_LOCK`); opt-in `LxModuleSecInt`
-  contract; `STRICT_PROTECTION`/`DYNAMIC_ACCESS` modes.
+  (issue/validate/revoke/expire, `char[]` secrets, two-phase SPI outside `TOKEN_LOCK` + record
+  `VERSION` epoch recheck); opt-in `LxModuleSecInt` contract; `STRICT_PROTECTION`/`DYNAMIC_ACCESS`.
   → [docs](docs/core/module-security.md) · [registry](docs/core/universal-registry.md)
-- **Shared state & performance** — `ModuleManager` static registry (typed + string-keyed modules),
-  MXBean metrics monitor, adaptive perf policies.
-  → [docs](docs/core/modules/ModuleManager.md) · [perf](docs/core/performance/README.md)
+- **Shared state, SPI & performance** — `ModuleManager` static registry (typed + string-keyed
+  modules), every subsystem behind an `Lx*Int` interface you can swap, MXBean metrics monitor,
+  adaptive perf policies.
+  → [docs](docs/core/modules/ModuleManager.md) · [perf](docs/core/performance/README.md) ·
+  [SPI contracts](docs/api/README.md)
 
 ## Requirements
 

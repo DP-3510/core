@@ -268,6 +268,28 @@ here is the contract.
   non-empty target); the mode is a composition-root policy, not an in-process security
   boundary. See [core/universal-registry.md](../core/universal-registry.md) for the
   dangerous-use contract.
+- **Token owner/revoker strings are unauthenticated claims (SEC-002).**
+  `LxTokenManagerInt.issueToken` records the `owner` argument verbatim, and
+  `revokeToken`/`revokeTokensForTarget`/`registerPrivilegedRevoker` accept any
+  `revoker` string that equals the stored owner or sits in the privileged-revoker
+  set — string equality, not authentication. `TokenManagerModule` stays
+  domain- and identity-provider-independent, so supplying truthful identities is
+  the composition root's responsibility; in-process callers are already trusted
+  (the same class as the public-issuance limitation above). See
+  [core/module-security.md](../core/module-security.md) "Trusted-identity
+  boundary".
+- **Foreign `LxTokenInt` handles can run user code under registry
+  `MUTATION_LOCK`.** `RegistryModule.isTokenApplicableToRegistry` invokes the
+  presented handle's own `getScope()`/`permits()` inside the registry mutation
+  critical section. Core-issued handles carry the built-in immutable
+  `TokenScopeModule` snapshot and execute zero user code, but a hand-rolled
+  `LxTokenInt` presented to `requestUnlock(token)`/`mutateUnlocked(token,
+  batch)` can run arbitrary `permits()` there — a blocking implementation
+  stalls that registry's mutations. Same trusted-input class as the
+  owner/revoker boundary above: presenting foreign handles is the caller's
+  responsibility. See
+  [core/module-security.md](../core/module-security.md) "SPI invocation
+  boundary".
 
 ### Network, secrets, and logging
 

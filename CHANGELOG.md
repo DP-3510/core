@@ -309,6 +309,36 @@ and the project uses semantic versioning once published.
   cleanup or JVM exit, and the aggregate result reports the failure. `WARNING`-level step results
   stay non-fatal.
 
+### Security
+
+- Token scope is now an immutable snapshot (AUD-SEC-001): `issueToken`
+  normalizes any caller-supplied `LxTokenScopeInt` into a built-in
+  `TokenScopeModule` shared by the record and the handle, so mutating a
+  foreign scope object after issuance can no longer alter the token's
+  effective privileges; a normalized scope with a null/empty target id or
+  operation set now rejects issuance with `scope-rejected`.
+- All user-defined token SPI now runs outside `TOKEN_LOCK` (AUD-SEC-003):
+  issuance callbacks (`validateScope`, the per-call `getMaxActiveTokens`,
+  scope getters) execute in a lock-free phase, the cheap type scalars
+  (secret length, default TTL, single-use) are bound once at
+  `registerTokenType`, and `validateToken` splits into a lock-free preview —
+  `authorizeUse`, `getSecret()`/`useSecret`, and the secret compare — followed
+  by a `TOKEN_LOCK` commit that re-verifies record identity, the new record
+  `VERSION` epoch, and `ACTIVE` state. Any interleaved revoke/consume/expiry
+  transition now denies validation with the new `state-changed` audit detail
+  (transitions caught by the `ACTIVE`/lazy-expiry rechecks deny `not-active`);
+  revocation-vs-validation and consume-vs-validation linearization are
+  preserved, and a blocking callback stalls only its own call.
+- Documented the token trusted-identity boundary (AUD-SEC-002): the `owner`
+  argument of `LxTokenManagerInt.issueToken` and the `revoker` argument of
+  `revokeToken`, `revokeTokensForTarget`, and the impl-only
+  `registerPrivilegedRevoker` are unauthenticated claims verified only for
+  internal consistency (owner equality or privileged-set membership);
+  supplying truthful identities is the composition root's responsibility and
+  `TokenManagerModule` stays identity-provider-independent. The residual
+  foreign-`LxTokenInt`-handle caveat (`getScope()`/`permits()` under registry
+  `MUTATION_LOCK`) is documented alongside it.
+
 ## [1.5.1] - Unreleased
 
 ### Added
