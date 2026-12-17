@@ -47,9 +47,11 @@ Implementation classes are deliberately split: `RegistryModule` and
 `RegistryManagerModule` are the sole implementations; `RegistryMutationBatch`
 is a plain-data op list consumed atomically by `mutateUnlocked`
 (`core/registry/RegistryModule.java`). Root UNLOCK/WRITE privilege is an
-`LxTokenInt` issued through `LxTokenManagerInt` under the registered
-`registry-unlock` token type (`security/RegistryUnlockTokenTypeModule.java`) —
-the retired specialized `RegistryUnlockToken` class no longer exists.
+`LxTokenInt` minted under the registered `registry-unlock` token type
+(`security/RegistryUnlockTokenTypeModule.java`) exclusively through the
+impl-only privileged issuance channel — public `issueToken` cannot mint it
+(FSR-03) — the retired specialized `RegistryUnlockToken` class no longer
+exists.
 
 ## Registry store inventory
 
@@ -138,9 +140,13 @@ Root mutation requires the composition-root token path — see
   (`IN_PRIVILEGED_BATCH` guard), so a persistently UNLOCKED root authorizes
   no entry mutation — the earlier bypass is closed. The only supported
   issuance path is `RegistryBootstrapModule.issueRootUnlockToken()`
-  (`core/core/RegistryBootstrapModule.java`), which mints a
-  `registry-unlock`-type token scoped to `core-root` with permitted
-  operations `{UNLOCK, WRITE}` through `ModuleManager.getTokenManager()`;
+  (`core/core/RegistryBootstrapModule.java`), which binds the
+  `registry-unlock` type through the impl-only
+  `TokenManagerModule.registerPrivilegedTokenType` and mints a token scoped
+  to `core-root` with permitted operations `{UNLOCK, WRITE}` through the
+  impl-only `issuePrivilegedToken` — the public `issueToken` rejects the type
+  (`"type-not-issuable"`, FSR-03) and the ROOT gate additionally requires the
+  handle's unforgeable `isPrivilegedTypeToken()` stamp;
   the issued credential is reusable (not single-use, no TTL) and stays
   valid until revoked through `LxTokenManagerInt.revokeToken` /
   `revokeTokensForTarget` or expired — the active-token cap is

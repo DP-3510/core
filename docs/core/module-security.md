@@ -82,8 +82,9 @@ The only built-in privileged credential is the `registry-unlock` token type
 scope = one `targetSecurityId` + permitted operations restricted to
 `{UNLOCK, WRITE}`, no TTL, not single-use, capped by
 `ROOT_PROTECTION_MAX_ACTIVE_TOKENS`. `RegistryBootstrapModule.issueRootUnlockToken()`
-(`core/core/RegistryBootstrapModule.java:312`) is the ONLY supported issuance
-path for `core-root` — it lazily registers the type and mints a token scoped to
+(`core/core/RegistryBootstrapModule.java`) is the ONLY supported issuance
+path for `core-root` — it lazily binds the type through the impl-only
+`TokenManagerModule.registerPrivilegedTokenType` and mints a token scoped to
 `core-root` through `ModuleManager.getTokenManager()`, gated by
 `RegistryManagerModule.isRootTokenIssUancePermitted()` (impl-only; a foreign
 `LxRegistryManagerInt` cannot prove the gate and is rejected). Consumers
@@ -92,15 +93,28 @@ consume the handle through the impl-only `RegistryModule.requestUnlock(LxTokenIn
 class is the second half of the privilege boundary, the same trust model as
 `storeFixedRootModule`.
 
-**Issuance-gate scope.** `isRootTokenIssuancePermitted()` is consulted only on
-the sanctioned `RegistryBootstrapModule.issueRootUnlockToken()` composition-root
-path — it protects only that path, not the token surface. In-process callers can
-still mint `core-root`-scoped `{UNLOCK, WRITE}` credentials through the public
-`LxTokenManagerInt.issueToken`/`registerTokenType` API:
-`RegistryUnlockTokenTypeModule.validateScope` is target-agnostic (any non-empty
-target security id) and any permissive user token type works. Under
-`STRICT_PROTECTION` the mode is therefore a composition-root policy, not an
-in-process security boundary — see
+**Privileged issuance channel (FSR-03 / SEC-004).** The generic-mint hole is
+closed at two layers. Registration: `"registry-unlock"` is a RESERVED type id
+— public `LxTokenManagerInt.registerTokenType` rejects it with
+`"reserved-type-id"` (first-wins squatting would otherwise hand the id to a
+hostile type policy), while the composition root binds it through
+`registerPrivilegedTokenType`, which records the REGISTRATION CHANNEL in the
+`RegisteredTokenType` holder. Issuance: `RegistryUnlockTokenTypeModule`
+reports `isPubliclyIssuable() == false` (a default-`true` SPI flag on
+`LxTokenTypeInt`), so public `issueToken` fails closed with
+`"type-not-issuable"` against the registration-time bound scalar — and the
+impl-only `issuePrivilegedToken` overload mints the handle stamped
+`isPrivilegedTypeToken()`. Authorization: the ROOT registry's UNLOCK/WRITE
+gate (`RegistryModule.isPrivilegedTypeTokenAuthorized`) requires that stamp
+on a concrete `TokenModule` — unforgeable because `TokenModule`'s
+constructor is package-private, so a foreign `LxTokenInt` or a token of a
+publicly registered type (even one whose scope permits `{UNLOCK, WRITE}` on
+`core-root`) can never unlock root. Non-root registries keep the
+scope-only check — their lock is a consumer-owned coordination domain.
+`isRootTokenIssuancePermitted()` remains a composition-root issuance policy
+consulted only on the sanctioned bootstrap path; under
+`STRICT_PROTECTION` it is a policy gate, not an in-process security
+boundary — see
 [operations/known-issues.md](../operations/known-issues.md) "Root protection is
 token-gated end to end".
 
@@ -113,15 +127,18 @@ operations through `checkPermission` before acting; the policy it reports via
 gate a full `validateToken` pipeline call; `OpenSecurityPolicyModule` keeps the
 adoption behavior-neutral.
 
-### Trusted-identity boundary (SEC-002)
+### Trusted-identity boundary (SEC-002 / FINAL-SEC-003 Model A)
 
 `LxTokenManagerInt` has no concept of principals, accounts, sessions, or an
 identity provider — `TokenManagerModule` stays domain- and
 identity-provider-independent by design. The `owner` argument of
 `issueToken(tokenTypeId, owner, scope)` and the `revoker` argument of every
-revocation call are therefore **unauthenticated claims**: plain `String`s
-recorded and compared verbatim, never proven. An arbitrary string is NOT proof
-of identity — any in-process caller can pass any value.
+revocation call are therefore **trusted claims** (FINAL-SEC-003 disposition:
+Model A, trusted composition root): plain `String`s the composition root
+vouches for, recorded and compared verbatim — never independently
+authenticated, proven, normalized, or case-folded. An arbitrary string is NOT
+proof of identity — any in-process caller can pass any value, and supplying a
+truthful value is the caller's responsibility, not something core can verify.
 
 Every identity-bearing call path and what the library actually verifies:
 
@@ -134,7 +151,13 @@ Every identity-bearing call path and what the library actually verifies:
   (`TokenManagerModule.isRevokerPermitted`, `security/TokenManagerModule.java`).
 - `registerPrivilegedRevoker(revoker)` — impl-only on the concrete
   `TokenManagerModule`, not part of `LxTokenManagerInt` — admits a revoker
-  string into that set; it authenticates nothing either.
+  string into that set; it authenticates nothing either. The authorized
+  production caller is the composition root:
+  `RegistryBootstrapModule` (`core/core/RegistryBootstrapModule.java`) is the
+  designated site for privileged-revoker registration alongside
+  `issueRootUnlockToken` — it currently registers no privileged revoker (the
+  mechanism exists for administrative revocation of tokens the composition
+  root does not own), and no other production code calls it.
 - `TokenAuthorizationPolicyModule` binds a credential to
   `LxModuleSecInt.getSecurityId()` — a target identifier, not a principal — and
   performs no identity check beyond the token validation pipeline itself.
@@ -145,10 +168,11 @@ Consequences:
   caller's responsibility**. Core cannot and does not authenticate them; audit
   events report the stored `owner` claim, which is itself caller-supplied.
 - In-process callers are already trusted: they can call `issueToken`,
-  `registerTokenType`, and `registerPrivilegedRevoker` directly — the same
-  trust class as the documented public-issuance limitation in
-  [operations/known-issues.md](../operations/known-issues.md) ("Root protection
-  is token-gated end to end"). The boundary is stated here, not enforced; no
+  `registerTokenType`, and `registerPrivilegedRevoker` directly — and, by
+  casting to the concrete `TokenManagerModule`, the impl-only
+  `registerPrivilegedTokenType`/`issuePrivilegedToken` channel that mints
+  root-unlock credentials (the SEC-004 boundary blocks the PUBLIC surface,
+  not the trusted JVM). The boundary is stated here, not enforced; no
   credential machinery is added.
 - The same trusted-input class covers FOREIGN `LxTokenInt` handles presented
   to a registry: `RegistryModule.isTokenApplicableToRegistry` invokes the
@@ -176,15 +200,20 @@ Consequences:
   credentials the view delegates straight to the privileged
   `requestUnlock(LxTokenInt)` path WITHOUT a pre-check — a second validation
   would double-consume single-use tokens and double-emit audit events.
-- **Token lifecycle.** `issueToken` is two-phase (AUD-SEC-003b): a lock-free
-  phase reads the `RegisteredTokenType` holder and runs every user SPI call —
-  `validateScope`, the per-call `getMaxActiveTokens` policy read, and the
-  scope-normalization getters — with NO monitor held; the locked phase
-  re-verifies holder identity (`"type-changed"`) and then runs lazy expiry →
-  active-limit count → unique id → `SecureRandom` secret generation → record
-  insert → handle build atomically under `TOKEN_LOCK`. ANY post-insert failure
-  removes the record and wipes both secret copies — failed issuance leaves no
-  partial token.
+- **Token lifecycle.** `issueToken` is two-phase (AUD-SEC-003b +
+  FINAL-SEC-001): the lock-free phase reads the `RegisteredTokenType`
+  holder, applies the `isPubliclyIssuable` issuance gate
+  (`"type-not-issuable"`), normalizes the caller-supplied scope into the
+  immutable `TokenScopeModule` snapshot FIRST (null/empty normalized
+  values reject `"scope-rejected"` before any further SPI), then runs
+  `validateScope` ON the snapshot and finally the per-call
+  `getMaxActiveTokens` policy read — every user SPI call with NO monitor
+  held, in that fixed order; the locked phase re-verifies holder identity
+  (`"type-changed"`) and then runs lazy expiry → active-limit count →
+  unique id → `SecureRandom` secret generation → record insert → handle
+  build atomically under `TOKEN_LOCK`. ANY post-insert failure removes the
+  record and wipes both secret copies — failed issuance leaves no partial
+  token.
   `validateToken` is likewise two-phase (AUD-SEC-003c): a lock-free preview
   captures the record `VERSION` epoch, the scope `permits` verdict, the type
   `authorizeUse` result and the constant-time secret compare (against a
@@ -212,8 +241,10 @@ Consequences:
 - **SPI invocation boundary (AUD-SEC-003).** No user-defined SPI executes
   inside `TOKEN_LOCK` on any token path: issuance callbacks
   (`validateScope`/`getMaxActiveTokens`/scope getters) run in the lock-free
-  phase A, `SECRET_LENGTH_CHARS`/`DEFAULT_TTL_MICROS`/`SINGLE_USE` are bound
-  once at `registerTokenType` into the `RegisteredTokenType` holder, and ALL
+  phase A, `SECRET_LENGTH_CHARS`/`DEFAULT_TTL_MICROS`/`SINGLE_USE`/
+  `PUBLICLY_ISSUABLE`/`PRIVILEGED` are bound
+  once at `registerTokenType`/`registerPrivilegedTokenType` into the
+  `RegisteredTokenType` holder, and ALL
   `validateToken` user SPI (`authorizeUse`, the presented handle's
   `getSecret()`/`useSecret`/`TokenSecretAction`, scope `permits`) runs in the
   lock-free preview. Atomicity is preserved by the record `VERSION` epoch
@@ -250,7 +281,7 @@ Consequences:
   Revokers must equal the record owner or be a registered privileged revoker
   (`TokenManagerModule.registerPrivilegedRevoker`, impl-only composition-root
   surface) — see "Trusted-identity boundary" above: those strings are
-  unauthenticated claims, not proven identities.
+  trusted claims, not independently authenticated identities.
 - **Expiration is lazy.** `expiresAtMicros == null` ⇒ no expiry (the type
   decides the default TTL). Due `ACTIVE` records flip to `EXPIRED` with secret
   wipe on the next state read, validation, issuance, `getTokenIds`, or
@@ -275,11 +306,26 @@ Consequences:
   [operations/known-issues.md](../operations/known-issues.md) "Secret material
   in immutable strings".
 - **Impl-cast trust boundaries.** `isRootTokenIssUancePermitted()`,
-  `selectProtectionMode`, `mutateUnlocked`, `requestUnlock(LxTokenInt)` and
-  `registerPrivilegedRevoker` are impl-only — reachable only by casting to the
+  `selectProtectionMode`, `mutateUnlocked`, `requestUnlock(LxTokenInt)`,
+  `registerPrivilegedRevoker`, `registerPrivilegedTokenType` and
+  `issuePrivilegedToken` are impl-only — reachable only by casting to the
   concrete class, the same trust model as `storeFixedRootModule`. A foreign
-  `LxRegistryManagerInt`/`LxRegistryInt` implementation cannot prove the
-  issuance gate and is rejected.
+  `LxRegistryManagerInt`/`LxRegistryInt`/`LxTokenManagerInt` implementation
+  cannot prove the issuance gate and is rejected. The privileged token
+  channel is what makes the `registry-unlock` root credential unforgeable
+  through the public surface — see "Root unlock tokens" above.
+  **Trusted bound (FSR-03 review, documented not enforced):** the
+  privileged stamp follows the REGISTRATION CHANNEL, not the type id — a
+  type bound through `registerPrivilegedTokenType` whose
+  `isPubliclyIssuable()` is `true` would still be mintable through the
+  PUBLIC `issueToken` and its handles would carry the privileged stamp,
+  i.e. the public path could then vend a root-capable credential for that
+  type. This is currently unreachable: the only privileged registration in
+  production is `RegistryBootstrapModule.issueRootUnlockToken` binding
+  `RegistryUnlockTokenTypeModule` (`isPubliclyIssuable() == false`), and
+  any future privileged type must keep `isPubliclyIssuable() == false` or
+  consciously accept that public issuance mints privileged-stamped
+  handles.
 - **Test-scoped escapes.** `TokenManagerModule.getRegistryStore()` exposes the
   raw `RegistryModule`: `get(key)` returns live records and direct mutations
   bypass `TOKEN_LOCK` and the wipe discipline — test/bootstrap inspection
@@ -300,7 +346,7 @@ Consequences:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ACTIVE : issueToken — two-phase: lock-free SPI<br/>(holder read → validateScope → getMaxActiveTokens<br/>→ scope snapshot) then atomic under TOKEN_LOCK<br/>(holder recheck → lazy expiry → limit check → id →<br/>secret → insert → handle)
+    [*] --> ACTIVE : issueToken — two-phase: lock-free SPI<br/>(holder read → isPubliclyIssuable gate → scope snapshot<br/>→ validateScope(snapshot) → getMaxActiveTokens) then<br/>atomic under TOKEN_LOCK<br/>(holder recheck → lazy expiry → limit check → id →<br/>secret → insert → handle)
     ACTIVE --> REVOKED : revokeToken / revokeTokensForTarget<br/>(owner or privileged revoker; secret wiped)
     ACTIVE --> REVOKED : validateToken success on single-use type<br/>(TOKEN_CONSUMED detail — not a 4th state)
     ACTIVE --> EXPIRED : expiresAtMicros due — lazy transition on next<br/>locked read/validation/issue/sweep (secret wiped)
@@ -315,7 +361,7 @@ flowchart LR
     OP["protected operation"] --> GATE["LxModuleSecInt.checkPermission<br/>(SecurityOperationKind, authorization)"]
     GATE --> POL["LxSecurityPolicyInt.authorize<br/>target = security-contract view"]
     POL -->|"LxTokenInt credential"| VM["LxTokenManagerInt.validateToken<br/>two-phase: lock-free preview →<br/>TOKEN_LOCK commit with VERSION epoch recheck"]
-    VM --> V1["preview (lock-free): record fetch + non-ACTIVE early-out<br/>→ scope permits → type authorizeUse<br/>→ constant-time char[] match — all user SPI outside the lock<br/>commit (TOKEN_LOCK): record re-fetch → identity + VERSION + ACTIVE<br/>recheck (state-changed / not-active) → lazy expiry →<br/>built-in rechecks → preview verdicts in order → single-use consume"]
+    VM --> V1["preview (lock-free): record fetch + holder read + non-ACTIVE early-out<br/>→ VERSION epoch capture → scope permits → type authorizeUse<br/>→ constant-time char[] match on a copySecret snapshot — all user SPI outside the lock<br/>commit (TOKEN_LOCK): record re-fetch → identity + VERSION + ACTIVE<br/>recheck (state-changed / not-active) → lazy expiry →<br/>built-in rechecks → preview verdicts in order → single-use consume"]
     V1 -->|"success"| ALLOW["operation proceeds"]
     V1 -->|"error result"| DENY["operation MUST NOT execute<br/>TOKEN_VALIDATION_DENIED audit event"]
     POL -->|"null credential"| OPEN{"policy decides"}

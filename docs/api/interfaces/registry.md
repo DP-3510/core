@@ -123,7 +123,13 @@ Root-registry privilege is token-gated (core-2.0 stage 1): the impl-only
 to the registry's `LxSecurityPolicyInt` (`checkPermission`), and the production
 root runs the fail-closed `RootRegistrySecurityPolicyModule`. The
 `RegistryUnlockToken` capability class no longer exists; root credentials are
-`registry-unlock`-type tokens issued through `LxTokenManagerInt` — see
+`registry-unlock`-type tokens minted exclusively through the impl-only
+privileged channel (`TokenManagerModule.registerPrivilegedTokenType` /
+`issuePrivilegedToken`, reached via
+`RegistryBootstrapModule.issueRootUnlockToken()`) — the public
+`LxTokenManagerInt.issueToken` rejects the type (`"type-not-issuable"`) and
+the ROOT UNLOCK/WRITE gate additionally requires the handle's
+`isPrivilegedTypeToken()` stamp; see
 [core/module-security.md](../../core/module-security.md) and
 [core/universal-registry.md](../../core/universal-registry.md).
 
