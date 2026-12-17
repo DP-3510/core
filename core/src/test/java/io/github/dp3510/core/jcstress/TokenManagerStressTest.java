@@ -52,6 +52,13 @@ public class TokenManagerStressTest {
     @State
     public static class IssueAtLimit {
 
+        // the enclosing class's static block does NOT run for nested @State
+        // classes — jcstress loads the state class directly — so the quiet
+        // sink must be installed here as well or the fork floods stdout
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
+
         private static final String TYPE_ID = "jcstress-limit-type";
         private static final String TARGET = "jcstress-target";
 
@@ -97,6 +104,12 @@ public class TokenManagerStressTest {
     @Outcome(id = "1, .*", expect = ACCEPTABLE_INTERESTING, desc = "Revoke-vs-validate violated: both or neither operation succeeded — the TOKEN_LOCK linearization point is broken.")
     @State
     public static class RevokeVersusValidate {
+
+        // see IssueAtLimit — nested @State classes need their own
+        // quiet-sink install; the enclosing static block never runs
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
 
         private static final String TYPE_ID = "jcstress-race-type";
         private static final String TARGET = "jcstress-target";

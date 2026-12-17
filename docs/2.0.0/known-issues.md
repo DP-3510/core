@@ -49,8 +49,9 @@ the absence of Windows/macOS parity claims, are documented in [platform support]
 `TerminalModule.stop()` closes the session input stream — `terminal/tools/InterruptibleInputStreamModule`, which
 `TerminalInputStreamModule` also delegates to — so the blocked console read wakes, the read loop exits,
 and the `terminal-thread` terminates; `stopAndWait(timeoutMs)` joins it within the timeout. The
-terminal thread is non-daemon by default, so the JVM stays alive while the terminal runs;
-daemon-terminal creation is available through `ModuleManager.initTerminal(true)`.
+terminal thread is a daemon by default, so it never pins JVM exit on its own;
+hosts that want the terminal to keep the JVM alive create it through
+`ModuleManager.initTerminal(false)` or `new TerminalModule(false)`.
 
 ## Command interruption is cooperative
 

@@ -69,6 +69,8 @@ Controls which `ProcessingResult` log statuses are printed and the time toggle f
 | Variable | Default | File |
 |----------|---------|------|
 | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | `0` | [debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md](debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
+| `DEBUGGING_MODULE_CORE_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md](debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
+| `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md](debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) |
 | `DEBUGGING_MODULE_INFO_OUT_PUT` | `false` | [debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md](debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md) |
 | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md](debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_SECURITY_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md](debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md) |
@@ -92,6 +94,9 @@ Controls optional persistent file logging. File logging is disabled by default. 
 | `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | [file-logging/FILE_LOGGING_BASE_DIRECTORY.md](file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
 | `FILE_LOGGING_MODE` | `ALL_IN_ONE` | [file-logging/FILE_LOGGING_MODE.md](file-logging/FILE_LOGGING_MODE.md) |
 | `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | `core.log` | [file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md](file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md) |
+| `FILE_LOGGING_CORE_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_CORE_OUT_PUT.md](file-logging/FILE_LOGGING_CORE_OUT_PUT.md) |
+| `FILE_LOGGING_CORE_EVENT_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_CORE_EVENT_OUT_PUT.md](file-logging/FILE_LOGGING_CORE_EVENT_OUT_PUT.md) |
+| `FILE_LOGGING_CORE_EVENT_FILE_NAME` | `core-events.log` | [file-logging/FILE_LOGGING_CORE_EVENT_FILE_NAME.md](file-logging/FILE_LOGGING_CORE_EVENT_FILE_NAME.md) |
 | `FILE_LOGGING_INFO_OUT_PUT` | `false` | [file-logging/FILE_LOGGING_INFO_OUT_PUT.md](file-logging/FILE_LOGGING_INFO_OUT_PUT.md) |
 | `FILE_LOGGING_MESSAGE_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md](file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md) |
 | `FILE_LOGGING_SECURITY_OUT_PUT` | `true` | [file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md](file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md) |
@@ -105,6 +110,25 @@ Controls optional persistent file logging. File logging is disabled by default. 
 
 See [../components/FileLogging.md](../components/FileLogging.md) for the run-folder lifecycle,
 crash-recovery format, and exact `$ rb-modules` restart behavior.
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Root protection configuration
+
+Controls the `core-root` registry protection domain (`RootProtectionModule`,
+built as the `root-protection-module` basic module): the protection mode latched
+once at bootstrap close and the active `registry-unlock` token cap. All variables
+are optional; directory index: [root-protection/README.md](root-protection/README.md).
+
+| Variable | Default | File |
+|----------|---------|------|
+| `ROOT_PROTECTION_MODE` | `STRICT_PROTECTION` | [root-protection/ROOT_PROTECTION_MODE.md](root-protection/ROOT_PROTECTION_MODE.md) |
+| `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` | `8` | [root-protection/ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md](root-protection/ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md) |
+
+`ROOT_PROTECTION_MODE` must be `STRICT_PROTECTION` or `DYNAMIC_ACCESS`;
+`ROOT_PROTECTION_MAX_ACTIVE_TOKENS` must be `>= 1`.
 
 **Loaded in:** Phase 1 (always)
 
@@ -308,6 +332,7 @@ Controls the three built-in `HttpClient`s and default request timeouts.
 | `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | `5000` | [clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md](clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `DEFAULT_HTTP_CLIENT_TLS_VERSION` | `TLSv1.3` | [clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md](clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
 | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | `false` | [clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md](clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | `false` (second opt-in) | [clients/TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md](clients/TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md) |
 | `TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | `5000` | [clients/TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md](clients/TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` | `TLSv1.3` | [clients/TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION.md](clients/TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION.md) |
 | `HTTP_REQUESTS_TIME_OUT_MS` | `30000` | [clients/HTTP_REQUESTS_TIME_OUT_MS.md](clients/HTTP_REQUESTS_TIME_OUT_MS.md) |
@@ -321,6 +346,8 @@ Controls the three built-in `HttpClient`s and default request timeouts.
 | `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS` | `0` | [clients/HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md](clients/HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md) |
 | `HTTP_REQUESTS_RETRY_JITTER_MS` | `0` | [clients/HTTP_REQUESTS_RETRY_JITTER_MS.md](clients/HTTP_REQUESTS_RETRY_JITTER_MS.md) |
 | `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | empty (all stages) | [clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
+| `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` | `false` (opt-in) | [clients/HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md](clients/HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md) |
+| `HTTP_BODY_READER_POOL_SIZE` | `4` (clamped 1–64) | [clients/HTTP_BODY_READER_POOL_SIZE.md](clients/HTTP_BODY_READER_POOL_SIZE.md) |
 
 Per-client values are required only when that client is enabled.
 

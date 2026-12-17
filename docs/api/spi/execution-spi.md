@@ -33,7 +33,8 @@ task-scheduler-module pool submissions and registers task runs as `QUEUED`.
 **Async contract:** returns once work is ACCEPTED, not when it finishes.
 
 > **Diagnostic projection warning (D6/ki-12):** the `mark*`/`fetch*` bookkeeping
-> uses the separate `TaskRunState` enum, may lag the authoritative
+> uses the separate `TaskRunState` enum (`QUEUED`/`RUNNING`/`COMPLETED`/
+> `FAILED`/`CANCELLED`/`TERMINATED`), may lag the authoritative
 > `LifecycleControllerInt` track, and has no production consumers — lifecycle
 > truth is `LxExecutionManagerInt.fetchWorkloadStates()` plus
 > `LxExecutionListenerInt` events.

@@ -259,14 +259,16 @@ here is the contract.
   secret match), a missing credential is permitted only for the unprivileged `LOCK`
   transition, and non-token credentials are denied. The protection mode
   (`STRICT_PROTECTION` default / `DYNAMIC_ACCESS`) is selected once at bootstrap close and only
-  gates post-bootstrap token *issuance* (`isRootTokenIssuancePermitted`). Remaining bound:
+  gates post-bootstrap token *issuance* (`isRootTokenIssuancePermitted`). The generic-mint hole
+  is closed (FSR-03 / SEC-004): `"registry-unlock"` is a reserved type id rejected by the public
+  `registerTokenType` (`"reserved-type-id"`), `RegistryUnlockTokenTypeModule.isPubliclyIssuable()`
+  is `false` so public `issueToken` fails with `"type-not-issuable"`, and every ROOT UNLOCK/WRITE
+  authorization additionally requires a `TokenModule` handle stamped
+  `isPrivilegedTypeToken()` at issuance through the impl-only
+  `registerPrivilegedTokenType`/`issuePrivilegedToken` channel — unforgeable because
+  `TokenModule`'s constructor is package-private. Remaining bound:
   test-scoped escapes (`getRegistryStore()`, `clearForTests()`) still bypass the gate by
-  design, and the gate itself is facade-only — `RegistryBootstrapModule.issueRootUnlockToken()`
-  is its sole caller, so in-process callers can still mint `core-root`-scoped
-  `{UNLOCK, WRITE}` credentials through the public `LxTokenManagerInt.issueToken`/
-  `registerTokenType` API (`RegistryUnlockTokenTypeModule.validateScope` accepts any
-  non-empty target); the mode is a composition-root policy, not an in-process security
-  boundary. See [core/universal-registry.md](../core/universal-registry.md) for the
+  design. See [core/universal-registry.md](../core/universal-registry.md) for the
   dangerous-use contract.
 - **Token owner/revoker strings are unauthenticated claims (SEC-002).**
   `LxTokenManagerInt.issueToken` records the `owner` argument verbatim, and
@@ -275,19 +277,38 @@ here is the contract.
   set — string equality, not authentication. `TokenManagerModule` stays
   domain- and identity-provider-independent, so supplying truthful identities is
   the composition root's responsibility; in-process callers are already trusted
-  (the same class as the public-issuance limitation above). See
+  (they can reach the impl-only privileged token channel by casting to the
+  concrete class — see "Root protection is token-gated end to end" above). See
   [core/module-security.md](../core/module-security.md) "Trusted-identity
   boundary".
-- **Foreign `LxTokenInt` handles can run user code under registry
-  `MUTATION_LOCK`.** `RegistryModule.isTokenApplicableToRegistry` invokes the
-  presented handle's own `getScope()`/`permits()` inside the registry mutation
-  critical section. Core-issued handles carry the built-in immutable
-  `TokenScopeModule` snapshot and execute zero user code, but a hand-rolled
-  `LxTokenInt` presented to `requestUnlock(token)`/`mutateUnlocked(token,
-  batch)` can run arbitrary `permits()` there — a blocking implementation
-  stalls that registry's mutations. Same trusted-input class as the
-  owner/revoker boundary above: presenting foreign handles is the caller's
-  responsibility. See
+- **Privileged token/revoker channels are trusted-composition-root only
+  (FINAL-SEC-003, Model A — accepted disposition).** Owner and revoker
+  strings are trusted claims, not independently authenticated identities:
+  `issueToken` records `owner` verbatim and `revokeToken`/
+  `revokeTokensForTarget` compare `revoker` by exact string equality against
+  the stored owner or the privileged-revoker set — string equality, not
+  authentication. `registerPrivilegedRevoker`, `registerPrivilegedTokenType`
+  and `issuePrivilegedToken` are impl-only on the concrete
+  `TokenManagerModule` (absent from `LxTokenManagerInt`), reachable only by
+  an in-process cast — the same trust model as `storeFixedRootModule`.
+  `RegistryBootstrapModule.issueRootUnlockToken` is the authorized
+  production caller for privileged token operations and the designated
+  composition-root site for privileged-revoker registration; it currently
+  registers no privileged revoker, and no other production code calls
+  `registerPrivilegedRevoker`. In-process callers are already trusted, so
+  the boundary is stated, not enforced — no security-context or credential
+  machinery is added (Model B was explicitly rejected). See
+  [core/module-security.md](../core/module-security.md) "Trusted-identity
+  boundary".
+- **RESOLVED (final-sec-002): foreign `LxTokenInt` user code no longer runs
+  under registry `MUTATION_LOCK`.** `RegistryModule` now resolves token
+  applicability (`isUnlockTokenApplicable` → scope binding plus the ROOT
+  privileged-type stamp check) strictly BEFORE acquiring the registry
+  monitor on every token path (`requestUnlock(token)`, `mutateUnlocked`,
+  `applySeedBatch`). A foreign `getScope()`/`permits()` implementation can
+  still run arbitrary code — that remains the same trusted-input class as
+  the owner/revoker boundary — but only lock-free, so a blocking
+  implementation stalls its own call, never the registry's mutations. See
   [core/module-security.md](../core/module-security.md) "SPI invocation
   boundary".
 

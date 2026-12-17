@@ -18,6 +18,7 @@ import io.github.dp3510.core.interfaces.security.LxTokenScopeInt;
 import io.github.dp3510.core.interfaces.security.ModuleProtectionState;
 import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
 import io.github.dp3510.core.security.OpenSecurityPolicyModule;
+import io.github.dp3510.core.security.TokenModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -349,10 +350,21 @@ public class RegistryModule implements LxRegistryInt {
             if (!permission.getSuccess())
                 return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.MUTATION_BATCH, null, null, "permission-denied");
 
+            // final-sec-002: the token applicability decision is a pure
+            // function of (WRITE, token, REGISTRY_ID) — ROOT and
+            // REGISTRY_ID are final and no registry state is involved,
+            // so it is resolved BEFORE MUTATION_LOCK exactly like
+            // requestUnlock(token); a foreign LxTokenInt/LxTokenScopeInt
+            // implementation must never run its getScope()/permits()
+            // code inside the registry monitor. The boolean is handed to
+            // applyUnlockedBatch, which keeps the identical denial
+            // messages and event details
+            boolean tokenApplicable = isUnlockTokenApplicable(SecurityOperationKind.WRITE, unlockToken);
+
             DeferredResult<Boolean> result = new DeferredResult<>();
 
             synchronized (this.MUTATION_LOCK) {
-                applyUnlockedBatch(unlockToken, mutations, result);
+                applyUnlockedBatch(unlockToken, tokenApplicable, mutations, result);
             }
 
             return toOperationResult(result, RegistryOperationKind.MUTATION_BATCH, null, null, null, mutations.getMutations().size() + " operation(s)");
@@ -820,8 +832,14 @@ public class RegistryModule implements LxRegistryInt {
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
+            // the seed path always passes a null token, so the
+            // applicability resolution below touches no LxTokenInt SPI —
+            // computing it here keeps applyUnlockedBatch free of any
+            // in-lock token code (final-sec-002)
+            boolean tokenApplicable = isUnlockTokenApplicable(SecurityOperationKind.WRITE, null);
+
             synchronized (this.MUTATION_LOCK) {
-                applyUnlockedBatch(null, mutations, result);
+                applyUnlockedBatch(null, tokenApplicable, mutations, result);
             }
         }
         catch (Exception e) {
@@ -879,20 +897,27 @@ public class RegistryModule implements LxRegistryInt {
     // keeps the RegistryMutationBatch reference and may mutate its live op
     // list concurrently (F4). Privilege mirrors requestUnlock(token): ROOT
     // requires a token scoped to this registry id and permitting WRITE; a
-    // foreign-scoped token is rejected for any registry. Op argument
+    // foreign-scoped token is rejected for any registry. The applicability
+    // decision itself is resolved by the CALLER before MUTATION_LOCK
+    // (final-sec-002) — the check is a pure function of (operation, token,
+    // REGISTRY_ID) with no registry state, so running foreign
+    // LxTokenInt/LxTokenScopeInt code inside the monitor would let a
+    // hostile implementation serialize every registry operation; only
+    // the precomputed boolean is consumed here. Op argument
     // validation is pure (no logging) because this runs inside
     // MUTATION_LOCK — T-0002 forbids ProcessingResult here
     private void applyUnlockedBatch(
         LxTokenInt unlockToken,
+        boolean tokenApplicable,
         RegistryMutationBatch mutations,
         DeferredResult<Boolean> result
     ) {
-        if (this.ROOT && !isUnlockTokenApplicable(SecurityOperationKind.WRITE, unlockToken)) {
+        if (this.ROOT && !tokenApplicable) {
             result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejected the mutation batch because the token is missing, foreign-scoped or does not permit WRITE.");
             return;
         }
 
-        if (!this.ROOT && unlockToken != null && !isUnlockTokenApplicable(SecurityOperationKind.WRITE, unlockToken)) {
+        if (!this.ROOT && unlockToken != null && !tokenApplicable) {
             result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the mutation batch because the token is foreign-scoped or does not permit WRITE.");
             return;
         }
@@ -1044,19 +1069,52 @@ public class RegistryModule implements LxRegistryInt {
 
     // token applicability (sec-03): ROOT always requires a non-null
     // LxTokenInt whose scope binds this registry id AND permits the
-    // requested operation; non-root accepts null (unprivileged
+    // requested operation AND whose type was bound through the token
+    // manager's privileged registration channel (FSR-03 F1 — scope
+    // permissions alone never grant the root UNLOCK/WRITE capability,
+    // so a foreign publicly-registered type with a permissive scope
+    // cannot unlock root); non-root accepts null (unprivileged
     // transition) but rejects a token that is foreign-scoped or lacks
-    // the operation. The scope read is a pure snapshot access — safe
-    // inside MUTATION_LOCK and free of secret material
+    // the operation. The scope read is a pure snapshot access — free of
+    // secret material and of registry state (ROOT and REGISTRY_ID are
+    // final), so callers resolve it BEFORE MUTATION_LOCK (final-sec-002):
+    // a foreign LxTokenInt/LxTokenScopeInt implementation may run
+    // arbitrary code in getScope()/permits() and must never do so while
+    // holding the registry monitor; exceptions still fail closed here
     private boolean isUnlockTokenApplicable(
         SecurityOperationKind operation,
         LxTokenInt unlockToken
     ) {
         try {
             if (this.ROOT)
-                return unlockToken != null && isTokenApplicableToRegistry(operation, unlockToken);
+                return unlockToken != null
+                    && isTokenApplicableToRegistry(operation, unlockToken)
+                    && isPrivilegedTypeTokenAuthorized(unlockToken);
 
             return unlockToken == null || isTokenApplicableToRegistry(operation, unlockToken);
+        }
+        catch (Exception e) {
+            return false;
+        }
+    }
+
+    // FSR-03 F1 capability boundary: on a ROOT registry the presented
+    // credential must be a manager-minted TokenModule handle stamped
+    // isPrivilegedTypeToken() — the stamp is written at issuance from
+    // the REGISTRATION CHANNEL binding (registerPrivilegedTokenType),
+    // never from type self-declared SPI, and cannot be forged because
+    // TokenModule's constructor is package-private (foreign LxTokenInt
+    // implementations are not TokenModule instances and fail closed).
+    // Non-root registries keep the scope-only structural check: their
+    // lock is a consumer-owned coordination domain, and custom token
+    // types retain every non-root capability. Runs lock-free before
+    // MUTATION_LOCK like the scope check; every failure denies
+    private boolean isPrivilegedTypeTokenAuthorized(
+        LxTokenInt unlockToken
+    ) {
+        try {
+            return unlockToken instanceof TokenModule
+                && ((TokenModule) unlockToken).isPrivilegedTypeToken();
         }
         catch (Exception e) {
             return false;
