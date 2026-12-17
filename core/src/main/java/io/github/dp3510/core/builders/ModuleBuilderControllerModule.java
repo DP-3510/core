@@ -44,6 +44,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     public static final String VAULT_MODULE_KEY = "vault-module";
     public static final String NETWORK_MODULE_KEY = "network-module";
     public static final String CLIENTS_MODULE_KEY = "clients-module";
+    public static final String ROOT_PROTECTION_MODULE_KEY = "root-protection-module";
 
     public static final String DEFAULT_HTTP_CLIENT_KEY = "default-http-client";
     public static final String CUSTOM_HTTP_CLIENT_KEY = "custom-http-client";
@@ -55,7 +56,8 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         MAIN_MODULE_KEY,
         PERFORMANCE_MODULE_KEY,
         PERFORMANCE_TUNING_MODULE_KEY,
-        EXECUTION_MODULE_KEY
+        EXECUTION_MODULE_KEY,
+        ROOT_PROTECTION_MODULE_KEY
     );
 
     private static final List<String> ADDITIONAL_MODULE_KEYS = List.of(
@@ -334,6 +336,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         entries.add(new ModuleBuildEntry(VAULT_MODULE_KEY, VaultModule.class, new VaultModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(NETWORK_MODULE_KEY, NetworkModule.class, new NetworkModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(CLIENTS_MODULE_KEY, ClientsModule.class, new ClientsModuleBuilder(environment)));
+        entries.add(new ModuleBuildEntry(ROOT_PROTECTION_MODULE_KEY, RootProtectionModule.class, new RootProtectionModuleBuilder(environment)));
 
         return entries;
     }

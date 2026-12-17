@@ -8,6 +8,7 @@ import io.github.dp3510.core.interfaces.logging.LxLogInterceptorInt;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.tools.debugging.LogEvent;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
@@ -153,7 +154,8 @@ public class RegistryOperationEventTest {
             assertOperationEvent(unlocked, "ur13-transitions", RegistryOperationKind.REQUEST_UNLOCK, null, null, true, LogStatus.INFO, null, RegistryLockState.UNLOCKED);
 
             // root protection: the no-arg UNLOCK is always denied with a
-            // WARNING operation event; a foreign token is denied the same way
+            // WARNING operation event; a foreign-scoped token is denied
+            // the same way
             RegistryModule root = new RegistryModule("ur13-root", true, RegistryLockState.LOCKED);
 
             assertFalse(root.requestUnlock().getSuccess());
@@ -161,14 +163,16 @@ public class RegistryOperationEventTest {
             assertOperationEvent(deniedUnlock, "ur13-root", RegistryOperationKind.REQUEST_UNLOCK, null, null, false, LogStatus.WARNING, null, null);
             assertEquals("root-unlock-requires-token", deniedUnlock.getDetail());
 
-            assertFalse(root.requestUnlock(new RegistryUnlockToken("other-registry")).getSuccess());
+            assertFalse(root.requestUnlock(RegistryTokenAuthorizationTest.issueRegistryToken("other-registry")).getSuccess());
             RegistryOperationEvent foreignToken = fetchLastOperationEvent(capture, "ur13-root", RegistryOperationKind.REQUEST_UNLOCK);
             assertOperationEvent(foreignToken, "ur13-root", RegistryOperationKind.REQUEST_UNLOCK, null, null, false, LogStatus.WARNING, null, null);
             assertEquals("unlock-token-rejected", foreignToken.getDetail());
 
-            // a token bound to the root id unlocks it; root transitions
+            // a token scoped to the root id unlocks it; root transitions
             // report WARNING (security event)
-            assertTrue(root.requestUnlock(new RegistryUnlockToken("ur13-root")).getSuccess());
+            LxTokenInt rootToken = RegistryTokenAuthorizationTest.issueRegistryToken("ur13-root");
+            assertNotNull(rootToken);
+            assertTrue(root.requestUnlock(rootToken).getSuccess());
             RegistryOperationEvent rootUnlock = fetchLastOperationEvent(capture, "ur13-root", RegistryOperationKind.REQUEST_UNLOCK);
             assertOperationEvent(rootUnlock, "ur13-root", RegistryOperationKind.REQUEST_UNLOCK, null, null, true, LogStatus.WARNING, null, RegistryLockState.UNLOCKED);
 
@@ -246,10 +250,9 @@ public class RegistryOperationEventTest {
             RegistryOperationEvent completed = fetchSingleOperationEvent(capture, null, RegistryOperationKind.BOOTSTRAP_COMPLETE);
             assertOperationEvent(completed, null, RegistryOperationKind.BOOTSTRAP_COMPLETE, null, null, true, LogStatus.CORE, null, null);
 
-            assertTrue(manager.issueUnlockToken("ur13-worker").getSuccess());
-            RegistryOperationEvent token = fetchSingleOperationEvent(capture, null, RegistryOperationKind.UNLOCK_TOKEN_ISSUED);
-            assertOperationEvent(token, null, RegistryOperationKind.UNLOCK_TOKEN_ISSUED, "ur13-worker", null, true, LogStatus.INFO, null, null);
-
+            // sec-03: the manager-side unlock-token mint is removed —
+            // issuance moved to the token infrastructure, so no
+            // UNLOCK_TOKEN_ISSUED registry event exists anymore
             assertTrue(manager.unregisterRegistry("ur13-worker").getSuccess());
             RegistryOperationEvent unregistered = fetchSingleOperationEvent(capture, null, RegistryOperationKind.REGISTRY_UNREGISTER);
             assertOperationEvent(unregistered, null, RegistryOperationKind.REGISTRY_UNREGISTER, "ur13-worker", null, true, LogStatus.INFO, null, null);
@@ -285,10 +288,8 @@ public class RegistryOperationEventTest {
             RegistryOperationEvent rebootstrap = fetchSingleOperationEvent(capture, null, RegistryOperationKind.BOOTSTRAP_COMPLETE);
             assertOperationEvent(rebootstrap, null, RegistryOperationKind.BOOTSTRAP_COMPLETE, null, null, false, LogStatus.WARNING, null, null);
 
-            // token issuance for an unknown registry
-            assertFalse(manager.issueUnlockToken("ur13-unknown").getSuccess());
-            RegistryOperationEvent badToken = fetchSingleOperationEvent(capture, null, RegistryOperationKind.UNLOCK_TOKEN_ISSUED);
-            assertOperationEvent(badToken, null, RegistryOperationKind.UNLOCK_TOKEN_ISSUED, "ur13-unknown", null, false, LogStatus.ERROR, null, null);
+            // sec-03: the manager-side unlock-token mint is removed —
+            // issuance moved to the token infrastructure
         }
         finally {
             detachCapture(capture);
@@ -329,7 +330,7 @@ public class RegistryOperationEventTest {
     }
 
     @Test
-    public void testDeniedMutationWarningRespectsWarningOutPut() {
+    public void testDeniedMutationCoreEventRespectsCoreEventOutPut() {
         DebuggingModule originalDebugging = ModuleManager.getDebuggingModule();
         RecordingSink sink = new RecordingSink();
         LogOutputModule.getInstance().setSink(sink);
@@ -339,22 +340,26 @@ public class RegistryOperationEventTest {
             registry.requestLock();
             sink.LINES.clear();
 
-            // WARNING_OUT_PUT = false gates the denied-mutation event off
-            ModuleManager.setDebuggingModule(new DebuggingModule(0, false, false, false, false, true, true));
+            // CORE-3: the denied-mutation event is CORE category, so the
+            // console route is gated only by CORE_EVENT_OUT_PUT — every
+            // per-status toggle off (WARNING_OUT_PUT included) must not
+            // suppress it
+            ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, false, false, false, false, false, false));
+
+            ProcessingResult<Boolean> bypassed = registry.register("owner", String.class, "v");
+            assertFalse(bypassed.getSuccess());
+            assertEquals(LogStatus.WARNING, bypassed.getLogStatus());
+            assertFalse(sink.LINES.isEmpty(), "The CORE-category WARNING registry-op line must reach the sink even while WARNING_OUT_PUT is false.");
+            assertTrue(sink.LINES.get(sink.LINES.size() - 1).contains("[WARNING]"));
+
+            // CORE_EVENT_OUT_PUT = false mutes the dedicated channel
+            sink.LINES.clear();
+            ModuleManager.setDebuggingModule(new DebuggingModule(0, true, false, false, false, false, false, false, false));
 
             ProcessingResult<Boolean> gated = registry.register("owner", String.class, "v");
             assertFalse(gated.getSuccess());
             assertEquals(LogStatus.WARNING, gated.getLogStatus());
-            assertTrue(sink.LINES.isEmpty(), "The WARNING registry-op line must not reach the sink while WARNING_OUT_PUT is false.");
-
-            // WARNING_OUT_PUT = true lets the same denial reach the sink
-            ModuleManager.setDebuggingModule(new DebuggingModule(0, false, false, false, true, true, true));
-
-            ProcessingResult<Boolean> emitted = registry.register("owner", String.class, "v");
-            assertFalse(emitted.getSuccess());
-            assertEquals(LogStatus.WARNING, emitted.getLogStatus());
-            assertFalse(sink.LINES.isEmpty(), "The WARNING registry-op line must reach the sink while WARNING_OUT_PUT is true.");
-            assertTrue(sink.LINES.get(sink.LINES.size() - 1).contains("[WARNING]"));
+            assertTrue(sink.LINES.isEmpty(), "The CORE-category WARNING registry-op line must not reach the sink while CORE_EVENT_OUT_PUT is false.");
         }
         finally {
             ModuleManager.setDebuggingModule(originalDebugging);

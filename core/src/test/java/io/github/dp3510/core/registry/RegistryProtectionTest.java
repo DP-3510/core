@@ -1,5 +1,6 @@
 package io.github.dp3510.core.registry;
 // java
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -7,15 +8,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 // mvn
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// ur-04: root registry protection — UNLOCK privilege (RegistryUnlockToken),
-// LOCKED default after bootstrap, atomic UNLOCK -> mutate -> LOCK batches
-// and the WARNING-only event contract for root security transitions
+// ur-04/sec-03: root registry protection — UNLOCK privilege (LxTokenInt
+// credentials of the "registry-unlock" token type), LOCKED default
+// after bootstrap, atomic UNLOCK -> mutate -> LOCK batches and the
+// WARNING-only event contract for root security transitions
 public class RegistryProtectionTest {
 
     @Test
@@ -29,14 +32,15 @@ public class RegistryProtectionTest {
         assertEquals(LogStatus.WARNING, noArg.getLogStatus());
         assertEquals(RegistryLockState.LOCKED, root.getLockState());
 
-        // a missing or foreign-bound token is rejected the same way
+        // a missing or foreign-scoped token is rejected the same way
         assertFalse(root.requestUnlock(null).getSuccess());
-        assertFalse(root.requestUnlock(new RegistryUnlockToken("other-registry")).getSuccess());
+        assertFalse(root.requestUnlock(RegistryTokenAuthorizationTest.issueRegistryToken("other-registry")).getSuccess());
         assertEquals(RegistryLockState.LOCKED, root.getLockState());
 
-        // only a token bound to THIS registry id unlocks it; root
-        // transitions are security events and report WARNING
-        RegistryUnlockToken token = new RegistryUnlockToken("protected-root");
+        // only a token scoped to THIS registry id and permitting UNLOCK
+        // unlocks it; root transitions are security events -> WARNING
+        LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("protected-root");
+        assertNotNull(token);
         ProcessingResult<RegistryLockState> unlocked = root.requestUnlock(token);
         assertTrue(unlocked.getSuccess());
         assertEquals(LogStatus.WARNING, unlocked.getLogStatus());
@@ -63,44 +67,41 @@ public class RegistryProtectionTest {
         assertEquals(LogStatus.INFO, unlocked.getLogStatus());
         assertEquals(RegistryLockState.UNLOCKED, worker.getLockState());
 
-        // a foreign-bound token is still rejected; own-bound and null pass
-        assertFalse(worker.requestUnlock(new RegistryUnlockToken("protected-root")).getSuccess());
-        assertTrue(worker.requestUnlock(new RegistryUnlockToken("worker")).getSuccess());
+        // a foreign-scoped token is still rejected; own-scoped and null pass
+        assertFalse(worker.requestUnlock(RegistryTokenAuthorizationTest.issueRegistryToken("protected-root")).getSuccess());
+        assertTrue(worker.requestUnlock(RegistryTokenAuthorizationTest.issueRegistryToken("worker")).getSuccess());
         assertTrue(worker.requestUnlock(null).getSuccess());
     }
 
     @Test
-    public void testIssueUnlockTokenBindsToRegisteredRegistry() {
+    public void testIssuedTokenBindsToScopeTarget() {
+        // sec-03: issuance moved to the universal token manager — a
+        // "registry-unlock" token scoped to one registry unlocks exactly
+        // that registry and no other
         RegistryManagerModule manager = new RegistryManagerModule();
         RegistryModule worker = new RegistryModule("worker", false);
         assertTrue(manager.registerRegistry(worker).getSuccess());
 
-        // unknown registry -> ERROR
-        ProcessingResult<RegistryUnlockToken> missing = manager.issueUnlockToken("missing");
-        assertFalse(missing.getSuccess());
-        assertEquals(LogStatus.ERROR, missing.getLogStatus());
-        assertFalse(manager.issueUnlockToken(null).getSuccess());
-        assertFalse(manager.issueUnlockToken("").getSuccess());
-
-        // issued token unlocks exactly its bound registry
-        ProcessingResult<RegistryUnlockToken> issued = manager.issueUnlockToken("worker");
-        assertTrue(issued.getSuccess());
-        assertEquals("worker", issued.getData().getRegistryId());
+        LxTokenInt issued = RegistryTokenAuthorizationTest.issueRegistryToken("worker");
+        assertNotNull(issued);
+        assertEquals("worker", issued.getScope().getTargetSecurityId());
+        assertEquals("registry-unlock", issued.getTokenTypeId());
 
         worker.requestLock();
-        assertTrue(worker.requestUnlock(issued.getData()).getSuccess());
+        assertTrue(worker.requestUnlock(issued).getSuccess());
         assertEquals(RegistryLockState.UNLOCKED, worker.getLockState());
 
         // the same token does not unlock a different registry
         RegistryModule other = new RegistryModule("other", false, RegistryLockState.LOCKED);
-        assertFalse(other.requestUnlock(issued.getData()).getSuccess());
+        assertFalse(other.requestUnlock(issued).getSuccess());
         assertEquals(RegistryLockState.LOCKED, other.getLockState());
     }
 
     @Test
     public void testMutateUnlockedAppliesBatchAndRestoresLock() {
         RegistryModule root = new RegistryModule("batch-root", true, RegistryLockState.LOCKED);
-        RegistryUnlockToken token = new RegistryUnlockToken("batch-root");
+        LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("batch-root");
+        assertNotNull(token);
 
         RegistryMutationBatch batch = new RegistryMutationBatch();
         batch.addTypedRegister("owner", String.class, "typed-value");
@@ -139,13 +140,79 @@ public class RegistryProtectionTest {
         // any state is touched
         assertFalse(root.mutateUnlocked(null, batch).getSuccess());
         assertEquals(LogStatus.WARNING, root.mutateUnlocked(null, batch).getLogStatus());
-        assertFalse(root.mutateUnlocked(new RegistryUnlockToken("other"), batch).getSuccess());
+        assertFalse(root.mutateUnlocked(RegistryTokenAuthorizationTest.issueRegistryToken("other"), batch).getSuccess());
         assertNull(root.get("key-a"));
         assertEquals(RegistryLockState.LOCKED, root.getLockState());
 
         // empty batch is an ERROR regardless of privilege
-        assertFalse(root.mutateUnlocked(new RegistryUnlockToken("priv-batch-root"), new RegistryMutationBatch()).getSuccess());
+        assertFalse(root.mutateUnlocked(RegistryTokenAuthorizationTest.issueRegistryToken("priv-batch-root"), new RegistryMutationBatch()).getSuccess());
         assertFalse(root.mutateUnlocked(null, null).getSuccess());
+    }
+
+    @Test
+    public void testUnlockedRootRejectsDirectEntryMutation() {
+        // rgp-4a: requestUnlock(token) still performs the lock-state
+        // transition, but a persistently-UNLOCKED root authorizes NO
+        // direct entry mutation — every root entry mutation must go
+        // through mutateUnlocked(token, batch)
+        RegistryModule root = new RegistryModule("unlocked-root", true, RegistryLockState.LOCKED);
+        LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("unlocked-root");
+        assertNotNull(token);
+
+        assertTrue(root.requestUnlock(token).getSuccess());
+        assertEquals(RegistryLockState.UNLOCKED, root.getLockState());
+
+        // all six direct entry-mutation entry points are rejected with
+        // WARNING even though the registry reports UNLOCKED
+        List<ProcessingResult<Boolean>> directMutations = new ArrayList<>();
+        directMutations.add(root.register("owner", String.class, "typed-v"));
+        directMutations.add(root.replace("owner", String.class, "typed-v2"));
+        directMutations.add(root.remove(String.class));
+        directMutations.add(root.register("owner", "key-a", "value-a"));
+        directMutations.add(root.replace("owner", "key-a", "value-a2"));
+        directMutations.add(root.remove("key-a"));
+
+        for (int i = 0; i < directMutations.size(); i++) {
+            ProcessingResult<Boolean> mutation = directMutations.get(i);
+            assertFalse(mutation.getSuccess(), "Direct mutation [" + i + "] must be rejected on an UNLOCKED root.");
+            assertEquals(LogStatus.WARNING, mutation.getLogStatus());
+            assertTrue(mutation.getMessage().contains("rejects direct entry mutation"), "Direct mutation [" + i + "] must hit the rgp-4a root-mutation gate, not the LOCKED gate.");
+        }
+
+        assertNull(root.get(String.class));
+        assertNull(root.get("key-a"));
+        assertTrue(root.getEntries().isEmpty());
+
+        // the same mutations succeed inside the atomic batch window; the
+        // prior UNLOCKED state is preserved (the batch does not relock)
+        RegistryMutationBatch batch = new RegistryMutationBatch();
+        batch.addTypedRegister("owner", String.class, "typed-v");
+        batch.addKeyedRegister("owner", "key-a", "value-a");
+        batch.addKeyedReplace("owner", "key-b", "value-b");
+
+        ProcessingResult<Boolean> applied = root.mutateUnlocked(token, batch);
+        assertTrue(applied.getSuccess(), "Batch failed: " + applied.getMessage());
+        assertEquals("typed-v", root.get(String.class));
+        assertEquals("value-a", root.get("key-a"));
+        assertEquals("value-b", root.get("key-b"));
+        assertEquals(RegistryLockState.UNLOCKED, root.getLockState());
+
+        // a failed batch is all-or-nothing AND leaves the privileged
+        // window closed: entries and lock state untouched, and direct
+        // mutation is still rejected afterwards
+        RegistryMutationBatch failing = new RegistryMutationBatch();
+        failing.addKeyedRegister("owner", "rolled-back", "value");
+        failing.addKeyedRegister("owner", "rolled-back", "duplicate");
+
+        ProcessingResult<Boolean> failed = root.mutateUnlocked(token, failing);
+        assertFalse(failed.getSuccess());
+        assertNull(root.get("rolled-back"), "The earlier batch op must be rolled back.");
+        assertEquals(RegistryLockState.UNLOCKED, root.getLockState());
+
+        ProcessingResult<Boolean> stillDirect = root.register("owner", "still-direct", "v");
+        assertFalse(stillDirect.getSuccess());
+        assertEquals(LogStatus.WARNING, stillDirect.getLogStatus());
+        assertTrue(stillDirect.getMessage().contains("rejects direct entry mutation"), "The privileged window must be closed after the failed batch.");
     }
 
     @Test
@@ -188,7 +255,8 @@ public class RegistryProtectionTest {
         // window and the typed read fails with ClassCastException AFTER
         // op 0 was already applied — the worst-case mid-batch exception
         RegistryModule root = new RegistryModule("exception-batch-root", true, RegistryLockState.LOCKED);
-        RegistryUnlockToken token = new RegistryUnlockToken("exception-batch-root");
+        LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("exception-batch-root");
+        assertNotNull(token);
 
         RegistryMutationBatch batch = new RegistryMutationBatch();
         batch.addKeyedRegister("owner", "applied-then-rolled-back", "value-0");
@@ -213,6 +281,14 @@ public class RegistryProtectionTest {
         assertTrue(root.mutateUnlocked(token, clean).getSuccess());
         assertEquals("value", root.get("after-exception"));
         assertEquals(RegistryLockState.LOCKED, root.getLockState());
+
+        // rgp-4a: the privileged-batch flag is cleared on the exception
+        // exit path too — an UNLOCKED root still rejects direct mutation
+        assertTrue(root.requestUnlock(token).getSuccess());
+        ProcessingResult<Boolean> direct = root.register("owner", "direct-after-exception", "v");
+        assertFalse(direct.getSuccess());
+        assertEquals(LogStatus.WARNING, direct.getLogStatus());
+        assertTrue(direct.getMessage().contains("rejects direct entry mutation"));
     }
 
     @Test
@@ -225,9 +301,11 @@ public class RegistryProtectionTest {
         // TEST thread is the contender, whose first mutation attempt is
         // unconditional — a starved contender thread can no longer finish
         // zero loop iterations before batchDone (CI flake 49914080547), so
-        // the LOCKED-gate rejection is deterministic, not timing-dependent
+        // the LOCKED-gate / rgp-4a root-mutation-gate rejection is
+        // deterministic, not timing-dependent
         final RegistryModule root = new RegistryModule("atomic-root", true, RegistryLockState.LOCKED);
-        final RegistryUnlockToken token = new RegistryUnlockToken("atomic-root");
+        final LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("atomic-root");
+        assertNotNull(token);
 
         final int opCount = 200;
         RegistryMutationBatch batch = new RegistryMutationBatch();
@@ -286,7 +364,7 @@ public class RegistryProtectionTest {
         assertNotNull(applied, "The batch worker must have produced a result.");
         assertTrue(applied.getSuccess(), "Batch failed: " + applied.getMessage());
         assertEquals(0, contenderApplied.get(), "No mutation may land inside the atomic UNLOCK window.");
-        assertTrue(contenderRejected.get() > 0, "The contender must have been rejected by the LOCKED gate.");
+        assertTrue(contenderRejected.get() > 0, "The contender must have been rejected by the root-mutation gate.");
         assertEquals(0, unlockedObserved.get(), "No observer may see the registry UNLOCKED during the batch.");
         assertEquals(RegistryLockState.LOCKED, root.getLockState());
 
@@ -304,7 +382,7 @@ public class RegistryProtectionTest {
         assertFalse(rejected.getSuccess());
         assertEquals(LogStatus.WARNING, rejected.getLogStatus());
 
-        ProcessingResult<RegistryLockState> unlocked = root.requestUnlock(new RegistryUnlockToken("warn-root"));
+        ProcessingResult<RegistryLockState> unlocked = root.requestUnlock(RegistryTokenAuthorizationTest.issueRegistryToken("warn-root"));
         assertTrue(unlocked.getSuccess());
         assertEquals(LogStatus.WARNING, unlocked.getLogStatus());
     }

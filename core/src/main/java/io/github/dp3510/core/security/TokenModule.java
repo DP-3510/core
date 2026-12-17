@@ -1,0 +1,132 @@
+package io.github.dp3510.core.security;
+// java
+// mvn
+// own
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
+import io.github.dp3510.core.interfaces.security.LxTokenScopeInt;
+import io.github.dp3510.core.interfaces.security.LxTokenSecretInt;
+import io.github.dp3510.core.interfaces.security.SecurityTokenState;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+// AUD-002 TOK-01 / D-SEC-4: the issued token capability handle callers
+// hold. It is a SNAPSHOT of id/type/owner/scope/expiry plus its own
+// TokenSecretModule holding a defensive COPY of the proof material —
+// the secret is reachable only as char[] copies through
+// LxTokenSecretInt.useSecret, never as a String and never as the live
+// record array. getState() is a live-ish read: when a TokenStateSource
+// back-reference is wired (TokenManagerModule, TOK-03) it peeks the
+// authoritative record state; otherwise it falls back to the cached
+// snapshot. The authoritative state check always happens inside
+// LxTokenManagerInt.validateToken — a forged handle with a copied id
+// but no matching secret copy fails validation by construction.
+public class TokenModule implements LxTokenInt {
+
+    // VARIABLES
+    private final String TOKEN_ID;
+    private final String TOKEN_TYPE_ID;
+    private final String OWNER;
+    private final LxTokenScopeInt SCOPE;
+    private final long ISSUED_AT_MICROS;
+    private final Long EXPIRES_AT_MICROS;
+    private final TokenSecretModule SECRET;
+    private final TokenStateSource STATE_SOURCE;
+    private volatile SecurityTokenState STATE;
+
+    // CONSTRUCTORS
+    // package-private: handles are minted only by the token manager
+    // (same package) so issuance stays the single linearized path
+    TokenModule(
+        String tokenId,
+        String tokenTypeId,
+        String owner,
+        SecurityTokenState state,
+        long issuedAtMicros,
+        Long expiresAtMicros,
+        LxTokenScopeInt scope,
+        char[] secret,
+        TokenStateSource stateSource
+    ) {
+        this.TOKEN_ID = tokenId;
+        this.TOKEN_TYPE_ID = tokenTypeId;
+        this.OWNER = owner;
+        this.STATE = state;
+        this.ISSUED_AT_MICROS = issuedAtMicros;
+        this.EXPIRES_AT_MICROS = expiresAtMicros;
+        this.SCOPE = scope;
+        this.SECRET = new TokenSecretModule(secret);
+        this.STATE_SOURCE = stateSource;
+    }
+
+    // GETTERS & SETTERS
+    @Override
+    public String getTokenId() { return this.TOKEN_ID; }
+
+    @Override
+    public String getTokenTypeId() { return this.TOKEN_TYPE_ID; }
+
+    @Override
+    public String getOwner() { return this.OWNER; }
+
+    @Override
+    public SecurityTokenState getState() {
+        try {
+            // live-ish read via the manager peek when wired; the cached
+            // snapshot is the fallback and is also what the manager
+            // refreshes through setState on lifecycle transitions it
+            // performs itself
+            if (this.STATE_SOURCE != null) {
+                SecurityTokenState peeked = this.STATE_SOURCE.peekState(this.TOKEN_ID);
+                if (peeked != null)
+                    return peeked;
+            }
+
+            return this.STATE;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the token state [" + this.TOKEN_ID + "].", e);
+            return this.STATE;
+        }
+    }
+
+    @Override
+    public long getIssuedAtMicros() { return this.ISSUED_AT_MICROS; }
+
+    @Override
+    public Long getExpiresAtMicros() { return this.EXPIRES_AT_MICROS; }
+
+    @Override
+    public LxTokenScopeInt getScope() { return this.SCOPE; }
+
+    @Override
+    public LxTokenSecretInt getSecret() { return this.SECRET; }
+
+    // VALIDATORS
+
+    // OTHER
+    // package-private lifecycle helpers for TokenManagerModule (same
+    // package): refresh the cached snapshot and wipe the handle-side
+    // secret copy on revoke/expire/consume — the record's master copy is
+    // wiped separately under TOKEN_LOCK
+    void setState(
+        SecurityTokenState state
+    ) {
+        this.STATE = state;
+    }
+
+    void clearSecret() {
+        this.SECRET.clear();
+    }
+
+    // TOOLS
+    // package-private seam implemented by TokenManagerModule: a cheap
+    // monitor-free state peek returning null when the record is absent
+    // or unreadable, so getState() never pays a ProcessingResult/log
+    // emission per read
+    interface TokenStateSource {
+
+        SecurityTokenState peekState(
+            String tokenId
+        );
+    }
+}

@@ -110,4 +110,12 @@ public interface LxRegistryManagerInt {
      *         the phase is already {@code COMPLETED}
      */
     public ProcessingResult<RegistryBootstrapPhase> completeBootstrap();
+
+    // ROOT PROTECTION MODE
+    /**
+     * @return the latched {@link RootProtectionMode}; {@code null} while the
+     *         bootstrap phase is {@link RegistryBootstrapPhase#IN_PROGRESS}
+     *         and no mode has been selected yet
+     */
+    public RootProtectionMode getProtectionMode();
 }

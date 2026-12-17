@@ -7,6 +7,7 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import org.junit.jupiter.api.Test;
@@ -119,15 +120,19 @@ public class RegistryManagerModuleTest {
         assertEquals(LogStatus.WARNING, lockedUnregister.getLogStatus());
         assertSame(root, manager.getRootRegistry());
 
-        // ur-04: the no-arg contract UNLOCK is rejected on a root registry —
-        // unlocking requires a RegistryUnlockToken bound to its id
+        // ur-04/sec-03/rgp-4b: the no-arg contract UNLOCK is rejected on
+        // a root registry — the factory-built root carries
+        // RootRegistrySecurityPolicyModule, which denies the missing
+        // credential at the authorization layer (SECURITY) before the
+        // structural gate is even reached; unlocking requires an
+        // LxTokenInt scoped to its id issued by the seeded token manager
         assertFalse(root.requestUnlock().getSuccess());
-        assertEquals(LogStatus.WARNING, root.requestUnlock().getLogStatus());
+        assertEquals(LogStatus.SECURITY, root.requestUnlock().getLogStatus());
         assertEquals(RegistryLockState.LOCKED, root.getLockState());
 
-        ProcessingResult<RegistryUnlockToken> tokenResult = manager.issueUnlockToken("root-registry");
-        assertTrue(tokenResult.getSuccess());
-        assertTrue(((RegistryModule) root).requestUnlock(tokenResult.getData()).getSuccess());
+        LxTokenInt token = RegistryTokenAuthorizationTest.issueSeededRegistryToken("root-registry");
+        assertNotNull(token);
+        assertTrue(((RegistryModule) root).requestUnlock(token).getSuccess());
         assertEquals(RegistryLockState.UNLOCKED, root.getLockState());
 
         // once the root itself is UNLOCKED the manager honors its lock
