@@ -234,12 +234,16 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
     }
 
     // caller MUST hold OUTPUT_LOCK; shared by the flattened print() path
-    // and the router's built-in console/file fan-out
+    // and the router's built-in console/file fan-out; the category is
+    // forwarded to the file sink's 4-arg overload so CORE-category events
+    // can take the dedicated core-events channel (the console sink keeps
+    // the 2-arg call — its visibility was already decided by consoleOutput)
     void dispatchLocked(
         String output,
         boolean errorStream,
         ProcessingResult.LogStatus logStatus,
-        boolean consoleOutput
+        boolean consoleOutput,
+        LogEventCategory category
     ) {
         if (consoleOutput) {
             try {
@@ -257,7 +261,7 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
                 // AsyncFileLogSinkModule turns this into a queue enqueue
                 // that applies backpressure when the queue is full; the
                 // blocking file I/O runs on its own writer thread
-                fileSink.print(output, errorStream, logStatus);
+                fileSink.print(output, errorStream, logStatus, category);
             }
             catch (Exception e) {
                 // no ProcessingResult logging here; it would recurse into the same failing sink
@@ -274,7 +278,9 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
         boolean consoleOutput
     ) {
         synchronized (OUTPUT_LOCK) {
-            dispatchLocked(output, errorStream, logStatus, consoleOutput);
+            // flattened pre-formatted lines are not pipeline events —
+            // they are always ROUTINE category
+            dispatchLocked(output, errorStream, logStatus, consoleOutput, LogEventCategory.ROUTINE);
         }
     }
 }

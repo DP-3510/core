@@ -20,7 +20,7 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
     // VARIABLES
     static final int QUEUE_CAPACITY = 8192;
 
-    private static final PendingLogEntry CLOSE_MARKER = new PendingLogEntry(null, false, null);
+    private static final PendingLogEntry CLOSE_MARKER = new PendingLogEntry(null, false, null, null);
 
     private final FileLogSinkModule delegate;
     private final LinkedBlockingQueue<PendingLogEntry> queue;
@@ -56,7 +56,7 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
         String output,
         boolean errorStream
     ) {
-        enqueue(output, errorStream, null);
+        enqueue(output, errorStream, null, null);
     }
 
     @Override
@@ -65,19 +65,30 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
         boolean errorStream,
         LogStatus logStatus
     ) {
-        enqueue(output, errorStream, logStatus);
+        enqueue(output, errorStream, logStatus, null);
+    }
+
+    @Override
+    public void print(
+        String output,
+        boolean errorStream,
+        LogStatus logStatus,
+        LogEventCategory category
+    ) {
+        enqueue(output, errorStream, logStatus, category);
     }
 
     private void enqueue(
         String output,
         boolean errorStream,
-        LogStatus logStatus
+        LogStatus logStatus,
+        LogEventCategory category
     ) {
         try {
             if (closed)
                 return;
 
-            PendingLogEntry entry = new PendingLogEntry(output, errorStream, logStatus);
+            PendingLogEntry entry = new PendingLogEntry(output, errorStream, logStatus, category);
             queue.put(entry);
 
             // a producer that passed the closed check can land its entry after
@@ -150,7 +161,7 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
         }
 
         try {
-            delegate.print(entry.getOutput(), entry.isErrorStream(), entry.getLogStatus());
+            delegate.print(entry.getOutput(), entry.isErrorStream(), entry.getLogStatus(), entry.getCategory());
         }
         catch (Throwable t) {
             // the delegate reports its own I/O failures internally; this catch
@@ -258,21 +269,25 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
         private final String output;
         private final boolean errorStream;
         private final LogStatus logStatus;
+        private final LogEventCategory category;
 
         // CONSTRUCTORS
         public PendingLogEntry(
             String output,
             boolean errorStream,
-            LogStatus logStatus
+            LogStatus logStatus,
+            LogEventCategory category
         ) {
             this.output = output;
             this.errorStream = errorStream;
             this.logStatus = logStatus;
+            this.category = category;
         }
 
         // GETTERS & SETTERS
         public String getOutput() { return this.output; }
         public boolean isErrorStream() { return this.errorStream; }
         public LogStatus getLogStatus() { return this.logStatus; }
+        public LogEventCategory getCategory() { return this.category; }
     }
 }

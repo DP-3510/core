@@ -153,6 +153,175 @@ public class FileLogSinkModuleTest {
         assertTrue(content.contains("kept message entry"));
     }
 
+    @Test
+    public void testCoreCategoryWarningWritesToCoreEventsFileRegardlessOfStatusToggles() throws Exception {
+        // PER_TYPE would route a ROUTINE WARNING to warning.log gated by
+        // FILE_LOGGING_WARNING_OUT_PUT; the CORE-category WARNING must land
+        // in the dedicated core-events.log file instead, with the per-status
+        // WARNING toggle off
+        FileLoggingModule module = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_PER_TYPE,
+            "core.log",
+            "core-events.log",
+            true,
+            true,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            false,
+            "terminal-session.log",
+            "tasks",
+            false
+        );
+
+        FileLogSinkModule sink = new FileLogSinkModule(tempDir, module);
+
+        sink.print("core category warning entry", false, LogStatus.WARNING, LogEventCategory.CORE);
+        sink.print("routine warning entry", false, LogStatus.WARNING, LogEventCategory.ROUTINE);
+        sink.print("routine message entry", false, LogStatus.MESSAGE, LogEventCategory.ROUTINE);
+        sink.close();
+
+        String coreEventsContent = new String(Files.readAllBytes(tempDir.resolve("core-events.log")), StandardCharsets.UTF_8);
+        assertTrue(coreEventsContent.contains("core category warning entry"));
+        assertFalse(coreEventsContent.contains("routine warning entry"));
+        assertFalse(coreEventsContent.contains("routine message entry"));
+
+        // the per-status WARNING toggle stays authoritative for ROUTINE events
+        assertFalse(Files.exists(tempDir.resolve("warning.log")));
+
+        String messageContent = new String(Files.readAllBytes(tempDir.resolve("message.log")), StandardCharsets.UTF_8);
+        assertTrue(messageContent.contains("routine message entry"));
+        assertFalse(messageContent.contains("core category warning entry"));
+    }
+
+    @Test
+    public void testCoreCategoryEventWritesToCoreEventsFileInEveryMode() throws Exception {
+        String[] modes = { FileLoggingModule.MODE_ALL_IN_ONE, FileLoggingModule.MODE_PER_TYPE, FileLoggingModule.MODE_MIXED };
+
+        for (int i = 0; i < modes.length; i++) {
+            Path modeDirectory = Files.createDirectories(tempDir.resolve("mode-" + i));
+            FileLogSinkModule sink = new FileLogSinkModule(modeDirectory, fetchFileLoggingModule(modes[i]));
+
+            sink.print("core event in mode " + modes[i], false, LogStatus.WARNING, LogEventCategory.CORE);
+            sink.close();
+
+            String content = new String(Files.readAllBytes(modeDirectory.resolve("core-events.log")), StandardCharsets.UTF_8);
+            assertTrue(content.contains("core event in mode " + modes[i]), "CORE-category event was not written in mode " + modes[i] + ".");
+        }
+    }
+
+    @Test
+    public void testCoreCategoryEventIsDroppedWhenCoreEventOutputDisabled() throws Exception {
+        FileLoggingModule module = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "combined.log",
+            "core-events.log",
+            true,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+
+        FileLogSinkModule sink = new FileLogSinkModule(tempDir, module);
+
+        sink.print("dropped core event", false, LogStatus.WARNING, LogEventCategory.CORE);
+        sink.print("kept routine warning", false, LogStatus.WARNING, LogEventCategory.ROUTINE);
+        sink.close();
+
+        // the dedicated channel toggle drops only the file write; the event
+        // itself was still created and routed upstream (covered by CORE-1)
+        assertFalse(Files.exists(tempDir.resolve("core-events.log")));
+
+        String content = new String(Files.readAllBytes(tempDir.resolve("combined.log")), StandardCharsets.UTF_8);
+        assertFalse(content.contains("dropped core event"));
+        assertTrue(content.contains("kept routine warning"));
+    }
+
+    @Test
+    public void testDisabledCoreEventOutputStillRoutesEventWithoutFileWrite() {
+        FileLoggingModule module = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "combined.log",
+            "core-events.log",
+            true,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+
+        LogOutputModule logOutput = LogOutputModule.getInstance();
+        FileLogSinkModule sink = new FileLogSinkModule(tempDir, module);
+        logOutput.setFileSink(sink);
+
+        try {
+            LogEventRouterModule router = new LogEventRouterModule(logOutput);
+            LogEvent<Object> event = new LogEvent<>(
+                null,
+                LogStatus.WARNING,
+                false,
+                "routed core event probe.",
+                null,
+                null,
+                null,
+                false,
+                LogEventCategory.CORE
+            );
+
+            // the event is created and routed regardless of the file-channel
+            // toggle; only the file write is dropped
+            ProcessingResult<Boolean> routeResult = router.route(event);
+            assertTrue(routeResult.getSuccess());
+        }
+        finally {
+            logOutput.setFileSink(null);
+            sink.close();
+        }
+
+        assertFalse(Files.exists(tempDir.resolve("core-events.log")));
+    }
+
+    @Test
+    public void testCoreCategoryEventFlushesBufferedLinesImmediately() throws Exception {
+        FileLogSinkModule sink = new FileLogSinkModule(tempDir, fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE));
+
+        sink.print("buffered routine line", false, LogStatus.MESSAGE);
+        sink.print("immediate core event", false, LogStatus.INFO, LogEventCategory.CORE);
+
+        // no close yet: the CORE event must have flushed every pending writer
+        String coreEventsContent = new String(Files.readAllBytes(tempDir.resolve("core-events.log")), StandardCharsets.UTF_8);
+        assertTrue(coreEventsContent.contains("immediate core event"));
+
+        String allInOneContent = new String(Files.readAllBytes(tempDir.resolve("core.log")), StandardCharsets.UTF_8);
+        assertTrue(allInOneContent.contains("buffered routine line"));
+
+        sink.close();
+    }
+
     private FileLoggingModule fetchFileLoggingModule(
         String mode
     ) {

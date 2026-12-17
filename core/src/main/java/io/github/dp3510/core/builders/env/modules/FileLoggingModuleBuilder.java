@@ -29,6 +29,7 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
         String baseDirectory,
         String mode,
         String allInOneFileName,
+        String coreEventFileName,
         String sessionFileName,
         String tasksDirectoryName
     ) {
@@ -50,6 +51,16 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
             return false;
         }
 
+        if (!isValidFileName(coreEventFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_CORE_EVENT_FILE_NAME] is not a valid file name.");
+            return false;
+        }
+
+        if (coreEventFileName.equals(allInOneFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_CORE_EVENT_FILE_NAME] must differ from [FILE_LOGGING_ALL_IN_ONE_FILE_NAME].");
+            return false;
+        }
+
         if (!isValidFileName(sessionFileName)) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME] is not a valid file name.");
             return false;
@@ -57,6 +68,11 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
 
         if (sessionFileName.equals(allInOneFileName)) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME] must differ from [FILE_LOGGING_ALL_IN_ONE_FILE_NAME].");
+            return false;
+        }
+
+        if (coreEventFileName.equals(sessionFileName)) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_CORE_EVENT_FILE_NAME] must differ from [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME].");
             return false;
         }
 
@@ -88,12 +104,14 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
         ProcessingResult<String> baseDirectoryResult = environment.parseString("FILE_LOGGING_BASE_DIRECTORY", "not-set");
         ProcessingResult<String> modeResult = environment.parseString("FILE_LOGGING_MODE", FileLoggingModule.MODE_ALL_IN_ONE);
         ProcessingResult<String> allInOneFileNameResult = environment.parseString("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "core.log");
+        ProcessingResult<String> coreEventFileNameResult = environment.parseString("FILE_LOGGING_CORE_EVENT_FILE_NAME", "core-events.log");
         ProcessingResult<Boolean> terminalCaptureResult = environment.parseBoolean("FILE_LOGGING_TERMINAL_CAPTURE", true);
         ProcessingResult<String> sessionFileNameResult = environment.parseString("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "terminal-session.log");
         ProcessingResult<String> tasksDirectoryNameResult = environment.parseString("FILE_LOGGING_TASKS_DIRECTORY_NAME", "tasks");
         ProcessingResult<Boolean> taskLogsEnabledResult = environment.parseBoolean("FILE_LOGGING_TASK_LOGS_ENABLED", true);
 
         ProcessingResult<Boolean> coreOutPutResult = environment.parseBoolean("FILE_LOGGING_CORE_OUT_PUT", true);
+        ProcessingResult<Boolean> coreEventOutPutResult = environment.parseBoolean("FILE_LOGGING_CORE_EVENT_OUT_PUT", true);
         ProcessingResult<Boolean> infoOutPutResult = environment.parseBoolean("FILE_LOGGING_INFO_OUT_PUT", false);
         ProcessingResult<Boolean> messageOutPutResult = environment.parseBoolean("FILE_LOGGING_MESSAGE_OUT_PUT", true);
         ProcessingResult<Boolean> securityOutPutResult = environment.parseBoolean("FILE_LOGGING_SECURITY_OUT_PUT", true);
@@ -105,11 +123,13 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
             baseDirectoryResult.getSuccess() &&
             modeResult.getSuccess() &&
             allInOneFileNameResult.getSuccess() &&
+            coreEventFileNameResult.getSuccess() &&
             terminalCaptureResult.getSuccess() &&
             sessionFileNameResult.getSuccess() &&
             tasksDirectoryNameResult.getSuccess() &&
             taskLogsEnabledResult.getSuccess() &&
             coreOutPutResult.getSuccess() &&
+            coreEventOutPutResult.getSuccess() &&
             infoOutPutResult.getSuccess() &&
             messageOutPutResult.getSuccess() &&
             securityOutPutResult.getSuccess() &&
@@ -121,6 +141,7 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
                 baseDirectoryResult.getData(),
                 modeResult.getData().toUpperCase(Locale.ROOT),
                 allInOneFileNameResult.getData(),
+                coreEventFileNameResult.getData(),
                 sessionFileNameResult.getData(),
                 tasksDirectoryNameResult.getData()
             )
@@ -130,7 +151,9 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
                 baseDirectoryResult.getData(),
                 modeResult.getData().toUpperCase(Locale.ROOT),
                 allInOneFileNameResult.getData(),
+                coreEventFileNameResult.getData(),
                 coreOutPutResult.getData(),
+                coreEventOutPutResult.getData(),
                 infoOutPutResult.getData(),
                 messageOutPutResult.getData(),
                 securityOutPutResult.getData(),

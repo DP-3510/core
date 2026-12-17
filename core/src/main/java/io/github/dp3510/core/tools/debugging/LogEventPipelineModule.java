@@ -1,6 +1,5 @@
 package io.github.dp3510.core.tools.debugging;
 // java
-import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 // mvn
 // own
@@ -34,7 +33,7 @@ public class LogEventPipelineModule {
 
     // VARIABLES
     private final LxLogEventGeneratorInt generator;
-    private final List<LxLogInterceptorInt> interceptors;
+    private final CopyOnWriteArrayList<LxLogInterceptorInt> interceptors;
     private final LxLogProcessorInt processor;
     private final LxLogRouterInt router;
 
@@ -60,10 +59,12 @@ public class LogEventPipelineModule {
             if (interceptor == null)
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [interceptor] is null.");
 
-            if (interceptors.contains(interceptor))
+            // addIfAbsent is atomic on the CopyOnWriteArrayList — closes
+            // the contains->add check-then-act race where two concurrent
+            // registrations of the same instance could both pass the
+            // contains check and register twice
+            if (!interceptors.addIfAbsent(interceptor))
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Log interceptor [" + interceptor.getInterceptorId() + "] is already registered.", false);
-
-            interceptors.add(interceptor);
 
             return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Log interceptor [" + interceptor.getInterceptorId() + "] was registered.", true);
         }
