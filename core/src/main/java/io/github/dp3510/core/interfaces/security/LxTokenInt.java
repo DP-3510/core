@@ -61,7 +61,11 @@ public interface LxTokenInt {
     /**
      * @return the {@link LxTokenSecretInt} proof material; the secret is
      *         exposed only as {@code char[]} copies via
-     *         {@link LxTokenSecretInt#useSecret}
+     *         {@link LxTokenSecretInt#useSecret}. During
+     *         {@link LxTokenManagerInt#validateToken} this accessor is
+     *         invoked outside the token manager's internal lock and its
+     *         result is honored only if the record state/version is
+     *         unchanged at the commit point.
      */
     public LxTokenSecretInt getSecret();
 }

@@ -11,6 +11,11 @@ import java.util.Set;
  * security id and a set of {@link SecurityOperationKind} values it may
  * authorize on that target.
  *
+ * <p>For tokens issued by the core token manager the stored scope is an
+ * immutable snapshot taken at issuance; {@link #permits} may be invoked
+ * outside the token manager's internal lock during
+ * {@link LxTokenManagerInt#validateToken}.
+ *
  * @since 2.0.0-beta
  */
 public interface LxTokenScopeInt {

@@ -39,19 +39,30 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // is constructed AFTER the monitor release. Audit events never carry
 // secret material and never interpolate it into DETAIL.
 //
-// issuance is atomic under TOKEN_LOCK: type lookup -> validateScope ->
-// lazy expiry pass -> active count < type limit -> unique id -> secret
-// generation -> record insert -> handle build. ANY failure after the
-// record exists triggers compensating cleanup (record removed, master
-// secret wiped, manager-side transient char[] copies zeroed) so failed
-// issuance leaves no partial token.
+// issuance runs in two phases (AUD-SEC-003b / D-TSM-03): ALL user SPI —
+// the TOKEN_TYPES holder read, type.validateScope, the per-call
+// getMaxActiveTokens policy read and the scope normalization getters —
+// executes BEFORE TOKEN_LOCK is taken; inside the monitor only the
+// holder-identity recheck, the lazy expiry pass, the atomic
+// active-count/insert check, unique id + secret generation and the
+// record/handle build remain. ANY failure after the record exists
+// triggers compensating cleanup (record removed, master secret wiped,
+// manager-side transient char[] copies zeroed) so failed issuance
+// leaves no partial token.
 //
 // validateToken / revokeToken / revokeTokensForTarget (TOK-04) run the
-// same TOKEN_LOCK discipline: the full validation pipeline and every
-// ACTIVE->REVOKED transition linearize inside the one monitor, so
-// revoke-vs-validate and consume-vs-validate races resolve
-// unambiguously (D-SEC-6). Secret material is compared as char[]
-// inside the lock hold and is never retained, logged or Stringified.
+// same TOKEN_LOCK discipline: every ACTIVE->REVOKED transition
+// linearizes inside the one monitor, so revoke-vs-validate and
+// consume-vs-validate races resolve unambiguously (D-SEC-6).
+// validateToken itself is TWO-PHASE (AUD-SEC-003c / D-TSM-04): phase A
+// previews lock-free — record+holder read under a brief hold, then
+// scope permits, authorizeUse and the constant-time secret compare
+// (against a wiped-in-finally copySecret snapshot) all run with NO
+// monitor held; phase B commits inside TOKEN_LOCK re-fetching the
+// record and re-verifying object identity + the VERSION epoch + ACTIVE
+// state before consulting the preview verdicts in denial order. ZERO
+// user SPI executes inside the commit hold. Secret material is
+// compared as char[] and is never retained, logged or Stringified.
 public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenStateSource {
 
     // VARIABLES
@@ -62,7 +73,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
     private final RegistryModule TOKEN_STORE;
     private final Object TOKEN_LOCK;
-    private final Map<String, LxTokenTypeInt> TOKEN_TYPES;
+    private final Map<String, RegisteredTokenType> TOKEN_TYPES;
     private final Set<String> PRIVILEGED_REVOKERS;
 
     // CONSTRUCTORS
@@ -98,11 +109,25 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             if (type == null || typeId == null || typeId.isEmpty())
                 deferred.reject(LogStatus.ERROR, "Cannot register the token type because variable [type] is null or has no type id.", "invalid-type");
             else {
+                // AUD-SEC-003a / D-TSM-02: the cheap type-policy scalars
+                // are read ONCE here, before TOKEN_LOCK, and bound into
+                // the registration holder — issuance and validation then
+                // use plain field reads with zero SPI under the monitor.
+                // getMaxActiveTokens is deliberately NOT bound (D-TSM-03):
+                // RegistryUnlockTokenTypeModule resolves the latched
+                // RootProtectionModule limit lazily per call
+                RegisteredTokenType registeredType = new RegisteredTokenType(
+                    type,
+                    type.getSecretLengthChars(),
+                    type.getDefaultTtlMicros(),
+                    type.isSingleUse()
+                );
+
                 synchronized (this.TOKEN_LOCK) {
                     if (this.TOKEN_TYPES.containsKey(typeId))
                         deferred.reject(LogStatus.WARNING, "Cannot register the token type [" + typeId + "] because it is already registered.", "duplicate-type");
                     else {
-                        this.TOKEN_TYPES.put(typeId, type);
+                        this.TOKEN_TYPES.put(typeId, registeredType);
                         deferred.complete(true, LogStatus.INFO, "The token type [" + typeId + "] was registered.", null, Boolean.TRUE);
                     }
                 }
@@ -125,11 +150,12 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot require the token type because variable [typeId] is null or empty.");
             }
 
-            LxTokenTypeInt type;
+            RegisteredTokenType registered = null;
             synchronized (this.TOKEN_LOCK) {
-                type = this.TOKEN_TYPES.get(typeId);
+                registered = this.TOKEN_TYPES.get(typeId);
             }
 
+            LxTokenTypeInt type = registered != null ? registered.TYPE : null;
             if (type == null)
                 return ProcessingResult.error(LogStatus.WARNING, "The token type [" + typeId + "] is not registered.");
 
@@ -158,8 +184,15 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             else {
                 ensureRegistryStoreRegistered();
 
-                synchronized (this.TOKEN_LOCK) {
-                    issueTokenLocked(tokenTypeId, owner, scope, deferred, expiredRecords);
+                // AUD-SEC-003b / D-TSM-03 phase A: every user SPI call
+                // (holder read, validateScope, getMaxActiveTokens, scope
+                // normalization) runs with NO monitor held; a null plan
+                // means the deferred outcome was already rejected
+                IssuancePlan plan = prepareIssuancePlan(tokenTypeId, scope, deferred);
+                if (plan != null) {
+                    synchronized (this.TOKEN_LOCK) {
+                        issueTokenLocked(tokenTypeId, owner, plan, deferred, expiredRecords);
+                    }
                 }
             }
 
@@ -284,16 +317,24 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         }
     }
 
-    // VALIDATION — TOK-04 / D-SEC-4/D-SEC-6: the full authorization
-    // pipeline under TOKEN_LOCK: record exists -> state ACTIVE (lazy
-    // expiry transition inside the same hold) -> scope permits ->
-    // type authorizeUse -> constant-time char[] secret match ->
-    // single-use consume. The presented handle's secret copy is
-    // confined to the useSecret action INSIDE the lock hold; the
-    // record's live master array is compared there only — never
-    // retained, logged or Stringified. Every outcome emits
-    // TOKEN_VALIDATED / TOKEN_VALIDATION_DENIED post-lock; a
-    // single-use success additionally emits TOKEN_CONSUMED.
+    // VALIDATION — TOK-04 / D-SEC-4/D-SEC-6 + AUD-SEC-003c / D-TSM-04:
+    // two-phase protocol. Phase A (prepareValidationPreview) runs with
+    // NO monitor held: a brief TOKEN_LOCK read fetches the record and
+    // its type holder, cheap early-outs reject unknown/non-ACTIVE
+    // records without user SPI, then the record VERSION epoch, the
+    // scope verdict, authorizeUse and the constant-time secret compare
+    // (against a copySecret snapshot wiped in finally) all execute
+    // lock-free. Phase B (commitValidation) re-enters TOKEN_LOCK,
+    // re-fetches the record and re-verifies identity + VERSION + ACTIVE
+    // state — any interleaved transition linearizes as "state-changed" —
+    // then performs lazy expiry, the cheap built-in rechecks and the
+    // preview verdicts in denial order, and the single-use consume.
+    // The presented handle's token id and secret accessor are invoked
+    // exactly once and pinned into locals so a hostile LxTokenInt
+    // cannot split the claimed id across store fetches and audit
+    // fields. Every outcome emits TOKEN_VALIDATED /
+    // TOKEN_VALIDATION_DENIED post-lock; a single-use success
+    // additionally emits TOKEN_CONSUMED.
     @Override
     public ProcessingResult<Boolean> validateToken(
         LxTokenInt token,
@@ -306,24 +347,36 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         AuditContext context = new AuditContext();
 
         try {
-            if (token == null || token.getTokenId() == null || token.getTokenId().isEmpty())
+            // the presented handle's token id is pinned into ONE local:
+            // foreign LxTokenInt getters may return different values per
+            // call, and every store fetch, audit field and SPI-visible
+            // decision must agree on the same claimed id
+            String tokenId = token != null ? token.getTokenId() : null;
+
+            if (token == null || tokenId == null || tokenId.isEmpty())
                 deferred.reject(LogStatus.ERROR, "Cannot validate the token because variable [token] is null or has no token id.", "missing-token");
             else if (operation == null)
-                deferred.reject(LogStatus.ERROR, "Cannot validate the token [" + token.getTokenId() + "] because variable [operation] is null.", "missing-operation");
+                deferred.reject(LogStatus.ERROR, "Cannot validate the token [" + tokenId + "] because variable [operation] is null.", "missing-operation");
             else if (targetSecurityId == null || targetSecurityId.isEmpty())
-                deferred.reject(LogStatus.ERROR, "Cannot validate the token [" + token.getTokenId() + "] because variable [targetSecurityId] is null or empty.", "missing-target");
+                deferred.reject(LogStatus.ERROR, "Cannot validate the token [" + tokenId + "] because variable [targetSecurityId] is null or empty.", "missing-target");
             else {
                 // best-effort audit fields from the presented handle;
-                // the locked section overwrites them with the
+                // the locked sections overwrite them with the
                 // authoritative record values when the record exists
-                context.tokenId = token.getTokenId();
+                context.tokenId = tokenId;
                 context.tokenTypeId = token.getTokenTypeId();
                 context.owner = token.getOwner();
 
                 ensureRegistryStoreRegistered();
 
-                synchronized (this.TOKEN_LOCK) {
-                    validateTokenLocked(token, operation, targetSecurityId, deferred, expiredRecords, consumedRecords, context);
+                // phase A: lock-free preview — fills the deferred
+                // outcome directly on the cheap early-outs, otherwise
+                // returns the ValidationPreview consumed by phase B
+                ValidationPreview preview = prepareValidationPreview(token, tokenId, operation, targetSecurityId, deferred, context);
+                if (preview != null) {
+                    synchronized (this.TOKEN_LOCK) {
+                        commitValidation(preview, token, tokenId, operation, targetSecurityId, deferred, expiredRecords, consumedRecords, context);
+                    }
                 }
             }
 
@@ -521,29 +574,93 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     }
 
     // OTHER
-    // the atomic issuance section — runs strictly inside TOKEN_LOCK;
-    // fills the DeferredResult and NEVER constructs a ProcessingResult
-    // or emits an event here (T-0002). Compensating cleanup removes the
-    // record and wipes the master secret on ANY post-insert failure
-    private void issueTokenLocked(
+    // AUD-SEC-003b / D-TSM-03 phase A — runs with NO monitor held: a
+    // brief TOKEN_LOCK read fetches the registration holder, then every
+    // user SPI call (validateScope, the per-call getMaxActiveTokens
+    // policy read, the scope normalization getters) and the fail-closed
+    // snapshot build execute lock-free. Returns null when the deferred
+    // outcome was already rejected; a null-holder plan still enters the
+    // locked section so the inside-lock recheck emits the authoritative
+    // "unknown-type"/"type-changed" rejection
+    private IssuancePlan prepareIssuancePlan(
         String tokenTypeId,
-        String owner,
         LxTokenScopeInt scope,
-        DeferredResult<LxTokenInt> deferred,
-        List<TokenRecordModule> expiredRecords
+        DeferredResult<LxTokenInt> deferred
     ) {
-        // type lookup
-        LxTokenTypeInt type = this.TOKEN_TYPES.get(tokenTypeId);
-        if (type == null) {
-            deferred.reject(LogStatus.ERROR, "Cannot issue the token because the token type [" + tokenTypeId + "] is not registered.", "unknown-type");
-            return;
+        RegisteredTokenType holder;
+        synchronized (this.TOKEN_LOCK) {
+            holder = this.TOKEN_TYPES.get(tokenTypeId);
         }
+
+        if (holder == null)
+            return new IssuancePlan(null, null, 0);
+
+        LxTokenTypeInt type = holder.TYPE;
 
         // issuance-time scope validation delegated to the type policy
         ProcessingResult<Boolean> scopeResult = type.validateScope(scope);
         if (scopeResult == null || !scopeResult.getSuccess()) {
             LogStatus scopeStatus = scopeResult != null ? scopeResult.getLogStatus() : LogStatus.ERROR;
             deferred.reject(scopeStatus, "Cannot issue the token of type [" + tokenTypeId + "] because the scope was rejected.", "scope-rejected");
+            return null;
+        }
+
+        // per-call policy read: RegistryUnlockTokenTypeModule resolves
+        // the latched RootProtectionModule limit lazily, so the value
+        // is fetched once per issueToken call BEFORE the lock — only
+        // the policy VALUE leaves the monitor; the count-vs-limit
+        // check itself stays atomic inside
+        int maxActiveTokens = type.getMaxActiveTokens();
+
+        // AUD-SEC-001 / D-TSM-01: normalize the caller-supplied scope
+        // into the built-in immutable TokenScopeModule snapshot — the
+        // two getters are user SPI and therefore run here, outside the
+        // monitor. A null or empty normalized target/operation set is
+        // malformed input: fail closed with the same "scope-rejected"
+        // detail. The SAME snapshot instance is bound to both the
+        // record and the handle so post-issuance mutation of a foreign
+        // scope can never alter the token's effective privileges
+        TokenScopeModule scopeSnapshot = new TokenScopeModule(
+            scope.getTargetSecurityId(),
+            scope.getPermittedOperations()
+        );
+        if (scopeSnapshot.getTargetSecurityId() == null
+            || scopeSnapshot.getTargetSecurityId().isEmpty()
+            || scopeSnapshot.getPermittedOperations() == null
+            || scopeSnapshot.getPermittedOperations().isEmpty()) {
+            deferred.reject(LogStatus.ERROR, "Cannot issue the token of type [" + tokenTypeId + "] because the scope was rejected.", "scope-rejected");
+            return null;
+        }
+
+        return new IssuancePlan(holder, scopeSnapshot, maxActiveTokens);
+    }
+
+    // the atomic issuance section — phase B of the D-TSM-03 two-phase
+    // protocol; runs strictly inside TOKEN_LOCK fed by the lock-free
+    // IssuancePlan; fills the DeferredResult and NEVER constructs a
+    // ProcessingResult or emits an event here (T-0002). Compensating
+    // cleanup removes the record and wipes the master secret on ANY
+    // post-insert failure
+    private void issueTokenLocked(
+        String tokenTypeId,
+        String owner,
+        IssuancePlan plan,
+        DeferredResult<LxTokenInt> deferred,
+        List<TokenRecordModule> expiredRecords
+    ) {
+        // holder-identity recheck: the registration the pre-lock SPI
+        // ran against must still be the live one. No unregister exists
+        // and re-registration of the same id is rejected, so a mismatch
+        // means the type appeared inside the pre-lock/lock gap and its
+        // policy was never evaluated — reject instead of issuing under
+        // an unverified holder
+        RegisteredTokenType registered = this.TOKEN_TYPES.get(tokenTypeId);
+        if (registered == null) {
+            deferred.reject(LogStatus.ERROR, "Cannot issue the token because the token type [" + tokenTypeId + "] is not registered.", "unknown-type");
+            return;
+        }
+        if (registered != plan.HOLDER) {
+            deferred.reject(LogStatus.ERROR, "Cannot issue the token of type [" + tokenTypeId + "] because the token type registration changed during issuance.", "type-changed");
             return;
         }
 
@@ -553,10 +670,11 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         sweepExpiredLocked(currentTimeMicros(), expiredRecords);
 
         // active-token limit: count = ACTIVE && !timeExpired, computed
-        // inside TOKEN_LOCK so concurrent issuance cannot bypass it
-        int maxActiveTokens = type.getMaxActiveTokens();
-        if (maxActiveTokens > 0 && countActiveTokensLocked(tokenTypeId) >= maxActiveTokens) {
-            deferred.reject(LogStatus.WARNING, "Cannot issue the token of type [" + tokenTypeId + "] because the active token limit [" + maxActiveTokens + "] is reached.", "limit-reached");
+        // inside TOKEN_LOCK so concurrent issuance cannot bypass it;
+        // only the policy VALUE was pre-read in phase A — the
+        // check-and-insert atomicity is preserved bit-for-bit
+        if (plan.MAX_ACTIVE_TOKENS > 0 && countActiveTokensLocked(tokenTypeId) >= plan.MAX_ACTIVE_TOKENS) {
+            deferred.reject(LogStatus.WARNING, "Cannot issue the token of type [" + tokenTypeId + "] because the active token limit [" + plan.MAX_ACTIVE_TOKENS + "] is reached.", "limit-reached");
             return;
         }
 
@@ -570,14 +688,14 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         // secret generation — a null or empty char[] is an issuance
         // failure, never an empty-secret token (generate() returns
         // char[0] on internal failure)
-        char[] secret = TokenSecretModule.generate(type.getSecretLengthChars());
+        char[] secret = TokenSecretModule.generate(registered.SECRET_LENGTH_CHARS);
         if (secret == null || secret.length == 0) {
             deferred.reject(LogStatus.ERROR, "Cannot issue the token of type [" + tokenTypeId + "] because the secret generation failed.", "secret-generation-failed");
             return;
         }
 
         long issuedAtMicros = currentTimeMicros();
-        Long ttlMicros = type.getDefaultTtlMicros();
+        Long ttlMicros = registered.DEFAULT_TTL_MICROS;
         Long expiresAtMicros = ttlMicros == null ? null : issuedAtMicros + ttlMicros;
 
         // the record ctor copies the generated array; the manager-side
@@ -590,7 +708,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             SecurityTokenState.ACTIVE,
             issuedAtMicros,
             expiresAtMicros,
-            scope,
+            plan.SCOPE_SNAPSHOT,
             secret
         );
         Arrays.fill(secret, '\0');
@@ -618,7 +736,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
                 SecurityTokenState.ACTIVE,
                 issuedAtMicros,
                 expiresAtMicros,
-                scope,
+                plan.SCOPE_SNAPSHOT,
                 handleSecret,
                 this
             );
@@ -729,13 +847,106 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             bulk.denied = true;
     }
 
-    // the atomic validation section — runs strictly inside TOKEN_LOCK;
-    // fills the DeferredResult, the expired/consumed record lists and
-    // the audit context. Denials are ordered cheapest-to-dearest so a
-    // forged handle never reaches the secret compare once an earlier
-    // gate fails; the compare itself is confined to this hold
-    private void validateTokenLocked(
+    // AUD-SEC-003c / D-TSM-04 phase A — the lock-free validation
+    // preview: a brief TOKEN_LOCK read fetches the stored record and
+    // its registration holder, then the monitor is released BEFORE any
+    // user SPI runs. Cheap early-outs (unknown record, non-ACTIVE
+    // state) reject directly into the deferred outcome so dead tokens
+    // never reach authorizeUse/useSecret; a due-but-ACTIVE record still
+    // previews because its lazy expiry transition must be performed by
+    // the phase-B commit. Returns null when the deferred outcome was
+    // already rejected; otherwise the ValidationPreview carries the
+    // record, holder, captured VERSION epoch and every SPI verdict
+    private ValidationPreview prepareValidationPreview(
         LxTokenInt token,
+        String tokenId,
+        SecurityOperationKind operation,
+        String targetSecurityId,
+        DeferredResult<Boolean> deferred,
+        AuditContext context
+    ) {
+        TokenRecordModule record;
+        RegisteredTokenType holder;
+        synchronized (this.TOKEN_LOCK) {
+            record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class);
+            holder = record != null ? this.TOKEN_TYPES.get(record.getTokenTypeId()) : null;
+        }
+
+        if (record == null) {
+            deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because no such token is registered.", "unknown-token");
+            return null;
+        }
+
+        // authoritative identity for the audit event comes from the
+        // stored record, never from the presented handle snapshot
+        context.tokenTypeId = record.getTokenTypeId();
+        context.owner = record.getOwner();
+
+        // non-ACTIVE is terminal: reject without running user SPI. A
+        // due-but-ACTIVE record proceeds — phase B performs the lazy
+        // expiry transition inside the commit hold
+        if (record.getState() != SecurityTokenState.ACTIVE) {
+            deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because its state is [" + record.getState() + "].", "not-active");
+            return null;
+        }
+
+        ValidationPreview preview = new ValidationPreview(record, holder);
+
+        // capture the state epoch and the scope verdict with NO monitor
+        // held; the commit phase re-verifies the epoch under TOKEN_LOCK
+        // so any interleaved transition denies "state-changed"
+        preview.VERSION = record.getVersion();
+        LxTokenScopeInt scope = record.getScope();
+        preview.SCOPE_PERMITS = scope != null && scope.permits(operation, targetSecurityId);
+
+        // usage-time type policy hook — user SPI with NO monitor held;
+        // a null holder (unregistered type id, reachable only through
+        // the documented getRegistryStore escape) leaves the verdict
+        // null and the commit emits "unknown-type" instead
+        if (holder != null)
+            preview.AUTHORIZE_RESULT = holder.TYPE.authorizeUse(token, operation, targetSecurityId);
+
+        // constant-time secret match against a master SNAPSHOT taken
+        // lock-free: the record's live array is never exposed to
+        // user-reachable code and the snapshot is wiped in finally. A
+        // concurrent wipe implies a setState transition, which bumps
+        // VERSION and makes the commit recheck deny "state-changed" —
+        // so a true verdict is only honored when no transition
+        // interleaved between preview and commit
+        char[] masterSnapshot = record.copySecret();
+        try {
+            LxTokenSecretInt presentedSecret = token.getSecret();
+            if (presentedSecret != null) {
+                presentedSecret.useSecret(new LxTokenSecretInt.TokenSecretAction() {
+                    @Override
+                    public void execute(
+                        char[] secretCopy
+                    ) {
+                        preview.SECRET_MATCHED = TokenSecretModule.constantTimeEquals(masterSnapshot, secretCopy);
+                    }
+                });
+            }
+        }
+        finally {
+            Arrays.fill(masterSnapshot, '\0');
+        }
+
+        return preview;
+    }
+
+    // AUD-SEC-003c / D-TSM-04 phase B — the validation commit: runs
+    // strictly inside TOKEN_LOCK fed by the lock-free ValidationPreview
+    // and fills the DeferredResult, the expired/consumed record lists
+    // and the audit context; NEVER constructs a ProcessingResult or
+    // emits an event here (T-0002). ZERO user SPI executes in this
+    // hold — only built-in record/holder field reads — so the epoch
+    // recheck is the linearization point: record identity + VERSION +
+    // ACTIVE state are re-verified before any preview verdict is
+    // consulted, in the original denial order
+    private void commitValidation(
+        ValidationPreview preview,
+        LxTokenInt token,
+        String tokenId,
         SecurityOperationKind operation,
         String targetSecurityId,
         DeferredResult<Boolean> deferred,
@@ -743,7 +954,6 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         List<TokenRecordModule> consumedRecords,
         AuditContext context
     ) {
-        String tokenId = token.getTokenId();
         TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class);
         if (record == null) {
             deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because no such token is registered.", "unknown-token");
@@ -755,75 +965,86 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         context.tokenTypeId = record.getTokenTypeId();
         context.owner = record.getOwner();
 
-        // state gate with lazy expiry: a due ACTIVE record transitions
-        // to EXPIRED + secret wipe inside THIS lock hold, so the deny
-        // linearizes against concurrent revocation and issuance
-        SecurityTokenState state = record.getState();
-        if (state == SecurityTokenState.ACTIVE && isTimeExpired(record, currentTimeMicros())) {
-            record.setState(SecurityTokenState.EXPIRED);
-            record.wipeSecret();
-            expiredRecords.add(record);
-            state = SecurityTokenState.EXPIRED;
+        // epoch recheck — ALL THREE required: the SAME record object at
+        // the SAME version. The identity check closes the
+        // getRegistryStore()-replace-same-key misuse where a different
+        // record could coincidentally share the version; any interleaved
+        // revoke/consume/expiry transition bumps VERSION
+        if (record != preview.RECORD || record.getVersion() != preview.VERSION) {
+            deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because its state changed during validation.", "state-changed");
+            return;
         }
 
+        // belt: a transition landing between the phase-A state read and
+        // its version capture is invisible to the version recheck alone
+        // (the captured version already reflects it) — re-verify ACTIVE
+        SecurityTokenState state = record.getState();
         if (state != SecurityTokenState.ACTIVE) {
             deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because its state is [" + state + "].", "not-active");
             return;
         }
 
-        // scope gate on the RECORD's bound scope — a forged handle's
-        // own scope snapshot is never consulted
-        LxTokenScopeInt scope = record.getScope();
-        if (scope == null || !scope.permits(operation, targetSecurityId)) {
-            deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because the scope does not permit operation [" + operation + "] on target [" + targetSecurityId + "].", "scope-denied");
+        // lazy expiry inside THIS hold: a due ACTIVE record transitions
+        // to EXPIRED + secret wipe and denies — the same linearization
+        // as every other lifecycle transition
+        if (isTimeExpired(record, currentTimeMicros())) {
+            record.setState(SecurityTokenState.EXPIRED);
+            record.wipeSecret();
+            expiredRecords.add(record);
+            deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because its state is [EXPIRED].", "not-active");
             return;
         }
 
-        LxTokenTypeInt type = this.TOKEN_TYPES.get(record.getTokenTypeId());
-        if (type == null) {
+        // cheap built-in rechecks with NO user SPI: the scope permits
+        // verdict on the immutable snapshot and the registration holder
+        // identity — TOKEN_TYPES never unregisters and re-registration
+        // is rejected, so a mismatch means the documented store escape
+        // was used. The permits() dispatch is safe under TOKEN_LOCK
+        // because a stored record's SCOPE is always the built-in
+        // immutable TokenScopeModule snapshot bound at issuance
+        // (D-TSM-01 normalization) and TokenRecordModule's ctor is
+        // package-private with the manager as sole caller — foreign
+        // LxTokenScopeInt code can never reach this call
+        LxTokenScopeInt scope = record.getScope();
+        boolean scopePermits = scope != null && scope.permits(operation, targetSecurityId);
+        RegisteredTokenType registered = this.TOKEN_TYPES.get(record.getTokenTypeId());
+        if (registered != preview.HOLDER) {
+            deferred.reject(LogStatus.ERROR, "Cannot validate the token [" + tokenId + "] because the token type [" + record.getTokenTypeId() + "] registration changed during validation.", "type-changed");
+            return;
+        }
+        if (registered == null) {
             deferred.reject(LogStatus.ERROR, "Cannot validate the token [" + tokenId + "] because the token type [" + record.getTokenTypeId() + "] is not registered.", "unknown-type");
             return;
         }
 
-        // usage-time type policy hook; a null result fails closed
-        ProcessingResult<Boolean> authorizeResult = type.authorizeUse(token, operation, targetSecurityId);
+        // preview verdicts in the original denial order: scope, then
+        // type policy, then the secret compare — the compare already
+        // ran lock-free against a snapshot, and reaching this point
+        // proves no transition interleaved, so its verdict is current
+        if (!preview.SCOPE_PERMITS || !scopePermits) {
+            deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because the scope does not permit operation [" + operation + "] on target [" + targetSecurityId + "].", "scope-denied");
+            return;
+        }
+
+        ProcessingResult<Boolean> authorizeResult = preview.AUTHORIZE_RESULT;
         if (authorizeResult == null || !authorizeResult.getSuccess()) {
             LogStatus policyStatus = authorizeResult != null ? authorizeResult.getLogStatus() : LogStatus.ERROR;
             deferred.reject(policyStatus, "Cannot validate the token [" + tokenId + "] because the token type [" + record.getTokenTypeId() + "] usage policy denied the operation.", "type-policy-denied");
             return;
         }
 
-        // constant-time secret match: the presented handle's proof
-        // material reaches the compare ONLY as the private copy inside
-        // useSecret, and the record's live master array is used inside
-        // this same TOKEN_LOCK hold — never retained past the action,
-        // never logged, never converted to String. A null/cleared
-        // handle secret leaves secretMatched false (fail-closed)
-        final boolean[] secretMatched = new boolean[1];
-        LxTokenSecretInt presentedSecret = token.getSecret();
-        if (presentedSecret != null) {
-            presentedSecret.useSecret(new LxTokenSecretInt.TokenSecretAction() {
-                @Override
-                public void execute(
-                    char[] secretCopy
-                ) {
-                    secretMatched[0] = TokenSecretModule.constantTimeEquals(record.secretForValidation(), secretCopy);
-                }
-            });
-        }
-
-        if (!secretMatched[0]) {
+        if (!preview.SECRET_MATCHED) {
             deferred.reject(LogStatus.SECURITY, "Cannot validate the token [" + tokenId + "] because the secret does not match.", "secret-mismatch");
             return;
         }
 
-        // single-use consume inside the SAME lock hold as the
-        // authorization check: ACTIVE->REVOKED + master-secret wipe
-        // linearize identically to revokeToken (consume is a
+        // single-use consume inside THIS hold — atomic with the
+        // epoch-verified authorization: ACTIVE->REVOKED + master-secret
+        // wipe linearize identically to revokeToken (consume is a
         // revocation with a distinguishing audit detail, not a fourth
         // state), and the presented handle's own secret copy is wiped
         // so the consumed credential cannot be replayed
-        if (type.isSingleUse()) {
+        if (registered.SINGLE_USE) {
             record.setState(SecurityTokenState.REVOKED);
             record.wipeSecret();
             consumedRecords.add(record);
@@ -1199,6 +1420,91 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
         private int matched;
         private boolean denied;
+
+    }
+
+    // AUD-SEC-003b / D-TSM-03: lock-free phase-A carrier for issuance —
+    // the registration holder read plus every user SPI result
+    // (validateScope verdict, per-call active limit, normalized scope
+    // snapshot) captured BEFORE TOKEN_LOCK; the locked section only
+    // rechecks holder identity and consumes these values. A null
+    // HOLDER means the type was unregistered at phase-A read time —
+    // the locked recheck then emits "unknown-type" or "type-changed"
+    private static final class IssuancePlan {
+
+        private final RegisteredTokenType HOLDER;
+        private final TokenScopeModule SCOPE_SNAPSHOT;
+        private final int MAX_ACTIVE_TOKENS;
+
+        private IssuancePlan(
+            RegisteredTokenType holder,
+            TokenScopeModule scopeSnapshot,
+            int maxActiveTokens
+        ) {
+            this.HOLDER = holder;
+            this.SCOPE_SNAPSHOT = scopeSnapshot;
+            this.MAX_ACTIVE_TOKENS = maxActiveTokens;
+        }
+
+    }
+
+    // AUD-SEC-003c / D-TSM-04: lock-free phase-A carrier for validation —
+    // the previewed record and its registration holder plus the
+    // captured VERSION epoch and every user-SPI verdict (scope permits,
+    // authorizeUse result, secret match) gathered BEFORE TOKEN_LOCK;
+    // the commit phase re-verifies record identity + VERSION + ACTIVE
+    // state under the monitor and then consults these verdicts in
+    // denial order. VERSION/SCOPE_PERMITS/AUTHORIZE_RESULT/
+    // SECRET_MATCHED are filled during the preview; RECORD and HOLDER
+    // are fixed at the brief lock read
+    private static final class ValidationPreview {
+
+        private final TokenRecordModule RECORD;
+        private final RegisteredTokenType HOLDER;
+        private int VERSION;
+        private boolean SCOPE_PERMITS;
+        private ProcessingResult<Boolean> AUTHORIZE_RESULT;
+        private boolean SECRET_MATCHED;
+
+        private ValidationPreview(
+            TokenRecordModule record,
+            RegisteredTokenType holder
+        ) {
+            this.RECORD = record;
+            this.HOLDER = holder;
+        }
+
+    }
+
+    // AUD-SEC-003a / D-TSM-02: registration-time binding of the cheap
+    // LxTokenTypeInt policy scalars. SECRET_LENGTH_CHARS,
+    // DEFAULT_TTL_MICROS and SINGLE_USE are read ONCE in
+    // registerTokenType (outside TOKEN_LOCK) so issuance never
+    // re-invokes that SPI under the monitor — a type impl returning
+    // different values per call sees the registration-time values.
+    // getMaxActiveTokens is deliberately NOT bound here: the
+    // registry-unlock type resolves the latched RootProtectionModule
+    // limit lazily per call (D-TSM-03). TYPE stays live for the
+    // pre-lock validateScope on issuance and the lock-free authorizeUse
+    // preview on validation (D-TSM-04)
+    private static final class RegisteredTokenType {
+
+        private final LxTokenTypeInt TYPE;
+        private final int SECRET_LENGTH_CHARS;
+        private final Long DEFAULT_TTL_MICROS;
+        private final boolean SINGLE_USE;
+
+        private RegisteredTokenType(
+            LxTokenTypeInt type,
+            int secretLengthChars,
+            Long defaultTtlMicros,
+            boolean singleUse
+        ) {
+            this.TYPE = type;
+            this.SECRET_LENGTH_CHARS = secretLengthChars;
+            this.DEFAULT_TTL_MICROS = defaultTtlMicros;
+            this.SINGLE_USE = singleUse;
+        }
 
     }
 }

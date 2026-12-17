@@ -29,6 +29,13 @@ public interface LxTokenSecretInt {
      * is zeroed in {@code finally} and is a no-op when the secret is
      * cleared.
      *
+     * <p>When invoked by the token manager during
+     * {@link LxTokenManagerInt#validateToken}, {@code useSecret} runs
+     * OUTSIDE the manager's internal lock; the action's verdict is
+     * honored only if the token record's identity, state and version
+     * epoch are unchanged at the commit point — implementations MUST
+     * NOT assume atomicity with the validation commit.
+     *
      * @param action the consumer of the secret copy
      */
     public void useSecret(
@@ -56,7 +63,11 @@ public interface LxTokenSecretInt {
     public interface TokenSecretAction {
 
         /**
-         * Executes with the private secret copy.
+         * Executes with the private secret copy. When reached through
+         * {@link #useSecret} during token validation, the action runs
+         * outside the token manager's internal lock and its result is
+         * honored only if the record state/version is unchanged at
+         * commit — do not assume atomicity with the validation commit.
          *
          * @param secret the private {@code char[]} copy; zeroed after
          *        this method returns or throws

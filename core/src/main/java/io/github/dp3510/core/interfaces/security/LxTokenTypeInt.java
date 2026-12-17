@@ -71,6 +71,15 @@ public interface LxTokenTypeInt {
      * may return {@code null} data or rely on the default scope-only
      * decision.
      *
+     * <p>Accuracy contract: the token manager invokes this hook OUTSIDE
+     * its internal lock during {@code validateToken}; implementations
+     * may block (only their own call stalls) but MUST NOT assume
+     * atomicity with the validation commit — the manager revalidates
+     * the token record's identity, state and version epoch under its
+     * lock before honoring the verdict, so a concurrent lifecycle
+     * transition denies the validation regardless of this hook's
+     * result.
+     *
      * @param token the token being validated
      * @param operation the operation kind being authorized
      * @param targetSecurityId the target the operation would run on

@@ -15,9 +15,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // scope/timestamps plus a volatile STATE and the master char[] SECRET.
 // The master array is package-private and NEVER exposed outside this
 // package: copySecret() hands out defensive copies for handle
-// construction, secretForValidation() is the raw array reserved for
-// the constant-time compare inside TOKEN_LOCK, and wipeSecret() is the
-// terminal Arrays.fill on revoke/expire/consume/failed-issuance.
+// construction and the lock-free validation snapshot, secretForValidation()
+// remains the raw array accessor used by tests to verify wipes, and
+// wipeSecret() is the terminal Arrays.fill on
+// revoke/expire/consume/failed-issuance.
+// VERSION is the record's state epoch (D-TSM-04): a volatile int bumped
+// inside setState on EVERY lifecycle transition so the two-phase
+// validator can detect any interleaved mutation with a cheap recheck.
 public class TokenRecordModule {
 
     // VARIABLES
@@ -29,6 +33,7 @@ public class TokenRecordModule {
     private final Long EXPIRES_AT_MICROS;
     private final char[] SECRET;
     private volatile SecurityTokenState STATE;
+    private volatile int VERSION;
 
     // CONSTRUCTORS
     // package-private: records are created only by the token manager's
@@ -47,6 +52,7 @@ public class TokenRecordModule {
         this.TOKEN_TYPE_ID = tokenTypeId;
         this.OWNER = owner;
         this.STATE = state;
+        this.VERSION = 0;
         this.ISSUED_AT_MICROS = issuedAtMicros;
         this.EXPIRES_AT_MICROS = expiresAtMicros;
         this.SCOPE = scope;
@@ -65,16 +71,22 @@ public class TokenRecordModule {
     // handle go through TokenModule.getState() -> TokenStateSource
     public SecurityTokenState getState() { return this.STATE; }
 
+    // the record's state epoch: incremented inside setState on every
+    // lifecycle transition; plain reads never change it
+    int getVersion() { return this.VERSION; }
+
     // VALIDATORS
 
     // OTHER
     // package-private lifecycle transition under the caller's TOKEN_LOCK
     // linearization; no validation here — the manager decides which
-    // transitions are legal
+    // transitions are legal. This is the SOLE writer of STATE on stored
+    // records, so every transition bumps the VERSION epoch (D-TSM-04)
     void setState(
         SecurityTokenState state
     ) {
         this.STATE = state;
+        this.VERSION = this.VERSION + 1;
     }
 
     // defensive copy for handle construction: the issued TokenModule
@@ -83,8 +95,10 @@ public class TokenRecordModule {
         return Arrays.copyOf(this.SECRET, this.SECRET.length);
     }
 
-    // raw master array for the constant-time secret compare inside
-    // TOKEN_LOCK only — never returned to callers, never logged
+    // raw master array for test-side wipe verification — the
+    // validation compare runs against a copySecret() snapshot outside
+    // TOKEN_LOCK since the D-TSM-04 two-phase redesign; never returned
+    // to callers, never logged
     char[] secretForValidation() {
         return this.SECRET;
     }

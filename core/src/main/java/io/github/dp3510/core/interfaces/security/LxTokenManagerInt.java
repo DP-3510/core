@@ -55,12 +55,14 @@ public interface LxTokenManagerInt {
 
     // ISSUANCE
     /**
-     * Issues a token atomically under the token lock: type lookup →
-     * {@link LxTokenTypeInt#validateScope} → active count below
-     * {@link LxTokenTypeInt#getMaxActiveTokens()} → record insert →
-     * secret generation → handle build. ANY failure after insert removes
-     * the record and wipes both secret copies — failed issuance leaves
-     * no partial token.
+     * Issues a token in two phases: ALL user SPI —
+     * {@link LxTokenTypeInt#validateScope}, the scope normalization
+     * getters and {@link LxTokenTypeInt#getMaxActiveTokens} — runs
+     * OUTSIDE the token lock; inside the lock only the holder-identity
+     * recheck, the lazy expiry pass, the atomic active-count check +
+     * record insert, secret generation and handle build remain. ANY
+     * failure after insert removes the record and wipes both secret
+     * copies — failed issuance leaves no partial token.
      *
      * @param tokenTypeId the registered token type
      * @param owner the caller-supplied owner recorded verbatim
@@ -118,6 +120,15 @@ public interface LxTokenManagerInt {
      * match against the presented handle → single-use consume when the
      * type requires it. Emits {@code TOKEN_VALIDATED} /
      * {@code TOKEN_VALIDATION_DENIED} audit events post-lock.
+     *
+     * <p>Accuracy contract: all user SPI —
+     * {@link LxTokenTypeInt#authorizeUse} and the presented handle's
+     * {@link LxTokenInt#getSecret}/{@link LxTokenSecretInt#useSecret} —
+     * runs OUTSIDE the token lock in a lock-free preview; the commit
+     * inside the lock re-verifies the record identity, state and
+     * version epoch before honoring the verdicts, so a concurrent
+     * lifecycle transition denies the validation as
+     * {@code state-changed}.
      *
      * @param token the presented {@link LxTokenInt} handle
      * @param operation the {@link SecurityOperationKind} being
