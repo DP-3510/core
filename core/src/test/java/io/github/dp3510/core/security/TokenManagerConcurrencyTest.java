@@ -7,6 +7,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 // mvn
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -307,6 +308,80 @@ public class TokenManagerConcurrencyTest {
 
         assertEquals(SecurityTokenState.ACTIVE, manager.getTokenState(live.getTokenId()).getData());
         assertTrue(manager.validateToken(live, SecurityOperationKind.READ, "target-a").getSuccess());
+    }
+
+    @Test
+    public void testBlockingAuthorizeUseDoesNotSerializeTokenStore() throws Exception {
+        // AUD-SEC-003c / D-TSM-04: authorizeUse runs in the lock-free
+        // preview phase, so a BLOCKED callback stalls only its own
+        // validateToken call — unrelated token operations on OTHER
+        // records must complete while it is parked. Under the old
+        // in-lock design every token op would queue behind TOKEN_LOCK
+        final TokenManagerModule manager = new TokenManagerModule();
+        final CountDownLatch authorizeEntered = new CountDownLatch(1);
+        final CountDownLatch releaseAuthorize = new CountDownLatch(1);
+        manager.registerTokenType(new TestTokenType("block-type", 4, 16, null, false) {
+            @Override
+            public ProcessingResult<Boolean> authorizeUse(
+                LxTokenInt token,
+                SecurityOperationKind operation,
+                String targetSecurityId
+            ) {
+                authorizeEntered.countDown();
+                try {
+                    releaseAuthorize.await(60, TimeUnit.SECONDS);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return ProcessingResult.error(LogStatus.ERROR, "authorizeUse was interrupted.");
+                }
+
+                return ProcessingResult.success(LogStatus.INFO, "The token use was authorized.", true);
+            }
+        });
+        manager.registerTokenType(new TestTokenType("free-type", 4, 16, null, false));
+        final TokenScopeModule scope = new TokenScopeModule("target-a", Collections.singleton(SecurityOperationKind.READ));
+
+        final LxTokenInt blocked = manager.issueToken("block-type", "owner-a", scope).getData();
+        final LxTokenInt free = manager.issueToken("free-type", "owner-b", scope).getData();
+        assertNotNull(blocked);
+        assertNotNull(free);
+
+        final AtomicReference<ProcessingResult<Boolean>> blockedResult = new AtomicReference<>();
+        Thread validator = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                blockedResult.set(manager.validateToken(blocked, SecurityOperationKind.READ, "target-a"));
+            }
+        });
+        validator.start();
+
+        assertTrue(authorizeEntered.await(60, TimeUnit.SECONDS), "authorizeUse was not entered.");
+
+        // while the SPI is parked, an unrelated validation and a state
+        // read must BOTH complete — proof TOKEN_LOCK is free
+        final AtomicReference<ProcessingResult<Boolean>> freeResult = new AtomicReference<>();
+        Thread freeValidator = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                freeResult.set(manager.validateToken(free, SecurityOperationKind.READ, "target-a"));
+            }
+        });
+        freeValidator.start();
+        freeValidator.join(TimeUnit.SECONDS.toMillis(30));
+        assertFalse(freeValidator.isAlive(), "An unrelated validation stalled behind the blocked authorizeUse.");
+        assertNotNull(freeResult.get());
+        assertTrue(freeResult.get().getSuccess(), "The unrelated token must validate while authorizeUse is blocked.");
+
+        assertEquals(SecurityTokenState.ACTIVE, manager.getTokenState(free.getTokenId()).getData());
+
+        // releasing the callback lets the blocked validation commit —
+        // nothing interleaved, so it succeeds
+        releaseAuthorize.countDown();
+        validator.join(TimeUnit.SECONDS.toMillis(60));
+        assertFalse(validator.isAlive(), "The blocked validator did not finish.");
+        assertNotNull(blockedResult.get());
+        assertTrue(blockedResult.get().getSuccess(), "The blocked validation must succeed once released.");
     }
 
     // INTERNAL TYPES
