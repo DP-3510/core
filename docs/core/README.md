@@ -27,7 +27,8 @@ bootstrap/execution/shutdown diagrams, and the perf plane — see
 | [http-clients.md](http-clients.md) | `DEFAULT`/`CUSTOM`/`TRUST_EVERY_ONE` clients, `CLIENTS_MODULE` knobs, fallback order |
 | [environment-and-module-builders.md](environment-and-module-builders.md) | `LxEnvironmentInt`, `builders/env/modules/*` pattern, `LxConfigurableInt` module POJOs |
 | [output-and-progress-conventions.md](output-and-progress-conventions.md) | `Output` formatting/redaction, `ProcessingResult` factories, progress-session mechanics |
-| [universal-registry.md](universal-registry.md) | `LxRegistryInt`/`LxRegistryManagerInt` contracts, `RegistryModule` stores, bootstrap UNLOCK/LOCK phases, `RegistryUnlockToken`, log event pipeline (`LogEvent` -> intercept -> process -> route), store migration map |
+| [universal-registry.md](universal-registry.md) | `LxRegistryInt`/`LxRegistryManagerInt` contracts, `RegistryModule` stores, bootstrap UNLOCK/LOCK phases, root-protection modes + `LxTokenInt` root-mutation tokens, log event pipeline (`LogEvent` + `LogEventCategory` -> intercept -> process -> route), store migration map |
+| [module-security.md](module-security.md) | `LxModuleSecInt` security contract, `LxSecurityPolicyInt` policies, `LxTokenManagerInt` token lifecycle (issue → validate → consume/revoke), `char[]` secret model, protection modes, user opt-in guide |
 | [module-dependency-graphs.md](module-dependency-graphs.md) | Module dependency graphs (mermaid): bootstrap wiring order, `ModuleManager` lazy-init chains, execution/perf engine composition, secrets+network egress, terminal/command re-entry — every edge verified against source |
 
 ## Component references
@@ -74,4 +75,4 @@ config default cited is verified against `modules/*Module.java` and
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

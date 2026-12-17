@@ -24,6 +24,10 @@ Optional in Phase 2. Intended only for controlled local development.
 
 Whether the trust-everything `HttpClient` (accepts any certificate from any host) is built. When enabled, Vault secret loading may use it as a final fallback after secure clients fail. Only use it on trusted networks; fetch it via `ModuleManager.getTrustEveryOneHttpClient()`.
 
+This is only the first opt-in: the build is refused unless
+`TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` is also set (see
+[TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md](TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md)).
+
 ## Example
 
 ```bash
@@ -40,5 +44,10 @@ export BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=false
 ## Stored in
 
 `ClientsModule.BUILD_TRUST_EVERY_ONE_HTTP_CLIENT`
+
+## Related variables
+
+- [TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md](TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md) — second required opt-in for the insecure build
+- [TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md](TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md)
 
 **Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16

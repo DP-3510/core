@@ -6,7 +6,7 @@
 |---------|---------|-------|
 | `CustomHttpClientBuilder` | TLS `HttpClient`; one-way TLS by default or mTLS when `mTLS_ENABLED=true` | `BUILD_CUSTOM_HTTP_CLIENT=true`, `SSL_ENABLED=true`, a valid truststore and `TRUST_STORE_PWD` in `SecretManagerModule`; a valid keystore and `KEY_STORE_PWD` are additionally required only for mTLS; protocol from `CUSTOM_HTTP_CLIENT_TLS_VERSION` |
 | `DefaultHttpClientBuilder` | standard secure JDK `HttpClient` | `BUILD_DEFAULT_HTTP_CLIENT=true`; protocol from `DEFAULT_HTTP_CLIENT_TLS_VERSION` |
-| `TrustEveryOneHttpClientBuilder` | development-only `HttpClient` trusting **any** certificate | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`; protocol from `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` |
+| `TrustEveryOneHttpClientBuilder` | development-only `HttpClient` trusting **any** certificate | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` **and** `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` (double opt-in, SEC-001); protocol from `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` |
 
 Fetch them through `ModuleManager.getCustomHttpClient()`, `getDefaultHttpClient()`, and
 `getTrustEveryOneHttpClient()` — `null` when not built. Disabled clients are cleared when

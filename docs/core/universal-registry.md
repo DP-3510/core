@@ -1,7 +1,7 @@
 # Universal registry and the log event pipeline
 
-**Source:** `io.github.dp3510.core.registry` — `RegistryModule`, `RegistryManagerModule`, `RegistryEntryModule`, `RegistryMutationBatch`, `RegistryUnlockToken`, `RegistryOperationEvent`, `RegistryOperationKind`, `RegistryOperationEventEmitter`; `io.github.dp3510.core.core` — `RegistryBootstrapModule`; `io.github.dp3510.core.tools.debugging` — `LogOutputModule`, `LogEvent`, `LogEventPipelineModule`, `LogEventGeneratorModule`, `LogEventProcessorModule`, `LogEventRouterModule`, `ProcessingResult`
-**API surface:** `LxRegistryInt`, `LxRegistryManagerInt`, `LxRegistryEntryInt`, `RegistryBootstrapPhase`, `RegistryEntryState`, `RegistryLockState` (`interfaces/registry/`); `LxLogEventGeneratorInt`, `LxLogInterceptorInt`, `LxLogProcessorInt`, `LxLogRouterInt`, `LxLogSinkInt` (`interfaces/logging/`)
+**Source:** `io.github.dp3510.core.registry` — `RegistryModule`, `RegistryManagerModule`, `RegistryEntryModule`, `RegistryMutationBatch`, `RegistryOperationEvent`, `RegistryOperationKind`, `RegistryOperationEventEmitter`; `io.github.dp3510.core.core` — `RegistryBootstrapModule`; `io.github.dp3510.core.modules` — `RootProtectionModule`; `io.github.dp3510.core.security` — `TokenManagerModule`, `TokenModule`, `TokenRecordModule`, `TokenScopeModule`, `TokenSecretModule`, `RegistryUnlockTokenTypeModule`, `TokenAuthorizationPolicyModule`, `RootRegistrySecurityPolicyModule`, `OpenSecurityPolicyModule`, `TokenOperationEvent`, `TokenOperationKind`, `TokenOperationEventEmitter`; `io.github.dp3510.core.tools.debugging` — `LogOutputModule`, `LogEvent`, `LogEventCategory`, `LogEventPipelineModule`, `LogEventGeneratorModule`, `LogEventProcessorModule`, `LogEventRouterModule`, `CoreOperationEvent`, `CoreOperationKind`, `CoreOperationEventEmitter`, `ProcessingResult`
+**API surface:** `LxRegistryInt`, `LxRegistryManagerInt`, `LxRegistryEntryInt`, `RegistryBootstrapPhase`, `RegistryEntryState`, `RegistryLockState`, `RootProtectionMode` (`interfaces/registry/`); `LxTokenInt`, `LxTokenManagerInt`, `LxTokenScopeInt`, `LxTokenTypeInt`, `LxTokenSecretInt`, `SecurityOperationKind`, `SecurityTokenState` (`interfaces/security/`); `LxSecurityPolicyInt`, `LxModuleSecInt` (`interfaces/security/`); `LxLogEventGeneratorInt`, `LxLogInterceptorInt`, `LxLogProcessorInt`, `LxLogRouterInt`, `LxLogSinkInt` (`interfaces/logging/`)
 **Audience:** contributors, consumers (upper layers)
 
 File references below are relative to `core/src/main/java/io/github/dp3510/core/`.
@@ -31,19 +31,25 @@ into `LogEventPipelineModule.emit`
 
 | Contract | Role |
 |----------|------|
-| `LxRegistryInt` | One registry: typed + keyed entries, `getRegistryId()`, `isRoot()`, `getLockState()`, `requestUnlock()`/`requestUnlock(token)`/`requestLock()`, register/replace/remove/exists/require/get per store kind, `getEntries()`/`getEntry()` metadata snapshots (`interfaces/registry/LxRegistryInt.java:31`) |
-| `LxRegistryManagerInt` | Registry-of-registries: `registerRegistry`/`unregisterRegistry`/`getRegistry`/`requireRegistry`/`getRegistryIds`/`getRootRegistry`/`getBootstrapPhase`/`completeBootstrap` (`interfaces/registry/LxRegistryManagerInt.java:36`) |
+| `LxRegistryInt` | One registry: typed + keyed entries, `getRegistryId()`, `isRoot()`, `getLockState()`, `requestUnlock()`/`requestLock()`, register/replace/remove/exists/require/get per store kind, `getEntries()`/`getEntry()` metadata snapshots (`interfaces/registry/LxRegistryInt.java:31`). The token/mutation-window overloads (`requestUnlock(LxTokenInt)`, `mutateUnlocked(LxTokenInt, batch)`) are impl-only on `RegistryModule` — the cast to the concrete class is the privilege boundary |
+| `LxRegistryManagerInt` | Registry-of-registries: `registerRegistry`/`unregisterRegistry`/`getRegistry`/`requireRegistry`/`getRegistryIds`/`getRootRegistry`/`getBootstrapPhase`/`completeBootstrap`/`getProtectionMode` (`interfaces/registry/LxRegistryManagerInt.java:36`) |
 | `LxRegistryEntryInt` | Immutable entry metadata snapshot: entryId, registryId, type, key, entry, owner, registeredAtMicros, state |
 | `RegistryBootstrapPhase` | `IN_PROGRESS` / `COMPLETED` — the manager's bootstrap marker |
 | `RegistryEntryState` | `ACTIVE` / `REMOVED` tombstone states |
 | `RegistryLockState` | `UNLOCKED` / `LOCKED` — the per-registry mutation gate |
+| `RootProtectionMode` | `STRICT_PROTECTION` / `DYNAMIC_ACCESS` — the latched root-protection mode; both modes require a token for every root mutation and differ only in the token issuance window (`interfaces/registry/RootProtectionMode.java`) |
+| `LxTokenInt` / `LxTokenManagerInt` | Universal token handle and the centralized token store (`TokenManagerModule`): atomic `issueToken`, `validateToken` (record exists → ACTIVE/not-expired → scope permits → type `authorizeUse` → constant-time secret match → single-use consume), `revokeToken`/`revokeTokensForTarget`, `getTokenState`/`getTokenIds`/`sweepExpiredTokens` (`interfaces/security/`, `security/TokenManagerModule.java`) |
+| `LxTokenScopeInt` / `LxTokenTypeInt` | Token scope (target security id + permitted `SecurityOperationKind`s) and per-type policy: active-token limit, secret length, default TTL, single-use flag, `validateScope`/`authorizeUse` (`interfaces/security/`) |
+| `LxSecurityPolicyInt` / `LxModuleSecInt` | Per-registry authorization policy plug-in point (`RegistryModule.checkPermission`) and the security-contract view a policy authorizes against; the production root runs the fail-closed `RootRegistrySecurityPolicyModule`, `OpenSecurityPolicyModule` is the open default for policy-less registries, `TokenAuthorizationPolicyModule` is the selective token-only variant |
+| `LogEventCategory` | `ROUTINE` / `CORE` — the structural output dimension on `LogEvent`, orthogonal to `LogStatus` severity (`tools/debugging/LogEventCategory.java`) |
 
 Implementation classes are deliberately split: `RegistryModule` and
-`RegistryManagerModule` are the sole implementations; `RegistryUnlockToken`
-has a package-private constructor so only `core.registry` code can mint one
-(`core/registry/RegistryUnlockToken.java`); `RegistryMutationBatch` is a
-plain-data op list consumed atomically by `mutateUnlocked`
-(`core/registry/RegistryModule.java:237`).
+`RegistryManagerModule` are the sole implementations; `RegistryMutationBatch`
+is a plain-data op list consumed atomically by `mutateUnlocked`
+(`core/registry/RegistryModule.java`). Root UNLOCK/WRITE privilege is an
+`LxTokenInt` issued through `LxTokenManagerInt` under the registered
+`registry-unlock` token type (`security/RegistryUnlockTokenTypeModule.java`) —
+the retired specialized `RegistryUnlockToken` class no longer exists.
 
 ## Registry store inventory
 
@@ -60,6 +66,7 @@ process lifetime, its lock domain consumer-owned — except `core-root`.
 | `core-terminal-command-registry` | `TerminalModule` (`terminal/TerminalModule.java:32,63`) | lazy `ModuleManager.registerConsumerRegistryStore` on first command mutation (`core/core/ModuleManager.java:111`; call sites `TerminalModule.java:137,162,187`) |
 | `core-secret-registry` | `SecretManagerModule` (`secrets/SecretManagerModule.java:28,36`) | lazy self-registration (`SecretManagerModule.java:324`); consumer `SECRET_LOCK` preserved (`:32`) |
 | `core-execution-workload-registry` | `ExecutionManagerModule` (`execution/ExecutionManagerModule.java:88,128`) | lazy self-registration (`ExecutionManagerModule.java:1359`) |
+| `core-token-registry` | `TokenManagerModule` (`security/TokenManagerModule.java:58-70`) | lazy self-registration via `ensureRegistryStoreRegistered` → `ModuleManager.registerConsumerRegistryStore` on the first token operation (`security/TokenManagerModule.java:1009`) |
 
 The manager itself is reachable through the facade:
 `ModuleManager.getRegistryManager()` (`core/core/ModuleManager.java:94`)
@@ -68,11 +75,20 @@ before bootstrap open.
 
 ## Configuration
 
-N/A — no configuration surface. The registry and the log pipeline read no
-env vars; store ids, owners, and the root flag are hardcoded per module as
-tabled above. Per-status console/file gating stays owned by
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `ROOT_PROTECTION_MODE` | `STRICT_PROTECTION` | Root-protection mode latched at bootstrap close; `STRICT_PROTECTION` or `DYNAMIC_ACCESS` (validated by `RootProtectionModuleBuilder`, parsed into `modules/RootProtectionModule.java`, built as the `root-protection-module` basic module) |
+| `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` | `8` | Active-token cap enforced by the token infrastructure for the `registry-unlock` type; must be `>= 1` |
+| `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | `true` | Console gate for `LogEventCategory.CORE` events (`DebuggingModule.CORE_EVENT_OUT_PUT`) |
+| `FILE_LOGGING_CORE_EVENT_OUT_PUT` | `true` | File gate for `LogEventCategory.CORE` events (`FileLoggingModule.FILE_LOGGING_CORE_EVENT_OUT_PUT`) |
+| `FILE_LOGGING_CORE_EVENT_FILE_NAME` | `core-events.log` | Dedicated file name for CORE-category events in every `FILE_LOGGING_MODE`; must be a valid file name and differ from `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` and `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` |
+
+Per-status console/file gating for `ROUTINE` events stays owned by
 `DebuggingModule.*_OUT_PUT` / `FileLoggingModule.FILE_LOGGING_*`, evaluated
 in `LogEventProcessorModule` (`tools/debugging/LogEventProcessorModule.java:49,73`).
+Per-variable pages live under
+[reference/configuration/variables/](../reference/configuration/variables/)
+(`root-protection/`, `debugging/`, `file-logging/` groups).
 
 ## Usage
 
@@ -111,17 +127,69 @@ Root mutation requires the composition-root token path — see
   allowed. Transitions are idempotent: `requestLock()` on a LOCKED registry
   and `requestUnlock()` on an UNLOCKED one succeed idempotently — `WARNING`
   on the root registry, `INFO` on non-root stores.
-- **Root privilege (D-UR-2, no exceptions).** On the ROOT registry the
-  no-arg `requestUnlock()` is always `WARNING`-rejected
-  (`core/registry/RegistryModule.java:167-178`); UNLOCK requires a
-  `RegistryUnlockToken` bound to the registry id, consumed by
-  `requestUnlock(token)` or `mutateUnlocked(token, batch)`. The only
-  supported issuance path is `RegistryBootstrapModule.issueRootUnlockToken()`
-  (`core/core/RegistryBootstrapModule.java:144`); `issueUnlockToken` exists
-  only on the concrete `RegistryManagerModule`, not on
-  `LxRegistryManagerInt`. This is capability-by-obscurity, not access
-  control — a determined in-process caller can mint a token; enforcement is
-  "explicit UNLOCK + WARNING audit events".
+- **Root privilege — token mandatory under both modes.** On the ROOT
+  registry the no-arg `requestUnlock()` is always `WARNING`-rejected
+  (`core/registry/RegistryModule.java`); UNLOCK requires an `LxTokenInt`
+  whose scope binds the registry id (`core-root`) and permits `UNLOCK`,
+  consumed by `requestUnlock(token)`; every root entry mutation requires
+  the same credential permitting `WRITE` inside the atomic
+  `mutateUnlocked(token, batch)` window. Direct `register`/`replace`/`remove`
+  calls on a ROOT registry are rejected outside that window
+  (`IN_PRIVILEGED_BATCH` guard), so a persistently UNLOCKED root authorizes
+  no entry mutation — the earlier bypass is closed. The only supported
+  issuance path is `RegistryBootstrapModule.issueRootUnlockToken()`
+  (`core/core/RegistryBootstrapModule.java`), which mints a
+  `registry-unlock`-type token scoped to `core-root` with permitted
+  operations `{UNLOCK, WRITE}` through `ModuleManager.getTokenManager()`;
+  the issued credential is reusable (not single-use, no TTL) and stays
+  valid until revoked through `LxTokenManagerInt.revokeToken` /
+  `revokeTokensForTarget` or expired — the active-token cap is
+  `ROOT_PROTECTION_MAX_ACTIVE_TOKENS`. Authorization itself is delegated
+  to the registry's `LxSecurityPolicyInt` (`checkPermission`): the
+  production root built by `RegistryManagerModule.createWithRootRegistry`
+  carries `RootRegistrySecurityPolicyModule`
+  (`security/RootRegistrySecurityPolicyModule.java`), a fail-closed policy
+  that delegates every `LxTokenInt` credential to
+  `TokenAuthorizationPolicyModule` → `LxTokenManagerInt.validateToken`
+  (record exists → `ACTIVE`/not-expired → scope permits → type
+  `authorizeUse` → constant-time secret match → single-use consume),
+  permits a `null` credential only for the unprivileged `LOCK` transition,
+  and denies non-token credentials outright. `OpenSecurityPolicyModule`
+  remains the default only for registries built without a policy argument.
+- **Protection-mode latch (one-time selection).**
+  `RegistryBootstrapModule.completeBootstrap()` resolves the configured
+  `RootProtectionModule` (absent → `STRICT_PROTECTION` fail-safe) and
+  latches the mode through the impl-only
+  `RegistryManagerModule.selectProtectionMode` **before** re-asserting the
+  root `requestLock()` and flipping the phase — a latch failure leaves
+  everything untouched, a LOCK failure leaves the mode latched while the
+  phase stays `IN_PROGRESS` and the retry re-selects the same mode
+  idempotently. Re-selection with a different mode is `WARNING`-rejected,
+  and any selection after `COMPLETED` is rejected — the mode can never be
+  re-driven once bootstrap closes. `getProtectionMode()` is the read
+  contract on `LxRegistryManagerInt`.
+- **Issuance gate matrix.** `isRootTokenIssuancePermitted()` (impl-only)
+  permits root-token issuance for the whole `IN_PROGRESS` window in both
+  modes, and after `COMPLETED` only under `DYNAMIC_ACCESS`; under
+  `STRICT_PROTECTION` post-bootstrap issuance is denied with
+  `LogStatus.SECURITY`. The modes differ **only** in this issuance
+  policy — token presentation is mandatory for every root mutation under
+  both.
+- **CORE output category.** `LogEvent` carries a `LogEventCategory`
+  (`ROUTINE` default, `CORE`) orthogonal to `LogStatus` severity.
+  CORE-category events are core-infrastructure management/security audit
+  events (registry operations, protection-mode changes, module-registry
+  management ops, lifecycle state changes, shutdown steps, token
+  lifecycle): `LogEventProcessorModule` never suppresses them on the
+  all-channels-off check, the router gates console output only on
+  `DebuggingModule.CORE_EVENT_OUT_PUT` (never on `WARNING_OUT_PUT` etc.),
+  and `FileLogSinkModule` routes them to `FILE_LOGGING_CORE_EVENT_FILE_NAME`
+  (`core-events.log` default) in every `FILE_LOGGING_MODE`, gated only by
+  `FILE_LOGGING_CORE_EVENT_OUT_PUT` with immediate flush — never mixed
+  into `core.log` or the per-status files. The routed line keeps the
+  severity prefix; category is structural, not textual. `LxLogSinkInt`
+  gained a 4-arg `print` overload carrying the category; foreign sinks
+  keep working through the default delegation.
 - **Atomic mutation window.** `mutateUnlocked(token, batch)` runs
   UNLOCK -> ops -> restore inside ONE `MUTATION_LOCK` hold
   (`core/registry/RegistryModule.java:237-258`); the temporary UNLOCKED is
@@ -207,7 +275,7 @@ stateDiagram-v2
     state "per-registry lock state (RegistryLockState)" as lock {
         [*] --> UNLOCKED : ctor default (RegistryModule.java:84)
         UNLOCKED --> LOCKED : requestLock() — unprivileged, idempotent
-        LOCKED --> UNLOCKED : requestUnlock(token) — root requires RegistryUnlockToken, non-root unprivileged
+        LOCKED --> UNLOCKED : requestUnlock(token) — root requires an LxTokenInt scoped to the registry id, non-root unprivileged
         UNLOCKED --> UNLOCKED : mutateUnlocked(token, batch) — atomic window, prior state restored
         LOCKED --> UNLOCKED : mutateUnlocked(token, batch) — privileged force-unlock inside MUTATION_LOCK, prior state restored
     }
@@ -220,10 +288,11 @@ stateDiagram-v2
 ```
 
 Root-registry specifics: while `IN_PROGRESS` the root is UNLOCKED and
-mutable; `completeBootstrap()` re-asserts `requestLock()` first and only
-then flips the phase, so a failed LOCK leaves the phase retryable
-(`core/core/RegistryBootstrapModule.java:113-135`). After `COMPLETED`, root
-UNLOCK needs a token and root unregister needs `lockIfUnlocked()`.
+mutable; `completeBootstrap()` latches the protection mode, re-asserts
+`requestLock()` and only then flips the phase, so a failed LOCK leaves the
+phase retryable (`core/core/RegistryBootstrapModule.java`). After
+`COMPLETED`, root UNLOCK/mutations need a scope-bound `LxTokenInt` and root
+unregister needs `lockIfUnlocked()`.
 
 ### Logging interception pipeline
 
@@ -236,7 +305,7 @@ flowchart LR
     E -->|"intercept fails / returns null"| X["event dropped — WARNING plumbing result"]
     E --> F["LogEventProcessorModule.process<br/>LogEventProcessorModule.java:27<br/>console/file gating :49,:73"]
     F -->|"suppressed"| X
-    F --> G["LogEventRouterModule.route<br/>LogEventRouterModule.java:111"]
+    F --> G["LogEventRouterModule.route<br/>LogEventRouterModule.java<br/>category-aware console gate + 4-arg sink dispatch"]
     G --> H["format line -> OUTPUT_LOCK -> dispatchLocked<br/>LogOutputModule.java:238<br/>console SINK + volatile FILE_SINK"]
     G --> I["named routes<br/>ROUTES_LOCK snapshot :212-219"]
     J["RegistryOperationEventEmitter.emit<br/>core/registry/RegistryOperationEventEmitter.java:51"] -.->|"registry ops only"| C
@@ -304,6 +373,9 @@ atomics (`inFlightRuns`, `activeRuns`) all remain CHM/atomic-based.
   `RegistryBootstrapModule` sits in the `CoreStarterModule` boot sequence
 - [secrets-management.md](secrets-management.md) — `core-secret-registry`
   store and the `SECRET_LOCK` copy-on-read discipline
+- [module-security.md](module-security.md) — the `LxModuleSecInt` contract,
+  `LxSecurityPolicyInt` policies and the `LxTokenManagerInt` token
+  infrastructure behind the root-mutation credentials described above
 - [output-and-progress-conventions.md](output-and-progress-conventions.md) —
   `ProcessingResult` factories and the `*WithoutOutput` quiet variants the
   pipeline relies on
@@ -313,4 +385,4 @@ atomics (`inFlightRuns`, `activeRuns`) all remain CHM/atomic-based.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

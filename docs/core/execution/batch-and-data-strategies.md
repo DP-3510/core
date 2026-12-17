@@ -90,7 +90,13 @@ Sibling axis inside a workload run (`LxExecutionProfileInt.getEffectiveSchedulin
 
 `TaskSchedulerInt` SPI signature: `scheduleTasks(List<TaskRun>, LxWorkloadContextInt)` —
 returns once work is **accepted**, not finished; per-task completion arrives via
-`LxExecutionListenerInt`.
+`LxExecutionListenerInt`. Conforming dispatchers must also mark each `TaskRun`'s
+engine-internal `TaskDispatchState` around every `WorkerPoolInt.submit`
+(`tryMarkSubmissionStarted` before, `tryMarkDispatchAccepted` /
+`tryMarkDispatchRejected` on the atomic submit return) so the manager can
+reconcile dispatch errors by proven acceptance rather than terminal-event
+counts; `WorkerPoolInt.submit` must decide accept-or-reject atomically. See
+[execution-spi.md](../../api/spi/execution-spi.md#dispatch-accounting-contract-engine-internal).
 
 ## Batch generation and distribution
 
@@ -123,4 +129,4 @@ Global default from `EXECUTION_MODULE_FAILURE_POLICY`
 | `CONTINUE_INDEPENDENT` | failed task run marked `FAILED`, siblings keep running; workload completes with a partial-failure report |
 | `RETRY_ONCE` | each failed task run retried **exactly once** with a short interruptible backoff (250 ms, 50 ms slices); cancellation is never retried; never an infinite loop |
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

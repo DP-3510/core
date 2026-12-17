@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**114 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
+**122 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -26,7 +26,7 @@ snapshot; group indexes live in each `variables/<group>/README.md`). The
 2. `ModuleBuilderControllerModule` builds config POJOs in two phases:
    - **Phase 1 (always):** `debugging-module`, `file-logging-module`,
      `main-module`, `performance-module`, `performance-tuning-module`,
-     `execution-module`.
+     `execution-module`, `root-protection-module`.
    - **Phase 2 (only when `MAIN_MODULE_CORE_AUTO_START=true`):** `vault-module`,
      `network-module`, `clients-module`.
 3. Secret env vars are **not** parsed by builders — they are read as `char[]`
@@ -60,6 +60,7 @@ has its own toggle.
 |----------|------|---------|--------|---------|
 | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | long | `0` | Hours subtracted from every log timestamp before formatting (timezone shift). | [page](variables/debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
 | `DEBUGGING_MODULE_CORE_OUT_PUT` | boolean | `true` | Prints `LogStatus.CORE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
+| `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | boolean | `true` | Prints `LogEventCategory.CORE` events to console; gated independently of every per-status toggle. | [page](variables/debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) |
 | `DEBUGGING_MODULE_INFO_OUT_PUT` | boolean | `false` | Prints `LogStatus.INFO` results to console. | [page](variables/debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md) |
 | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | boolean | `true` | Prints `LogStatus.MESSAGE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_SECURITY_OUT_PUT` | boolean | `true` | Prints `LogStatus.SECURITY` results to console. | [page](variables/debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md) |
@@ -83,6 +84,8 @@ implicit path). `FILE_LOGGING_MODE` must be `ALL_IN_ONE`, `PER_TYPE`, or
 | `FILE_LOGGING_MODE` | string | `ALL_IN_ONE` | Distributes entries across log files: `ALL_IN_ONE`, `PER_TYPE`, or `MIXED`. | [page](variables/file-logging/FILE_LOGGING_MODE.md) |
 | `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` | string | `core.log` | File name of the combined log file inside the run folder. | [page](variables/file-logging/FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md) |
 | `FILE_LOGGING_CORE_OUT_PUT` | boolean | `true` | Writes `CORE` entries to run log files (independent of the console toggle). | [page](variables/file-logging/FILE_LOGGING_CORE_OUT_PUT.md) |
+| `FILE_LOGGING_CORE_EVENT_OUT_PUT` | boolean | `true` | Writes `LogEventCategory.CORE` events to the dedicated audit file (independent of every per-status file toggle). | [page](variables/file-logging/FILE_LOGGING_CORE_EVENT_OUT_PUT.md) |
+| `FILE_LOGGING_CORE_EVENT_FILE_NAME` | string | `core-events.log` | File name of the dedicated CORE-category audit channel in every `FILE_LOGGING_MODE`; must be a valid file name and differ from the all-in-one and terminal-session names. | [page](variables/file-logging/FILE_LOGGING_CORE_EVENT_FILE_NAME.md) |
 | `FILE_LOGGING_INFO_OUT_PUT` | boolean | `false` | Writes `INFO` entries to run log files (independent of the console toggle). | [page](variables/file-logging/FILE_LOGGING_INFO_OUT_PUT.md) |
 | `FILE_LOGGING_MESSAGE_OUT_PUT` | boolean | `true` | Writes `MESSAGE` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_MESSAGE_OUT_PUT.md) |
 | `FILE_LOGGING_SECURITY_OUT_PUT` | boolean | `true` | Writes `SECURITY` entries to run log files. | [page](variables/file-logging/FILE_LOGGING_SECURITY_OUT_PUT.md) |
@@ -93,6 +96,22 @@ implicit path). `FILE_LOGGING_MODE` must be `ALL_IN_ONE`, `PER_TYPE`, or
 | `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | string | `terminal-session.log` | File name of the terminal session mirror; must differ from `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`. | [page](variables/file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
 | `FILE_LOGGING_TASK_LOGS_ENABLED` | boolean | `true` | Master switch for per-task log files under the tasks directory (requires file logging enabled). | [page](variables/file-logging/FILE_LOGGING_TASK_LOGS_ENABLED.md) |
 | `FILE_LOGGING_TASKS_DIRECTORY_NAME` | string | `tasks` | Directory name inside each date-session folder holding per-task log files. | [page](variables/file-logging/FILE_LOGGING_TASKS_DIRECTORY_NAME.md) |
+
+## Root protection — `RootProtectionModuleBuilder` (Phase 1)
+
+Controls the `core-root` registry protection domain: the protection mode latched
+once inside `RegistryBootstrapModule.completeBootstrap()` and the active
+`registry-unlock` token cap. `ROOT_PROTECTION_MODE` must be `STRICT_PROTECTION`
+or `DYNAMIC_ACCESS`; `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` must be `>= 1`. Both
+modes require a token for every root mutation and differ only in the post-bootstrap
+token-issuance window — see
+[core/universal-registry.md](../../core/universal-registry.md). Directory-level
+index: [variables/root-protection/README.md](variables/root-protection/README.md).
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `ROOT_PROTECTION_MODE` | string | `STRICT_PROTECTION` | Root-protection mode latched at bootstrap close; `STRICT_PROTECTION` closes post-bootstrap token issuance, `DYNAMIC_ACCESS` keeps it open. | [page](variables/root-protection/ROOT_PROTECTION_MODE.md) |
+| `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` | int | `8` | Maximum simultaneously ACTIVE `registry-unlock` tokens enforced atomically at issuance under both modes. | [page](variables/root-protection/ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md) |
 
 ## Performance monitor — `PerformanceModuleBuilder` (Phase 1)
 
@@ -275,7 +294,8 @@ when that client is enabled.
 | `BUILD_DEFAULT_HTTP_CLIENT` | boolean | `true` | Builds the plain JDK `HttpClient` (no TLS settings). | [page](variables/clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
 | `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the default client; must be `> 0`. | [page](variables/clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `DEFAULT_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the default client's `SSLParameters`; HTTPS endpoint identification is always set. | [page](variables/clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
-| `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | boolean | `false` | Builds the trust-everything client (accepts any certificate); insecure — trusted networks only. | [page](variables/clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
+| `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | boolean | `false` | Builds the trust-everything client (accepts any certificate); insecure — trusted networks only. Requires `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` as a second opt-in. | [page](variables/clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | boolean | `false` | Second explicit opt-in required for the insecure trust-everything client build; refused in every environment without it (added by SEC-001). | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md) |
 | `TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the trust-everything client; must be `> 0`. | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | **Consumed**: parameterizes the `SSLContext` and enabled protocols of the trust-everything client. | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION.md) |
 | `HTTP_REQUESTS_TIME_OUT_MS` | long | `30000` | Default request timeout for `NetworkRequestSenderModule` sends without an explicit timeout; must be `> 0`. | [page](variables/clients/HTTP_REQUESTS_TIME_OUT_MS.md) |
@@ -289,6 +309,8 @@ when that client is enabled.
 | `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS` | long | `0` | Upper bound for the backoff delay; must be `>= 0`. | [page](variables/clients/HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md) |
 | `HTTP_REQUESTS_RETRY_JITTER_MS` | long | `0` | Uniform random jitter `[0, value]` ms added to each retry delay; must be `>= 0`. | [page](variables/clients/HTTP_REQUESTS_RETRY_JITTER_MS.md) |
 | `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | string | empty (all stages) | Comma-separated `NetworkRequestStage` tag allowlist for retries; empty = every classified stage retryable (historical behavior). | [page](variables/clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
+| `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` | boolean | `false` | Opt-in allowing retries of non-idempotent HTTP methods; even then only provably pre-send stages retry (added by BUG-002). | [page](variables/clients/HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md) |
+| `HTTP_BODY_READER_POOL_SIZE` | long | `4` (clamped 1–64) | Bounds the shared thread pool reading streaming response bodies (added by BUG-004). | [page](variables/clients/HTTP_BODY_READER_POOL_SIZE.md) |
 
 Retry **attempt count is not env-configurable** — it is the
 `NetworkRequestSenderModule` constructor `maxAttempts` argument (default `5`),
@@ -361,10 +383,10 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (114 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (122 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

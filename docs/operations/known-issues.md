@@ -87,7 +87,9 @@ constraints:
 ## Trust-all Vault fallback is dangerous
 
 `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` builds an `HttpClient` that disables
-certificate and hostname verification, and
+certificate and hostname verification — but only when the second explicit opt-in
+`TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` is also set (SEC-001 double opt-in; the
+build is refused in every environment without both flags), and
 `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` opts that client into the Vault
 secret fallback chain — **both are off by default**, so an unconfigured or
 secure-by-default deployment never uses it (see
@@ -208,6 +210,21 @@ here is the contract.
   deliberate exactly-once-completion choice so the task's own cancellation checkpoints deliver
   the terminal notification. The concurrency ceiling is therefore unenforced for that run: the
   worker slot is bounded by the executor's worker count, not by the permit gate.
+- **Conservative foreign-SPI dispatch fallback (accepted limitation, OQ-1).**
+  Dispatch correctness is tracked by per-`TaskRun` `TaskDispatchState` marks
+  plus the shared `WorkloadRun.pendingTaskCount`, not by terminal-event counts.
+  A `scheduleWorkload` error reconciles by those marks: slots proven `REJECTED`
+  are failed exactly once, `ACCEPTED` slots are never falsified, and only a
+  proven-zero-accepted dispatch returns `runWorkload` an error. A foreign
+  `ExecutionSchedulerInt`/`ExecutionStrategyInt`/`TaskSchedulerInt` that returns
+  an error after accepting nothing *and* marking nothing leaves acceptance
+  unknown — the manager deliberately does not synthesize `FAILED` for possibly
+  accepted tasks, so the run stays tracked in `activeRuns` until real terminal
+  events arrive or explicit force-finalization (`requestGlobalShutdown`,
+  abandon watchdog) ends it. Built-in dispatchers always mark and reconcile, so
+  the hang is confined to doubly-non-conforming foreign SPI use; the engine-internal
+  SPI Javadoc documents the marking contract implementers must follow. See
+  [api/spi/execution-spi.md](../api/spi/execution-spi.md#dispatch-accounting-contract-engine-internal).
 
 ### Registry and lifecycle
 
@@ -233,6 +250,24 @@ here is the contract.
   `ModuleManagerModule.resetForTests()` restore the post-seed state (also draining the builder
   and module-factory registries) — but it is test/embedded support, not a production API, and
   production shutdown still retains state.
+- **Root protection is token-gated end to end.** Every `core-root` mutation
+  requires an `LxTokenInt` scoped to the registry id — `UNLOCK` for `requestUnlock(token)`,
+  `WRITE` inside the atomic `mutateUnlocked(token, batch)` window — and direct entry mutation
+  outside that window is rejected (`IN_PRIVILEGED_BATCH` guard). The production root carries
+  the fail-closed `RootRegistrySecurityPolicyModule`: token credentials go through the full
+  `LxTokenManagerInt.validateToken` pipeline (record state, expiry, scope, constant-time
+  secret match), a missing credential is permitted only for the unprivileged `LOCK`
+  transition, and non-token credentials are denied. The protection mode
+  (`STRICT_PROTECTION` default / `DYNAMIC_ACCESS`) is selected once at bootstrap close and only
+  gates post-bootstrap token *issuance* (`isRootTokenIssuancePermitted`). Remaining bound:
+  test-scoped escapes (`getRegistryStore()`, `clearForTests()`) still bypass the gate by
+  design, and the gate itself is facade-only — `RegistryBootstrapModule.issueRootUnlockToken()`
+  is its sole caller, so in-process callers can still mint `core-root`-scoped
+  `{UNLOCK, WRITE}` credentials through the public `LxTokenManagerInt.issueToken`/
+  `registerTokenType` API (`RegistryUnlockTokenTypeModule.validateScope` accepts any
+  non-empty target); the mode is a composition-root policy, not an in-process security
+  boundary. See [core/universal-registry.md](../core/universal-registry.md) for the
+  dangerous-use contract.
 
 ### Network, secrets, and logging
 
@@ -247,7 +282,8 @@ here is the contract.
 - **Vault trust-all fallback.** See [Trust-all Vault fallback](#trust-all-vault-fallback-is-dangerous):
   the trust-everything client is now **opt-in** — it joins the Vault fallback chain only when
   `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` (default `false`) and the client itself
-  was built via `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true`; a `SECURITY` log still marks its use.
+  was built via `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` plus the SEC-001 override
+  `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true`; a `SECURITY` log still marks its use.
 - **Secret material in immutable strings.** See
   [Secret material in immutable strings](#secret-material-in-immutable-strings): the two
   achievable leaks are fixed — the Vault `/data/data` JSON stays method-local (no retained
@@ -298,4 +334,4 @@ here is the contract.
 The Maven build is prepared for open-source release quality, but publication still requires external
 namespace verification, credentials/signing setup, repository visibility decisions, and a release
 workflow execution.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

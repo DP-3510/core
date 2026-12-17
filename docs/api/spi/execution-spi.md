@@ -66,6 +66,37 @@ Sibling role of `ExecutionStrategyInt` inside a workload run. Implemented by
 a list into `ExecutionSchedulerModule` (multi-impl role — not a singleton
 typed slot).
 
+### Dispatch accounting contract (engine-internal)
+
+All three dispatching SPIs above (`ExecutionSchedulerInt`,
+`ExecutionStrategyInt`, `TaskSchedulerInt`) participate in the engine's
+mark-based dispatch accounting. Each `TaskRun` carries an engine-internal
+`TaskDispatchState` (`NOT_SUBMITTED` → `SUBMISSION_IN_PROGRESS` → `ACCEPTED` |
+`REJECTED`) claimed through the synchronized `tryMark*` check-and-set methods:
+
+- `tryMarkSubmissionStarted()` before each `WorkerPoolInt.submit` call;
+- `tryMarkDispatchAccepted()` immediately after a successful `submit` return —
+  the submit return is the atomic accept-or-reject linearization point;
+- `tryMarkDispatchRejected()` plus a synthesized `FAILED` terminal outcome when
+  `submit` returns an error.
+
+`WorkerPoolInt.submit` implementations MUST decide acceptance atomically:
+return an error when the task was not accepted; never enqueue and then report
+failure. A worker that starts a task proves acceptance —
+`tryMarkExecutionStarted()` retro-marks an unmarked slot `ACCEPTED`, so a
+foreign scheduler that submits without marking is still accounted honestly.
+
+Each `WorkloadRun` carries a shared `pendingTaskCount` armed by the manager
+(`ExecutionManagerModule`) before dispatch; dispatcher modules decrement it on
+every terminal slot. On a `scheduleWorkload` error the manager reconciles by
+state, never by terminal-event count: `REJECTED` slots are failed exactly once,
+`ACCEPTED`/ambiguous slots are left untouched for real terminal events or
+explicit force-finalization, and only proven-zero-accepted dispatches return
+`runWorkload` an error. A non-conforming foreign scheduler that returns an
+error without marking any slot leaves the run tracked until force-finalization
+— an accepted limitation (conservative fallback; see
+[known-issues](../../operations/known-issues.md)).
+
 ## Worker pool & permits
 
 ### `WorkerPoolInt` — bounded dispatch pool
@@ -210,4 +241,4 @@ never throw into the transitioning thread.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
