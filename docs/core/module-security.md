@@ -86,7 +86,7 @@ scope = one `targetSecurityId` + permitted operations restricted to
 path for `core-root` — it lazily binds the type through the impl-only
 `TokenManagerModule.registerPrivilegedTokenType` and mints a token scoped to
 `core-root` through `ModuleManager.getTokenManager()`, gated by
-`RegistryManagerModule.isRootTokenIssUancePermitted()` (impl-only; a foreign
+`RegistryManagerModule.isRootTokenIssuancePermitted()` (impl-only; a foreign
 `LxRegistryManagerInt` cannot prove the gate and is rejected). Consumers
 consume the handle through the impl-only `RegistryModule.requestUnlock(LxTokenInt)`
 / `mutateUnlocked(LxTokenInt, batch)` overloads — the cast to the concrete
@@ -174,13 +174,13 @@ Consequences:
   root-unlock credentials (the SEC-004 boundary blocks the PUBLIC surface,
   not the trusted JVM). The boundary is stated here, not enforced; no
   credential machinery is added.
-- The same trusted-input class covers FOREIGN `LxTokenInt` handles presented
-  to a registry: `RegistryModule.isTokenApplicableToRegistry` invokes the
-  handle's own `getScope()`/`permits()` under registry `MUTATION_LOCK`, so a
-  hand-rolled `LxTokenInt` can run user code there (a blocking `permits()`
-  stalls that registry's mutations). Core-issued handles carry the built-in
-  immutable scope snapshot and run no user code — see "SPI invocation
-  boundary" above.
+- Foreign `LxTokenInt` handles presented to a registry run their own
+  `getScope()`/`permits()` code, but NEVER under registry `MUTATION_LOCK`:
+  `RegistryModule` resolves token applicability strictly before acquiring
+  the monitor (final-sec-002), so a blocking `permits()` stalls only its
+  own call, never that registry's mutations. Core-issued handles carry the
+  built-in immutable scope snapshot and run no user code — see "SPI
+  invocation boundary" above.
 
 ## Behavior notes
 
@@ -252,12 +252,12 @@ Consequences:
   inside `setState`, so the loser of a race observes `"state-changed"`
   (or `"not-active"` when caught by the `ACTIVE`/expiry rechecks). A blocking
   callback stalls only its own call, never the manager-wide
-  serialization. The one remaining user-code-under-lock surface is
-  `RegistryModule.isTokenApplicableToRegistry` for FOREIGN `LxTokenInt`
-  handles presented to a registry (a foreign `getScope()`/`permits()` can run
-  under registry `MUTATION_LOCK`) — the same trusted-input class as
-  "Trusted-identity boundary" below; core-issued handles carry built-in
-  scopes and run no user code there either.
+  serialization. No user code runs under registry `MUTATION_LOCK`:
+  `RegistryModule.isUnlockTokenApplicable` (scope binding plus, on ROOT,
+  the privileged-type stamp check) is resolved BEFORE the monitor is
+  acquired on every token path (final-sec-002), for foreign and core-issued
+  `LxTokenInt` handles alike — a foreign `getScope()`/`permits()` can run
+  arbitrary code but only lock-free, stalling its own call.
 - **Two-copy secret model.** The stored `TokenRecordModule` holds the master
   `char[]`; the issued `TokenModule` handle holds an independent defensive
   copy inside `TokenSecretModule`. The token id is a public identifier, never
@@ -305,7 +305,7 @@ Consequences:
   data/messages, exceptions, metrics, or audit payloads. See
   [operations/known-issues.md](../operations/known-issues.md) "Secret material
   in immutable strings".
-- **Impl-cast trust boundaries.** `isRootTokenIssUancePermitted()`,
+- **Impl-cast trust boundaries.** `isRootTokenIssuancePermitted()`,
   `selectProtectionMode`, `mutateUnlocked`, `requestUnlock(LxTokenInt)`,
   `registerPrivilegedRevoker`, `registerPrivilegedTokenType` and
   `issuePrivilegedToken` are impl-only — reachable only by casting to the

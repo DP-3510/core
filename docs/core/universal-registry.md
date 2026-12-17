@@ -169,11 +169,14 @@ Root mutation requires the composition-root token path — see
   `authorizeUse` → constant-time secret match → single-use consume),
   permits a `null` credential only for the unprivileged `LOCK` transition,
   and denies non-token credentials outright. The structural scope-binding
-  pre-check (`isTokenApplicableToRegistry` → `handle.getScope().permits(...)`)
-  runs under registry `MUTATION_LOCK`: for core-issued handles the scope is
-  the built-in immutable `TokenScopeModule` snapshot (zero user code); a
-  FOREIGN `LxTokenInt` handle can run user `permits()` there — same
-  trusted-input class as the token trusted-identity boundary
+  pre-check (`isUnlockTokenApplicable` → `isTokenApplicableToRegistry` →
+  `handle.getScope().permits(...)`, plus the ROOT privileged-type stamp
+  check) is resolved BEFORE registry `MUTATION_LOCK` is acquired
+  (final-sec-002): for core-issued handles the scope is the built-in
+  immutable `TokenScopeModule` snapshot (zero user code); a FOREIGN
+  `LxTokenInt` handle can run user `permits()` but only lock-free, never
+  inside the registry monitor — same trusted-input class as the token
+  trusted-identity boundary
   ([module-security.md](module-security.md)). `OpenSecurityPolicyModule`
   remains the default only for registries built without a policy argument.
 - **Protection-mode latch (one-time selection).**

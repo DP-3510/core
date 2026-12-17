@@ -300,16 +300,15 @@ here is the contract.
   machinery is added (Model B was explicitly rejected). See
   [core/module-security.md](../core/module-security.md) "Trusted-identity
   boundary".
-- **Foreign `LxTokenInt` handles can run user code under registry
-  `MUTATION_LOCK`.** `RegistryModule.isTokenApplicableToRegistry` invokes the
-  presented handle's own `getScope()`/`permits()` inside the registry mutation
-  critical section. Core-issued handles carry the built-in immutable
-  `TokenScopeModule` snapshot and execute zero user code, but a hand-rolled
-  `LxTokenInt` presented to `requestUnlock(token)`/`mutateUnlocked(token,
-  batch)` can run arbitrary `permits()` there — a blocking implementation
-  stalls that registry's mutations. Same trusted-input class as the
-  owner/revoker boundary above: presenting foreign handles is the caller's
-  responsibility. See
+- **RESOLVED (final-sec-002): foreign `LxTokenInt` user code no longer runs
+  under registry `MUTATION_LOCK`.** `RegistryModule` now resolves token
+  applicability (`isUnlockTokenApplicable` → scope binding plus the ROOT
+  privileged-type stamp check) strictly BEFORE acquiring the registry
+  monitor on every token path (`requestUnlock(token)`, `mutateUnlocked`,
+  `applySeedBatch`). A foreign `getScope()`/`permits()` implementation can
+  still run arbitrary code — that remains the same trusted-input class as
+  the owner/revoker boundary — but only lock-free, so a blocking
+  implementation stalls its own call, never the registry's mutations. See
   [core/module-security.md](../core/module-security.md) "SPI invocation
   boundary".
 

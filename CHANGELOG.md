@@ -334,9 +334,27 @@ and the project uses semantic versioning once published.
   `registerPrivilegedRevoker` are unauthenticated claims verified only for
   internal consistency (owner equality or privileged-set membership);
   supplying truthful identities is the composition root's responsibility and
-  `TokenManagerModule` stays identity-provider-independent. The residual
-  foreign-`LxTokenInt`-handle caveat (`getScope()`/`permits()` under registry
-  `MUTATION_LOCK`) is documented alongside it.
+  `TokenManagerModule` stays identity-provider-independent.
+- Closed the generic-mint path to root unlock (FINAL-SEC-004, hybrid
+  disposition): `LxTokenTypeInt` gained the `isPubliclyIssuable()` default
+  method (bound once at registration); public `issueToken` now rejects
+  non-publicly-issuable types with `type-not-issuable`, and public
+  `registerTokenType` rejects the reserved `registry-unlock` id with
+  `reserved-type-id` (anti-squat). Privileged issuance and registration are
+  impl-only (`issuePrivilegedToken`, `registerPrivilegedTokenType`) and bind
+  a `PRIVILEGED_TYPE_TOKEN` stamp onto issued `TokenModule` handles; on ROOT
+  registries, `UNLOCK`/`WRITE` now additionally requires that stamp, so a
+  publicly registered permissive type can no longer mint a root-capable
+  credential regardless of its declared scope. Custom token types keep every
+  non-root capability. Module replacement (`ModuleManager.replaceModule`)
+  remains a documented trusted-JVM operation — `STRICT_PROTECTION` is not a
+  sandbox against hostile in-process code.
+- Moved registry token applicability resolution before `MUTATION_LOCK`
+  (FINAL-SEC-002): `requestUnlock(token)`, `mutateUnlocked`, and
+  `applySeedBatch` now evaluate `isUnlockTokenApplicable` (scope binding
+  plus the ROOT privileged-type stamp check) before acquiring the registry
+  monitor, so foreign `LxTokenInt`/`LxTokenScopeInt` implementations never
+  run user code inside the critical section; deny details are unchanged.
 - Recorded the FINAL-SEC-003 Model A disposition for token identity trust:
   `owner`/`revoker` strings are trusted claims — recorded and compared
   verbatim, never independently authenticated — and the privileged channel
