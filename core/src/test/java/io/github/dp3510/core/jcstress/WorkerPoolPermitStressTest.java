@@ -81,6 +81,13 @@ public class WorkerPoolPermitStressTest {
     @State
     public static class PermitReleaseExactlyOnce {
 
+        // the enclosing class's static block does NOT run for nested @State
+        // classes — jcstress loads the state class directly — so the quiet
+        // sink must be installed here as well or the fork floods stdout
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
+
         private final ExecutionWorkerPoolModule pool = new ExecutionWorkerPoolModule(ceilingModule());
         private final ExecutionPermitInt permit;
 
@@ -153,6 +160,12 @@ public class WorkerPoolPermitStressTest {
     @Outcome(id = "2, .*", expect = ACCEPTABLE_INTERESTING, desc = "Permit unit leak or over-grant detected by the post-race probe.")
     @State
     public static class PermitAcquireCeiling {
+
+        // see PermitReleaseExactlyOnce — nested @State classes need their
+        // own quiet-sink install; the enclosing static block never runs
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
 
         private final ExecutionWorkerPoolModule pool = new ExecutionWorkerPoolModule(ceilingModule());
 

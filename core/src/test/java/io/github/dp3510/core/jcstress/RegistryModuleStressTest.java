@@ -44,6 +44,13 @@ public class RegistryModuleStressTest {
     @State
     public static class KeyedRegisterSingleWinner {
 
+        // the enclosing class's static block does NOT run for nested @State
+        // classes — jcstress loads the state class directly — so the quiet
+        // sink must be installed here as well or the fork floods stdout
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
+
         private static final String KEY = "jcstress-keyed-entry";
 
         private final RegistryModule registry = new RegistryModule("jcstress-registry-register", false);
@@ -84,6 +91,12 @@ public class RegistryModuleStressTest {
     @Outcome(id = "1, .*",      expect = ACCEPTABLE_INTERESTING, desc = "mutateUnlocked atomicity or lock-state restoration violated: partial batch, wrong final lock state, or a rejected batch.")
     @State
     public static class MutateUnlockedBatchAtomicity {
+
+        // see KeyedRegisterSingleWinner — nested @State classes need their
+        // own quiet-sink install; the enclosing static block never runs
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
 
         private static final String[] KEYS = { "jcstress-batch-k1", "jcstress-batch-k2", "jcstress-batch-k3" };
 

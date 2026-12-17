@@ -19,6 +19,7 @@ import io.github.dp3510.core.modules.RootProtectionModule;
 import io.github.dp3510.core.registry.RegistryManagerModule;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.security.RegistryUnlockTokenTypeModule;
+import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.security.TokenScopeModule;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
 import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
@@ -308,7 +309,16 @@ public class RegistryBootstrapModule {
     // closed under STRICT_PROTECTION. The query is impl-only (same
     // cast trust model as selectProtectionMode), so a foreign
     // LxRegistryManagerInt implementation cannot prove the gate and is
-    // rejected
+    // rejected.
+    //
+    // FSR-03 / SEC-004 (hybrid disposition): the generic
+    // LxTokenManagerInt.issueToken path can no longer mint the
+    // "registry-unlock" type (isPubliclyIssuable == false, enforced
+    // inside TokenManagerModule) and the reserved type id cannot be
+    // registered through the public registerTokenType (anti-squat), so
+    // this method is the ONLY supported mint path: it binds the type
+    // through registerPrivilegedTokenType and issues through
+    // issuePrivilegedToken on the concrete TokenManagerModule
     public ProcessingResult<LxTokenInt> issueRootUnlockToken() {
         try {
             // the bootstrap window must be open: without the registry
@@ -364,12 +374,36 @@ public class RegistryBootstrapModule {
                     null
                 );
 
+            // FSR-03 / SEC-004: the "registry-unlock" type opts out of
+            // public issuance (LxTokenTypeInt.isPubliclyIssuable ==
+            // false) and its type id is reserved, so BOTH the type
+            // registration and the mint must go through the impl-only
+            // privileged channel on the concrete TokenManagerModule —
+            // the same cast trust model as the RegistryManagerModule
+            // gate above: a foreign LxTokenManagerInt implementation
+            // cannot prove the privileged path and is rejected
+            if (!(tokenManager instanceof TokenManagerModule))
+                return emitManagementResult(
+                    false,
+                    LogStatus.ERROR,
+                    "Cannot issue a root unlock token because the token manager is not the universal token manager.",
+                    null,
+                    null,
+                    CoreOperationKind.ROOT_PROTECTION_DENIED,
+                    ROOT_REGISTRY_ID,
+                    null
+                );
+
+            TokenManagerModule tokenManagerModule = (TokenManagerModule) tokenManager;
+
             // the "registry-unlock" type must be registered before
             // issuance; requireTokenType guards the registration so
-            // repeated calls stay idempotent
+            // repeated calls stay idempotent. The reserved type id can
+            // only be bound through the privileged registration —
+            // public registerTokenType rejects it (anti-squat)
             ProcessingResult<LxTokenTypeInt> typeResult = tokenManager.requireTokenType(RegistryUnlockTokenTypeModule.TYPE_ID);
             if (!typeResult.getSuccess()) {
-                ProcessingResult<Boolean> registrationResult = tokenManager.registerTokenType(new RegistryUnlockTokenTypeModule());
+                ProcessingResult<Boolean> registrationResult = tokenManagerModule.registerPrivilegedTokenType(new RegistryUnlockTokenTypeModule());
                 if (!registrationResult.getSuccess())
                     return emitManagementResult(
                         false,
@@ -392,7 +426,7 @@ public class RegistryBootstrapModule {
             // the issuance outcome itself emits the TOKEN_ISSUED token
             // audit event inside the manager — returning it unwrapped
             // keeps exactly one event per outcome
-            return tokenManager.issueToken(RegistryUnlockTokenTypeModule.TYPE_ID, ROOT_UNLOCK_TOKEN_OWNER, scope);
+            return tokenManagerModule.issuePrivilegedToken(RegistryUnlockTokenTypeModule.TYPE_ID, ROOT_UNLOCK_TOKEN_OWNER, scope);
         }
         catch (Exception e) {
             return emitManagementResult(

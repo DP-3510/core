@@ -337,6 +337,18 @@ and the project uses semantic versioning once published.
   `TokenManagerModule` stays identity-provider-independent. The residual
   foreign-`LxTokenInt`-handle caveat (`getScope()`/`permits()` under registry
   `MUTATION_LOCK`) is documented alongside it.
+- Recorded the FINAL-SEC-003 Model A disposition for token identity trust:
+  `owner`/`revoker` strings are trusted claims — recorded and compared
+  verbatim, never independently authenticated — and the privileged channel
+  (`registerPrivilegedRevoker`, `registerPrivilegedTokenType`,
+  `issuePrivilegedToken`) stays impl-only on the concrete
+  `TokenManagerModule`, reachable only by an in-process cast.
+  `RegistryBootstrapModule.issueRootUnlockToken` is documented as the
+  authorized production caller for privileged token operations and the
+  designated composition-root site for privileged-revoker registration.
+  Contract tests now pin the impl-only surface (`SecurityContractsTest`) and
+  the verbatim-claim revocation semantics (`TokenManagerModuleValidationTest`).
+  No behavior change — documentation and test coverage only.
 
 ## [1.5.1] - Unreleased
 
