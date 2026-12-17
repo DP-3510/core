@@ -202,7 +202,6 @@ and the project uses semantic versioning once published.
   `getXModule`/`setXModule`/`initXModule` naming.
 - `CommandSetter` is now `CommandSetterModule` with grouped command registration; new commands
   include `$ exe-stats`, `$ exe-status`, `$ log-sessions` and the interactive `$ log-audit`.
-- Repository re-licensed from Apache License 2.0 to the MIT License.
 - `EXECUTION_MODULE_MAX_WORKLOADS` ceiling semantics are now enforced atomically: a positive
   value is a hard ceiling (overshooting `runWorkload` calls are rejected), and `<= 0` in a
   programmatically built `ExecutionModule` means unlimited concurrent workloads — previously
