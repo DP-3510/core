@@ -335,6 +335,12 @@ here is the contract.
 - **API-compatibility checking is advisory.** `mvn verify` runs a japicmp comparison against
   the previous-release baseline and writes a report under `target/japicmp/`; breaks are
   reported, not enforced — acceptable while the line is beta-to-beta.
+- **Committed example credentials.** An old docker env example (removed in the docs
+  reorganization) contained two real Vault service tokens pasted as "practical examples";
+  both were already revoked and GitHub secret-scanning alerts #1/#2 are resolved as
+  `revoked`. Rule going forward: examples and docs use placeholders
+  (`hvs.xxxxxxxxxxxx`) or already-revoked tokens only — never a live credential, and
+  git history is public forever once pushed.
 
 ### Runtime resilience
 

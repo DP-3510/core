@@ -56,6 +56,8 @@ export VAULT_PORT=8200
 # requires VAULT_USE=true AND SSL_ENABLED=true
 export NTW_VAULT_SECRET_PATH=secret/data/myapp   # KV path; embedded in the request URI
 export NTW_VAULT_SECRET_TOKEN=hvs.xxxxxxxxxxxxxxxx # sent as X-Vault-Token header
+# Example credentials must be placeholders or already-revoked tokens —
+# never commit a live secret, even as a "practical example".
 
 # SSL must still be enabled — the Vault fetch itself goes through an
 # LxNetworkClientInt over TLS
