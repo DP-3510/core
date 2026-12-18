@@ -171,6 +171,14 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         // response-body readers; default keeps 4 concurrent readers
         ProcessingResult<Long> httpBodyReaderPoolSizeResult =
         environment.parseLong("HTTP_BODY_READER_POOL_SIZE", ClientsModule.DEFAULT_HTTP_BODY_READER_POOL_SIZE);
+        // audit F-28: bounded backlog for the shared body-reader executor
+        // queue plus opt-in bounded backpressure while the queue is full
+        ProcessingResult<Long> httpBodyReaderQueueCapacityResult =
+        environment.parseLong("HTTP_BODY_READER_QUEUE_CAPACITY", ClientsModule.DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY);
+        ProcessingResult<Boolean> httpBodyReaderWaitEnabledResult =
+        environment.parseBoolean("HTTP_BODY_READER_WAIT_ENABLED", false);
+        ProcessingResult<Long> httpBodyReaderWaitMillisResult =
+        environment.parseLong("HTTP_BODY_READER_WAIT_MILLIS", 0);
 
         if (!customHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !customHttpClientTlsVersionResult.getSuccess() ||
@@ -198,7 +206,10 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             !httpRequestsRetryJitterMsResult.getSuccess() ||
             !httpRequestsRetryableFailureStagesResult.getSuccess() ||
             !httpRequestsRetryNonIdempotentMethodsResult.getSuccess() ||
-            !httpBodyReaderPoolSizeResult.getSuccess()
+            !httpBodyReaderPoolSizeResult.getSuccess() ||
+            !httpBodyReaderQueueCapacityResult.getSuccess() ||
+            !httpBodyReaderWaitEnabledResult.getSuccess() ||
+            !httpBodyReaderWaitMillisResult.getSuccess()
         )
             return null;
 
@@ -224,6 +235,14 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         if (!validateNonNegativeLong("HTTP_REQUESTS_RETRY_JITTER_MS", httpRequestsRetryJitterMsResult.getData()))
             return null;
         if (!validatePositiveLong("HTTP_BODY_READER_POOL_SIZE", httpBodyReaderPoolSizeResult.getData()))
+            return null;
+        if (!validatePositiveLong("HTTP_BODY_READER_QUEUE_CAPACITY", httpBodyReaderQueueCapacityResult.getData()))
+            return null;
+        if (httpBodyReaderQueueCapacityResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_BODY_READER_QUEUE_CAPACITY] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
+        if (!validateNonNegativeLong("HTTP_BODY_READER_WAIT_MILLIS", httpBodyReaderWaitMillisResult.getData()))
             return null;
 
         if (!validateTlsVersion("CUSTOM_HTTP_CLIENT_TLS_VERSION", customHttpClientTlsVersionResult.getData()))
@@ -269,7 +288,11 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             trustEveryOneHttpClientOverrideResult.getData(),
 
             httpRequestsRetryNonIdempotentMethodsResult.getData(),
-            httpBodyReaderPoolSizeResult.getData()
+            httpBodyReaderPoolSizeResult.getData(),
+
+            (int) httpBodyReaderQueueCapacityResult.getData().longValue(),
+            httpBodyReaderWaitEnabledResult.getData(),
+            httpBodyReaderWaitMillisResult.getData()
         );
     }
 

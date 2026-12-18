@@ -25,14 +25,16 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLException;
 // mvn
@@ -106,7 +108,12 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     // that drains streaming response bodies; the module has no close hook and
     // daemon threads never block JVM shutdown, matching the HttpClient
     // selector-thread lifecycle model
-    private volatile ExecutorService bodyReaderExecutor;
+    private volatile ThreadPoolExecutor bodyReaderExecutor;
+
+    // F-28: opt-in backpressure permits matching the executor queue capacity;
+    // published before bodyReaderExecutor inside the creation lock so a
+    // reader that observes the executor also observes its semaphore
+    private volatile Semaphore bodyReaderQueuePermits;
 
     // retry timing fields use -1 as "not configured": an explicitly passed
     // non-negative value always wins, while unset values fall back to the
@@ -1209,12 +1216,58 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             // executor instead of a fresh thread per response; the stall
             // join/timeout semantics below are unchanged — only the worker
             // scheduling differs
-            ExecutorService executor = resolveBodyReaderExecutor();
+            ThreadPoolExecutor executor = resolveBodyReaderExecutor();
             if (executor == null)
                 return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.ERROR,
                 "Cannot read the response body stream for target [" + target + "] because the body reader executor is unavailable."), NetworkRequestStage.BODY_READ);
 
-            Future<?> readerFuture = executor.submit(bodyReader);
+            // F-28: opt-in bounded backpressure — when enabled, a saturated
+            // queue waits up to HTTP_BODY_READER_WAIT_MILLIS for capacity; a
+            // held permit bounds QUEUED reader tasks to the queue capacity
+            // (running readers do not consume it) and is released exactly
+            // once by the wrapped task or by the rejection/cancel paths below
+            int queueCapacity = resolveBodyReaderQueueCapacity();
+            Semaphore queuePermits = this.bodyReaderQueuePermits;
+            boolean waitEnabled = resolveBodyReaderWaitEnabled();
+            long waitMillis = resolveBodyReaderWaitMillis();
+
+            boolean permitAcquired = false;
+            if (waitEnabled && queuePermits != null)
+                permitAcquired = queuePermits.tryAcquire(waitMillis, TimeUnit.MILLISECONDS);
+
+            if (waitEnabled && queuePermits != null && !permitAcquired) {
+                bodyReader.close();
+                return bodyReaderQueueFullRejection(target, attempt, maxAttempts, retryAllowed, queueCapacity);
+            }
+
+            final Semaphore acquiredPermits = permitAcquired ? queuePermits : null;
+            final AtomicBoolean permitReleased = new AtomicBoolean(false);
+            Runnable readerTask = bodyReader;
+            if (permitAcquired) {
+                readerTask = new Runnable() {
+                    @Override
+                    public void run() {
+                        // the permit guards a queue slot only: it is freed as
+                        // soon as the task leaves the queue for a reader
+                        // thread, so in-flight readers never consume
+                        // backpressure capacity
+                        releaseBodyReaderPermit(acquiredPermits, permitReleased);
+                        bodyReader.run();
+                    }
+                };
+            }
+
+            Future<?> readerFuture;
+            try {
+                readerFuture = executor.submit(readerTask);
+            }
+            catch (RejectedExecutionException e) {
+                // F-28: a saturated bounded queue is an expected-under-load
+                // condition — reject with a bounded WARNING, never EXCEPTION
+                releaseBodyReaderPermit(acquiredPermits, permitReleased);
+                bodyReader.close();
+                return bodyReaderQueueFullRejection(target, attempt, maxAttempts, retryAllowed, queueCapacity);
+            }
 
             // body is aborted only when no bytes were received during whole timeout
             long lastReadBytes = 0;
@@ -1228,6 +1281,11 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
                     if (currentReadBytes == lastReadBytes) {
                         bodyReader.close();
                         readerFuture.cancel(true);
+                        // F-28: purge drops the cancelled task from the
+                        // bounded queue so it cannot hold a slot forever, and
+                        // the permit release covers a task that never ran
+                        executor.purge();
+                        releaseBodyReaderPermit(acquiredPermits, permitReleased);
                         return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.ERROR,
                         buildFailureMessage(NetworkRequestStage.BODY_READ.getTag(),
                         "Local cause [body-stall: no bytes received within [" + timeout + "] ms; [" + currentReadBytes + "] bytes were received before the stall]",
@@ -1298,19 +1356,68 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         }
     }
 
+    // F-28: the queue bound comes from CLIENTS_MODULE when configured; same
+    // resolution contract as the pool size — a missing module, an unset
+    // module or a non-positive value falls back to the safe framework default
+    private int resolveBodyReaderQueueCapacity() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            if (clientsModule == null || !clientsModule.ARE_SET || clientsModule.HTTP_BODY_READER_QUEUE_CAPACITY <= 0)
+                return ClientsModule.DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY;
+
+            return clientsModule.HTTP_BODY_READER_QUEUE_CAPACITY;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP body reader queue capacity.", e);
+            return ClientsModule.DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY;
+        }
+    }
+
+    // F-28: bounded backpressure is opt-in; a missing or unset module keeps
+    // the historical fail-fast behavior
+    private boolean resolveBodyReaderWaitEnabled() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            return clientsModule != null && clientsModule.ARE_SET && clientsModule.HTTP_BODY_READER_WAIT_ENABLED;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP body reader wait flag.", e);
+            return false;
+        }
+    }
+
+    private long resolveBodyReaderWaitMillis() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            if (clientsModule == null || !clientsModule.ARE_SET || clientsModule.HTTP_BODY_READER_WAIT_MILLIS <= 0)
+                return 0;
+
+            return clientsModule.HTTP_BODY_READER_WAIT_MILLIS;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP body reader wait timeout.", e);
+            return 0;
+        }
+    }
+
     // BUG-004 (F-02): lazily creates the single shared bounded pool on first
     // stream read; double-checked locking keeps concurrent first sends on one
     // executor, and a shutdown executor is replaced defensively
-    private ExecutorService resolveBodyReaderExecutor() {
+    private ThreadPoolExecutor resolveBodyReaderExecutor() {
         try {
-            ExecutorService executor = this.bodyReaderExecutor;
+            ThreadPoolExecutor executor = this.bodyReaderExecutor;
             if (executor != null && !executor.isShutdown())
                 return executor;
 
             synchronized (this) {
                 executor = this.bodyReaderExecutor;
                 if (executor == null || executor.isShutdown()) {
-                    executor = createBodyReaderExecutor(resolveBodyReaderPoolSize());
+                    int poolSize = resolveBodyReaderPoolSize();
+                    int queueCapacity = resolveBodyReaderQueueCapacity();
+                    executor = createBodyReaderExecutor(poolSize, queueCapacity);
+                    // the semaphore is published before the executor so a
+                    // reader that observes the executor also sees its permits
+                    this.bodyReaderQueuePermits = new Semaphore(queueCapacity);
                     this.bodyReaderExecutor = executor;
                 }
 
@@ -1327,9 +1434,12 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     // "http-body-reader-N"; bounded so concurrent streaming responses cannot
     // spawn unbounded threads, daemon so they never block JVM shutdown, and
     // core-thread timeout lets idle readers die since the module has no
-    // close hook of its own
-    private ExecutorService createBodyReaderExecutor(
-        int poolSize
+    // close hook of its own. F-28: the task queue is bounded by
+    // HTTP_BODY_READER_QUEUE_CAPACITY so a saturated pool rejects instead of
+    // growing the heap without limit
+    private ThreadPoolExecutor createBodyReaderExecutor(
+        int poolSize,
+        int queueCapacity
     ) {
         // a bounded LinkedBlockingQueue backlog plus a nonzero keep-alive lets
         // idle core threads die (allowCoreThreadTimeOut rejects a zero
@@ -1339,7 +1449,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             poolSize,
             60L,
             TimeUnit.SECONDS,
-            new LinkedBlockingQueue<Runnable>(),
+            new LinkedBlockingQueue<Runnable>(queueCapacity),
             new ThreadFactory() {
                 private final AtomicInteger threadCounter = new AtomicInteger(0);
 
@@ -1355,6 +1465,41 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             });
         executor.allowCoreThreadTimeOut(true);
         return executor;
+    }
+
+    // F-28: a saturated body-reader queue is an expected-under-load
+    // condition, so the consolidated result carries WARNING status like the
+    // aggregate-budget rejection instead of the generic EXCEPTION path
+    private AttemptOutcome<byte[]> bodyReaderQueueFullRejection(
+        String target,
+        int attempt,
+        int maxAttempts,
+        boolean retryAllowed,
+        int queueCapacity
+    ) {
+        return new AttemptOutcome<>(ProcessingResult.errorWithoutOutput(LogStatus.WARNING,
+        buildFailureMessage(NetworkRequestStage.BODY_READ.getTag(),
+        "Local cause [body-reader-queue-full: the bounded body reader queue of [" + queueCapacity + "] tasks is saturated]",
+        target, attempt, maxAttempts, retryAllowed)), NetworkRequestStage.BODY_READ);
+    }
+
+    // F-28: releases a backpressure permit exactly once across the wrapped
+    // task's finally block and the rejection/cancel paths; a null permits
+    // reference means backpressure was not acquired for this send
+    private void releaseBodyReaderPermit(
+        Semaphore permits,
+        AtomicBoolean released
+    ) {
+        try {
+            if (permits == null || released == null)
+                return;
+
+            if (released.compareAndSet(false, true))
+                permits.release();
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while releasing the HTTP body reader queue permit.", e);
+        }
     }
 
 }
