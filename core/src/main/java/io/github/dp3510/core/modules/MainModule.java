@@ -8,7 +8,7 @@ import io.github.dp3510.core.core.CoreVersion;
 public class MainModule implements LxConfigurableInt {
 
     public final String CORE_VERSION = CoreVersion.get();
-    
+
     public volatile boolean CORE_AUTO_START;
     public volatile boolean IS_APP_ACTIVE;
 
@@ -23,21 +23,21 @@ public class MainModule implements LxConfigurableInt {
 
         this.APP_NAME = "not-set";
         this.FAILSAFE_MODE = false;
-        
+
         this.ARE_SET = false;
     }
 
     public MainModule(
-        boolean CORE_AUTO_START, 
-        boolean IS_APP_ACTIVE, 
+        boolean CORE_AUTO_START,
+        boolean IS_APP_ACTIVE,
         String APP_NAME
     ) {
         this(CORE_AUTO_START, IS_APP_ACTIVE, APP_NAME, false);
     }
 
     public MainModule(
-        boolean CORE_AUTO_START, 
-        boolean IS_APP_ACTIVE, 
+        boolean CORE_AUTO_START,
+        boolean IS_APP_ACTIVE,
         String APP_NAME,
         boolean FAILSAFE_MODE
     ) {
@@ -46,7 +46,7 @@ public class MainModule implements LxConfigurableInt {
 
         this.APP_NAME = APP_NAME;
         this.FAILSAFE_MODE = FAILSAFE_MODE;
-        
+
         this.ARE_SET = true;
     }
 }
