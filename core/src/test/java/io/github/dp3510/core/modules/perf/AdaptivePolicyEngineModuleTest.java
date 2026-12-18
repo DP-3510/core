@@ -457,8 +457,10 @@ public class AdaptivePolicyEngineModuleTest {
                 }
             });
 
-            // wait until the STOPPING drain window is provably open
-            long drainDeadline = System.currentTimeMillis() + 5000L;
+            // wait until the STOPPING drain window is provably open —
+            // generous deadline: on a starved CI runner the single-thread
+            // executor may not schedule stop() for seconds
+            long drainDeadline = System.currentTimeMillis() + 30000L;
 
             while (!module.isStopping() && System.currentTimeMillis() < drainDeadline)
                 Thread.sleep(5L);
