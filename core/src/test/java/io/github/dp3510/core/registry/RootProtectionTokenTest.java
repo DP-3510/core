@@ -24,6 +24,7 @@ import io.github.dp3510.core.interfaces.security.LxTokenScopeInt;
 import io.github.dp3510.core.interfaces.security.LxTokenTypeInt;
 import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
 import io.github.dp3510.core.interfaces.security.SecurityTokenState;
+import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.security.TokenOperationEvent;
 import io.github.dp3510.core.security.TokenOperationKind;
 import io.github.dp3510.core.security.TokenScopeModule;
@@ -140,15 +141,18 @@ public class RootProtectionTokenTest {
         assertNull(root.get("foreign-0"));
 
         // a credential scoped to core-root but WITHOUT the WRITE
-        // operation is denied by the same scope gate for the batch path
+        // operation is denied by the same scope gate for the batch path;
+        // FSR-03: the "registry-unlock" type is not publicly issuable,
+        // so the mint goes through the impl-only privileged channel
         LxTokenManagerInt tokenManager = ModuleManager.getTokenManager();
         assertNotNull(tokenManager);
+        assertTrue(tokenManager instanceof TokenManagerModule, "The seeded token manager must be the concrete TokenManagerModule for privileged issuance.");
 
         Set<SecurityOperationKind> unlockOnly = new LinkedHashSet<>();
         unlockOnly.add(SecurityOperationKind.UNLOCK);
         LxTokenScopeInt scope = new TokenScopeModule(RegistryBootstrapModule.ROOT_REGISTRY_ID, unlockOnly);
 
-        ProcessingResult<LxTokenInt> issued = tokenManager.issueToken("registry-unlock", "rgp4b-test", scope);
+        ProcessingResult<LxTokenInt> issued = ((TokenManagerModule) tokenManager).issuePrivilegedToken("registry-unlock", "rgp4b-test", scope);
         assertTrue(issued.getSuccess(), "Token issuance failed: " + issued.getMessage());
 
         assertFalse(root.mutateUnlocked(issued.getData(), keyedBatch("wrong-op", 1)).getSuccess());

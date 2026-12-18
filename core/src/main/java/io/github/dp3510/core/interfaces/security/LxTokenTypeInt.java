@@ -54,6 +54,26 @@ public interface LxTokenTypeInt {
     public boolean isSingleUse();
 
     /**
+     * Issuance-channel policy (FSR-03 / SEC-004): {@code true} — the
+     * default — allows tokens of this type to be minted through the
+     * public {@link LxTokenManagerInt#issueToken} path; {@code false}
+     * restricts issuance to the token manager implementation's
+     * privileged channel (the composition root), so in-process callers
+     * holding only the {@link LxTokenManagerInt} surface cannot mint
+     * credentials of this type.
+     *
+     * <p>The value is read ONCE at {@link LxTokenManagerInt#registerTokenType}
+     * registration and bound into the registration holder, exactly like
+     * the other cheap policy scalars — a type returning different values
+     * per call sees the registration-time verdict.
+     *
+     * @return {@code true} when public issuance is permitted
+     */
+    public default boolean isPubliclyIssuable() {
+        return true;
+    }
+
+    /**
      * Issuance-time scope validation: the target must exist and the
      * operations must be sane for this type.
      *

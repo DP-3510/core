@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
+import io.github.dp3510.core.security.TokenManagerModule;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -76,6 +77,31 @@ public class SecurityContractsTest {
                 "LxTokenInt must not expose a String secret accessor: " + name);
         }
         assertTrue(names.contains("getSecret"));
+    }
+
+    @Test
+    public void testPrivilegedTokenChannelIsImplOnly() {
+        // FINAL-SEC-003 Model A: the privileged composition-root channel
+        // must stay OFF the public LxTokenManagerInt surface — a caller
+        // holding only the interface cannot reach privileged revoker
+        // registration, privileged type registration or privileged
+        // issuance; the concrete TokenManagerModule declares them and
+        // the cast to it is the trust boundary
+        Set<String> interfaceMethods = methodNames(LxTokenManagerInt.class);
+        assertFalse(interfaceMethods.contains("registerPrivilegedRevoker"),
+            "registerPrivilegedRevoker must not be part of LxTokenManagerInt.");
+        assertFalse(interfaceMethods.contains("registerPrivilegedTokenType"),
+            "registerPrivilegedTokenType must not be part of LxTokenManagerInt.");
+        assertFalse(interfaceMethods.contains("issuePrivilegedToken"),
+            "issuePrivilegedToken must not be part of LxTokenManagerInt.");
+
+        Set<String> implMethods = methodNames(TokenManagerModule.class);
+        assertTrue(implMethods.contains("registerPrivilegedRevoker"),
+            "The concrete TokenManagerModule must declare registerPrivilegedRevoker.");
+        assertTrue(implMethods.contains("registerPrivilegedTokenType"),
+            "The concrete TokenManagerModule must declare registerPrivilegedTokenType.");
+        assertTrue(implMethods.contains("issuePrivilegedToken"),
+            "The concrete TokenManagerModule must declare issuePrivilegedToken.");
     }
 
     @Test

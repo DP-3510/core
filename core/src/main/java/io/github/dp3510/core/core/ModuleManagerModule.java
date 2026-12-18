@@ -104,6 +104,32 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         LxNetworkClientInt.class, NETWORK_REQUEST_SENDER_KEY
     );
 
+    // FSR-03 / SEC-004 replaceModule review (documentation only —
+    // replacement semantics intentionally unchanged): the fixed-root
+    // guard covers ModuleManagerModule itself, TerminalModule,
+    // LxProgressControllerInt, LxNetworkClientInt and the keyed
+    // REGISTRY_MANAGER_KEY, but the following security-critical
+    // modules remain replaceable/removable through the standard
+    // typed-module replaceModule/removeModule path BY DESIGN (trusted
+    // in-process composition — STRICT_PROTECTION is not a sandbox):
+    // - LxTokenManagerInt: replaceable per the sec-04 Q-4 decision
+    //   documented above; swapping it replaces the whole token
+    //   authority, and RegistryBootstrapModule.issueRootUnlockToken
+    //   fails closed on a foreign implementation (it requires the
+    //   concrete TokenManagerModule privileged channel);
+    // - LxSecretStoreInt: the secret authority is equally swappable;
+    // - RootProtectionModule (typed config): mutable post-bootstrap —
+    //   ROOT_PROTECTION_MAX_ACTIVE_TOKENS is read lazily per issuance
+    //   (the protection MODE itself is latched at bootstrap close and
+    //   cannot be re-selected);
+    // - every consumer registry store reachable through
+    //   ModuleManager.registerConsumerRegistryStore.
+    // storeFixedRootModule (both overloads) remains a public
+    // composition-root bypass for the declared fixed-root pairs —
+    // callers inside the trusted JVM can re-store fixed roots, which
+    // is the documented trusted-JVM bound of the whole module
+    // registry
+
     private final RegistryModule MODULE_STORE;
     private final BuilderRegistry BUILDER_REGISTRY;
     private final ModuleFactoryRegistry MODULE_FACTORY_REGISTRY;
