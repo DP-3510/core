@@ -37,6 +37,7 @@ import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.lifecycle.ShutdownControllerModule;
 import io.github.dp3510.core.lifecycle.ShutdownHandler;
@@ -111,7 +112,9 @@ public class ShutdownUnderLoadTest {
         ModuleManager.setFileLoggingControllerModule(this.originalFileLoggingControllerModule);
 
         if (this.originalLifecycleStatus != null)
-            ModuleManager.setCoreLifecycleStatus(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+            ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+        else
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.NOT_STARTED, "Core was not started.");
 
         ModuleFaultSupport.restoreProgressController(this.originalProgressController);
     }

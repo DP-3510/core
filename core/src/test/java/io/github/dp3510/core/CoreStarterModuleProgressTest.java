@@ -103,7 +103,7 @@ public class CoreStarterModuleProgressTest {
         ModuleManager.setCustomHttpClient(originalCustomClient);
         ModuleManager.setDefaultHttpClient(originalDefaultClient);
         ModuleManager.setTrustEveryOneHttpClient(originalTrustClient);
-        ModuleManager.setCoreLifecycleStatus(originalLifecycleState, originalLifecycleMessage);
+        ModuleManager.setCoreLifecycleStatusForTests(originalLifecycleState, originalLifecycleMessage);
     }
 
     // SUPPORT

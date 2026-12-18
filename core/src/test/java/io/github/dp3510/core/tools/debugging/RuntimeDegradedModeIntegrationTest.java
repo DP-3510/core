@@ -95,13 +95,13 @@ public class RuntimeDegradedModeIntegrationTest {
     @BeforeEach
     public void backupDegradedState() {
         this.originalReporter = RuntimeDegradedModeModule.emergencyReporter;
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
     @AfterEach
     public void restoreDegradedState() {
         RuntimeDegradedModeModule.emergencyReporter = this.originalReporter;
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
 
         for (int i = 0; i < this.CREATED_POOLS.size(); i++)
             this.CREATED_POOLS.get(i).shutdown(1000L);
@@ -268,7 +268,7 @@ public class RuntimeDegradedModeIntegrationTest {
             assertEquals(0L, controller.getStartedTotalSteps());
 
             // recovered flag: the same path creates sessions again
-            ModuleManager.setOutOfMemoryDetected(false);
+            ModuleManager.resetOutOfMemoryDetectedForTests();
             ShedWorkload recoveredWorkload = new ShedWorkload("wl-recovered-progress");
             recoveredWorkload.addTask(new ThrowingTask("recovered-progress-task"));
 
@@ -278,7 +278,7 @@ public class RuntimeDegradedModeIntegrationTest {
             assertNotNull(controller.getStartedProgressName(), "progress sessions must resume once the flag clears");
         }
         finally {
-            ModuleManager.setOutOfMemoryDetected(false);
+            ModuleManager.resetOutOfMemoryDetectedForTests();
             ModuleFaultSupport.restoreProgressController(originalController);
 
             if (originalExecutionModule == null)

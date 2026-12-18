@@ -46,13 +46,13 @@ public class RuntimeDegradedModeModuleTest {
         this.originalReporter = RuntimeDegradedModeModule.emergencyReporter;
         this.originalPerfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
         this.originalErr = System.err;
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
     @AfterEach
     public void restoreRuntimeState() {
         RuntimeDegradedModeModule.emergencyReporter = this.originalReporter;
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
 
         if (this.originalPerfMetrics != null)
             ModuleManager.getModuleRegistry().storeModule(LxPerfMetricsInt.class, this.originalPerfMetrics);

@@ -61,14 +61,14 @@ public class ExecutionWorkerPoolErrorPathTest {
     @BeforeEach
     public void captureConstraints() {
         ModuleManager.resetForTests();
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
         this.originalConstraints = ModuleFaultSupport.captureTyped(LxPerformanceConstraintsInt.class);
     }
 
     @AfterEach
     public void restoreState() {
         ModuleFaultSupport.restoreTyped(LxPerformanceConstraintsInt.class, this.originalConstraints);
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
 
         for (int i = 0; i < CREATED_POOLS.size(); i++)
             CREATED_POOLS.get(i).shutdown(1000L);
