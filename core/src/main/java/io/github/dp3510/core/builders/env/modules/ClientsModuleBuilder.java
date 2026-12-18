@@ -1,9 +1,11 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 // spring
 // own
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
@@ -113,6 +115,14 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
     }
 
     private ClientsModule tryToBuild() {
+
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("CLIENTS_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new ClientsModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
 
         ProcessingResult<Long> customHttpClientConnectionTimeOutMsResult =
         environment.parseLong("CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS", DEFAULT_CONNECTION_TIMEOUT_MS);

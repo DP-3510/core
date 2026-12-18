@@ -1,6 +1,7 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
 import java.util.Locale;
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
@@ -8,6 +9,7 @@ import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.registry.RootProtectionMode;
 import io.github.dp3510.core.modules.RootProtectionModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -57,6 +59,14 @@ public class RootProtectionModuleBuilder implements LxBuildableInt<RootProtectio
     }
 
     private RootProtectionModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("ROOT_PROTECTION_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new RootProtectionModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         ProcessingResult<String> protectionModeResult = environment.parseString("ROOT_PROTECTION_MODE", "STRICT_PROTECTION");
         ProcessingResult<Integer> protectionMaxActiveTokensResult = environment.parseInt("ROOT_PROTECTION_MAX_ACTIVE_TOKENS", 8);
 

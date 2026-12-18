@@ -1,11 +1,13 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -87,6 +89,14 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
     }
 
     private PerformanceTuningModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("PERF_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new PerformanceTuningModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         // cpu / worker ceilings
         ProcessingResult<Integer> perfMaxRealCoresResult = environment.parseInt("PERF_MAX_REAL_CORES", 0);
         ProcessingResult<Integer> perfReservedCoresResult = environment.parseInt("PERF_RESERVED_CORES", 0);

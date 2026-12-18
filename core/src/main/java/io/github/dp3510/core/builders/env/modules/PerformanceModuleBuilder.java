@@ -1,11 +1,13 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.modules.PerformanceModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -36,6 +38,14 @@ public class PerformanceModuleBuilder implements LxBuildableInt<PerformanceModul
     }
 
     private PerformanceModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("PERFORMANCE_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new PerformanceModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         ProcessingResult<Boolean> perfStatsLogEnabledResult = environment.parseBoolean("PERFORMANCE_MODULE_STATS_LOG_ENABLED", true);
         ProcessingResult<Long> perfStatsLogIntervalMsResult = environment.parseLong("PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS", 60000);
 
