@@ -448,8 +448,11 @@ public class AdaptivePolicyEngineModuleTest {
         assertTrue(sampleEntered.await(5000L, TimeUnit.MILLISECONDS));
 
         ExecutorService executor = Executors.newSingleThreadExecutor();
+        ExecutorService observerExecutor = Executors.newSingleThreadExecutor();
 
         try {
+            long stopSubmitNanos = System.nanoTime();
+
             Future<ProcessingResult<Boolean>> stopFuture = executor.submit(new Callable<ProcessingResult<Boolean>>() {
                 @Override
                 public ProcessingResult<Boolean> call() {
@@ -457,44 +460,60 @@ public class AdaptivePolicyEngineModuleTest {
                 }
             });
 
-            // wait until stop() has provably entered its drain — ACTIVE is
+            // dedicated observer samples the whole drain window instead
+            // of the test thread polling transient flags once — ACTIVE is
             // cleared in the same critical section that sets STOPPING and
-            // stays cleared for the whole drain, so it is a stable signal;
-            // isStopping() itself is transient (cleared when the drain
-            // ends) and must not be asserted here — a descheduled test
-            // thread can observe the post-drain state;
-            // generous deadline: on a starved CI runner the single-thread
-            // executor may not schedule stop() for seconds
-            long drainDeadline = System.currentTimeMillis() + 30000L;
+            // stays cleared for the whole ~2 s bounded drain, so once it
+            // flips every start()/stop() must be rejected until
+            // stopFuture completes; sampling repeatedly makes the check
+            // immune to test-thread descheduling on starved CI runners
+            Future<boolean[]> drainChecksFuture = observerExecutor.submit(new Callable<boolean[]>() {
+                @Override
+                public boolean[] call() throws Exception {
+                    long waitDeadline = System.currentTimeMillis() + 30000L;
 
-            while (module.isActive() && System.currentTimeMillis() < drainDeadline)
-                Thread.sleep(5L);
+                    while (module.isActive() && System.currentTimeMillis() < waitDeadline)
+                        Thread.sleep(1L);
 
-            assertFalse(module.isActive());
-            // ACTIVE=false was set atomically with STOPPING=true, and
-            // !stopFuture.isDone() proves the drain has not finished, so
-            // the STOPPING window is open — no transient flag read needed
-            // stop() is still inside the bounded drain — it cannot have
-            // completed while the tick stays parked (pre-F33 stop()
-            // returned immediately after shutdown())
-            assertFalse(stopFuture.isDone());
+                    boolean stopRejected = false;
+                    boolean startRejected = false;
+                    long checksDeadline = System.currentTimeMillis() + 30000L;
 
-            // start() during the outstanding drain is rejected, not a
-            // second scheduler
-            ProcessingResult<Boolean> startDuringStopResult = module.start();
+                    while (!stopFuture.isDone() && System.currentTimeMillis() < checksDeadline) {
+                        if (!stopRejected)
+                            stopRejected = !module.stop().getSuccess();
 
-            assertFalse(startDuringStopResult.getSuccess());
-            assertTrue(startDuringStopResult.getMessage().contains("stopping"));
+                        if (!startRejected) {
+                            ProcessingResult<Boolean> startResult = module.start();
 
-            // a second stop() during the drain is rejected as well —
-            // ACTIVE is already false so it reports "not active"
-            assertFalse(module.stop().getSuccess());
+                            startRejected = !startResult.getSuccess() && startResult.getMessage().contains("stopping");
+                        }
+
+                        if (stopRejected && startRejected)
+                            break;
+
+                        Thread.sleep(1L);
+                    }
+
+                    return new boolean[]{stopRejected, startRejected};
+                }
+            });
+
+            ProcessingResult<Boolean> stopResult = stopFuture.get(30L, TimeUnit.SECONDS);
+            boolean[] drainChecks = drainChecksFuture.get(30L, TimeUnit.SECONDS);
+
+            // the parked tick holds the scheduler worker, so the bounded
+            // drain cannot finish faster than its two 1000 ms awaits —
+            // a lower bound proves stop() really waited for the tick
+            // instead of returning immediately after shutdown()
+            long stopElapsedMillis = (System.nanoTime() - stopSubmitNanos) / 1_000_000L;
 
             releaseSample.countDown();
 
-            ProcessingResult<Boolean> stopResult = stopFuture.get(30L, TimeUnit.SECONDS);
-
             assertTrue(stopResult.getSuccess());
+            assertTrue(stopElapsedMillis >= 1500L);
+            assertTrue(drainChecks[0], "a second stop() during the drain must be rejected.");
+            assertTrue(drainChecks[1], "start() during the drain must be rejected.");
             assertFalse(module.isStopping());
             assertFalse(module.isActive());
 
@@ -505,6 +524,7 @@ public class AdaptivePolicyEngineModuleTest {
         finally {
             releaseSample.countDown();
             executor.shutdownNow();
+            observerExecutor.shutdownNow();
             module.stop();
         }
     }
