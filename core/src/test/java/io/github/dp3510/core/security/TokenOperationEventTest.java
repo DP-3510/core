@@ -94,6 +94,11 @@ public class TokenOperationEventTest {
 
         for (int i = 0; i < fields.length; i++) {
             Field field = fields[i];
+            // skip synthetic members: bytecode instrumentation (e.g. PIT)
+            // may add probe fields that are not part of the event payload
+            if (field.isSynthetic()) {
+                continue;
+            }
             Class<?> type = field.getType();
             String typeName = type.getName();
 

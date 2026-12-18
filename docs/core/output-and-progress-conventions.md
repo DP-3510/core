@@ -72,13 +72,24 @@ per-item results do not flood the sinks — see the `ProcessingResult<T>` and
   `DebuggingModule.*_OUT_PUT`; file output by
   `FileLoggingModule.FILE_LOGGING_*_OUT_PUT` when file logging is enabled. A
   status enabled in neither sink produces no output but still returns the
-  result.
+  result. `LogEventCategory.CORE` events are the exception: they bypass the
+  per-status toggles and are gated only by the dedicated CORE-event toggles
+  (`DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`,
+  `FILE_LOGGING_CORE_EVENT_OUT_PUT` / `FILE_LOGGING_CORE_EVENT_FILE_NAME`).
+  A `CoreOperationEvent`'s `kind` is a `CoreOperationKind`
+  (`MODULE_REGISTERED`/`MODULE_REPLACED`/`MODULE_REMOVED`/`FIXED_ROOT_STORED`/
+  `LIFECYCLE_STATE_CHANGED`/`SHUTDOWN_STEP`/`ROOT_PROTECTION_DENIED`);
+  registry and token audit events carry `RegistryOperationKind` /
+  `TokenOperationKind` instead — see
+  [reference/conventions/result-statuses.md](../reference/conventions/result-statuses.md).
 - **Line format:** `[yyyy-MM-dd] [HH:mm:ss.SSS]\t[STATUS]\tmessage` with ANSI
   colors per status; `TOGGLE_TIME_HOURS` shifts displayed timestamps.
 - `LogStatus` order of severity-ish use: `INFO` routine, `MESSAGE` milestones,
   `WARNING` expected-but-unusual, `ERROR` failed precondition/step,
   `SECURITY` auth/permission (also used for insecure-fallback notices),
-  `EXCEPTION` caught exceptions (always with the throwable).
+  `EXCEPTION` caught exceptions (always with the throwable), `CORE` rare
+  core-milestone lifecycle events (bootstrap, shutdown, degraded mode —
+  deliberately rare, see the result-statuses convention).
 
 ## `Output` — formatting and redaction
 
@@ -180,4 +191,4 @@ session.complete();               // exactly once — see finalization below
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

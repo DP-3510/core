@@ -56,6 +56,7 @@ Klines klines = klineResult.getData();
 | `WARNING` | expected-but-unusual (not found, disabled module) |
 | `ERROR` | failed precondition or step |
 | `EXCEPTION` | caught exception — always pass the `Throwable` |
+| `CORE` | core milestone — rare, high-importance lifecycle event (bootstrap, shutdown, degraded mode); see [conventions/result-statuses.md](../conventions/result-statuses.md) |
 
 The `success(...)` vs `error(...)` choice under `WARNING` follows a codified rule:
 `error(WARNING)` means the operation was refused, failed, or its target does not exist;

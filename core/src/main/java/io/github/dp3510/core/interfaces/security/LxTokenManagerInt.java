@@ -55,9 +55,10 @@ public interface LxTokenManagerInt {
 
     // ISSUANCE
     /**
-     * Issues a token in two phases: ALL user SPI —
-     * {@link LxTokenTypeInt#validateScope}, the scope normalization
-     * getters and {@link LxTokenTypeInt#getMaxActiveTokens} — runs
+     * Issues a token in two phases: ALL user SPI — the scope
+     * normalization getters (snapshot built FIRST),
+     * {@link LxTokenTypeInt#validateScope} evaluated on that snapshot,
+     * and {@link LxTokenTypeInt#getMaxActiveTokens} — runs
      * OUTSIDE the token lock; inside the lock only the holder-identity
      * recheck, the lazy expiry pass, the atomic active-count check +
      * record insert, secret generation and handle build remain. ANY
@@ -69,7 +70,11 @@ public interface LxTokenManagerInt {
      * @param scope the {@link LxTokenScopeInt} binding target and
      *        permitted operations
      * @return the issued {@link LxTokenInt}; an error
-     *         {@link ProcessingResult} when issuance is rejected
+     *         {@link ProcessingResult} when issuance is rejected —
+     *         including when the type's
+     *         {@link LxTokenTypeInt#isPubliclyIssuable()} is
+     *         {@code false} (privileged types mint only through the
+     *         implementation's composition-root channel)
      */
     public ProcessingResult<LxTokenInt> issueToken(
         String tokenTypeId,
