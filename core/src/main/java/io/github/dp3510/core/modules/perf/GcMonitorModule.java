@@ -5,7 +5,6 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,7 +58,7 @@ public class GcMonitorModule {
 
     // CONSTRUCTORS
     public GcMonitorModule() {
-        this(ManagementFactory.getPlatformMXBeans(GarbageCollectorMXBean.class), 0, 0);
+        this(null, 0, 0);
     }
 
     public GcMonitorModule(
@@ -67,8 +66,11 @@ public class GcMonitorModule {
         int eventRingCapacity,
         int statsWindowSize
     ) {
+        // "not provided" (null) resolves the platform GC beans — the same
+        // default the no-arg ctor applies; an explicit empty list stays
+        // respected so tests can pin the "no collectors" degrade
         this.GC_MX_BEANS = gcMxBeans == null ?
-            Collections.emptyList() : new ArrayList<>(gcMxBeans);
+            ManagementFactory.getPlatformMXBeans(GarbageCollectorMXBean.class) : new ArrayList<>(gcMxBeans);
         this.EVENT_RING_CAPACITY = eventRingCapacity > 0 ? eventRingCapacity : DEFAULT_EVENT_RING_CAPACITY;
         this.STATS_WINDOW_SIZE = statsWindowSize > 0 ? statsWindowSize : this.EVENT_RING_CAPACITY;
         this.HISTORY_CAPACITY = Math.max(this.EVENT_RING_CAPACITY, this.STATS_WINDOW_SIZE);

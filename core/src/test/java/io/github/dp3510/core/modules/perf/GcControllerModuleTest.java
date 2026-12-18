@@ -770,4 +770,56 @@ public class GcControllerModuleTest {
             executor.shutdownNow();
         }
     }
+
+    // TESTS — null-dependency default resolution ("not provided" must
+    // resolve the platform MXBeans; only an explicit empty list pins the
+    // "no collectors" degrade)
+    @Test
+    public void testNullCollectorBeansResolvePlatformBeans() {
+        // HotSpot test JVMs always expose at least one
+        // GarbageCollectorMXBean — a null list means "not provided" and
+        // must resolve the platform default, never an empty monitor
+        GcMonitorModule monitor = new GcMonitorModule(null, 0, 0);
+
+        ProcessingResult<GcStatsSnapshot> snapshotResult = monitor.buildSnapshot(System.nanoTime() - 60_000_000_000L);
+
+        assertTrue(snapshotResult.getSuccess());
+        GcStatsSnapshot snapshot = snapshotResult.getData();
+        assertFalse(snapshot.getCollectionsByCollector().isEmpty());
+    }
+
+    @Test
+    public void testNoArgControllerMonitorResolvesPlatformBeans() {
+        // the convenience constructors forward null collector beans —
+        // the monitor must still capture real platform MXBean counters
+        GcControllerModule controller = new GcControllerModule();
+
+        ProcessingResult<GcStatsSnapshot> snapshotResult = controller.fetchGcStatsSnapshot();
+
+        assertTrue(snapshotResult.getSuccess());
+        assertFalse(snapshotResult.getData().getCollectionsByCollector().isEmpty());
+    }
+
+    @Test
+    public void testTuningOnlyControllerMonitorResolvesPlatformBeans() {
+        GcControllerModule controller = new GcControllerModule(new PerformanceTuningModule());
+
+        ProcessingResult<GcStatsSnapshot> snapshotResult = controller.fetchGcStatsSnapshot();
+
+        assertTrue(snapshotResult.getSuccess());
+        assertFalse(snapshotResult.getData().getCollectionsByCollector().isEmpty());
+    }
+
+    @Test
+    public void testControllerForwardsExplicitEmptyBeansAsIntentionalEmpty() {
+        // explicit empty stays respected: the monitor reports "no
+        // GarbageCollectorMXBean" instead of silently resolving platform
+        // beans — this pins the test seam next to the null resolution
+        GcControllerModule controller = new GcControllerModule(new PerformanceTuningModule(), false, new ArrayList<>(), 0, 0);
+
+        ProcessingResult<GcStatsSnapshot> snapshotResult = controller.fetchGcStatsSnapshot();
+
+        assertFalse(snapshotResult.getSuccess());
+        assertTrue(snapshotResult.getMessage().contains("No GarbageCollectorMXBean"));
+    }
 }

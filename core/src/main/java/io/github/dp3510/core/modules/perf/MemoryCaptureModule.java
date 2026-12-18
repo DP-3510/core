@@ -6,7 +6,6 @@ import java.lang.management.MemoryMXBean;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryUsage;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 // mvn
 // own
@@ -58,12 +57,18 @@ public class MemoryCaptureModule {
         List<MemoryPoolMXBean> memoryPoolMXBeans,
         MemoryAllocationProbeInt allocationProbe
     ) {
-        this.MEMORY_MX_BEAN = memoryMXBean;
+        // "not provided" (null) resolves the platform MXBeans/probe —
+        // the same defaults the no-arg ctor applies; explicit empty
+        // collections stay respected so tests can pin the "absent"
+        // degrade paths (WARNING once, -1 fields)
+        this.MEMORY_MX_BEAN = memoryMXBean == null ?
+            ManagementFactory.getMemoryMXBean() : memoryMXBean;
         this.BUFFER_POOL_MX_BEANS = bufferPoolMXBeans == null ?
-            Collections.emptyList() : new ArrayList<>(bufferPoolMXBeans);
+            ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class) : new ArrayList<>(bufferPoolMXBeans);
         this.MEMORY_POOL_MX_BEANS = memoryPoolMXBeans == null ?
-            Collections.emptyList() : new ArrayList<>(memoryPoolMXBeans);
-        this.ALLOCATION_PROBE = allocationProbe;
+            ManagementFactory.getMemoryPoolMXBeans() : new ArrayList<>(memoryPoolMXBeans);
+        this.ALLOCATION_PROBE = allocationProbe == null ?
+            new ThreadAllocationProbeModule() : allocationProbe;
 
         this.bufferPoolWarningLogged = false;
         this.allocationProbeWarningLogged = false;
