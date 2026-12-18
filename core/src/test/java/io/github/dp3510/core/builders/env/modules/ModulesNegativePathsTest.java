@@ -31,6 +31,17 @@ public class ModulesNegativePathsTest {
     }
 
     @Test
+    public void testMainModuleRejectsUnparsableFailsafeMode() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("MAIN_MODULE_FAILSAFE_MODE", "not-a-boolean");
+
+        ProcessingResult<MainModule> result = new MainModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
     public void testDebuggingModuleRejectsUnparsableLong() {
 
         HashMap<String, String> values = new HashMap<>();
