@@ -457,14 +457,18 @@ public class AdaptivePolicyEngineModuleTest {
                 }
             });
 
-            // wait until the STOPPING drain window is provably open —
+            // wait until stop() has provably entered its drain — ACTIVE is
+            // cleared in the same critical section that sets STOPPING and
+            // stays cleared for the whole drain, so it is a stable signal
+            // (isStopping() is transient and can be missed by polling);
             // generous deadline: on a starved CI runner the single-thread
             // executor may not schedule stop() for seconds
             long drainDeadline = System.currentTimeMillis() + 30000L;
 
-            while (!module.isStopping() && System.currentTimeMillis() < drainDeadline)
+            while (module.isActive() && System.currentTimeMillis() < drainDeadline)
                 Thread.sleep(5L);
 
+            assertFalse(module.isActive());
             assertTrue(module.isStopping());
             // stop() is still inside the bounded drain — it cannot have
             // completed while the tick stays parked (pre-F33 stop()
