@@ -31,6 +31,7 @@ public class TokenModule implements LxTokenInt {
     private final Long EXPIRES_AT_MICROS;
     private final TokenSecretModule SECRET;
     private final TokenStateSource STATE_SOURCE;
+    private final boolean PRIVILEGED_TYPE_TOKEN;
     private volatile SecurityTokenState STATE;
 
     // CONSTRUCTORS
@@ -45,7 +46,8 @@ public class TokenModule implements LxTokenInt {
         Long expiresAtMicros,
         LxTokenScopeInt scope,
         char[] secret,
-        TokenStateSource stateSource
+        TokenStateSource stateSource,
+        boolean privilegedTypeToken
     ) {
         this.TOKEN_ID = tokenId;
         this.TOKEN_TYPE_ID = tokenTypeId;
@@ -56,6 +58,11 @@ public class TokenModule implements LxTokenInt {
         this.SCOPE = scope;
         this.SECRET = new TokenSecretModule(secret);
         this.STATE_SOURCE = stateSource;
+        // FSR-03 F1: stamped by the issuing manager from the
+        // registration-channel binding — never from type self-declared
+        // SPI — so the registry capability boundary can trust it on
+        // this concrete handle type alone
+        this.PRIVILEGED_TYPE_TOKEN = privilegedTypeToken;
     }
 
     // GETTERS & SETTERS
@@ -100,6 +107,14 @@ public class TokenModule implements LxTokenInt {
 
     @Override
     public LxTokenSecretInt getSecret() { return this.SECRET; }
+
+    // FSR-03 F1 capability stamp: true only when the issuing manager
+    // bound this token's type id through the privileged registration
+    // channel (registerPrivilegedTokenType). Concrete-class read — a
+    // foreign LxTokenInt implementation cannot mint TokenModule
+    // handles (package-private ctor), so the stamp cannot be forged;
+    // protected registries require it IN ADDITION to the scope check
+    public boolean isPrivilegedTypeToken() { return this.PRIVILEGED_TYPE_TOKEN; }
 
     // VALIDATORS
 

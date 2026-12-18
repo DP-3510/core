@@ -147,7 +147,8 @@ public class TokenManagerModuleValidationTest {
                 null,
                 scope,
                 forgedSecret,
-                manager
+                manager,
+                false
             );
             Arrays.fill(forgedSecret, '\0');
             assertFalse(manager.validateToken(forged, SecurityOperationKind.READ, "target-a").getSuccess());
@@ -192,7 +193,8 @@ public class TokenManagerModuleValidationTest {
                 real.getExpiresAtMicros(),
                 real.getScope(),
                 wrongSecret,
-                manager
+                manager,
+                false
             );
 
             ProcessingResult<Boolean> forgedResult = manager.validateToken(forged, SecurityOperationKind.READ, "target-a");
@@ -422,6 +424,60 @@ public class TokenManagerModuleValidationTest {
         finally {
             detachCapture(capture);
         }
+    }
+
+    @Test
+    public void testPrivilegedRevokerRegistrationContract() {
+        // FINAL-SEC-003 Model A: registerPrivilegedRevoker is an
+        // impl-only composition-root surface — it validates its input,
+        // is idempotent, and admits the revoker string VERBATIM (the
+        // trusted claim is compared by exact string equality, never
+        // normalized or authenticated)
+        TokenManagerModule manager = new TokenManagerModule();
+
+        assertFalse(manager.registerPrivilegedRevoker(null).getSuccess());
+        assertFalse(manager.registerPrivilegedRevoker("").getSuccess());
+
+        assertTrue(manager.registerPrivilegedRevoker("admin").getSuccess());
+        // idempotent: re-registering the same principal is a success
+        assertTrue(manager.registerPrivilegedRevoker("admin").getSuccess());
+    }
+
+    @Test
+    public void testOwnerAndRevokerAreVerbatimTrustedClaims() {
+        // FINAL-SEC-003 Model A: owner/revoker strings are trusted
+        // claims — recorded verbatim at issuance and compared by exact
+        // equality at revocation; no authentication, normalization or
+        // case folding is performed. Two tokens issued under the SAME
+        // owner claim share its revocation rights because the claim —
+        // not an authenticated principal — is the identity
+        TokenManagerModule manager = new TokenManagerModule();
+        manager.registerTokenType(new TestTokenType("claim-type", 8, 16, null, false));
+        TokenScopeModule scope = new TokenScopeModule("target-a", Collections.singleton(SecurityOperationKind.READ));
+
+        LxTokenInt first = manager.issueToken("claim-type", "owner-claim", scope).getData();
+        LxTokenInt second = manager.issueToken("claim-type", "owner-claim", scope).getData();
+        LxTokenInt other = manager.issueToken("claim-type", "other-claim", scope).getData();
+        assertNotNull(first);
+        assertNotNull(second);
+        assertNotNull(other);
+
+        // the owner claim is recorded verbatim on the record/handle
+        assertEquals("owner-claim", first.getOwner());
+
+        // near-miss revoker strings are NOT the claim — no normalization
+        assertFalse(manager.revokeToken(first.getTokenId(), "Owner-Claim").getSuccess());
+        assertFalse(manager.revokeToken(first.getTokenId(), " owner-claim").getSuccess());
+        assertFalse(manager.revokeToken(first.getTokenId(), "owner-claim ").getSuccess());
+
+        // the exact claim revokes; because identity IS the claim, it
+        // also revokes the sibling token issued under the same claim
+        assertTrue(manager.revokeToken(first.getTokenId(), "owner-claim").getSuccess());
+        assertTrue(manager.revokeToken(second.getTokenId(), "owner-claim").getSuccess());
+
+        // a different claim cannot revoke the remaining token
+        assertFalse(manager.revokeToken(other.getTokenId(), "owner-claim").getSuccess());
+        assertTrue(manager.revokeToken(other.getTokenId(), "other-claim").getSuccess());
     }
 
     @Test

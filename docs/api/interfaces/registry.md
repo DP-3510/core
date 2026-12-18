@@ -24,6 +24,15 @@ registries manager, the per-registry contract, and the read-only entry view.
 | `RegistryBootstrapPhase` | `IN_PROGRESS`, `COMPLETED` | Manager bootstrap marker; transitions exactly once `IN_PROGRESS → COMPLETED` |
 | `RootProtectionMode` | `STRICT_PROTECTION`, `DYNAMIC_ACCESS` | Root-protection mode of `core-root`, latched once at bootstrap close; both modes require a token for every root mutation and differ only in the post-bootstrap token issuance window (`LxRegistryManagerInt.getProtectionMode`) |
 
+Every mutation also emits a structured audit event whose `operation` field is a
+`RegistryOperationKind` (`core/registry/RegistryOperationKind.java`):
+`TYPED_REGISTER`/`TYPED_REPLACE`/`TYPED_REMOVE`/`KEYED_REGISTER`/
+`KEYED_REPLACE`/`KEYED_REMOVE` (entry mutations), `REQUEST_LOCK`/
+`REQUEST_UNLOCK`/`MUTATION_BATCH` (lock-state transitions), and
+`REGISTRY_REGISTER`/`REGISTRY_UNREGISTER`/`BOOTSTRAP_COMPLETE`/
+`UNLOCK_TOKEN_ISSUED` (retired — no producer remains)/`PROTECTION_MODE_SELECTED`/
+`ROOT_MUTATION_DENIED` (registry-manager mutations).
+
 ## `LxRegistryInt` — per-registry contract
 
 ```java
@@ -123,7 +132,13 @@ Root-registry privilege is token-gated (core-2.0 stage 1): the impl-only
 to the registry's `LxSecurityPolicyInt` (`checkPermission`), and the production
 root runs the fail-closed `RootRegistrySecurityPolicyModule`. The
 `RegistryUnlockToken` capability class no longer exists; root credentials are
-`registry-unlock`-type tokens issued through `LxTokenManagerInt` — see
+`registry-unlock`-type tokens minted exclusively through the impl-only
+privileged channel (`TokenManagerModule.registerPrivilegedTokenType` /
+`issuePrivilegedToken`, reached via
+`RegistryBootstrapModule.issueRootUnlockToken()`) — the public
+`LxTokenManagerInt.issueToken` rejects the type (`"type-not-issuable"`) and
+the ROOT UNLOCK/WRITE gate additionally requires the handle's
+`isPrivilegedTypeToken()` stamp; see
 [core/module-security.md](../../core/module-security.md) and
 [core/universal-registry.md](../../core/universal-registry.md).
 
