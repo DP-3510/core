@@ -29,6 +29,7 @@ public class ModulesIsCustomFlagTest {
         values.put("MAIN_MODULE_CORE_AUTO_START", "true");
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "custom-app");
+        values.put("MAIN_MODULE_FAILSAFE_MODE", "true");
 
         ProcessingResult<MainModule> result = new MainModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -36,6 +37,7 @@ public class ModulesIsCustomFlagTest {
         assertFalse(result.getData().CORE_AUTO_START);
         assertFalse(result.getData().IS_APP_ACTIVE);
         assertEquals("not-set", result.getData().APP_NAME);
+        assertFalse(result.getData().FAILSAFE_MODE);
     }
 
     @Test
@@ -45,6 +47,7 @@ public class ModulesIsCustomFlagTest {
         values.put("MAIN_MODULE_CORE_AUTO_START", "true");
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "custom-app");
+        values.put("MAIN_MODULE_FAILSAFE_MODE", "true");
 
         ProcessingResult<MainModule> result = new MainModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -52,6 +55,18 @@ public class ModulesIsCustomFlagTest {
         assertTrue(result.getData().CORE_AUTO_START);
         assertTrue(result.getData().IS_APP_ACTIVE);
         assertEquals("custom-app", result.getData().APP_NAME);
+        assertTrue(result.getData().FAILSAFE_MODE);
+    }
+
+    @Test
+    public void testMainModuleFailsafeModeHonoredWhenCustom() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("MAIN_MODULE_FAILSAFE_MODE", "true");
+
+        ProcessingResult<MainModule> result = new MainModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertTrue(result.getData().FAILSAFE_MODE);
     }
 
     @Test

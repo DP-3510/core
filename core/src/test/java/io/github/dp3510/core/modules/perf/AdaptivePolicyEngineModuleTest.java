@@ -90,31 +90,33 @@ public class AdaptivePolicyEngineModuleTest {
         public boolean isActive() { return true; }
     }
 
-    // parks inside fetchLatestSample() until RELEASE is counted down and
-    // IGNORES interrupts, so shutdownNow cannot release it — the engine
-    // tick stays stuck through the whole drain + force-await window
-    // (~2 s), the deterministic F33/F36 seam: stop() must await the
-    // in-flight tick inside the bounded drain and hold STOPPING so
-    // start() is rejected while the drain is outstanding
-    private static final class ParkedMemoryManagement implements LxMemoryManagementInt {
+    // parks inside onAdaptiveDirective() until RELEASE is counted down
+    // and IGNORES interrupts, so shutdownNow cannot release it — the
+    // engine tick stays stuck through the whole drain + force-await
+    // window (~2 s), the deterministic F33/F36 seam: stop() must await
+    // the in-flight tick inside the bounded drain and hold STOPPING so
+    // start() is rejected while the drain is outstanding. The consumer
+    // is per-module — pushDirective invokes it synchronously on THIS
+    // module's scheduler thread only — so the park is unambiguous even
+    // when schedulers leaked by other tests keep ticking against the
+    // shared ModuleManager registry
+    private static final class ParkedConsumer implements LxAdaptiveDirectiveConsumerInt {
 
-        private final CountDownLatch SAMPLE_ENTERED;
+        private final CountDownLatch DIRECTIVE_ENTERED;
         private final CountDownLatch RELEASE;
 
-        private ParkedMemoryManagement(
-            CountDownLatch sampleEntered,
+        private ParkedConsumer(
+            CountDownLatch directiveEntered,
             CountDownLatch release
         ) {
-            this.SAMPLE_ENTERED = sampleEntered;
+            this.DIRECTIVE_ENTERED = directiveEntered;
             this.RELEASE = release;
         }
 
-        public ProcessingResult<MemoryPressureState> fetchPressureState() {
-            return ProcessingResult.success("ok", MemoryPressureState.NORMAL);
-        }
-
-        public ProcessingResult<MemorySample> fetchLatestSample() {
-            this.SAMPLE_ENTERED.countDown();
+        public ProcessingResult<Boolean> onAdaptiveDirective(
+            AdaptiveDirective directive
+        ) {
+            this.DIRECTIVE_ENTERED.countDown();
 
             while (this.RELEASE.getCount() > 0L) {
                 try {
@@ -127,18 +129,8 @@ public class AdaptivePolicyEngineModuleTest {
                 }
             }
 
-            return ProcessingResult.success("ok", null);
+            return ProcessingResult.success("ok", true);
         }
-
-        public boolean isExplicitGcDisabled() { return false; }
-        public ProcessingResult<Boolean> beginScope(String scopeId, long threadId) { return ProcessingResult.success("ok", true); }
-        public ProcessingResult<Boolean> endScope(String scopeId) { return ProcessingResult.success("ok", true); }
-        public ProcessingResult<Boolean> requestCleanup(CleanupPoint cleanupPoint, String scopeId) { return ProcessingResult.success("ok", true); }
-        public ProcessingResult<Boolean> registerTempResource(String resourceId, String ownerScopeId, long estimatedBytes, Runnable releasableAction) { return ProcessingResult.success("ok", true); }
-        public ProcessingResult<Boolean> releaseTempResource(String resourceId) { return ProcessingResult.success("ok", true); }
-        public ProcessingResult<Boolean> sweepTempResources() { return ProcessingResult.success("ok", true); }
-        public ProcessingResult<Boolean> sweepTempResources(String scopeId) { return ProcessingResult.success("ok", true); }
-        public boolean isActive() { return true; }
     }
 
     private static final class FakeGcMonitoring implements LxGcMonitoringInt {
@@ -427,29 +419,37 @@ public class AdaptivePolicyEngineModuleTest {
     // F33/F36 — stop() must await the in-flight engineTick inside the
     // bounded drain (never return while a tick still mutates the
     // directive registry) and must hold STOPPING so start() is rejected
-    // while the drain is outstanding; the parked memory read holds the
-    // tick — and therefore the drain — open deterministically
+    // while the drain is outstanding; the parked directive consumer
+    // holds the tick — and therefore the drain — open deterministically
     @Test
     public void testStopDrainsInFlightTickAndRejectsStartDuringDrain() throws Exception {
-        Map<String, String> values = new HashMap<>();
-        values.put("PERF_ADAPTIVE_ENABLED", "true");
-        values.put("PERF_ADAPTIVE_CHECK_INTERVAL_MS", "100");
-        values.put("PERF_ADAPTIVE_STABILIZATION_SAMPLES", "1");
+        AdaptivePolicyEngineModule module = new AdaptivePolicyEngineModule(buildEnabledTuningModule());
+        ModuleManager.getModuleRegistry().storeModule(LxMemoryManagementInt.class, new FakeMemoryManagement(95.0));
 
-        CountDownLatch sampleEntered = new CountDownLatch(1);
-        CountDownLatch releaseSample = new CountDownLatch(1);
-        AdaptivePolicyEngineModule module = new AdaptivePolicyEngineModule(buildTuningModule(values));
+        CountDownLatch directiveEntered = new CountDownLatch(1);
+        CountDownLatch releaseDirective = new CountDownLatch(1);
 
-        ModuleManager.getModuleRegistry().storeModule(LxMemoryManagementInt.class, new ParkedMemoryManagement(sampleEntered, releaseSample));
-
+        // the consumer belongs to THIS module only — a leaked scheduler
+        // from another test cannot reach it, so directiveEntered proves
+        // our own tick is in-flight inside the directive push
+        assertTrue(module.registerDirectiveConsumer(new ParkedConsumer(directiveEntered, releaseDirective)).getSuccess());
         assertTrue(module.start().getSuccess());
 
-        // wait until a tick is provably parked inside the memory read
-        assertTrue(sampleEntered.await(5000L, TimeUnit.MILLISECONDS));
+        // wait until a tick is provably parked inside the consumer push
+        assertTrue(directiveEntered.await(5000L, TimeUnit.MILLISECONDS));
 
         ExecutorService executor = Executors.newSingleThreadExecutor();
+        CountDownLatch drainHold = new CountDownLatch(1);
 
         try {
+            // arm the drain hold BEFORE stop() so the bounded drain keeps
+            // STOPPING set until the test releases it — the rejection
+            // window below then cannot race drain completion no matter
+            // how starved the CI runner schedules any thread
+            module.holdDrainForTest(drainHold);
+
+            long stopSubmitNanos = System.nanoTime();
+
             Future<ProcessingResult<Boolean>> stopFuture = executor.submit(new Callable<ProcessingResult<Boolean>>() {
                 @Override
                 public ProcessingResult<Boolean> call() {
@@ -457,36 +457,43 @@ public class AdaptivePolicyEngineModuleTest {
                 }
             });
 
-            // wait until the STOPPING drain window is provably open —
-            // generous deadline: on a starved CI runner the single-thread
-            // executor may not schedule stop() for seconds
+            // ACTIVE is cleared in the same critical section that sets
+            // STOPPING and stays cleared for the whole drain, so it is a
+            // stable entry signal; the armed hold then pins the window
+            // open — generous deadline for a starved runner
             long drainDeadline = System.currentTimeMillis() + 30000L;
 
-            while (!module.isStopping() && System.currentTimeMillis() < drainDeadline)
+            while (module.isActive() && System.currentTimeMillis() < drainDeadline)
                 Thread.sleep(5L);
 
+            assertFalse(module.isActive());
             assertTrue(module.isStopping());
-            // stop() is still inside the bounded drain — it cannot have
-            // completed while the tick stays parked (pre-F33 stop()
-            // returned immediately after shutdown())
-            assertFalse(stopFuture.isDone());
 
-            // start() during the outstanding drain is rejected, not a
-            // second scheduler
+            // a second stop() during the held drain is rejected — ACTIVE
+            // is already false so it reports "not active"
+            assertFalse(module.stop().getSuccess());
+
+            // start() during the held drain is rejected, not a second
+            // scheduler
             ProcessingResult<Boolean> startDuringStopResult = module.start();
 
             assertFalse(startDuringStopResult.getSuccess());
             assertTrue(startDuringStopResult.getMessage().contains("stopping"));
 
-            // a second stop() during the drain is rejected as well —
-            // ACTIVE is already false so it reports "not active"
-            assertFalse(module.stop().getSuccess());
-
-            releaseSample.countDown();
+            drainHold.countDown();
 
             ProcessingResult<Boolean> stopResult = stopFuture.get(30L, TimeUnit.SECONDS);
 
+            // the parked tick holds the scheduler worker, so the bounded
+            // drain cannot finish faster than its two 1000 ms awaits —
+            // a lower bound proves stop() really waited for the tick
+            // instead of returning immediately after shutdown()
+            long stopElapsedMillis = (System.nanoTime() - stopSubmitNanos) / 1_000_000L;
+
+            releaseDirective.countDown();
+
             assertTrue(stopResult.getSuccess());
+            assertTrue(stopElapsedMillis >= 1500L);
             assertFalse(module.isStopping());
             assertFalse(module.isActive());
 
@@ -495,7 +502,8 @@ public class AdaptivePolicyEngineModuleTest {
             assertTrue(module.stop().getSuccess());
         }
         finally {
-            releaseSample.countDown();
+            drainHold.countDown();
+            releaseDirective.countDown();
             executor.shutdownNow();
             module.stop();
         }

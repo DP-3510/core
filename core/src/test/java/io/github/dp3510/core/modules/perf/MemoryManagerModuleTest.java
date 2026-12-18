@@ -908,6 +908,21 @@ public class MemoryManagerModuleTest {
         });
     }
 
+    // "not provided" (null) dependencies must resolve the platform
+    // MXBeans/probe — the same defaults the no-arg ctor applies; an
+    // explicit empty list stays the intentional "absent" degrade
+    @Test
+    public void testNullCaptureDependenciesResolvePlatformBeans() {
+        MemoryCaptureModule captureModule = new MemoryCaptureModule(null, null, null, null);
+
+        ProcessingResult<MemorySample> captureResult = captureModule.captureSample();
+
+        assertTrue(captureResult.getSuccess());
+        MemorySample sample = captureResult.getData();
+        assertTrue(sample.getHeapUsedBytes() >= 0L);
+        assertFalse(sample.getMemoryPools().isEmpty());
+    }
+
     // SUPPORT — thread liveness probes for the bounded-shutdown test
     private boolean awaitNamedThreadCountAtMost(
         String threadName,

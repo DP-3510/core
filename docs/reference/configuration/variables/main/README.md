@@ -14,10 +14,11 @@ Controls application identity and whether the full bootstrap runs.
 | `MAIN_MODULE_CORE_AUTO_START` | `false` | [MAIN_MODULE_CORE_AUTO_START.md](MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | [MAIN_MODULE_IS_APP_ACTIVE.md](MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | `not-set` | [MAIN_MODULE_APP_NAME.md](MAIN_MODULE_APP_NAME.md) |
+| `MAIN_MODULE_FAILSAFE_MODE` | `false` | [MAIN_MODULE_FAILSAFE_MODE.md](MAIN_MODULE_FAILSAFE_MODE.md) — on core bootstrap failure keeps a non-daemon terminal alive for operator access |
 | `MAIN_MODULE_APP_PORT` | `8080` | [MAIN_MODULE_APP_PORT.md](MAIN_MODULE_APP_PORT.md) — server port; grouped here by variable prefix but loaded in Phase 2 and consumed by the network/SSL configuration (the master index lists it under "Network configuration") |
 
 **Loaded in:** Phase 1 (always)
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

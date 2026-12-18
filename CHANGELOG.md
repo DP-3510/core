@@ -200,6 +200,18 @@ and the project uses semantic versioning once published.
   builder. Absent or `true` preserves the existing behavior; `false` ignores
   every custom environment variable of that module and builds it with pure
   defaults; an invalid value fails the module build.
+- Core bootstrap failsafe mode: new optional `MAIN_MODULE_FAILSAFE_MODE`
+  boolean env variable (default `false`) and `MainModule.FAILSAFE_MODE` field.
+  When `true`, any core bootstrap failure — both the `CoreStarterModule`
+  error-result path and the `CoreBootstrapModule` exception path — initializes
+  the `TERMINAL` module non-daemon and starts it regardless of the
+  `startTerminal` flag, logs a `WARNING`, and returns the original failure
+  `ProcessingResult` unchanged. The non-daemon input loop pins JVM exit, so
+  the operator keeps a fully workable terminal while the core lifecycle stays
+  `FAILED`. The flag is re-read from the environment at failure time inside
+  `CoreBootstrapModule.tryFailsafeTerminalKeepAlive`, so it still applies when
+  `MainModule` itself failed to build; a consumer calling `System.exit()` on
+  the failure result still exits the process.
 
 ### Changed
 
@@ -313,6 +325,12 @@ and the project uses semantic versioning once published.
   by a command's `processing()` is logged and cleaned up on the command thread instead of killing
   it unlogged, and an `Error` in input routing can no longer kill `terminal-thread`. No
   `ProcessingResult` is constructed inside `COMMAND_LOCK`.
+- `GcMonitorModule` and `MemoryCaptureModule` now resolve platform MXBeans (and the default
+  allocation probe) when an injectable dependency is `null` — "not provided" yields a functional
+  module instead of an empty collector/capture list, while an explicit empty collection stays
+  respected as the intentional "absent" degrade. This fixes the production path where
+  `GcControllerModule`'s convenience constructors forwarded `null` GC beans and every
+  `buildSnapshot()`/notification registration saw zero collectors.
 - `ShutdownControllerModule.shutdown` isolates every step (execution drain, performance monitor,
   perf module, file logging, shutdown handler): a failing step can no longer skip the remaining
   cleanup or JVM exit, and the aggregate result reports the failure. `WARNING`-level step results

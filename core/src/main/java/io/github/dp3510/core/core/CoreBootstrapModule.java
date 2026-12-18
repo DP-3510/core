@@ -3,6 +3,7 @@ package io.github.dp3510.core.core;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -29,8 +30,11 @@ public class CoreBootstrapModule {
             CoreStarterModule coreStarter = new CoreStarterModule(appVersion, environment);
             ProcessingResult<Boolean> coreStartResult = coreStarter.processingWithResult();
 
-            if (!coreStartResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot complete core bootstrap because core startup failed.");
+            if (!coreStartResult.getSuccess()) {
+                ProcessingResult<Boolean> bootstrapFailureResult = ProcessingResult.error(LogStatus.ERROR, "Cannot complete core bootstrap because core startup failed.");
+                tryFailsafeTerminalKeepAlive(bootstrapFailureResult.getMessage());
+                return bootstrapFailureResult;
+            }
 
             if (startTerminal) {
                 ModuleManager.initTerminal();
@@ -46,7 +50,60 @@ public class CoreBootstrapModule {
             return coreStartResult;
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing core bootstrap.", e);
+            ProcessingResult<Boolean> bootstrapExceptionResult = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing core bootstrap.", e);
+            tryFailsafeTerminalKeepAlive(bootstrapExceptionResult.getMessage());
+            return bootstrapExceptionResult;
+        }
+    }
+
+    // failsafe mode (MAIN_MODULE_FAILSAFE_MODE, default false): on a core
+    // bootstrap failure the process must not die without operator access,
+    // so the TERMINAL module is initialized NON-DAEMON and started
+    // regardless of the startTerminal flag — the non-daemon input loop then
+    // pins JVM exit exactly like an interactive session. The flag is read
+    // from the environment at failure time so it still applies when
+    // MainModule itself failed to build (the environment is seeded first);
+    // any parse problem falls back to the default (off). The original
+    // failure ProcessingResult is returned unchanged — upper layers still
+    // see the failure honestly. LIMITATION: a caller that invokes
+    // System.exit() on the failure result still exits the process —
+    // failsafe keeps the JVM alive only when the caller returns normally.
+    // A terminal failure here is logged and swallowed so it never masks
+    // the original bootstrap failure.
+    private void tryFailsafeTerminalKeepAlive(
+        String failureMessage
+    ) {
+        try {
+            ProcessingResult<Boolean> failsafeModeResult = this.environment == null
+                ? null
+                : this.environment.parseBoolean("MAIN_MODULE_FAILSAFE_MODE", false);
+
+            if (failsafeModeResult == null ||
+                !failsafeModeResult.getSuccess() ||
+                !failsafeModeResult.getData()
+            )
+                return;
+
+            ModuleManager.initTerminal(false);
+
+            TerminalModule terminal = ModuleManager.getTerminal();
+
+            if (terminal != null) {
+                try {
+                    terminal.start();
+                }
+                catch (Exception terminalException) {
+                    ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the failsafe terminal after core bootstrap failure.", terminalException);
+                }
+
+                ProcessingResult.error(LogStatus.WARNING, "Core bootstrap failed but failsafe mode [MAIN_MODULE_FAILSAFE_MODE=true] kept the terminal alive for operator access. Failure [" + failureMessage + "].");
+            }
+            else {
+                ProcessingResult.error(LogStatus.WARNING, "Core bootstrap failed and failsafe mode [MAIN_MODULE_FAILSAFE_MODE=true] is set, but the TERMINAL module could not be initialized. Failure [" + failureMessage + "].");
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while applying failsafe mode after core bootstrap failure.", e);
         }
     }
 

@@ -24,6 +24,26 @@ public class ModulesDefaultsTest {
         assertFalse(result.getData().CORE_AUTO_START);
         assertFalse(result.getData().IS_APP_ACTIVE);
         assertEquals("not-set", result.getData().APP_NAME);
+        assertFalse(result.getData().FAILSAFE_MODE);
+    }
+
+    @Test
+    public void testMainModuleFourArgConstructorSetsFailsafeMode() {
+
+        MainModule module = new MainModule(true, true, "failsafe-app", true);
+
+        assertTrue(module.ARE_SET);
+        assertTrue(module.CORE_AUTO_START);
+        assertTrue(module.IS_APP_ACTIVE);
+        assertEquals("failsafe-app", module.APP_NAME);
+        assertTrue(module.FAILSAFE_MODE);
+
+        MainModule threeArgModule = new MainModule(true, true, "failsafe-app");
+
+        assertTrue(threeArgModule.ARE_SET);
+        assertFalse(threeArgModule.FAILSAFE_MODE);
+
+        assertFalse(new MainModule().FAILSAFE_MODE);
     }
 
     @Test
