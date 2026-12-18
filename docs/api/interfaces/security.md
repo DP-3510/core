@@ -96,8 +96,9 @@ public interface LxTokenManagerInt {
     public ProcessingResult<Boolean> registerTokenType(LxTokenTypeInt type);
     public ProcessingResult<LxTokenTypeInt> requireTokenType(String typeId);
 
-    // ISSUANCE — two-phase: user SPI (validateScope, getMaxActiveTokens,
-    // scope getters) runs lock-free, then the record insert is atomic under
+    // ISSUANCE — two-phase: user SPI runs lock-free in a fixed order
+    // (scope-snapshot getters → validateScope on the snapshot →
+    // getMaxActiveTokens), then the record insert is atomic under
     // the token lock; failed issuance leaves no partial token
     public ProcessingResult<LxTokenInt> issueToken(
         String tokenTypeId, String owner, LxTokenScopeInt scope
@@ -142,6 +143,15 @@ its own call. Expiration is lazy — due records transition to
 emit post-lock and never carry secret material. Reach it through
 `ModuleManager.getTokenManager()`; the seeded `TokenManagerModule` is a
 replaceable typed module.
+
+**Privileged surface (impl-only, FINAL-SEC-003 Model A).** The composition-root
+channel is deliberately absent from this interface: `registerPrivilegedRevoker`,
+`registerPrivilegedTokenType` and `issuePrivilegedToken` exist only on the
+concrete `TokenManagerModule` — reachable solely by casting to it inside the
+trusted JVM (`RegistryBootstrapModule.issueRootUnlockToken` is the authorized
+production caller for privileged token operations and the designated site for
+privileged-revoker registration). `owner`/`revoker` strings are trusted claims
+recorded and compared verbatim — never independently authenticated.
 
 ## `LxTokenInt` — the issued capability handle
 
@@ -211,6 +221,7 @@ public interface LxTokenTypeInt {
     public int getSecretLengthChars();        // <= 0 = manager default (32)
     public Long getDefaultTtlMicros();        // null = no expiry by default
     public boolean isSingleUse();
+    public default boolean isPubliclyIssuable() { return true; }   // FSR-03
     public ProcessingResult<Boolean> validateScope(LxTokenScopeInt scope);          // issuance-time
     public ProcessingResult<Boolean> authorizeUse(                                  // usage-time
         LxTokenInt token, SecurityOperationKind operation, String targetSecurityId
@@ -222,38 +233,53 @@ User-defined token types are first-class: register through
 `LxTokenManagerInt.registerTokenType` and issue through the same
 `issueToken` — limits, TTL, single-use, scope validation, revocation, audit and
 `char[]` sanitization are inherited uniformly. The cheap policy scalars
-(`getSecretLengthChars`, `getDefaultTtlMicros`, `isSingleUse`) are bound once
-at registration — a type returning different values per call sees the
-registration-time values; `getMaxActiveTokens` is read per issuance call.
-`validateScope`/`authorizeUse` are invoked OUTSIDE the token manager's
-internal lock; `authorizeUse`'s verdict is honored only if the record's
-identity, state and `VERSION` epoch are unchanged at the commit point. Built-in:
-`RegistryUnlockTokenTypeModule` (`"registry-unlock"` — scope restricted to
-`{UNLOCK, WRITE}` on one registry id, no TTL, not single-use, cap from
+(`getSecretLengthChars`, `getDefaultTtlMicros`, `isSingleUse`,
+`isPubliclyIssuable`) are bound once at registration — a type returning
+different values per call sees the registration-time values;
+`getMaxActiveTokens` is read per issuance call. `validateScope`/`authorizeUse`
+are invoked OUTSIDE the token manager's internal lock; `authorizeUse`'s
+verdict is honored only if the record's identity, state and `VERSION` epoch
+are unchanged at the commit point.
+
+**Issuance channels (FSR-03 / SEC-004).** `registerTokenType` rejects the
+reserved type ids (`"registry-unlock"` and any future privileged id) with
+`"reserved-type-id"`; the composition root binds them through the impl-only
+`TokenManagerModule.registerPrivilegedTokenType` instead. `issueToken`
+rejects any type whose bound `isPubliclyIssuable()` is `false` with
+`"type-not-issuable"` — checked in the lock-free issuance plan against the
+registration-time bound scalar, before any further user SPI runs. A type
+bound through `registerPrivilegedTokenType` additionally stamps every minted
+`TokenModule` handle as privileged-capable (`isPrivilegedTypeToken()`), the
+capability the ROOT registry's UNLOCK/WRITE gate requires — a publicly
+registered type can never produce a handle that unlocks `core-root`,
+regardless of its `isPubliclyIssuable`/scope claims.
+Built-in: `RegistryUnlockTokenTypeModule` (`"registry-unlock"` —
+`isPubliclyIssuable() == false`, scope restricted to `{UNLOCK, WRITE}` on one
+registry id, no TTL, not single-use, cap from
 `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` default `8`).
 
 **Usage** — issuing and presenting a token (compile-shaped against the real
-signatures; elides unrelated boilerplate):
+signatures; elides unrelated boilerplate). The public `issueToken` path can
+issue only types whose bound `isPubliclyIssuable()` is `true` — the built-in
+`"registry-unlock"` credential is NOT issuable here (it fails with
+`"type-not-issuable"`); root-unlock tokens come exclusively from
+`RegistryBootstrapModule.issueRootUnlockToken()`:
 
 ```java
 LxTokenManagerInt tokens = ModuleManager.getTokenManager();
 
 Set<SecurityOperationKind> ops = new LinkedHashSet<>();
-ops.add(SecurityOperationKind.UNLOCK);
 ops.add(SecurityOperationKind.WRITE);
-LxTokenScopeInt scope = new TokenScopeModule("core-root", ops);
+LxTokenScopeInt scope = new TokenScopeModule("my-security-id", ops);
 
 ProcessingResult<LxTokenInt> issued =
-    tokens.issueToken("registry-unlock", "composition-root", scope);
+    tokens.issueToken("my-token-type", "owner-principal", scope);
 if (!issued.getSuccess())
     return ProcessingResult.error(issued.getLogStatus(), "Cannot issue the token.");
 
 LxTokenInt token = issued.getData();
-// consume through the impl-only privileged overload on the concrete registry:
-//   ((RegistryModule) rootRegistry).requestUnlock(token);
-//   ((RegistryModule) rootRegistry).mutateUnlocked(token, batch);
-// or validate directly:
-//   tokens.validateToken(token, SecurityOperationKind.WRITE, "core-root");
+// validate directly:
+//   tokens.validateToken(token, SecurityOperationKind.WRITE, "my-security-id");
 ```
 
 ---
