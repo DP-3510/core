@@ -45,6 +45,8 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     public static final String NETWORK_MODULE_KEY = "network-module";
     public static final String CLIENTS_MODULE_KEY = "clients-module";
     public static final String ROOT_PROTECTION_MODULE_KEY = "root-protection-module";
+    public static final String SECURITY_MODULE_KEY = "security-module";
+    public static final String PROGRESS_MODULE_KEY = "progress-module";
 
     public static final String DEFAULT_HTTP_CLIENT_KEY = "default-http-client";
     public static final String CUSTOM_HTTP_CLIENT_KEY = "custom-http-client";
@@ -57,7 +59,9 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         PERFORMANCE_MODULE_KEY,
         PERFORMANCE_TUNING_MODULE_KEY,
         EXECUTION_MODULE_KEY,
-        ROOT_PROTECTION_MODULE_KEY
+        ROOT_PROTECTION_MODULE_KEY,
+        SECURITY_MODULE_KEY,
+        PROGRESS_MODULE_KEY
     );
 
     private static final List<String> ADDITIONAL_MODULE_KEYS = List.of(
@@ -346,6 +350,8 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         entries.add(new ModuleBuildEntry(NETWORK_MODULE_KEY, NetworkModule.class, new NetworkModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(CLIENTS_MODULE_KEY, ClientsModule.class, new ClientsModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(ROOT_PROTECTION_MODULE_KEY, RootProtectionModule.class, new RootProtectionModuleBuilder(environment)));
+        entries.add(new ModuleBuildEntry(SECURITY_MODULE_KEY, SecurityModule.class, new SecurityModuleBuilder(environment)));
+        entries.add(new ModuleBuildEntry(PROGRESS_MODULE_KEY, ProgressModule.class, new ProgressModuleBuilder(environment)));
 
         return entries;
     }

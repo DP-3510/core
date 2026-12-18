@@ -72,6 +72,7 @@ Available methods:
 - `parseInt(key)` / `parseInt(key, defaultValue)`
 - `parsePort(key)` / `parsePort(key, defaultValue)`
 - `parseLong(key)` / `parseLong(key, defaultValue)`
+- `parseBytes(key)` / `parseBytes(key, defaultValue)` — byte sizes; plain integer = bytes, `KB`/`MB`/`GB` decimal suffixes allowed
 - `parseBoolean(key)` / `parseBoolean(key, defaultValue)`
 
 No-default methods fail when the value is missing, empty, or invalid. Default methods use the default

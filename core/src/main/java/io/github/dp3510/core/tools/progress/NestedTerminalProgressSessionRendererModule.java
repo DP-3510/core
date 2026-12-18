@@ -55,13 +55,13 @@ public class NestedTerminalProgressSessionRendererModule implements LxTerminalPr
     public int fetchTerminalWidth() {
         try {
             if (this.DISPLAY_CONTROLLER == null || this.DISPLAY_CONTROLLER.fetchBackendRenderer() == null)
-                return TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH;
+                return TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth();
 
             return this.DISPLAY_CONTROLLER.fetchBackendRenderer().fetchTerminalWidth();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching nested terminal progress session renderer width.", e);
-            return TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH;
+            return TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth();
         }
     }
 

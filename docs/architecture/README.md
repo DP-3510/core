@@ -83,8 +83,9 @@ mode. Progress never changes bootstrap results or terminal startup order.
 Module construction is builder-driven: `ModuleBuilderControllerModule` registers the
 `LxBuildableInt` builders for each module key and builds them in a fixed order. Basic module keys
 are `debugging-module`, `file-logging-module`, `main-module`, `performance-module`,
-`performance-tuning-module`, `execution-module`; additional keys are `vault-module`,
-`network-module`, `clients-module`.
+`performance-tuning-module`, `execution-module`, `root-protection-module`,
+`security-module`, `progress-module`; additional keys are
+`vault-module`, `network-module`, `clients-module`.
 
 Right after the environment is stored, `RegistryBootstrapModule.processing()` opens the
 **registry bootstrap window** (ur-03): the universal-registry manager is created and the
@@ -99,7 +100,7 @@ flowchart TD
     A["validateSeededModules: LxEnvironmentInt registered"] --> B["initTerminalProgressController + start core-bootstrap progress session (14 units)"]
     B --> C["ModuleManager.setEnvironment"]
     C --> D["RegistryBootstrapModule.processing: open registry bootstrap window"]
-    D --> E["buildBasicModules: debugging, file-logging, main, performance, performance-tuning, execution"]
+    D --> E["buildBasicModules: debugging, file-logging, main, performance, performance-tuning, execution, root-protection, security, progress"]
     E --> F["buildBasicTools: ObjectMapper, Scanner, progress controller fixed root"]
     F --> G["initAppActivity + FileLoggingControllerModule.start"]
     G --> H["BASIC_STARTED + &lt;=== L0 CORE STARTED ===&gt;"]
@@ -136,7 +137,8 @@ flowchart TD
    in `ModuleManager`.
 2. Open the registry bootstrap window (`RegistryBootstrapModule`).
 3. Build the basic modules (`DebuggingModule`, `FileLoggingModule`, `MainModule`,
-   `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`) from that environment.
+   `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`,
+   `RootProtectionModule`, `SecurityModule`, `ProgressModule`) from that environment.
 4. Build basic tools (`ObjectMapper`, a console `Scanner` when absent, the
    `TerminalProgressControllerModule` fixed root).
 5. Stop immediately with an error result if any required step fails.
@@ -219,7 +221,7 @@ typed methods and read from an immutable `LxEnvironmentInt` abstraction:
 - `EnvironmentModule.of(map)` creates isolated test/application configuration.
 - `environment.with(key, value)` and `withAll(map)` create overlaid copies that track overridden
   keys (`isOverridden`, `fetchOverriddenKeys`, `asMap`).
-- `environment.parseBoolean/parseInt/parsePort/parseLong/parseString/parseCharArray` parse typed
+- `environment.parseBoolean/parseInt/parsePort/parseLong/parseBytes/parseString/parseCharArray` parse typed
   values through the same `ProcessingResult` validation model, with optional defaults.
 
 Core's own configuration builders use these typed environment methods, and upper layers can use the
@@ -418,4 +420,4 @@ read by `CoreVersion` (`core/`) at runtime.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

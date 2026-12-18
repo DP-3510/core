@@ -1,6 +1,6 @@
 # Modules
 
-`io.github.dp3510.core.modules` — the nine configuration objects. Most state is immutable after
+`io.github.dp3510.core.modules` — the twelve configuration objects. Most state is immutable after
 construction; the common pattern is:
 
 - `public final` fields, grouped in logical pairs;
@@ -19,9 +19,12 @@ construction; the common pattern is:
 | `ClientsModule` | build flag + connection timeout + TLS version per client, `HTTP_REQUESTS_TIME_OUT_MS`, `HTTP_RESPONSE_MAX_BODY_BYTES` | `ClientsModuleBuilder` |
 | `PerformanceModule` | `PERF_STATS_LOG_ENABLED`, `PERF_STATS_LOG_INTERVAL_MS` | `PerformanceModuleBuilder` |
 | `PerformanceTuningModule` | the 35 `PERF_*` fields — CPU/worker ceilings, memory/GC thresholds, cleanup, adaptive policy, metrics persistence | `PerformanceTuningModuleBuilder` |
-| `ExecutionModule` | the 12 `EXECUTION_MODULE_*` fields — engine switch, ceilings, queue bound, failure policy, drain, cancellation, activity watch, metrics | `ExecutionModuleBuilder` |
+| `ExecutionModule` | the 15 `EXECUTION_MODULE_*` fields — engine switch, ceilings, queue bound, failure policy, drain, cancellation, activity watch, metrics, bounded permit wait | `ExecutionModuleBuilder` |
+| `RootProtectionModule` | `ROOT_PROTECTION_MODE`, `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` | `RootProtectionModuleBuilder` |
+| `SecurityModule` | `SECURITY_TOKEN_SECRET_LENGTH_CHARS`, `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` | `SecurityModuleBuilder` |
+| `ProgressModule` | the 8 `TERMINAL_PROGRESS_*` fields — terminal widths, name/description column caps, blink period, visible-row cap | `ProgressModuleBuilder` |
 
 `MainModule.APP_VERSION` is not a configuration field — the application version lives in
 `ModuleManager.getAppVersion()`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

@@ -39,7 +39,7 @@ frozen originals are untouched; the public utility surface lives under
 
 | Area | Index | Covers |
 |------|-------|--------|
-| [modules/README.md](modules/README.md) | registry + builders | `ModuleManager`, the nine `modules/` config POJOs, `ModuleBuilderControllerModule` |
+| [modules/README.md](modules/README.md) | registry + builders | `ModuleManager`, the twelve `modules/` config POJOs, `ModuleBuilderControllerModule` |
 | [bootstrap/README.md](bootstrap/README.md) | boot/lifecycle | `CoreBootstrapModule`, `CoreStarterModule`, lifecycle/runtime status snapshots, lifecycle + shutdown controllers, `EnvironmentModule`, `DataLoadControllerModule` |
 | [network/README.md](network/README.md) | egress + TLS | `HttpClients`, `NetworkRequestSenderModule`, `NetworkRequestStage`, `SslSetterModule` (also the feature deep-dive index above) |
 | [execution/README.md](execution/README.md) | engine modules | `Execution*Module` set, `ExecutionStrategies`, `CycleControllerModule`, `AppActivityControllerModule` (also the feature deep-dive index above) |

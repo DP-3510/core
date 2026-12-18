@@ -6,7 +6,10 @@
 
 ## Type
 
-**Long** — missing or empty values fall back to the default.
+**Long** — bytes per second; accepts a plain integer or a decimal value with a
+`KB`/`MB`/`GB` suffix (powers of 1000, case-insensitive, decimals allowed —
+the suffix denotes the byte quantity of the rate, e.g. `10MB` =
+10,000,000 bytes/sec). Missing or empty values fall back to the default.
 
 ## Category
 
@@ -34,7 +37,7 @@ export PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC=0
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBytes()` |
 
 ## Stored in
 
@@ -47,4 +50,4 @@ export PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC=0
 - [PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md](PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md)
 - [PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md](PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md)
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

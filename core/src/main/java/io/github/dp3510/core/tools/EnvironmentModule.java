@@ -144,6 +144,21 @@ public final class EnvironmentModule implements LxEnvironmentInt {
     }
 
     @Override
+    public ProcessingResult<Long> parseBytes(
+        String key
+    ) {
+        return Parse.toBytes(key, get(key));
+    }
+
+    @Override
+    public ProcessingResult<Long> parseBytes(
+        String key,
+        long defaultValue
+    ) {
+        return Parse.toBytes(key, get(key), defaultValue);
+    }
+
+    @Override
     public ProcessingResult<Boolean> parseBoolean(
         String key
     ) {

@@ -3,6 +3,9 @@ package io.github.dp3510.core.tools.progress;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 // mvn
+// core
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.ProgressModule;
 // own
 import io.github.dp3510.core.interfaces.progress.LxProgressContextualCompletionInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
@@ -65,7 +68,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         this.PROGRESS_NAME = progressName;
         this.MODE = mode;
         this.TOTAL_STEPS = mode == TerminalProgressMode.STEPS ? totalSteps : 0;
-        this.RENDERER = renderer == null ? new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH) : renderer;
+        this.RENDERER = renderer == null ? new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth()) : renderer;
         this.LINE_BUILDER = lineBuilder == null ? new TerminalProgressLineBuilderModule() : lineBuilder;
         this.STARTED_AT_NANOS = System.nanoTime();
         this.PROGRESS_DESCRIPTION = normalizeProgressDescription(progressDescription);
@@ -567,11 +570,31 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         }
     }
 
+    // progress-module env wiring: the blink period is resolved lazily
+    // from the latched ProgressModule (TERMINAL_PROGRESS_BLINK_PERIOD_MS)
+    // so sessions honor the env even when the module was built after
+    // this session; an absent module reproduces the built-in default
+    private static long resolveBlinkPeriodMillis() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_BLINK_PERIOD_MS > 0)
+                return progressModule.TERMINAL_PROGRESS_BLINK_PERIOD_MS;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the terminal progress blink period.", e);
+        }
+
+        return BLINK_PERIOD_MILLIS;
+    }
+
     private void driveBlinkLoop() {
         try {
+            long blinkPeriodMillis = resolveBlinkPeriodMillis();
+
             while (true) {
                 try {
-                    Thread.sleep(BLINK_PERIOD_MILLIS);
+                    Thread.sleep(blinkPeriodMillis);
                 }
                 catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -742,7 +765,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             return footerLineResult.getData();
 
         try {
-            ProcessingResult<TerminalFooterLine> fallbackLineResult = LINE_BUILDER.processing(finalState, TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH, false);
+            ProcessingResult<TerminalFooterLine> fallbackLineResult = LINE_BUILDER.processing(finalState, TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth(), false);
             if (fallbackLineResult != null && fallbackLineResult.getSuccess())
                 return fallbackLineResult.getData();
         }
@@ -1008,14 +1031,14 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             // the emergency line is the last resort when the regular final line
             // could not be built; it goes through the same strict line builder
             // so the printed grammar never degrades to the legacy format
-            ProcessingResult<TerminalFooterLine> emergencyLineResult = LINE_BUILDER.processing(finalState, TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH, false);
+            ProcessingResult<TerminalFooterLine> emergencyLineResult = LINE_BUILDER.processing(finalState, TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth(), false);
 
             if (emergencyLineResult != null && emergencyLineResult.getSuccess() && emergencyLineResult.getData() != null)
                 return emergencyLineResult.getData().getColoredText();
 
             // the injected builder itself may be the failure source, so the
             // emergency line retries once through a fresh default builder
-            ProcessingResult<TerminalFooterLine> defaultLineResult = new TerminalProgressLineBuilderModule().processing(finalState, TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH, false);
+            ProcessingResult<TerminalFooterLine> defaultLineResult = new TerminalProgressLineBuilderModule().processing(finalState, TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth(), false);
 
             if (defaultLineResult != null && defaultLineResult.getSuccess() && defaultLineResult.getData() != null)
                 return defaultLineResult.getData().getColoredText();

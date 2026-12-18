@@ -269,10 +269,11 @@ contract pages):
   `FILE_LOGGING_CORE_EVENT_FILE_NAME` — the `LogStatus.CORE` / `LogEventCategory.CORE`
   output channels (core-milestone status toggle plus the dedicated core-events audit file).
 - `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` — per-task log files.
-- `EXECUTION_MODULE_*` (12 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
+- `EXECUTION_MODULE_*` (15 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
   `MAX_PARALLEL_TASKS_PER_WORKLOAD`, `QUEUE_CAPACITY`, `MAX_CYCLES`, `FAILURE_POLICY`,
-  `SHUTDOWN_DRAIN_MS`, `ACTIVITY_WATCH_INTERVAL_MS`, `CANCELLATION_ENABLED`, `METRICS_ENABLED`,
-  `METRICS_LOG_INTERVAL_MS`) — execution engine.
+  `SHUTDOWN_DRAIN_MS`, `ACTIVITY_WATCH_INTERVAL_MS`, `CANCELLATION_ENABLED`,
+  `CANCELLATION_ABANDON_TIMEOUT_MS`, `METRICS_ENABLED`,
+  `METRICS_LOG_INTERVAL_MS`, `PERMIT_WAIT_ENABLED`, `PERMIT_WAIT_MILLIS`) — execution engine.
 - `PERF_*` (35 vars under `arguments/perf-module/`) — perf-module policies: CPU/core ceilings,
   memory/GC thresholds, adaptive policy, metrics persistence.
 

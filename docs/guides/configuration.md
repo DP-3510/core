@@ -8,7 +8,7 @@ Core bootstrap stores the selected instance in `ModuleManager`. Builders and loa
 
 ## Configuration objects and mutability
 
-Core builds nine configuration objects (`modules/` package): main, debugging, file-logging, network, Vault, clients, performance, performance-tuning, and execution. Most configuration state is immutable after construction and is held in `public final` fields. The exceptions are `MainModule.CORE_AUTO_START` and `MainModule.IS_APP_ACTIVE`, which are mutable `volatile` runtime-control fields. Rebuilding configuration creates replacement objects rather than editing final fields.
+Core builds twelve configuration objects (`modules/` package): main, debugging, file-logging, network, Vault, clients, performance, performance-tuning, execution, root-protection, security, and progress. Most configuration state is immutable after construction and is held in `public final` fields. The exceptions are `MainModule.CORE_AUTO_START` and `MainModule.IS_APP_ACTIVE`, which are mutable `volatile` runtime-control fields. Rebuilding configuration creates replacement objects rather than editing final fields.
 
 ## Safe defaults and required values
 
@@ -64,4 +64,4 @@ $ rb-modules
 ## Secrets
 
 Secret values are loaded separately from ordinary configuration. Environment secrets are read first; remote Vault loading can then provide additional secret material. Output tooling redacts secret-like values, but applications must still avoid printing raw Vault responses or secret-bearing objects.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

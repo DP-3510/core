@@ -24,7 +24,12 @@ docker/java-21/
     ├── network.env.example     # template for application network/SSL configuration
     ├── clients.env.example     # template for HTTP client configuration
     ├── vault.env.example       # template for Vault configuration
-    └── secrets.env.example     # secret placeholders; never commit real values
+    ├── execution.env.example   # template for execution engine configuration
+    ├── performance.env.example # template for performance tuning configuration
+    ├── progress.env.example    # template for terminal progress configuration
+    ├── root-protection.env.example # template for root registry protection configuration
+    ├── secrets.env.example     # secret placeholders; never commit real values
+    └── security.env.example    # template for token security configuration
 ```
 
 ## Copy the templates before editing
@@ -103,4 +108,4 @@ The environment variable names follow the core module naming model (`MAIN_MODULE
 `DEBUGGING_MODULE_*`, `PERFORMANCE_MODULE_*`, plus the already-prefixed domain variables). Package
 names do not affect Docker configuration. The application JAR must be built against the desired core
 version.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

@@ -18,6 +18,9 @@ services:
       - ./core-env/secrets.env
       - ./core-env/execution.env
       - ./core-env/performance.env
+      - ./core-env/root-protection.env
+      - ./core-env/security.env
+      - ./core-env/progress.env
 #      - ./add-env/infr.env
 #      - ./add-env/add.env
 #      - ./add-env/shared.env  # optional operator-created shared env file

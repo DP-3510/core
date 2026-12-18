@@ -14,6 +14,7 @@ import java.util.Set;
 // mvn
 // core
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.SecurityModule;
 // own
 import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
@@ -715,7 +716,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         }
 
         if (holder == null)
-            return new IssuancePlan(null, null, 0);
+            return new IssuancePlan(null, null, 0, 0, 0);
 
         // FSR-03 / SEC-004: a type bound with isPubliclyIssuable ==
         // false (the "registry-unlock" root credential) is minted only
@@ -773,7 +774,16 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         // check itself stays atomic inside
         int maxActiveTokens = type.getMaxActiveTokens();
 
-        return new IssuancePlan(holder, scopeSnapshot, maxActiveTokens);
+        // security-module env wiring: the manager-default secret length
+        // and the token-id retry budget are resolved ONCE here, lock-free,
+        // so the locked issuance section never touches the module
+        // registry (TOKEN_LOCK -> module-store ordering stays out of the
+        // lock graph); an absent SecurityModule reproduces the previous
+        // hardcoded defaults through the resolvers' fail-safe paths
+        int defaultSecretLengthChars = TokenSecretModule.resolveDefaultSecretLengthChars();
+        int idGenerationAttempts = resolveTokenIdGenerationAttempts();
+
+        return new IssuancePlan(holder, scopeSnapshot, maxActiveTokens, defaultSecretLengthChars, idGenerationAttempts);
     }
 
     // the atomic issuance section — phase B of the D-TSM-03 two-phase
@@ -819,8 +829,10 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             return;
         }
 
-        // unique public id — collision-checked against the live store
-        String tokenId = generateUniqueTokenIdLocked();
+        // unique public id — collision-checked against the live store;
+        // the retry budget was resolved lock-free into the plan so this
+        // section performs no module-registry read under TOKEN_LOCK
+        String tokenId = generateUniqueTokenIdLocked(plan);
         if (tokenId == null) {
             deferred.reject(LogStatus.ERROR, "Cannot issue the token of type [" + tokenTypeId + "] because a unique token id could not be generated.", "id-generation-failed");
             return;
@@ -828,8 +840,11 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
         // secret generation — a null or empty char[] is an issuance
         // failure, never an empty-secret token (generate() returns
-        // char[0] on internal failure)
-        char[] secret = TokenSecretModule.generate(registered.SECRET_LENGTH_CHARS);
+        // char[0] on internal failure). A non-positive type-declared
+        // length falls back to the security-module manager default
+        // resolved into the plan (SECURITY_TOKEN_SECRET_LENGTH_CHARS,
+        // or the built-in 32 when the module is absent)
+        char[] secret = TokenSecretModule.generate(registered.SECRET_LENGTH_CHARS > 0 ? registered.SECRET_LENGTH_CHARS : plan.DEFAULT_SECRET_LENGTH_CHARS);
         if (secret == null || secret.length == 0) {
             deferred.reject(LogStatus.ERROR, "Cannot issue the token of type [" + tokenTypeId + "] because the secret generation failed.", "secret-generation-failed");
             return;
@@ -1280,9 +1295,15 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     }
 
     // collision-checked public id generation inside TOKEN_LOCK; the id
-    // is a String identifier, never secret material
-    private String generateUniqueTokenIdLocked() {
-        for (int attempt = 0; attempt < TOKEN_ID_GENERATION_ATTEMPTS; attempt++) {
+    // is a String identifier, never secret material. The retry budget
+    // arrives via the lock-free IssuancePlan — the module registry is
+    // never read while TOKEN_LOCK is held
+    private String generateUniqueTokenIdLocked(
+        IssuancePlan plan
+    ) {
+        int idGenerationAttempts = plan != null && plan.ID_GENERATION_ATTEMPTS > 0 ? plan.ID_GENERATION_ATTEMPTS : TOKEN_ID_GENERATION_ATTEMPTS;
+
+        for (int attempt = 0; attempt < idGenerationAttempts; attempt++) {
             String tokenId = "tok-" + Long.toUnsignedString(ID_RANDOM.nextLong(), 36) + Long.toUnsignedString(ID_RANDOM.nextLong(), 36);
             if (!this.TOKEN_STORE.exists(tokenId, this.STORE_CREDENTIAL))
                 return tokenId;
@@ -1471,6 +1492,27 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
     private long currentTimeMicros() {
         return System.currentTimeMillis() * 1000L;
+    }
+
+    // security-module env wiring: the token-id collision-retry budget is
+    // resolved lazily from the latched SecurityModule so issuance honors
+    // SECURITY_TOKEN_ID_GENERATION_ATTEMPTS; an absent module (or a
+    // failed lookup) reproduces the built-in TOKEN_ID_GENERATION_ATTEMPTS
+    // fail-safe. Called ONLY from the lock-free issuance phase — never
+    // under TOKEN_LOCK — same module-registry ordering rule as
+    // TokenSecretModule.resolveDefaultSecretLengthChars
+    static int resolveTokenIdGenerationAttempts() {
+        try {
+            SecurityModule securityModule = ModuleManager.getModule(SecurityModule.class);
+
+            if (securityModule != null && securityModule.SECURITY_TOKEN_ID_GENERATION_ATTEMPTS > 0)
+                return securityModule.SECURITY_TOKEN_ID_GENERATION_ATTEMPTS;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the token id generation attempts.", e);
+        }
+
+        return TOKEN_ID_GENERATION_ATTEMPTS;
     }
 
     // F29: register the freshly minted handle so every later terminal
@@ -1677,15 +1719,26 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         private final RegisteredTokenType HOLDER;
         private final TokenScopeModule SCOPE_SNAPSHOT;
         private final int MAX_ACTIVE_TOKENS;
+        // security-module values resolved lock-free in phase A: the
+        // manager-default secret length (0 only on the null-holder
+        // early-out plan, which never reaches secret generation) and
+        // the token-id retry budget (falls back to the built-in
+        // constant inside generateUniqueTokenIdLocked when non-positive)
+        private final int DEFAULT_SECRET_LENGTH_CHARS;
+        private final int ID_GENERATION_ATTEMPTS;
 
         private IssuancePlan(
             RegisteredTokenType holder,
             TokenScopeModule scopeSnapshot,
-            int maxActiveTokens
+            int maxActiveTokens,
+            int defaultSecretLengthChars,
+            int idGenerationAttempts
         ) {
             this.HOLDER = holder;
             this.SCOPE_SNAPSHOT = scopeSnapshot;
             this.MAX_ACTIVE_TOKENS = maxActiveTokens;
+            this.DEFAULT_SECRET_LENGTH_CHARS = defaultSecretLengthChars;
+            this.ID_GENERATION_ATTEMPTS = idGenerationAttempts;
         }
 
     }

@@ -135,6 +135,28 @@ public interface LxEnvironmentInt {
 
     /**
      * @param key the environment key
+     * @return the parsed byte size — a plain integer is bytes, an optional
+     *         case-insensitive {@code KB}/{@code MB}/{@code GB} suffix
+     *         applies a decimal (1000-based) multiplier and a decimal
+     *         mantissa is allowed; an error {@link ProcessingResult} when
+     *         the key is unset or not a valid byte size
+     */
+    public ProcessingResult<Long> parseBytes(
+        String key
+    );
+
+    /**
+     * @param key the environment key
+     * @param defaultValue value returned when the key is unset
+     * @return the parsed byte size or {@code defaultValue}
+     */
+    public ProcessingResult<Long> parseBytes(
+        String key,
+        long defaultValue
+    );
+
+    /**
+     * @param key the environment key
      * @return the parsed boolean; an error {@link ProcessingResult} when
      *         the key is unset or not a boolean
      */

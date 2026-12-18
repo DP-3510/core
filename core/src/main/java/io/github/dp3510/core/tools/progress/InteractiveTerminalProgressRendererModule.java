@@ -43,7 +43,7 @@ public class InteractiveTerminalProgressRendererModule implements LxTerminalProg
     @Override
     public int fetchTerminalWidth() {
         if (this.CONSOLE_CONTROLLER == null)
-            return TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH;
+            return TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth();
         return this.CONSOLE_CONTROLLER.fetchTerminalWidth();
     }
 

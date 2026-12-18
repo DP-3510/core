@@ -55,7 +55,7 @@ flowchart TB
     subgraph phase2["2 — config modules + tools"]
         MBC["ModuleBuilderControllerModule<br/>builders/ModuleBuilderControllerModule.java:35"]
         BR["BuilderRegistry + ModuleFactoryRegistry<br/>core/BuilderRegistry.java:27, core/ModuleFactoryRegistry.java:27"]
-        B6["basic modules x6<br/>debugging / file-logging / main /<br/>performance / performance-tuning / execution<br/>ModuleBuilderControllerModule.java:52-59,328-333"]
+        B6["basic modules x9<br/>debugging / file-logging / main /<br/>performance / performance-tuning / execution /<br/>root-protection / security / progress<br/>ModuleBuilderControllerModule.java:55-65,343-354"]
         BT["buildBasicToolsWithResult()<br/>ObjectMapper + Scanner<br/>ModuleBuilderControllerModule.java:232-246"]
         AA["initAppActivity() -> AppActivityControllerModule<br/>ModuleManager.java:616-633"]
         FLC["FileLoggingControllerModule(FileLoggingModule)<br/>core/CoreStarterModule.java:130-138"]
@@ -417,7 +417,7 @@ Representative anchors for every edge kind above (paths relative to
 | starter → progress controller | lazy init / fixed root | `core/ModuleManager.java:551-566`, called at `core/CoreStarterModule.java:85` |
 | starter → registry manager + root | composition / fixed root | `core/RegistryBootstrapModule.java:56-97` (`createWithRootRegistry` :62, keyed store :70) |
 | starter → module builder controller | composition | `core/CoreStarterModule.java:104-109,166,199-257` |
-| builder controller → 9 config builders | registry store | `builders/ModuleBuilderControllerModule.java:323-339` (entries), `:420-427` (`builder.build()` → `placeBuiltModule` → `storeModule` :461) |
+| builder controller → 12 config builders | registry store | `builders/ModuleBuilderControllerModule.java:323-339` (entries), `:420-427` (`builder.build()` → `placeBuiltModule` → `storeModule` :461) |
 | builder controller → HTTP client builders | registry store | `builders/ModuleBuilderControllerModule.java:464-474,535-571` |
 | builder controller → perf assembly | composition | `builders/ModuleBuilderControllerModule.java:133-193` |
 | starter → app activity | lazy init | `core/ModuleManager.java:616-633`, called at `core/CoreStarterModule.java:120` |

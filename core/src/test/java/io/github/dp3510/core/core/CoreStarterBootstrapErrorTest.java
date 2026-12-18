@@ -263,6 +263,27 @@ public class CoreStarterBootstrapErrorTest {
         }
 
         @Override
+        public ProcessingResult<Long> parseBytes(
+            String key
+        ) {
+            if (isFaultKey(key))
+                throw this.FAILURE;
+
+            return this.DELEGATE.parseBytes(key);
+        }
+
+        @Override
+        public ProcessingResult<Long> parseBytes(
+            String key,
+            long defaultValue
+        ) {
+            if (isFaultKey(key))
+                throw this.FAILURE;
+
+            return this.DELEGATE.parseBytes(key, defaultValue);
+        }
+
+        @Override
         public ProcessingResult<Boolean> parseBoolean(
             String key
         ) {

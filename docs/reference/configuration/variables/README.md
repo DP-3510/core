@@ -270,9 +270,58 @@ defaults. Feature guide: [core/execution/](../../../core/execution/).
 | `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS` | `250` | [execution/EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md](execution/EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md) |
 | `EXECUTION_MODULE_METRICS_ENABLED` | `true` | [execution/EXECUTION_MODULE_METRICS_ENABLED.md](execution/EXECUTION_MODULE_METRICS_ENABLED.md) |
 | `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | `60000` | [execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md](execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md) |
+| `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | `false` | [execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md](execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
+| `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | `30000` | [execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md](execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
 Validation gates are documented per variable; invalid non-empty values fail the
 `ExecutionModuleBuilder`. Directory-level index: [execution/README.md](execution/README.md).
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Security configuration
+
+Controls process-wide settings for the core token infrastructure
+(`SecurityModule`): the manager-default token secret length and the
+token-id collision-retry budget. All variables are optional; an absent
+`SecurityModule` reproduces the previous hardcoded defaults exactly.
+Directory index: [security/README.md](security/README.md).
+
+| Variable | Default | File |
+|----------|---------|------|
+| `SECURITY_TOKEN_SECRET_LENGTH_CHARS` | `32` (>= 16) | [security/SECURITY_TOKEN_SECRET_LENGTH_CHARS.md](security/SECURITY_TOKEN_SECRET_LENGTH_CHARS.md) |
+| `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` | `16` (>= 1) | [security/SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md](security/SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md) |
+
+Consumed lazily by `TokenSecretModule.resolveDefaultSecretLengthChars()` and
+`TokenManagerModule`'s lock-free issuance phase.
+
+**Loaded in:** Phase 1 (always)
+
+---
+
+## Progress configuration
+
+Controls user-facing terminal-progress presentation tuning (`ProgressModule`):
+terminal widths, name/description column caps, the frontier-cell blink period,
+and the composite footer visible-row cap. All variables are optional; an
+absent `ProgressModule` reproduces the previous hardcoded defaults exactly.
+Directory index: [progress/README.md](progress/README.md).
+
+| Variable | Default | File |
+|----------|---------|------|
+| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | `80` | [progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md](progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
+| `TERMINAL_PROGRESS_MIN_WIDTH` | `13` | [progress/TERMINAL_PROGRESS_MIN_WIDTH.md](progress/TERMINAL_PROGRESS_MIN_WIDTH.md) |
+| `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | `71` | [progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | `120` | [progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_NAME_MAX_LENGTH` | `24` | [progress/TERMINAL_PROGRESS_NAME_MAX_LENGTH.md](progress/TERMINAL_PROGRESS_NAME_MAX_LENGTH.md) |
+| `TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH` | `48` | [progress/TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md](progress/TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md) |
+| `TERMINAL_PROGRESS_BLINK_PERIOD_MS` | `500` | [progress/TERMINAL_PROGRESS_BLINK_PERIOD_MS.md](progress/TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) |
+| `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` | `8` | [progress/TERMINAL_PROGRESS_MAX_VISIBLE_ROWS.md](progress/TERMINAL_PROGRESS_MAX_VISIBLE_ROWS.md) |
+
+Validation gates: every variable must be `>= 1`;
+`TERMINAL_PROGRESS_MIN_LINE_WIDTH` must be `>= 71` (layout floor);
+`TERMINAL_PROGRESS_MAX_LINE_WIDTH` must be `>= TERMINAL_PROGRESS_MIN_LINE_WIDTH`.
 
 **Loaded in:** Phase 1 (always)
 

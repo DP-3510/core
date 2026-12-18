@@ -33,17 +33,17 @@ public class TerminalProgressRendererResolverModule implements LxTerminalProgres
             if (consoleController != null && consoleController.fetchConsoleStreamsInstalled()) {
                 int consoleWidth = consoleController.fetchTerminalWidth();
 
-                if (consoleWidth >= TerminalProgressLineBuilderModule.MIN_TERMINAL_WIDTH)
+                if (consoleWidth >= TerminalProgressLineBuilderModule.resolveMinTerminalWidth())
                     return ProcessingResult.success(LogStatus.INFO, "Interactive terminal progress renderer was resolved.", new InteractiveTerminalProgressRendererModule(consoleController));
 
                 return ProcessingResult.success(LogStatus.INFO, "Simple terminal progress renderer was resolved for a narrow terminal.", new SimpleTerminalProgressRendererModule(consoleWidth));
             }
 
             if (terminal != null && terminal.fetchTerminalEnabled())
-                return ProcessingResult.success(LogStatus.INFO, "Simple terminal progress renderer was resolved for simple terminal mode.", new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH));
+                return ProcessingResult.success(LogStatus.INFO, "Simple terminal progress renderer was resolved for simple terminal mode.", new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth()));
 
             boolean consoleAttached = System.console() != null;
-            int terminalWidth = TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH;
+            int terminalWidth = TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth();
 
             if (consoleAttached) {
                 TerminalWidthProbeModule terminalWidthProbe = new TerminalWidthProbeModule();
@@ -53,7 +53,7 @@ public class TerminalProgressRendererResolverModule implements LxTerminalProgres
                     terminalWidth = terminalWidthResult.getData();
             }
 
-            if (consoleAttached && terminalWidth < TerminalProgressLineBuilderModule.MIN_TERMINAL_WIDTH)
+            if (consoleAttached && terminalWidth < TerminalProgressLineBuilderModule.resolveMinTerminalWidth())
                 return ProcessingResult.success(LogStatus.INFO, "Simple terminal progress renderer was resolved for a narrow pre-terminal console.", new SimpleTerminalProgressRendererModule(terminalWidth));
 
             return ProcessingResult.success(LogStatus.INFO, "Pre-terminal progress renderer was resolved.", new PreTerminalProgressRendererModule(System.out, consoleAttached, terminalWidth));

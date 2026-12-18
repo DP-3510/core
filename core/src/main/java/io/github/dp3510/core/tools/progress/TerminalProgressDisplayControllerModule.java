@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 // mvn
+// core
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.ProgressModule;
 // own
 import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressBlockRendererInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
@@ -53,7 +56,7 @@ public class TerminalProgressDisplayControllerModule {
         LxTerminalProgressBlockRendererInt backendRenderer
     ) {
         this(false, backendRenderer == null
-            ? new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH)
+            ? new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth())
             : backendRenderer);
     }
 
@@ -287,12 +290,14 @@ public class TerminalProgressDisplayControllerModule {
         List<TerminalFooterLine> orderedLines
     ) {
         try {
-            if (orderedLines.size() <= MAX_VISIBLE_PROGRESS_ROWS)
+            int maxVisibleRows = resolveMaxVisibleRows();
+
+            if (orderedLines.size() <= maxVisibleRows)
                 return new TerminalFooterBlock(orderedLines);
 
             // the leaf-most rows always stay visible; excess ancestors collapse
             // into a single summary row so the block never exceeds the cap
-            int hiddenRowCount = orderedLines.size() - (MAX_VISIBLE_PROGRESS_ROWS - 1);
+            int hiddenRowCount = orderedLines.size() - (maxVisibleRows - 1);
             List<TerminalFooterLine> visibleLines = new ArrayList<>();
 
             TerminalFooterLine summaryLine = buildCollapsedRowsSummaryLine(hiddenRowCount);
@@ -318,9 +323,9 @@ public class TerminalProgressDisplayControllerModule {
         try {
             String summaryText = COLLAPSED_ROWS_SUMMARY_PREFIX + hiddenRowCount + COLLAPSED_ROWS_SUMMARY_SUFFIX;
 
-            int allocatedWidth = this.backendRenderer == null ? TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH : this.backendRenderer.fetchTerminalWidth();
+            int allocatedWidth = this.backendRenderer == null ? TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth() : this.backendRenderer.fetchTerminalWidth();
             if (allocatedWidth < 1)
-                allocatedWidth = TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH;
+                allocatedWidth = TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth();
 
             // the summary row is a synthetic zero-percent session frame so it
             // follows the same strict progress line grammar as every other row
@@ -355,6 +360,24 @@ public class TerminalProgressDisplayControllerModule {
     }
 
     // TOOLS
+    // progress-module env wiring: the visible-row cap is resolved lazily
+    // from the latched ProgressModule
+    // (TERMINAL_PROGRESS_MAX_VISIBLE_ROWS); an absent module reproduces
+    // the built-in MAX_VISIBLE_PROGRESS_ROWS default
+    private static int resolveMaxVisibleRows() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_MAX_VISIBLE_ROWS > 0)
+                return progressModule.TERMINAL_PROGRESS_MAX_VISIBLE_ROWS;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the maximum visible progress rows.", e);
+        }
+
+        return MAX_VISIBLE_PROGRESS_ROWS;
+    }
+
     // must be called only under DISPLAY_LOCK
     private LxTerminalProgressBlockRendererInt fetchBackendRendererUnsafe() {
         if (this.backendRenderer == null)
@@ -389,7 +412,7 @@ public class TerminalProgressDisplayControllerModule {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the terminal progress display backend renderer.", e);
         }
 
-        return new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH);
+        return new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth());
     }
 
     // INTERNAL MODELS

@@ -3,6 +3,9 @@ package io.github.dp3510.core.tools.progress;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 // mvn
+// core
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.ProgressModule;
 // own
 import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
@@ -24,6 +27,96 @@ public class TerminalProgressLineBuilderModule {
     public static final int MAX_LINE_WIDTH = 120;
     public static final int WRAP_SAFETY_MARGIN = 1;
     public static final int MIN_TERMINAL_WIDTH = 13;
+
+    // progress-module env wiring: the public constants above stay the
+    // fail-safe defaults AND the public API; every layout read below
+    // resolves the latched ProgressModule lazily so consumers honor
+    // TERMINAL_PROGRESS_* even when they were constructed before the
+    // module was built. An absent module (or a failed lookup)
+    // reproduces the constants exactly
+    static int resolveDefaultTerminalWidth() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_DEFAULT_WIDTH > 0)
+                return progressModule.TERMINAL_PROGRESS_DEFAULT_WIDTH;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the default terminal width.", e);
+        }
+
+        return DEFAULT_TERMINAL_WIDTH;
+    }
+
+    static int resolveMinTerminalWidth() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_MIN_WIDTH > 0)
+                return progressModule.TERMINAL_PROGRESS_MIN_WIDTH;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the minimum terminal width.", e);
+        }
+
+        return MIN_TERMINAL_WIDTH;
+    }
+
+    static int resolveMinLineWidth() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_MIN_LINE_WIDTH > 0)
+                return progressModule.TERMINAL_PROGRESS_MIN_LINE_WIDTH;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the minimum progress line width.", e);
+        }
+
+        return MIN_LINE_WIDTH;
+    }
+
+    static int resolveMaxLineWidth() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_MAX_LINE_WIDTH > 0)
+                return progressModule.TERMINAL_PROGRESS_MAX_LINE_WIDTH;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the maximum progress line width.", e);
+        }
+
+        return MAX_LINE_WIDTH;
+    }
+
+    static int resolveNameMaxLength() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_NAME_MAX_LENGTH > 0)
+                return progressModule.TERMINAL_PROGRESS_NAME_MAX_LENGTH;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the progress name max length.", e);
+        }
+
+        return PROGRESS_NAME_MAX_LENGTH;
+    }
+
+    static int resolveDescriptionMaxLength() {
+        try {
+            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
+
+            if (progressModule != null && progressModule.TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH > 0)
+                return progressModule.TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the progress description max length.", e);
+        }
+
+        return PROGRESS_DESCRIPTION_MAX_LENGTH;
+    }
 
     // CONSTRUCTORS
     public TerminalProgressLineBuilderModule() {
@@ -173,7 +266,7 @@ public class TerminalProgressLineBuilderModule {
             if (!validateInputArgs(state, terminalWidth))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            int effectiveWidth = Math.min(Math.max(terminalWidth - WRAP_SAFETY_MARGIN, MIN_LINE_WIDTH), MAX_LINE_WIDTH);
+            int effectiveWidth = Math.min(Math.max(terminalWidth - WRAP_SAFETY_MARGIN, resolveMinLineWidth()), resolveMaxLineWidth());
             BigDecimal percentValue = resolvePercentValue(state);
             int descriptionWidth = resolveDescriptionWidth(effectiveWidth);
             int barWidth = effectiveWidth - FIXED_COLUMNS_OVERHEAD - descriptionWidth;
@@ -254,7 +347,7 @@ public class TerminalProgressLineBuilderModule {
     private int resolveDescriptionWidth(
         int effectiveWidth
     ) {
-        int descriptionWidth = Math.min(PROGRESS_DESCRIPTION_MAX_LENGTH, effectiveWidth - FIXED_COLUMNS_OVERHEAD - MIN_BAR_WIDTH);
+        int descriptionWidth = Math.min(resolveDescriptionMaxLength(), effectiveWidth - FIXED_COLUMNS_OVERHEAD - MIN_BAR_WIDTH);
 
         if (descriptionWidth < MIN_DESCRIPTION_WIDTH)
             descriptionWidth = MIN_DESCRIPTION_WIDTH;
@@ -266,11 +359,12 @@ public class TerminalProgressLineBuilderModule {
         TerminalProgressState state
     ) {
         try {
-            return AnsiText.padRight(AnsiText.truncate(state.getProgressName(), PROGRESS_NAME_MAX_LENGTH, '~'), PROGRESS_NAME_MAX_LENGTH);
+            int nameMaxLength = resolveNameMaxLength();
+            return AnsiText.padRight(AnsiText.truncate(state.getProgressName(), nameMaxLength, '~'), nameMaxLength);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress name text.", e);
-            return AnsiText.padRight("", PROGRESS_NAME_MAX_LENGTH);
+            return AnsiText.padRight("", resolveNameMaxLength());
         }
     }
 

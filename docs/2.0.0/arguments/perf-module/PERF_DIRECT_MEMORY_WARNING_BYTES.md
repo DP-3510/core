@@ -6,7 +6,9 @@
 
 ## Type
 
-**Long** — missing or empty values fall back to the default.
+**Long** — bytes; accepts a plain integer (bytes) or a decimal value with a
+`KB`/`MB`/`GB` suffix (powers of 1000, case-insensitive, decimals allowed —
+e.g. `64MB`, `1.5GB`). Missing or empty values fall back to the default.
 
 ## Category
 
@@ -34,7 +36,7 @@ export PERF_DIRECT_MEMORY_WARNING_BYTES=0
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBytes()` |
 
 ## Stored in
 

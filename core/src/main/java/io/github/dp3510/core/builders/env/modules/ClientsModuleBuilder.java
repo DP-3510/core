@@ -149,9 +149,9 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         ProcessingResult<Long> httpRequestsTimeOutMsResult =
         environment.parseLong("HTTP_REQUESTS_TIME_OUT_MS", DEFAULT_REQUEST_TIMEOUT_MS);
         ProcessingResult<Long> httpResponseMaxBodyBytesResult =
-        environment.parseLong("HTTP_RESPONSE_MAX_BODY_BYTES", DEFAULT_MAX_RESPONSE_BODY_BYTES);
+        environment.parseBytes("HTTP_RESPONSE_MAX_BODY_BYTES", DEFAULT_MAX_RESPONSE_BODY_BYTES);
         ProcessingResult<Long> httpResponseAggregateMaxBodyBytesResult =
-        environment.parseLong("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", DEFAULT_AGGREGATE_MAX_BODY_BYTES);
+        environment.parseBytes("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", DEFAULT_AGGREGATE_MAX_BODY_BYTES);
 
         ProcessingResult<Long> httpRequestsRetryDelayMsResult =
         environment.parseLong("HTTP_REQUESTS_RETRY_DELAY_MS", 0);

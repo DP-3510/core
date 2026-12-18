@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**122 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
+**137 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -26,7 +26,8 @@ snapshot; group indexes live in each `variables/<group>/README.md`). The
 2. `ModuleBuilderControllerModule` builds config POJOs in two phases:
    - **Phase 1 (always):** `debugging-module`, `file-logging-module`,
      `main-module`, `performance-module`, `performance-tuning-module`,
-     `execution-module`, `root-protection-module`.
+     `execution-module`, `root-protection-module`, `security-module`,
+     `progress-module`.
    - **Phase 2 (only when `MAIN_MODULE_CORE_AUTO_START=true`):** `vault-module`,
      `network-module`, `clients-module`.
 3. Secret env vars are **not** parsed by builders — they are read as `char[]`
@@ -235,6 +236,41 @@ execution guide.
 | `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | boolean | `false` | Opt-in bounded permit-acquisition wait; `false` keeps the historical unbounded wait (still bounded in practice by queue capacity, pool ceiling and workload ceiling). | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
 | `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | long | `30000` | Upper bound (ms) on one permit-acquisition wait; meaningful only when `PERMIT_WAIT_ENABLED=true`. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
+## Security module — `SecurityModuleBuilder` (Phase 1)
+
+Process-wide settings for the core token infrastructure (`SecurityModule`).
+Both variables are optional; an absent `SecurityModule` (bare/test bootstrap)
+reproduces the previous hardcoded defaults exactly. Consumers resolve the
+latched module lazily inside `TokenManagerModule`'s lock-free issuance phase,
+so the locked `TOKEN_LOCK` section never touches the module registry.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `SECURITY_TOKEN_SECRET_LENGTH_CHARS` | int | `32` | Manager-default token secret length (chars), used when a registered `LxTokenTypeInt` reports a non-positive `getSecretLengthChars()`. Must be `>= 16`. | [page](variables/security/SECURITY_TOKEN_SECRET_LENGTH_CHARS.md) |
+| `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` | int | `16` | Collision-retry budget for public token id generation in `issueToken`. Must be `>= 1`. | [page](variables/security/SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md) |
+
+## Progress module — `ProgressModuleBuilder` (Phase 1)
+
+User-facing terminal-progress presentation tuning (`ProgressModule`):
+terminal widths, column caps, blink period, and the visible-row cap. Only
+layout/rendering knobs are exposed — the derived layout internals of
+`TerminalProgressLineBuilderModule` stay compile-time constants. All
+variables are optional; an absent `ProgressModule` reproduces the previous
+hardcoded defaults exactly. Consumers (`TerminalProgressLineBuilderModule`,
+`TerminalProgressModule`, `TerminalProgressDisplayControllerModule`) resolve
+the latched module lazily at every use.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | int | `80` | Fallback terminal width (columns) when no live probe is available. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
+| `TERMINAL_PROGRESS_MIN_WIDTH` | int | `13` | Minimum console width (columns) for the interactive renderer; below it the simple renderer is used. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_MIN_WIDTH.md) |
+| `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | int | `71` | Smallest rendered progress line (columns); must be `>= 71` (layout floor `FIXED_COLUMNS_OVERHEAD` + `MIN_BAR_WIDTH` + `MIN_DESCRIPTION_WIDTH`). | [page](variables/progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | int | `120` | Widest rendered progress line (columns); must be `>= TERMINAL_PROGRESS_MIN_LINE_WIDTH`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_NAME_MAX_LENGTH` | int | `24` | Progress-name column width cap (chars); longer names are truncated. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_NAME_MAX_LENGTH.md) |
+| `TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH` | int | `48` | Progress-description cell width cap (chars). Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md) |
+| `TERMINAL_PROGRESS_BLINK_PERIOD_MS` | int | `500` | Frontier-cell blink period (ms); `1` effectively disables the visible blink. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) |
+| `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` | int | `8` | Maximum rows of the composite terminal-progress footer block with nested sessions. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_VISIBLE_ROWS.md) |
+
 ## Network module — `NetworkModuleBuilder` (Phase 2)
 
 Server port, SSL/TLS, and keystore/truststore wiring for Tomcat
@@ -390,7 +426,7 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (122 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (137 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 

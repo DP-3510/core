@@ -90,6 +90,7 @@ test-only `resetForTests()`):
 | `MainModule`, `DebuggingModule`, `FileLoggingModule`, `PerformanceModule`, `ExecutionModule` | no-arg defaults (`ARE_SET=false`) — later replaced by configured instances from the env builders |
 | `CoreLifecycleStatus` | `NOT_STARTED` snapshot |
 | `LxSecretStoreInt` | `SecretManagerModule` |
+| `LxTokenManagerInt` | `TokenManagerModule` |
 | `HttpClientModules` (internal holder) | empty volatile client slots |
 | `ModuleManagerModule` + key `module-registry` | the registry itself (self-hosting) |
 
@@ -103,7 +104,7 @@ post-seed state and clears facade statics; production code must never call it.
 
 | Group | Keys |
 |-------|------|
-| Basic (built first) | `debugging-module`, `file-logging-module`, `main-module`, `performance-module`, `performance-tuning-module`, `execution-module` |
+| Basic (built first) | `debugging-module`, `file-logging-module`, `main-module`, `performance-module`, `performance-tuning-module`, `execution-module`, `root-protection-module`, `security-module`, `progress-module` |
 | Additional (built after `CORE_AUTO_START` gate) | `vault-module`, `network-module`, `clients-module` |
 | HTTP clients (built on demand) | `default-http-client`, `custom-http-client`, `trust-every-one-http-client` |
 
@@ -250,4 +251,4 @@ Notes:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
