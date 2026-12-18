@@ -96,10 +96,10 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
         // memory thresholds & pressure
         ProcessingResult<Integer> perfHeapWarningPercentResult = environment.parseInt("PERF_HEAP_WARNING_PERCENT", 75);
         ProcessingResult<Integer> perfHeapCriticalPercentResult = environment.parseInt("PERF_HEAP_CRITICAL_PERCENT", 90);
-        ProcessingResult<Long> perfNonHeapWarningBytesResult = environment.parseLong("PERF_NON_HEAP_WARNING_BYTES", 0);
-        ProcessingResult<Long> perfDirectMemoryWarningBytesResult = environment.parseLong("PERF_DIRECT_MEMORY_WARNING_BYTES", 0);
+        ProcessingResult<Long> perfNonHeapWarningBytesResult = environment.parseBytes("PERF_NON_HEAP_WARNING_BYTES", 0);
+        ProcessingResult<Long> perfDirectMemoryWarningBytesResult = environment.parseBytes("PERF_DIRECT_MEMORY_WARNING_BYTES", 0);
         ProcessingResult<Long> perfMemoryPressureCheckIntervalMsResult = environment.parseLong("PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS", 5000);
-        ProcessingResult<Long> perfAllocationRateWarningBytesPerSecResult = environment.parseLong("PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC", 0);
+        ProcessingResult<Long> perfAllocationRateWarningBytesPerSecResult = environment.parseBytes("PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC", 0);
 
         // cleanup policy
         ProcessingResult<Boolean> perfCleanupAfterBatchResult = environment.parseBoolean("PERF_CLEANUP_AFTER_BATCH", false);

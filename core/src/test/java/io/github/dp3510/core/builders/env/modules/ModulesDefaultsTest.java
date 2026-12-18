@@ -203,6 +203,21 @@ public class ModulesDefaultsTest {
         assertEquals(268435456L, result.getData().HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
     }
 
+    // byte-size env values accept human-friendly KB/MB/GB decimal suffixes
+    @Test
+    public void testClientsModuleParsesByteSizeSuffixes() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_RESPONSE_MAX_BODY_BYTES", "10MB");
+        values.put("HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES", "512 mb");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(10000000L, result.getData().HTTP_RESPONSE_MAX_BODY_BYTES);
+        assertEquals(512000000L, result.getData().HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
+    }
+
     @Test
     public void testClientsModuleRejectsNonPositiveAggregateMaxBodyBytes() {
 

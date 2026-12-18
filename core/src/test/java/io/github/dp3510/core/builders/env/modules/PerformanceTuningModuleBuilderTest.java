@@ -193,6 +193,32 @@ public class PerformanceTuningModuleBuilderTest {
         assertFalse(result.getSuccess());
     }
 
+    // byte-size env values accept human-friendly KB/MB/GB decimal suffixes
+    @Test
+    public void testPerformanceTuningModuleParsesByteSizeSuffixes() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("PERF_NON_HEAP_WARNING_BYTES", "64MB");
+        values.put("PERF_DIRECT_MEMORY_WARNING_BYTES", "128 mb");
+        values.put("PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC", "10MB");
+
+        ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(64000000L, result.getData().PERF_NON_HEAP_WARNING_BYTES);
+        assertEquals(128000000L, result.getData().PERF_DIRECT_MEMORY_WARNING_BYTES);
+        assertEquals(10000000L, result.getData().PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC);
+    }
+
+    @Test
+    public void testPerformanceTuningModuleRejectsInvalidByteSize() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("PERF_NON_HEAP_WARNING_BYTES", "64XB");
+
+        ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
     @Test
     public void testUnparsableValueFails() {
         HashMap<String, String> values = new HashMap<>();

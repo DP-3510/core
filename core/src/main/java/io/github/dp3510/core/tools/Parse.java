@@ -1,5 +1,7 @@
 package io.github.dp3510.core.tools;
 // java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -121,6 +123,95 @@ public class Parse {
         }
     }
 
+    public static ProcessingResult<Long> toBytes(String varName, String varValue) {
+        ProcessingResult<Long> result;
+        try {
+            if (varName == null || varName.isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Cannot parse data because the variable name is null or empty.");
+                return result;
+            }
+            if (varValue == null || varValue.trim().isEmpty()) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is null or empty; expected type is [bytes].");
+                return result;
+            }
+
+            // split the numeric part from an optional trailing unit suffix;
+            // whitespace around the value and before the suffix is tolerated
+            String trimmedValue = varValue.trim();
+            int suffixStart = trimmedValue.length();
+            while (suffixStart > 0 && Character.isLetter(trimmedValue.charAt(suffixStart - 1)))
+                suffixStart--;
+
+            String numericPart = trimmedValue.substring(0, suffixStart).trim();
+            String suffix = trimmedValue.substring(suffixStart).toUpperCase();
+
+            // decimal (1000-based) units: KB = 1000, MB = 1000^2, GB = 1000^3
+            long multiplier;
+            if (suffix.isEmpty())
+                multiplier = 1L;
+            else if ("KB".equals(suffix))
+                multiplier = 1000L;
+            else if ("MB".equals(suffix))
+                multiplier = 1000000L;
+            else if ("GB".equals(suffix))
+                multiplier = 1000000000L;
+            else {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] has an unsupported byte-size unit [" + suffix + "] in value [" + varValue + "].");
+                return result;
+            }
+
+            // a plain value keeps the strict integer contract: bytes only
+            if (suffix.isEmpty()) {
+                long bytes;
+                try {
+                    bytes = Long.parseLong(numericPart);
+                }
+                catch (NumberFormatException e) {
+                    result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is not a valid byte size, value [" + varValue + "].");
+                    return result;
+                }
+                if (bytes < 0) {
+                    result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] must not be negative, value [" + varValue + "].");
+                    return result;
+                }
+
+                result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", bytes);
+                return result;
+            }
+
+            BigDecimal bytesDecimal;
+            try {
+                bytesDecimal = new BigDecimal(numericPart).multiply(BigDecimal.valueOf(multiplier));
+            }
+            catch (NumberFormatException e) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] is not a valid byte size, value [" + varValue + "].");
+                return result;
+            }
+
+            if (bytesDecimal.signum() < 0) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] must not be negative, value [" + varValue + "].");
+                return result;
+            }
+
+            long bytes;
+            try {
+                // fractional bytes are rounded half-up to the nearest whole byte
+                bytes = bytesDecimal.setScale(0, RoundingMode.HALF_UP).longValueExact();
+            }
+            catch (ArithmeticException e) {
+                result = ProcessingResult.error(LogStatus.ERROR, "Variable [" + varName + "] value [" + varValue + "] exceeds the maximum supported byte size.");
+                return result;
+            }
+
+            result = ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] was parsed successfully.", bytes);
+            return result;
+        }
+        catch (Exception e) {
+            result = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing data to [bytes] type.", e);
+            return result;
+        }
+    }
+
     // BOOLEAN
     public static ProcessingResult<Boolean> toBoolean(String varName, String varValue) {
         ProcessingResult<Boolean> result;
@@ -174,6 +265,13 @@ public class Parse {
             return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set; the default value is used.", defaultValue);
 
         return toLong(varName, varValue);
+    }
+
+    public static ProcessingResult<Long> toBytes(String varName, String varValue, long defaultValue) {
+        if (varValue == null || varValue.isEmpty())
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + varName + "] is not set; the default value is used.", defaultValue);
+
+        return toBytes(varName, varValue);
     }
 
     public static ProcessingResult<Boolean> toBoolean(String varName, String varValue, boolean defaultValue) {

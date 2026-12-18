@@ -20,6 +20,7 @@ public class EnvironmentModuleTest {
         values.put("TEST_INT", "42");
         values.put("TEST_PORT", "8080");
         values.put("TEST_LONG", "30000");
+        values.put("TEST_BYTES", "1.5GB");
         values.put("TEST_SECRET", "secret");
 
         LxEnvironmentInt environment = EnvironmentModule.of(values);
@@ -29,6 +30,7 @@ public class EnvironmentModuleTest {
         assertEquals(42, environment.parseInt("TEST_INT").getData());
         assertEquals(8080, environment.parsePort("TEST_PORT").getData());
         assertEquals(30000L, environment.parseLong("TEST_LONG").getData());
+        assertEquals(1500000000L, environment.parseBytes("TEST_BYTES").getData());
         assertArrayEquals("secret".toCharArray(), environment.parseCharArray("TEST_SECRET").getData());
     }
 
@@ -41,6 +43,17 @@ public class EnvironmentModuleTest {
         assertEquals(10, environment.parseInt("MISSING_INT", 10).getData());
         assertEquals(8080, environment.parsePort("MISSING_PORT", 8080).getData());
         assertEquals(30000L, environment.parseLong("MISSING_LONG", 30000L).getData());
+        assertEquals(64000000L, environment.parseBytes("MISSING_BYTES", 64000000L).getData());
+    }
+
+    @Test
+    public void testTypedEnvironmentBytesValidationFailure() {
+        Map<String, String> values = new HashMap<>();
+        values.put("TEST_BYTES", "10XB");
+
+        ProcessingResult<Long> result = EnvironmentModule.of(values).parseBytes("TEST_BYTES");
+
+        assertFalse(result.getSuccess());
     }
 
     @Test
