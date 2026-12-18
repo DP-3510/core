@@ -1,7 +1,9 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // spring
 // own
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
@@ -59,6 +61,14 @@ public class NetworkModuleBuilder implements LxBuildableInt<NetworkModule> {
     }
 
     private NetworkModule tryToBuild() {
+
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("NETWORK_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new NetworkModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
 
         ProcessingResult<Integer> appPortResult = environment.parsePort("MAIN_MODULE_APP_PORT", DEFAULT_APP_PORT);
         ProcessingResult<Boolean> sslEnabledResult = environment.parseBoolean("SSL_ENABLED", false);

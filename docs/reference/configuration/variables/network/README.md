@@ -10,6 +10,7 @@ Controls server port, SSL/TLS, and keystore/truststore paths.
 
 | Variable | Default | Details |
 |----------|---------|---------|
+| `NETWORK_MODULE_IS_CUSTOM` | `true` | [NETWORK_MODULE_IS_CUSTOM.md](NETWORK_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_APP_PORT` | `8080` | [main/MAIN_MODULE_APP_PORT.md](../main/MAIN_MODULE_APP_PORT.md) |
 | `SSL_ENABLED` | `false` | [SSL_ENABLED.md](SSL_ENABLED.md) |
 | `SSL_CONTEXT_NAME` | `TLS` | [SSL_CONTEXT_NAME.md](SSL_CONTEXT_NAME.md) |

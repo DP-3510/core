@@ -1,7 +1,9 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // spring
 // own
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
@@ -34,6 +36,14 @@ public class VaultModuleBuilder implements LxBuildableInt<VaultModule> {
     }
 
     private VaultModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("VAULT_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new VaultModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         ProcessingResult<Boolean> vaultUseResult = environment.parseBoolean("VAULT_USE", false);
 
         ProcessingResult<String> vaultProtocolResult = environment.parseString("VAULT_PROTOCOL", DEFAULT_VAULT_PROTOCOL);

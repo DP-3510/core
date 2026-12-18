@@ -1,11 +1,13 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.modules.SecurityModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -47,6 +49,14 @@ public class SecurityModuleBuilder implements LxBuildableInt<SecurityModule> {
 
     // IMPL
     private SecurityModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("SECURITY_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new SecurityModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         ProcessingResult<Integer> tokenSecretLengthCharsResult = environment.parseInt("SECURITY_TOKEN_SECRET_LENGTH_CHARS", 32);
         ProcessingResult<Integer> tokenIdGenerationAttemptsResult = environment.parseInt("SECURITY_TOKEN_ID_GENERATION_ATTEMPTS", 16);
 

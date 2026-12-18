@@ -11,6 +11,7 @@ Controls optional persistent file logging. File logging is disabled by default. 
 
 | Variable | Default | File |
 |----------|---------|------|
+| `FILE_LOGGING_IS_CUSTOM` | `true` | [FILE_LOGGING_IS_CUSTOM.md](FILE_LOGGING_IS_CUSTOM.md) |
 | `FILE_LOGGING_ENABLED` | `false` | [FILE_LOGGING_ENABLED.md](FILE_LOGGING_ENABLED.md) |
 | `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | [FILE_LOGGING_BASE_DIRECTORY.md](FILE_LOGGING_BASE_DIRECTORY.md) |
 | `FILE_LOGGING_MODE` | `ALL_IN_ONE` | [FILE_LOGGING_MODE.md](FILE_LOGGING_MODE.md) |

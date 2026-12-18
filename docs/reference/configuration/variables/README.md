@@ -54,6 +54,7 @@ Controls application identity and whether the full bootstrap runs.
 
 | Variable | Default | File |
 |----------|---------|------|
+| `MAIN_MODULE_IS_CUSTOM` | `true` | [main/MAIN_MODULE_IS_CUSTOM.md](main/MAIN_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_CORE_AUTO_START` | `false` | [main/MAIN_MODULE_CORE_AUTO_START.md](main/MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | [main/MAIN_MODULE_IS_APP_ACTIVE.md](main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | `not-set` | [main/MAIN_MODULE_APP_NAME.md](main/MAIN_MODULE_APP_NAME.md) |
@@ -68,6 +69,7 @@ Controls which `ProcessingResult` log statuses are printed and the time toggle f
 
 | Variable | Default | File |
 |----------|---------|------|
+| `DEBUGGING_MODULE_IS_CUSTOM` | `true` | [debugging/DEBUGGING_MODULE_IS_CUSTOM.md](debugging/DEBUGGING_MODULE_IS_CUSTOM.md) |
 | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | `0` | [debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md](debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
 | `DEBUGGING_MODULE_CORE_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md](debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | `true` | [debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md](debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) |
@@ -89,6 +91,7 @@ Controls optional persistent file logging. File logging is disabled by default. 
 
 | Variable | Default | File |
 |----------|---------|------|
+| `FILE_LOGGING_IS_CUSTOM` | `true` | [file-logging/FILE_LOGGING_IS_CUSTOM.md](file-logging/FILE_LOGGING_IS_CUSTOM.md) |
 | `FILE_LOGGING_ENABLED` | `false` | [file-logging/FILE_LOGGING_ENABLED.md](file-logging/FILE_LOGGING_ENABLED.md) |
 | `FILE_LOGGING_BASE_DIRECTORY` | `not-set` | [file-logging/FILE_LOGGING_BASE_DIRECTORY.md](file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
 | `FILE_LOGGING_MODE` | `ALL_IN_ONE` | [file-logging/FILE_LOGGING_MODE.md](file-logging/FILE_LOGGING_MODE.md) |
@@ -124,6 +127,7 @@ Behavior owner: [core/universal-registry.md](../../../core/universal-registry.md
 
 | Variable | Default | File |
 |----------|---------|------|
+| `ROOT_PROTECTION_IS_CUSTOM` | `true` | [root-protection/ROOT_PROTECTION_IS_CUSTOM.md](root-protection/ROOT_PROTECTION_IS_CUSTOM.md) |
 | `ROOT_PROTECTION_MODE` | `STRICT_PROTECTION` | [root-protection/ROOT_PROTECTION_MODE.md](root-protection/ROOT_PROTECTION_MODE.md) |
 | `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` | `8` | [root-protection/ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md](root-protection/ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md) |
 
@@ -142,6 +146,7 @@ written only while the performance monitor is active and file logging is enabled
 
 | Variable | Default | File |
 |----------|---------|------|
+| `PERFORMANCE_MODULE_IS_CUSTOM` | `true` | [performance/PERFORMANCE_MODULE_IS_CUSTOM.md](performance/PERFORMANCE_MODULE_IS_CUSTOM.md) |
 | `PERFORMANCE_MODULE_STATS_LOG_ENABLED` | `true` | [performance/PERFORMANCE_MODULE_STATS_LOG_ENABLED.md](performance/PERFORMANCE_MODULE_STATS_LOG_ENABLED.md) |
 | `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` | `60000` | [performance/PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS.md](performance/PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS.md) |
 
@@ -162,6 +167,12 @@ ceilings, memory-pressure thresholds, cleanup policy, GC policy, the adaptive po
 and headless metrics persistence. All variables use the `PERF_` prefix and are optional;
 missing values fall back to the documented defaults. Directory-level index:
 [perf-module/README.md](perf-module/README.md).
+
+### Module selection
+
+| Variable | Default | File |
+|----------|---------|------|
+| `PERF_MODULE_IS_CUSTOM` | `true` | [perf-module/PERF_MODULE_IS_CUSTOM.md](perf-module/PERF_MODULE_IS_CUSTOM.md) |
 
 ### CPU / worker ceilings
 
@@ -252,6 +263,7 @@ defaults. Feature guide: [core/execution/](../../../core/execution/).
 
 | Variable | Default | File |
 |----------|---------|------|
+| `EXECUTION_MODULE_IS_CUSTOM` | `true` | [execution/EXECUTION_MODULE_IS_CUSTOM.md](execution/EXECUTION_MODULE_IS_CUSTOM.md) |
 | `EXECUTION_MODULE_ENABLED` | `true` | [execution/EXECUTION_MODULE_ENABLED.md](execution/EXECUTION_MODULE_ENABLED.md) |
 | `EXECUTION_MODULE_MAX_WORKLOADS` | `8` | [execution/EXECUTION_MODULE_MAX_WORKLOADS.md](execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | `availableProcessors()` | [execution/EXECUTION_MODULE_MAX_CONCURRENCY.md](execution/EXECUTION_MODULE_MAX_CONCURRENCY.md) |
@@ -290,6 +302,7 @@ Directory index: [security/README.md](security/README.md).
 
 | Variable | Default | File |
 |----------|---------|------|
+| `SECURITY_MODULE_IS_CUSTOM` | `true` | [security/SECURITY_MODULE_IS_CUSTOM.md](security/SECURITY_MODULE_IS_CUSTOM.md) |
 | `SECURITY_TOKEN_SECRET_LENGTH_CHARS` | `32` (>= 16) | [security/SECURITY_TOKEN_SECRET_LENGTH_CHARS.md](security/SECURITY_TOKEN_SECRET_LENGTH_CHARS.md) |
 | `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` | `16` (>= 1) | [security/SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md](security/SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md) |
 
@@ -310,6 +323,7 @@ Directory index: [progress/README.md](progress/README.md).
 
 | Variable | Default | File |
 |----------|---------|------|
+| `TERMINAL_PROGRESS_IS_CUSTOM` | `true` | [progress/TERMINAL_PROGRESS_IS_CUSTOM.md](progress/TERMINAL_PROGRESS_IS_CUSTOM.md) |
 | `TERMINAL_PROGRESS_DEFAULT_WIDTH` | `80` | [progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md](progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_WIDTH` | `13` | [progress/TERMINAL_PROGRESS_MIN_WIDTH.md](progress/TERMINAL_PROGRESS_MIN_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | `71` | [progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
@@ -333,6 +347,7 @@ Controls server port, SSL/TLS, and keystore/truststore paths.
 
 | Variable | Default | Details |
 |----------|---------|---------|
+| `NETWORK_MODULE_IS_CUSTOM` | `true` | [network/NETWORK_MODULE_IS_CUSTOM.md](network/NETWORK_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_APP_PORT` | `8080` | [main/MAIN_MODULE_APP_PORT.md](main/MAIN_MODULE_APP_PORT.md) |
 | `SSL_ENABLED` | `false` | [network/SSL_ENABLED.md](network/SSL_ENABLED.md) |
 | `SSL_CONTEXT_NAME` | `TLS` | [network/SSL_CONTEXT_NAME.md](network/SSL_CONTEXT_NAME.md) |
@@ -357,6 +372,7 @@ Controls whether secrets are fetched from HashiCorp Vault and where it lives.
 
 | Variable | Default | File |
 |----------|---------|------|
+| `VAULT_MODULE_IS_CUSTOM` | `true` | [vault/VAULT_MODULE_IS_CUSTOM.md](vault/VAULT_MODULE_IS_CUSTOM.md) |
 | `VAULT_USE` | `false` | [vault/VAULT_USE.md](vault/VAULT_USE.md) |
 | `VAULT_PROTOCOL` | `https` | [vault/VAULT_PROTOCOL.md](vault/VAULT_PROTOCOL.md) |
 | `VAULT_HOST` | no independent default; required when `VAULT_USE=true` | [vault/VAULT_HOST.md](vault/VAULT_HOST.md) |
@@ -374,6 +390,7 @@ Controls the three built-in `HttpClient`s and default request timeouts.
 
 | Variable | Default | File |
 |----------|---------|------|
+| `CLIENTS_MODULE_IS_CUSTOM` | `true` | [clients/CLIENTS_MODULE_IS_CUSTOM.md](clients/CLIENTS_MODULE_IS_CUSTOM.md) |
 | `BUILD_CUSTOM_HTTP_CLIENT` | `false` | [clients/BUILD_CUSTOM_HTTP_CLIENT.md](clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
 | `CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | `5000` | [clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md](clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `CUSTOM_HTTP_CLIENT_TLS_VERSION` | `TLSv1.3` | [clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md](clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |

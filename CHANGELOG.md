@@ -190,6 +190,16 @@ and the project uses semantic versioning once published.
   now take universal tokens instead of the removed `RegistryUnlockToken`
   capability class. User-defined token types are first-class via
   `LxTokenManagerInt.registerTokenType`.
+- Per-module custom-configuration switches: twelve new optional boolean
+  environment variables (`MAIN_MODULE_IS_CUSTOM`, `DEBUGGING_MODULE_IS_CUSTOM`,
+  `FILE_LOGGING_IS_CUSTOM`, `EXECUTION_MODULE_IS_CUSTOM`,
+  `PERFORMANCE_MODULE_IS_CUSTOM`, `PERF_MODULE_IS_CUSTOM`,
+  `ROOT_PROTECTION_IS_CUSTOM`, `SECURITY_MODULE_IS_CUSTOM`,
+  `TERMINAL_PROGRESS_IS_CUSTOM`, `CLIENTS_MODULE_IS_CUSTOM`,
+  `NETWORK_MODULE_IS_CUSTOM`, `VAULT_MODULE_IS_CUSTOM`) gate each env module
+  builder. Absent or `true` preserves the existing behavior; `false` ignores
+  every custom environment variable of that module and builds it with pure
+  defaults; an invalid value fails the module build.
 
 ### Changed
 

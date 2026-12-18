@@ -3,12 +3,18 @@
 One file per environment variable consumed by `PerformanceTuningModuleBuilder` — the
 app-level performance-tuning surface (`PerformanceTuningModule` in
 `io.github.dp3510.core.modules`, consumed by the `io.github.dp3510.core.modules.perf` engine).
-All 35
+All 36
 variables are optional; missing or empty values fall back to the documented defaults.
 
 The canonical index with types, defaults, and cross-variable validation gates is the
 ["Performance tuning configuration" section of ../README.md](../README.md); this page
 is the directory-level map of the same files.
+
+## Module selection
+
+| Variable | File |
+|----------|------|
+| `PERF_MODULE_IS_CUSTOM` | [PERF_MODULE_IS_CUSTOM.md](PERF_MODULE_IS_CUSTOM.md) |
 
 ## CPU / worker ceilings
 

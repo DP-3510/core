@@ -1,6 +1,7 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
 import java.util.Locale;
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
@@ -8,6 +9,7 @@ import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -101,6 +103,14 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
     }
 
     private ExecutionModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("EXECUTION_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new ExecutionModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         // safety ceilings
         ProcessingResult<Boolean> executionModuleEnabledResult = environment.parseBoolean("EXECUTION_MODULE_ENABLED", true);
         ProcessingResult<Integer> executionModuleMaxConcurrencyResult = environment.parseInt("EXECUTION_MODULE_MAX_CONCURRENCY", Runtime.getRuntime().availableProcessors());

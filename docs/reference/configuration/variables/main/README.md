@@ -10,6 +10,7 @@ Controls application identity and whether the full bootstrap runs.
 
 | Variable | Default | File |
 |----------|---------|------|
+| `MAIN_MODULE_IS_CUSTOM` | `true` | [MAIN_MODULE_IS_CUSTOM.md](MAIN_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_CORE_AUTO_START` | `false` | [MAIN_MODULE_CORE_AUTO_START.md](MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | [MAIN_MODULE_IS_APP_ACTIVE.md](MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | `not-set` | [MAIN_MODULE_APP_NAME.md](MAIN_MODULE_APP_NAME.md) |

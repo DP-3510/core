@@ -1,11 +1,13 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.modules.ProgressModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule;
@@ -90,6 +92,14 @@ public class ProgressModuleBuilder implements LxBuildableInt<ProgressModule> {
 
     // IMPL
     private ProgressModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("TERMINAL_PROGRESS_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new ProgressModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         ProcessingResult<Integer> defaultWidthResult = environment.parseInt("TERMINAL_PROGRESS_DEFAULT_WIDTH", 80);
         ProcessingResult<Integer> minWidthResult = environment.parseInt("TERMINAL_PROGRESS_MIN_WIDTH", 13);
         ProcessingResult<Integer> minLineWidthResult = environment.parseInt("TERMINAL_PROGRESS_MIN_LINE_WIDTH", 71);

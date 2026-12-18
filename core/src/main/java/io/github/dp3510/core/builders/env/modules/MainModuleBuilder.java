@@ -1,7 +1,9 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // spring
 // own
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
@@ -24,6 +26,14 @@ public class MainModuleBuilder implements LxBuildableInt<MainModule> {
     }
     
     private MainModule tryToBuild() {
+
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("MAIN_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new MainModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
 
         ProcessingResult<Boolean> coreAutoStartResult = environment.parseBoolean("MAIN_MODULE_CORE_AUTO_START", false);
         ProcessingResult<String> appNameResult = environment.parseString("MAIN_MODULE_APP_NAME", "not-set");

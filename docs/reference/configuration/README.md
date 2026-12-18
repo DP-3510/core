@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**137 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
+**149 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -48,6 +48,7 @@ runtime-editing contract.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `MAIN_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `MAIN_MODULE_*` variable consumed by `MainModuleBuilder` and builds `MainModule` with pure defaults. | [page](variables/main/MAIN_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_CORE_AUTO_START` | boolean | `false` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading). `false` keeps core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | boolean | `false` | Initial business-activity flag gating consumer domain loops; toggled at runtime by `$ start` / `$ stop`. | [page](variables/main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | string | `"not-set"` | Application identity in logs, status commands, and the `Request-Maker-Id` header; derives the file-log session directory slug. Immutable after bootstrap. | [page](variables/main/MAIN_MODULE_APP_NAME.md) |
@@ -59,6 +60,7 @@ has its own toggle.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `DEBUGGING_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `DEBUGGING_MODULE_*` variable and builds `DebuggingModule` with pure defaults. | [page](variables/debugging/DEBUGGING_MODULE_IS_CUSTOM.md) |
 | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | long | `0` | Hours subtracted from every log timestamp before formatting (timezone shift). | [page](variables/debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
 | `DEBUGGING_MODULE_CORE_OUT_PUT` | boolean | `true` | Prints `LogStatus.CORE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | boolean | `true` | Prints `LogEventCategory.CORE` events to console; gated independently of every per-status toggle. | [page](variables/debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) |
@@ -80,6 +82,7 @@ implicit path). `FILE_LOGGING_MODE` must be `ALL_IN_ONE`, `PER_TYPE`, or
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `FILE_LOGGING_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `FILE_LOGGING_*` variable and builds `FileLoggingModule` with pure defaults (file logging stays disabled). | [page](variables/file-logging/FILE_LOGGING_IS_CUSTOM.md) |
 | `FILE_LOGGING_ENABLED` | boolean | `false` | Master switch for persistent file logging; creates the app-session and `current-run` date-session folders at bootstrap. | [page](variables/file-logging/FILE_LOGGING_ENABLED.md) |
 | `FILE_LOGGING_BASE_DIRECTORY` | string | `"not-set"` | Base directory for run folders (`<base>/<app-session>/current-run/<date-session>`). Required when enabled. | [page](variables/file-logging/FILE_LOGGING_BASE_DIRECTORY.md) |
 | `FILE_LOGGING_MODE` | string | `ALL_IN_ONE` | Distributes entries across log files: `ALL_IN_ONE`, `PER_TYPE`, or `MIXED`. | [page](variables/file-logging/FILE_LOGGING_MODE.md) |
@@ -111,6 +114,7 @@ index: [variables/root-protection/README.md](variables/root-protection/README.md
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `ROOT_PROTECTION_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores both custom `ROOT_PROTECTION_*` variables and builds `RootProtectionModule` with pure defaults (`STRICT_PROTECTION`, default token cap). | [page](variables/root-protection/ROOT_PROTECTION_IS_CUSTOM.md) |
 | `ROOT_PROTECTION_MODE` | string | `STRICT_PROTECTION` | Root-protection mode latched at bootstrap close; `STRICT_PROTECTION` closes post-bootstrap token issuance, `DYNAMIC_ACCESS` keeps it open. | [page](variables/root-protection/ROOT_PROTECTION_MODE.md) |
 | `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` | int | `8` | Maximum simultaneously ACTIVE `registry-unlock` tokens enforced atomically at issuance under both modes. | [page](variables/root-protection/ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md) |
 
@@ -123,6 +127,7 @@ written only while the monitor is active and file logging is enabled.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `PERFORMANCE_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores both custom `PERFORMANCE_MODULE_*` variables and builds `PerformanceModule` with pure defaults. | [page](variables/performance/PERFORMANCE_MODULE_IS_CUSTOM.md) |
 | `PERFORMANCE_MODULE_STATS_LOG_ENABLED` | boolean | `true` | Enables periodic file-log stats entries from `PerformanceMonitorModule`. | [page](variables/performance/PERFORMANCE_MODULE_STATS_LOG_ENABLED.md) |
 | `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` | long | `60000` | Minimum interval between persisted stats lines. | [page](variables/performance/PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS.md) |
 
@@ -134,6 +139,12 @@ engine, and metrics persistence. Ordering gates: `PERF_HEAP_WARNING_PERCENT` <
 `PERF_HEAP_CRITICAL_PERCENT`; `PERF_ADAPTIVE_HEAP_LOW_PERCENT` <
 `PERF_ADAPTIVE_HEAP_HIGH_PERCENT`; interval knobs must be `> 0` (several only
 when their feature flag is `true` — see group notes in the per-var index).
+
+### Module selection
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `PERF_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `PERF_*` variable and builds `PerformanceTuningModule` with pure defaults. | [page](variables/perf-module/PERF_MODULE_IS_CUSTOM.md) |
 
 ### CPU / worker ceilings
 
@@ -215,6 +226,7 @@ execution guide.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `EXECUTION_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `EXECUTION_MODULE_*` variable and builds `ExecutionModule` with pure defaults. | [page](variables/execution/EXECUTION_MODULE_IS_CUSTOM.md) |
 | `EXECUTION_MODULE_ENABLED` | boolean | `true` | Master switch for the execution engine; `false` keeps core booted without accepting workload runs. | [page](variables/execution/EXECUTION_MODULE_ENABLED.md) |
 | `EXECUTION_MODULE_MAX_WORKLOADS` | int | `8` | Maximum simultaneously RUNNING workload runs; enforced atomically at admission (`runWorkload`/`runWorkloadSync` fail past the ceiling). Env path requires ≥ `1`; see non-env note below for `<= 0` semantics. | [page](variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | int | `availableProcessors()` | Global ceiling on concurrently granted execution permits; one input of the composed concurrency clamp. Must be ≥ `1`. | [page](variables/execution/EXECUTION_MODULE_MAX_CONCURRENCY.md) |
@@ -246,6 +258,7 @@ so the locked `TOKEN_LOCK` section never touches the module registry.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `SECURITY_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores both custom `SECURITY_*` variables and builds `SecurityModule` with pure defaults. | [page](variables/security/SECURITY_MODULE_IS_CUSTOM.md) |
 | `SECURITY_TOKEN_SECRET_LENGTH_CHARS` | int | `32` | Manager-default token secret length (chars), used when a registered `LxTokenTypeInt` reports a non-positive `getSecretLengthChars()`. Must be `>= 16`. | [page](variables/security/SECURITY_TOKEN_SECRET_LENGTH_CHARS.md) |
 | `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` | int | `16` | Collision-retry budget for public token id generation in `issueToken`. Must be `>= 1`. | [page](variables/security/SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md) |
 
@@ -262,6 +275,7 @@ the latched module lazily at every use.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `TERMINAL_PROGRESS_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `TERMINAL_PROGRESS_*` variable and builds `ProgressModule` with pure defaults. | [page](variables/progress/TERMINAL_PROGRESS_IS_CUSTOM.md) |
 | `TERMINAL_PROGRESS_DEFAULT_WIDTH` | int | `80` | Fallback terminal width (columns) when no live probe is available. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_WIDTH` | int | `13` | Minimum console width (columns) for the interactive renderer; below it the simple renderer is used. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_MIN_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | int | `71` | Smallest rendered progress line (columns); must be `>= 71` (layout floor `FIXED_COLUMNS_OVERHEAD` + `MIN_BAR_WIDTH` + `MIN_DESCRIPTION_WIDTH`). | [page](variables/progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
@@ -285,6 +299,7 @@ required (types default to `PKCS12` but are parsed unconditionally).
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `NETWORK_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom variable consumed by `NetworkModuleBuilder` (including `MAIN_MODULE_APP_PORT`) and builds `NetworkModule` with pure defaults (plain HTTP, default port). | [page](variables/network/NETWORK_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_APP_PORT` | port | `8080` | TCP port the embedded Tomcat server listens on (applied by `SslSetterModule`). | [page](variables/main/MAIN_MODULE_APP_PORT.md) |
 | `SSL_ENABLED` | boolean | `false` | Master switch for TLS: Tomcat SSL, the mTLS client build, and both secret loaders skip themselves when `false`. | [page](variables/network/SSL_ENABLED.md) |
 | `SSL_CONTEXT_NAME` | string | `TLS` | Name passed to `SSLContext.getInstance(...)` by the custom mTLS client builder. | [page](variables/network/SSL_CONTEXT_NAME.md) |
@@ -305,6 +320,7 @@ into `VAULT_ADDR` consumed by `VaultServerAdapterModule`.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `VAULT_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `VAULT_*` variable and builds `VaultModule` with pure defaults (`VAULT_USE=false`). | [page](variables/vault/VAULT_MODULE_IS_CUSTOM.md) |
 | `VAULT_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of env secret vars. | [page](variables/vault/VAULT_USE.md) |
 | `VAULT_PROTOCOL` | string | `https` | Vault address protocol; `http` or `https` only. | [page](variables/vault/VAULT_PROTOCOL.md) |
 | `VAULT_HOST` | string | none — required when `VAULT_USE=true` | Vault server host. | [page](variables/vault/VAULT_HOST.md) |
@@ -328,6 +344,7 @@ when that client is enabled.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
+| `CLIENTS_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom client, retry, response-budget, and body-reader variable and builds `ClientsModule` with pure defaults. | [page](variables/clients/CLIENTS_MODULE_IS_CUSTOM.md) |
 | `BUILD_CUSTOM_HTTP_CLIENT` | boolean | `false` | Builds the custom mTLS `HttpClient` (requires `SSL_ENABLED=true`, truststore, `TRUST_STORE_PWD`). | [page](variables/clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
 | `CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the custom mTLS client; must be `> 0`. | [page](variables/clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `CUSTOM_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the custom mTLS client's `SSLParameters` (SSLContext name comes from `SSL_CONTEXT_NAME`); HTTPS endpoint identification is always set. | [page](variables/clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
@@ -426,7 +443,7 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (137 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (149 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 

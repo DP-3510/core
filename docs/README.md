@@ -20,7 +20,7 @@ the 2.0.0 line. The page-by-page migration record is
 | [guides/](guides/) | Consumers | Task-oriented guides: getting started, quickstarts, integration, examples, migration | populated — [guides/README.md](guides/README.md) + `getting-started.md`, `migration.md`, usage quickstarts, `integration/` (doc-08a; migrated from `docs/2.0.0/`) |
 | [operations/](operations/) | Operators | Runtime operations: terminal commands, diagnostics, known issues, platform support | populated — [operations/README.md](operations/README.md) + `terminal.md`, `known-issues.md`, `platform-support.md` (doc-08a; migrated from `docs/2.0.0/`) |
 | [testing/](testing/) | Contributors | How core is tested: suite layout, running tests, test conventions | populated — [testing/README.md](testing/README.md) + [testing/guarantees-registry.md](testing/guarantees-registry.md) (mat-12a; guarantees registry per D28) |
-| [reference/](reference/) | All | Configuration reference (every env var with real defaults), conventions | populated — [reference/configuration/README.md](reference/configuration/README.md) consolidated config reference (all 137 env vars) + per-variable pages under [reference/configuration/variables/](reference/configuration/variables/) (doc-08c) + [reference/conventions/](reference/conventions/) coding conventions (doc-08c); the `$` command reference lives in [api/interfaces/commands.md](api/interfaces/commands.md) |
+| [reference/](reference/) | All | Configuration reference (every env var with real defaults), conventions | populated — [reference/configuration/README.md](reference/configuration/README.md) consolidated config reference (all 149 env vars) + per-variable pages under [reference/configuration/variables/](reference/configuration/variables/) (doc-08c) + [reference/conventions/](reference/conventions/) coding conventions (doc-08c); the `$` command reference lives in [api/interfaces/commands.md](api/interfaces/commands.md) |
 | [development/](development/) | Contributors | Onboarding: clone → build → test → first contribution; repo internals | populated — [development/README.md](development/README.md) + [onboarding.md](development/onboarding.md) + [versioning.md](development/versioning.md) + [maintenance.md](development/maintenance.md) (doc-06/doc-07a) |
 | [templates/](templates/) | Doc authors | Page templates every subsystem page follows | populated — [templates/subsystem-page.md](templates/subsystem-page.md) |
 | [2.0.0/](2.0.0/) | All | Frozen snapshot of the 2.0.0 documentation line | frozen — point-in-time archive; superseded by the evergreen tree above for all topics |
@@ -34,7 +34,7 @@ the 2.0.0 line. The page-by-page migration record is
 3. **Operating a running core:** [operations/terminal.md](operations/terminal.md) →
    [operations/known-issues.md](operations/known-issues.md).
 4. **Configuring:** [reference/configuration/README.md](reference/configuration/README.md)
-   consolidated reference (all 137 env vars) → per-variable pages under
+   consolidated reference (all 149 env vars) → per-variable pages under
    [reference/configuration/variables/](reference/configuration/variables/)
    (doc-08c) → [reference/conventions/](reference/conventions/) for coding rules.
 5. **Contributing to core:** [development/](development/) →

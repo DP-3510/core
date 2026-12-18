@@ -2,7 +2,7 @@
 
 One file per environment variable consumed by `ExecutionModuleBuilder` — the global
 constraint surface of the execution engine (`io.github.dp3510.core.modules.ExecutionModule`).
-All 15 variables are optional; missing or empty values fall back to the documented defaults.
+All 16 variables are optional; missing or empty values fall back to the documented defaults.
 
 The canonical index with types, defaults, and validation gates is the
 ["Execution configuration" section of ../README.md](../README.md); this page is the
@@ -12,6 +12,7 @@ directory-level map of the same files. Feature guide: [core/execution/](../../..
 
 | Variable | File |
 |----------|------|
+| `EXECUTION_MODULE_IS_CUSTOM` | [EXECUTION_MODULE_IS_CUSTOM.md](EXECUTION_MODULE_IS_CUSTOM.md) |
 | `EXECUTION_MODULE_ENABLED` | [EXECUTION_MODULE_ENABLED.md](EXECUTION_MODULE_ENABLED.md) |
 | `EXECUTION_MODULE_MAX_WORKLOADS` | [EXECUTION_MODULE_MAX_WORKLOADS.md](EXECUTION_MODULE_MAX_WORKLOADS.md) |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | [EXECUTION_MODULE_MAX_CONCURRENCY.md](EXECUTION_MODULE_MAX_CONCURRENCY.md) |

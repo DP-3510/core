@@ -1,7 +1,9 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
+import java.util.Map;
 // spring
 // own
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
@@ -24,6 +26,14 @@ public class DebuggingModuleBuilder implements LxBuildableInt<DebuggingModule> {
     }
     
     private DebuggingModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("DEBUGGING_MODULE_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new DebuggingModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         ProcessingResult<Long> toggleTimeInHoursResult = environment.parseLong("DEBUGGING_MODULE_TOGGLE_TIME_HOURS", 0);
 
         ProcessingResult<Boolean> coreOutPutResult = environment.parseBoolean("DEBUGGING_MODULE_CORE_OUT_PUT", true);

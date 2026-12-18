@@ -14,7 +14,7 @@ plain `LxConfigurableInt` data holder; each `builders/env/modules/*Builder.java`
 implements `LxBuildableInt<T>` and turns env vars into a configured instance.
 `ModuleBuilderControllerModule` orchestrates registration and build order at
 bootstrap. Per-var reference:
-[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (137 per-var pages).
+[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (149 per-var pages).
 
 ## `LxEnvironmentInt` / `EnvironmentModule`
 

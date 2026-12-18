@@ -1,12 +1,14 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
 import java.util.Locale;
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -100,6 +102,14 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
     }
 
     private FileLoggingModule tryToBuild() {
+        ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("FILE_LOGGING_IS_CUSTOM", true);
+
+        if (!isCustomResult.getSuccess())
+            return null;
+
+        if (!isCustomResult.getData())
+            return new FileLoggingModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
+
         ProcessingResult<Boolean> enabledResult = environment.parseBoolean("FILE_LOGGING_ENABLED", false);
         ProcessingResult<String> baseDirectoryResult = environment.parseString("FILE_LOGGING_BASE_DIRECTORY", "not-set");
         ProcessingResult<String> modeResult = environment.parseString("FILE_LOGGING_MODE", FileLoggingModule.MODE_ALL_IN_ONE);
