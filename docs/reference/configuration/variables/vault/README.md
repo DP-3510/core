@@ -10,6 +10,7 @@ Controls whether secrets are fetched from HashiCorp Vault and where it lives.
 
 | Variable | Default | File |
 |----------|---------|------|
+| `VAULT_MODULE_IS_CUSTOM` | `true` | [VAULT_MODULE_IS_CUSTOM.md](VAULT_MODULE_IS_CUSTOM.md) |
 | `VAULT_USE` | `false` | [VAULT_USE.md](VAULT_USE.md) |
 | `VAULT_PROTOCOL` | `https` | [VAULT_PROTOCOL.md](VAULT_PROTOCOL.md) |
 | `VAULT_HOST` | no independent default; required when `VAULT_USE=true` | [VAULT_HOST.md](VAULT_HOST.md) |

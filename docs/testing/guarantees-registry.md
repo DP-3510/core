@@ -165,7 +165,7 @@ Enforcing-code entries name the primary class; the research draft carries exact
 - [core/output-and-progress-conventions.md](../core/output-and-progress-conventions.md) — `ProcessingResult`/`LogStatus`/progress conventions
 - [architecture/module-orientation.md](../architecture/module-orientation.md) — module orientation and verified mermaid wiring
 - [api/README.md](../api/README.md) — `Lx*Int` contract catalog referenced by G-API rows
-- [reference/configuration/README.md](../reference/configuration/README.md) — all 137 env vars cited by config guarantees
+- [reference/configuration/README.md](../reference/configuration/README.md) — all 149 env vars cited by config guarantees
 - [development/onboarding.md](../development/onboarding.md) — how to run the proving test suites
 
 ---
