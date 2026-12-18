@@ -67,6 +67,69 @@ public class TokenManagerModuleTest {
     }
 
     @Test
+    public void testRegisterTokenTypeConvertsThrowingTypeIdRead() {
+        // FSR-03 F2: getTypeId() is foreign SPI — a throwing
+        // implementation must convert to a clean error ProcessingResult
+        // (EXCEPTION status, TOKEN_TYPE_REGISTERED audit event), never
+        // escape as a raw exception
+        TokenManagerModule manager = new TokenManagerModule();
+        OperationCapture capture = attachCapture();
+
+        try {
+            LxTokenTypeInt throwingType = new LxTokenTypeInt() {
+                @Override
+                public String getTypeId() {
+                    throw new RuntimeException("hostile type id read");
+                }
+
+                @Override
+                public int getMaxActiveTokens() { return 0; }
+
+                @Override
+                public int getSecretLengthChars() { return 0; }
+
+                @Override
+                public Long getDefaultTtlMicros() { return null; }
+
+                @Override
+                public boolean isSingleUse() { return false; }
+
+                @Override
+                public ProcessingResult<Boolean> validateScope(
+                    LxTokenScopeInt scope
+                ) {
+                    return ProcessingResult.success(LogStatus.INFO, "accepted.", Boolean.TRUE);
+                }
+
+                @Override
+                public ProcessingResult<Boolean> authorizeUse(
+                    LxTokenInt token,
+                    SecurityOperationKind operation,
+                    String targetSecurityId
+                ) {
+                    return ProcessingResult.success(LogStatus.INFO, "authorized.", Boolean.TRUE);
+                }
+            };
+
+            ProcessingResult<Boolean> result = manager.registerTokenType(throwingType);
+            assertNotNull(result, "A throwing getTypeId() must still produce a result object.");
+            assertFalse(result.getSuccess());
+            assertEquals(LogStatus.EXCEPTION, result.getLogStatus());
+
+            // nothing was registered under any id
+            assertFalse(manager.requireTokenType("hostile type id read").getSuccess());
+
+            List<TokenOperationEvent> events = fetchOperationEvents(capture);
+            assertEquals(1, events.size(), "Exactly one TOKEN_TYPE_REGISTERED failure event.");
+            assertEquals(TokenOperationKind.TOKEN_TYPE_REGISTERED, events.get(0).getOperation());
+            assertFalse(events.get(0).isSuccess());
+        }
+        finally {
+            detachCapture(capture);
+        }
+    }
+
+    @Test
     public void testIssueTokenSuccessAndStateReads() {
         TokenManagerModule manager = new TokenManagerModule();
         manager.registerTokenType(new TestTokenType("issue-type", 4, 16, null, false));
@@ -485,7 +548,7 @@ public class TokenManagerModuleTest {
         Class<?> planClass = Class.forName("io.github.dp3510.core.security.TokenManagerModule$IssuancePlan");
         Class<?> deferredClass = Class.forName("io.github.dp3510.core.security.TokenManagerModule$DeferredResult");
 
-        Constructor<?> holderCtor = holderClass.getDeclaredConstructor(LxTokenTypeInt.class, int.class, Long.class, boolean.class);
+        Constructor<?> holderCtor = holderClass.getDeclaredConstructor(LxTokenTypeInt.class, int.class, Long.class, boolean.class, boolean.class, boolean.class);
         holderCtor.setAccessible(true);
         Constructor<?> planCtor = planClass.getDeclaredConstructor(holderClass, TokenScopeModule.class, int.class);
         planCtor.setAccessible(true);
@@ -509,7 +572,7 @@ public class TokenManagerModuleTest {
 
         // phase A bound a DIFFERENT holder instance for the same type
         // id — the defensive identity recheck rejects equally
-        Object staleHolder = holderCtor.newInstance(new TestTokenType("shifted-type", 4, 16, null, false), 16, null, false);
+        Object staleHolder = holderCtor.newInstance(new TestTokenType("shifted-type", 4, 16, null, false), 16, null, false, true, false);
         Object stalePlan = planCtor.newInstance(staleHolder, scope, 0);
         Object deferredStale = deferredCtor.newInstance();
         locked.invoke(manager, "shifted-type", "owner-a", stalePlan, deferredStale, new ArrayList<TokenRecordModule>());
