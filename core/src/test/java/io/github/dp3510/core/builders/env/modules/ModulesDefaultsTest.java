@@ -134,6 +134,60 @@ public class ModulesDefaultsTest {
         assertEquals(0, result.getData().HTTP_REQUESTS_RETRY_JITTER_MS);
         assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.isEmpty());
         assertEquals(ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES, result.getData().HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
+        assertEquals(ClientsModule.DEFAULT_HTTP_BODY_READER_POOL_SIZE, result.getData().HTTP_BODY_READER_POOL_SIZE);
+        assertEquals(ClientsModule.DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY, result.getData().HTTP_BODY_READER_QUEUE_CAPACITY);
+        assertFalse(result.getData().HTTP_BODY_READER_WAIT_ENABLED);
+        assertEquals(0, result.getData().HTTP_BODY_READER_WAIT_MILLIS);
+    }
+
+    // F-28: the bounded body-reader queue knobs are env-configurable
+    @Test
+    public void testClientsModuleParsesBodyReaderQueueSettings() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_BODY_READER_QUEUE_CAPACITY", "512");
+        values.put("HTTP_BODY_READER_WAIT_ENABLED", "true");
+        values.put("HTTP_BODY_READER_WAIT_MILLIS", "250");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(512, result.getData().HTTP_BODY_READER_QUEUE_CAPACITY);
+        assertTrue(result.getData().HTTP_BODY_READER_WAIT_ENABLED);
+        assertEquals(250, result.getData().HTTP_BODY_READER_WAIT_MILLIS);
+    }
+
+    @Test
+    public void testClientsModuleRejectsNonPositiveBodyReaderQueueCapacity() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_BODY_READER_QUEUE_CAPACITY", "0");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testClientsModuleRejectsBodyReaderQueueCapacityAboveIntMax() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_BODY_READER_QUEUE_CAPACITY", "2147483648");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testClientsModuleRejectsNegativeBodyReaderWaitMillis() {
+
+        HashMap<String, String> values = new HashMap<>();
+        values.put("HTTP_BODY_READER_WAIT_MILLIS", "-1");
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
     }
 
     // ur-15 / DEV-003: the aggregate in-flight body budget is env-configurable

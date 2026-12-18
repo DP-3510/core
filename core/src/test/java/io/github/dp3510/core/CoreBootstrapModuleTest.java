@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
+import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
@@ -20,9 +21,20 @@ import org.junit.jupiter.api.Test;
 @Tag("integration")
 public class CoreBootstrapModuleTest {
 
+    // the bootstrap writes BASIC_STARTED/STARTED/FAILED into the shared
+    // lifecycle status — capture and restore it so later classes see the
+    // state they found (audit F45 transition validation makes dirty
+    // lifecycle state observable)
+    private final CoreLifecycleStatus originalLifecycleStatus = ModuleManager.getCoreLifecycleStatus();
+
     @AfterEach
     public void resetLogOutput() {
         LogOutputModule.getInstance().resetSink();
+
+        if (this.originalLifecycleStatus != null)
+            ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+        else
+            ModuleManager.removeModule(CoreLifecycleStatus.class);
     }
 
     @Test

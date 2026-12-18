@@ -2,7 +2,7 @@
 
 One file per environment variable consumed by `ExecutionModuleBuilder` — the global
 constraint surface of the execution engine (`io.github.dp3510.core.modules.ExecutionModule`).
-All 13 variables are optional; missing or empty values fall back to the documented defaults.
+All 15 variables are optional; missing or empty values fall back to the documented defaults.
 
 The canonical index with types, defaults, and validation gates is the
 ["Execution configuration" section of ../README.md](../README.md); this page is the
@@ -30,6 +30,8 @@ directory-level map of the same files. Feature guide: [core/execution/](../../..
 | `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS` | [EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md](EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md) |
 | `EXECUTION_MODULE_METRICS_ENABLED` | [EXECUTION_MODULE_METRICS_ENABLED.md](EXECUTION_MODULE_METRICS_ENABLED.md) |
 | `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | [EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md](EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md) |
+| `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | [EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md](EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
+| `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | [EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md](EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
 ## Related surfaces
 
@@ -38,4 +40,4 @@ directory-level map of the same files. Feature guide: [core/execution/](../../..
 - [perf-module/README.md](../perf-module/README.md) — the `PERF_*` tuning surface the engine
   reads live ceilings from.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

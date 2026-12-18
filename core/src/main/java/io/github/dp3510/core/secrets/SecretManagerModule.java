@@ -8,6 +8,7 @@ import java.util.Set;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.registry.RegistryModule;
+import io.github.dp3510.core.security.OwnerCredentialSecurityPolicyModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -31,9 +32,19 @@ public class SecretManagerModule implements LxSecretStoreInt {
     private final RegistryModule SECRET_STORE;
     private final Object SECRET_LOCK;
 
+    // reg-2 (audit F30): the owner credential bound to the secret store's
+    // OwnerCredentialSecurityPolicyModule — an unforgeable identity object
+    // minted privately per instance; every store access below presents it
+    // through the credential-carrying RegistryModule overloads, so raw
+    // store references obtained WITHOUT this module (the registry
+    // manager's getRegistry("core-secret-registry") path) are denied by
+    // the policy for every operation kind
+    private final Object STORE_CREDENTIAL;
+
     // CONSTRUCTORS
     public SecretManagerModule() {
-        this.SECRET_STORE = new RegistryModule(SECRET_STORE_ID, false);
+        this.STORE_CREDENTIAL = new Object();
+        this.SECRET_STORE = new RegistryModule(SECRET_STORE_ID, false, new OwnerCredentialSecurityPolicyModule(this.STORE_CREDENTIAL));
         this.SECRET_LOCK = new Object();
     }
 
@@ -45,8 +56,19 @@ public class SecretManagerModule implements LxSecretStoreInt {
     // LIVE stored char[] with no copy, and direct replace/remove calls
     // bypass SECRET_LOCK entirely — mutating through this store voids the
     // zero-discipline this module guarantees. Test/bootstrap inspection
-    // only; production code must go through the LxSecretStoreInt methods
+    // only; production code must go through the LxSecretStoreInt methods.
+    // reg-2 (audit F30): the store now carries an OwnerCredentialSecurityPolicyModule,
+    // so every entry point on the returned reference is policy-gated —
+    // reads, writes, lock transitions and listings all require the owner
+    // credential this module holds privately; callers without it observe
+    // only empty/null/denied outcomes
     public RegistryModule getRegistryStore() { return this.SECRET_STORE; }
+
+    // reg-2 test support — package-private on purpose: same-package tests
+    // exercise the credential-carrying store overloads to verify owner
+    // flows and the raw-store denial boundary; foreign packages cannot
+    // reach the credential, which is what keeps the F30 gate meaningful
+    Object storeAccessCredential() { return this.STORE_CREDENTIAL; }
 
     // IMPL
     @Override
@@ -86,8 +108,8 @@ public class SecretManagerModule implements LxSecretStoreInt {
             // swap actually happened
             ProcessingResult<Boolean> storeResult;
             synchronized (this.SECRET_LOCK) {
-                char[] replacedSecret = (char[]) this.SECRET_STORE.get(key);
-                storeResult = this.SECRET_STORE.replace(OWNER_SECRET_MANAGER, key, Arrays.copyOf(secret, secret.length));
+                char[] replacedSecret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
+                storeResult = this.SECRET_STORE.replace(OWNER_SECRET_MANAGER, key, Arrays.copyOf(secret, secret.length), this.STORE_CREDENTIAL);
                 if (storeResult.getSuccess() && replacedSecret != null)
                     Arrays.fill(replacedSecret, '\0');
             }
@@ -112,7 +134,7 @@ public class SecretManagerModule implements LxSecretStoreInt {
 
             ensureRegistryStoreRegistered();
 
-            return this.SECRET_STORE.exists(key);
+            return this.SECRET_STORE.exists(key, this.STORE_CREDENTIAL);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking secret existence [" + key + "].", e);
@@ -138,7 +160,7 @@ public class SecretManagerModule implements LxSecretStoreInt {
             // (no ProcessingResult inside any lock, per T-0002).
             char[] secretCopy = null;
             synchronized (this.SECRET_LOCK) {
-                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                char[] secret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
                 if (secret != null)
                     secretCopy = Arrays.copyOf(secret, secret.length);
             }
@@ -172,9 +194,9 @@ public class SecretManagerModule implements LxSecretStoreInt {
             // the still-ACTIVE array untouched and is reported as a failure
             ProcessingResult<Boolean> removeResult = null;
             synchronized (this.SECRET_LOCK) {
-                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                char[] secret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
                 if (secret != null) {
-                    removeResult = this.SECRET_STORE.remove(key);
+                    removeResult = this.SECRET_STORE.remove(key, this.STORE_CREDENTIAL);
                     if (removeResult.getSuccess())
                         Arrays.fill(secret, '\0');
                 }
@@ -195,7 +217,7 @@ public class SecretManagerModule implements LxSecretStoreInt {
         try {
             ensureRegistryStoreRegistered();
 
-            return new LinkedHashSet<>(this.SECRET_STORE.getRegisteredKeys());
+            return new LinkedHashSet<>(this.SECRET_STORE.getRegisteredKeys(this.STORE_CREDENTIAL));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching the secret key set.", e);
@@ -213,12 +235,12 @@ public class SecretManagerModule implements LxSecretStoreInt {
             // intact and is reported once after the sweep
             boolean removalRejected = false;
             synchronized (this.SECRET_LOCK) {
-                for (String key : this.SECRET_STORE.getRegisteredKeys()) {
-                    char[] secret = (char[]) this.SECRET_STORE.get(key);
+                for (String key : this.SECRET_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+                    char[] secret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
                     if (secret == null)
                         continue;
 
-                    ProcessingResult<Boolean> removeResult = this.SECRET_STORE.remove(key);
+                    ProcessingResult<Boolean> removeResult = this.SECRET_STORE.remove(key, this.STORE_CREDENTIAL);
                     if (removeResult.getSuccess())
                         Arrays.fill(secret, '\0');
                     else
@@ -247,7 +269,7 @@ public class SecretManagerModule implements LxSecretStoreInt {
 
             char[] secretCopy;
             synchronized (this.SECRET_LOCK) {
-                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                char[] secret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
                 if (secret == null)
                     return;
 
@@ -283,11 +305,11 @@ public class SecretManagerModule implements LxSecretStoreInt {
             char[] secretCopy = null;
             boolean removalRejected = false;
             synchronized (this.SECRET_LOCK) {
-                char[] secret = (char[]) this.SECRET_STORE.get(key);
+                char[] secret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
                 if (secret == null)
                     return;
 
-                ProcessingResult<Boolean> removeResult = this.SECRET_STORE.remove(key);
+                ProcessingResult<Boolean> removeResult = this.SECRET_STORE.remove(key, this.STORE_CREDENTIAL);
                 if (removeResult.getSuccess()) {
                     secretCopy = Arrays.copyOf(secret, secret.length);
                     Arrays.fill(secret, '\0');

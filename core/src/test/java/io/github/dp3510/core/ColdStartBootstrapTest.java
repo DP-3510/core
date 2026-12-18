@@ -13,6 +13,7 @@ import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -45,6 +46,12 @@ public class ColdStartBootstrapTest {
     private final HttpClient originalDefaultClient = ModuleManager.getDefaultHttpClient();
     private final HttpClient originalTrustClient = ModuleManager.getTrustEveryOneHttpClient();
 
+    // the bootstrap writes STARTED into the shared lifecycle status —
+    // capture and restore it so later classes see the state they found
+    // (audit F45 transition validation makes dirty lifecycle state
+    // observable)
+    private final CoreLifecycleStatus originalLifecycleStatus = ModuleManager.getCoreLifecycleStatus();
+
     @AfterEach
     public void restoreModules() {
         ModuleManager.setMainModule(originalMainModule);
@@ -65,6 +72,11 @@ public class ColdStartBootstrapTest {
 
         if (server != null)
             server.stop(0);
+
+        if (this.originalLifecycleStatus != null)
+            ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+        else
+            ModuleManager.removeModule(CoreLifecycleStatus.class);
     }
 
     @Test

@@ -44,7 +44,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // is registered. The metric CleanupReport event is PERF-07 scope; the
 // pipeline logs before/after heap in its result message meanwhile.
 // Implements LxStartableInt / LxStoppableInt so PerfCoordinatorModule
-// manages its lifecycle. The DisableExplicitGC flag is detected once at
+// manages its lifecycle. Lifecycle (F36): stop() publishes STOPPING for
+// the whole bounded scheduler drain so a concurrent start() is rejected
+// with WARNING instead of building a second sampler; the guarantee is
+// "start() may not proceed while a stop drain is outstanding" — an
+// in-flight sampleTick may still overlap the drain by design. The
+// DisableExplicitGC flag is detected once at
 // construction from RuntimeMXBean input arguments and shared with
 // GcControllerModule (PERF-05) through isExplicitGcDisabled(); non-flag
 // mechanisms (agents, diagnostic commands) are a documented limitation.
@@ -68,6 +73,9 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
     private volatile ScheduledExecutorService samplerScheduler;
     private volatile MemorySample LAST_SAMPLE;
     private volatile boolean ACTIVE;
+    // F36 tri-state: true from the moment stop() detaches the scheduler
+    // until the bounded drain completes; start() rejects while set
+    private volatile boolean STOPPING;
 
     // CONSTRUCTORS
     public MemoryManagerModule() {
@@ -106,6 +114,7 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         this.samplerScheduler = null;
         this.LAST_SAMPLE = null;
         this.ACTIVE = false;
+        this.STOPPING = false;
 
         if (this.EXPLICIT_GC_DISABLED)
             ProcessingResult.error(LogStatus.WARNING, "The JVM runs with [-XX:+DisableExplicitGC]; explicit GC requests will be denied by the GC policy.");
@@ -116,6 +125,11 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
 
     public boolean isExplicitGcDisabled() { return this.EXPLICIT_GC_DISABLED; }
 
+    // TEST SEAM — exposes the stop-drain window so lifecycle tests can
+    // prove start() rejection deterministically instead of racing the
+    // drain timing; not part of any contract
+    boolean isStopping() { return this.STOPPING; }
+
     // LIFECYCLE
     public ProcessingResult<Boolean> start() {
         try {
@@ -123,6 +137,13 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
             ScheduledExecutorService scheduler;
 
             synchronized (this.LIFECYCLE_LOCK) {
+                // F36: a stop drain is outstanding — starting now would
+                // race the old scheduler's termination and could leave
+                // two samplers alive; the caller may retry after the
+                // drain completes
+                if (this.STOPPING)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot start the memory manager module because it is stopping.");
+
                 if (this.ACTIVE)
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot start the memory manager module because it is already active.");
 
@@ -154,12 +175,23 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot stop the memory manager module because it is not active.");
 
                 this.ACTIVE = false;
+                this.STOPPING = true;
                 schedulerSnapshot = this.samplerScheduler;
                 this.samplerScheduler = null;
             }
 
-            if (schedulerSnapshot != null)
-                shutdownSamplerScheduler(schedulerSnapshot);
+            // F36: STOPPING stays set for the whole bounded drain and is
+            // cleared in finally so start() stays rejected even on the
+            // error path
+            try {
+                if (schedulerSnapshot != null)
+                    shutdownSamplerScheduler(schedulerSnapshot);
+            }
+            finally {
+                synchronized (this.LIFECYCLE_LOCK) {
+                    this.STOPPING = false;
+                }
+            }
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The memory manager module was stopped.", true);
         }
@@ -247,6 +279,31 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while ending the memory scope [" + scopeId + "].", e);
+        }
+    }
+
+    // retention bound (F37) — the scope registry accumulates ScopeSamples
+    // for the process lifetime by default; production callers that finish
+    // attributing a scope MUST removeScope/clearScopes it so the map
+    // cannot grow without bound. Quiet-path passthroughs like the other
+    // scope markers
+    public ProcessingResult<Boolean> removeScope(
+        String scopeId
+    ) {
+        try {
+            return this.SCOPE_REGISTRY.removeScope(scopeId);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while removing the memory scope [" + scopeId + "].", e);
+        }
+    }
+
+    public ProcessingResult<Boolean> clearScopes() {
+        try {
+            return this.SCOPE_REGISTRY.clearScopes();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing the memory scopes.", e);
         }
     }
 

@@ -134,8 +134,20 @@ public class ModuleManager {
                 return;
 
             synchronized (registryStore) {
-                if (registryManager.getRegistry(registryStore.getRegistryId()) != null)
+                LxRegistryInt existingStore = registryManager.getRegistry(registryStore.getRegistryId());
+
+                if (existingStore != null) {
+                    // audit F39: the same instance re-registering is an
+                    // idempotent no-op, but a DIFFERENT instance already
+                    // occupying the id is a collision — the registered
+                    // store wins and the violation is surfaced as
+                    // SECURITY instead of silently dropping the caller's
+                    // store (the void signature is kept for BC)
+                    if (existingStore != registryStore)
+                        ProcessingResult.error(LogStatus.SECURITY, "Registry id [" + registryStore.getRegistryId() + "] collision: a different registry store instance is already registered.");
+
                     return;
+                }
 
                 registryManager.registerRegistry(registryStore);
             }
@@ -157,11 +169,23 @@ public class ModuleManager {
         OUT_OF_MEMORY_DETECTED = false;
     }
 
+    // TEST SUPPORT — test-scoped only, not a production API: clears just
+    // the degraded-mode flag without touching the module registry, for
+    // tests that must simulate a recovered runtime mid-test.
+    // Production code must never call this; the public
+    // setOutOfMemoryDetected is mark-only (audit F44).
+    public static void resetOutOfMemoryDetectedForTests() {
+        OUT_OF_MEMORY_DETECTED = false;
+    }
+
     // Degraded-mode flag (ki-10 / D4): set on the first caught
     // OutOfMemoryError by RuntimeDegradedModeModule.reportOutOfMemory;
     // shed guards on the observability hot paths read it as a single
-    // allocation-free volatile read. Not a latch — there is no reset
-    // path in production; a JVM that survived one OOM stays degraded.
+    // allocation-free volatile read. The flag is a one-way latch
+    // (audit F44): the public setter ignores false writes so no
+    // in-process caller can silently un-degrade the shed guards; the
+    // only reset paths are the test-scoped resetForTests() and
+    // resetOutOfMemoryDetectedForTests().
     private static volatile boolean OUT_OF_MEMORY_DETECTED = false;
 
         // Getters
@@ -170,10 +194,15 @@ public class ModuleManager {
     }
 
         // Setters
+    // mark-only by contract: true latches the degraded flag, false is
+    // ignored — a JVM that survived an OutOfMemoryError stays degraded
     public static void setOutOfMemoryDetected(
         boolean outOfMemoryDetected
     ) {
-        OUT_OF_MEMORY_DETECTED = outOfMemoryDetected;
+        if (!outOfMemoryDetected)
+            return;
+
+        OUT_OF_MEMORY_DETECTED = true;
     }
 
     // Environment
@@ -323,6 +352,8 @@ public class ModuleManager {
     }
 
     // Lifecycle
+    private static final Object CORE_LIFECYCLE_LOCK = new Object();
+
     public static CoreLifecycleStatus getCoreLifecycleStatus() {
         return getModule(CoreLifecycleStatus.class);
     }
@@ -331,19 +362,91 @@ public class ModuleManager {
         CoreLifecycleState state,
         String message
     ) {
-        storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(state, message));
+        CoreLifecycleState effectiveState = state == null ? CoreLifecycleState.NOT_STARTED : state;
+
+        // the read-check-write pair runs under CORE_LIFECYCLE_LOCK so two
+        // concurrent writers cannot both pass validation on a stale
+        // current state (audit F45)
+        synchronized (CORE_LIFECYCLE_LOCK) {
+            CoreLifecycleStatus currentStatus = getCoreLifecycleStatus();
+            CoreLifecycleState currentState = currentStatus == null || currentStatus.getState() == null
+                ? CoreLifecycleState.NOT_STARTED
+                : currentStatus.getState();
+
+            if (!isCoreLifecycleTransitionPermitted(currentState, effectiveState)) {
+                ProcessingResult.error(LogStatus.ERROR, "Cannot transition the core lifecycle from [" + currentState.name() + "] to [" + effectiveState.name() + "].");
+                return;
+            }
+
+            storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(effectiveState, message));
+        }
 
         // FAILED is the terminal bootstrap boundary — emit it once as a CORE
         // milestone regardless of which bootstrap step produced it
-        if (state == CoreLifecycleState.FAILED)
+        if (effectiveState == CoreLifecycleState.FAILED)
             emitModuleEvent(
                 true,
                 LogStatus.CORE,
                 "Core lifecycle entered the terminal [FAILED] state: " + message,
                 CoreOperationKind.LIFECYCLE_STATE_CHANGED,
-                state.name(),
+                effectiveState.name(),
                 message
             );
+    }
+
+    // TEST SUPPORT — test-scoped only, not a production API: writes the
+    // lifecycle status WITHOUT transition validation so tests can
+    // restore an arbitrary captured state (the production setter rejects
+    // backward and terminal-latched transitions, audit F45). The FAILED
+    // milestone event is not re-emitted. Production code must never call
+    // this.
+    public static void setCoreLifecycleStatusForTests(
+        CoreLifecycleState state,
+        String message
+    ) {
+        storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(state, message));
+    }
+
+    // F45 transition contract (audit-remediation-c mm-1): the lifecycle
+    // is forward-only — NOT_STARTED < BASIC_STARTED < STARTED; FAILED is
+    // reachable from any pre-terminal state and latches like TERMINATED
+    // (no outgoing transitions at all — a FAILED->STARTED bootstrap retry
+    // is not permitted); SHUTTING_DOWN is reachable from any
+    // pre-terminal state and only leads to TERMINATED; a same-state
+    // write on a non-terminal state is an idempotent re-mark, not a
+    // transition
+    private static boolean isCoreLifecycleTransitionPermitted(
+        CoreLifecycleState from,
+        CoreLifecycleState to
+    ) {
+        if (from == CoreLifecycleState.FAILED || from == CoreLifecycleState.TERMINATED)
+            return false;
+
+        if (from == to)
+            return true;
+
+        if (from == CoreLifecycleState.SHUTTING_DOWN)
+            return to == CoreLifecycleState.TERMINATED;
+
+        if (to == CoreLifecycleState.FAILED || to == CoreLifecycleState.SHUTTING_DOWN)
+            return true;
+
+        if (to == CoreLifecycleState.TERMINATED)
+            return false;
+
+        return lifecycleProgressRank(to) > lifecycleProgressRank(from);
+    }
+
+    private static int lifecycleProgressRank(
+        CoreLifecycleState state
+    ) {
+        if (state == CoreLifecycleState.BASIC_STARTED)
+            return 1;
+
+        if (state == CoreLifecycleState.STARTED)
+            return 2;
+
+        return 0;
     }
 
     // App version
@@ -763,6 +866,14 @@ public class ModuleManager {
         return getModule(LxExecutionManagerInt.class);
     }
 
+    // DANGEROUS USE — deprecated internal wiring surface (audit F43):
+    // the raw WorkerPoolInt lets callers bypass workload validation,
+    // submit arbitrary tasks or shutdown the whole pool. Consumers must
+    // go through the execution manager SPI instead
+    // (ModuleManager.getExecutionManager() -> LxExecutionManagerInt);
+    // this accessor stays only for the engine's own wiring and
+    // backward compatibility — do not call it from new code
+    @Deprecated
     public static WorkerPoolInt getExecutionWorkerPool() {
         WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
         if (workerPool == null)
@@ -821,7 +932,10 @@ public class ModuleManager {
         if (getModule(ExecutionSchedulerInt.class) != null)
             return;
 
-        WorkerPoolInt workerPool = getExecutionWorkerPool();
+        // get-or-init through the non-deprecated wiring path — the public
+        // getExecutionWorkerPool() accessor is deprecated for consumers
+        initWorkerPool();
+        WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
 
         if (workerPool == null) {
             emitModuleEvent(false, LogStatus.ERROR, "Cannot initialize the execution scheduler, the worker pool is not available.", CoreOperationKind.MODULE_REGISTERED, ExecutionSchedulerInt.class.getName(), null);

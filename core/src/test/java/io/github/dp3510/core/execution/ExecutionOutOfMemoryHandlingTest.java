@@ -44,12 +44,12 @@ public class ExecutionOutOfMemoryHandlingTest {
 
     @BeforeEach
     public void clearDegradedFlag() {
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
     @AfterEach
     public void clearDegradedFlagAfter() {
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
     // a task whose processTask throws OutOfMemoryError — the error is
@@ -87,7 +87,7 @@ public class ExecutionOutOfMemoryHandlingTest {
     // escape into the worker thread
     @Test
     public void testProcessorAdapterReturnsBoundedResultOnOutOfMemory() {
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
 
         ExecutionTaskProcessorAdapter adapter = new ExecutionTaskProcessorAdapter(
             new OomTask(),
@@ -108,7 +108,7 @@ public class ExecutionOutOfMemoryHandlingTest {
     // a completed submit with the degraded flag set
     @Test
     public void testWorkerPoolSurvivesTaskOutOfMemoryAndReleasesPermit() throws Exception {
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
 
         ExecutionWorkerPoolModule pool = new ExecutionWorkerPoolModule();
 

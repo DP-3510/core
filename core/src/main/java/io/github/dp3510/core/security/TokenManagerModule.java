@@ -1,10 +1,12 @@
 package io.github.dp3510.core.security;
 // java
+import java.lang.ref.WeakReference;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -88,15 +90,36 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
     private final RegistryModule TOKEN_STORE;
     private final Object TOKEN_LOCK;
+
+    // reg-2 (audit F30): the owner credential bound to the token store's
+    // OwnerCredentialSecurityPolicyModule — an unforgeable identity object
+    // minted privately per instance; every store access below presents it
+    // through the credential-carrying RegistryModule overloads, so raw
+    // store references obtained WITHOUT this module (the registry
+    // manager's getRegistry("core-token-registry") path) are denied by
+    // the policy for every operation kind — including the record reads
+    // that would otherwise expose TokenRecordModule secret material
+    private final Object STORE_CREDENTIAL;
     private final Map<String, RegisteredTokenType> TOKEN_TYPES;
     private final Set<String> PRIVILEGED_REVOKERS;
 
+    // F29 handle-side wipe tracking: every minted TokenModule is
+    // registered here WEAKLY, keyed by the public token id, so every
+    // terminal transition (revoke/expire/consume) can clear the
+    // handle's own secret copy — the manager otherwise keeps no
+    // reference to issued handles. Entries are dropped on wipe and
+    // phantom/cleared refs are purged inside sweepExpiredLocked, so
+    // the map stays bounded by live issued tokens
+    private final Map<String, WeakReference<TokenModule>> ISSUED_HANDLES;
+
     // CONSTRUCTORS
     public TokenManagerModule() {
-        this.TOKEN_STORE = new RegistryModule(TOKEN_STORE_ID, false);
+        this.STORE_CREDENTIAL = new Object();
+        this.TOKEN_STORE = new RegistryModule(TOKEN_STORE_ID, false, new OwnerCredentialSecurityPolicyModule(this.STORE_CREDENTIAL));
         this.TOKEN_LOCK = new Object();
         this.TOKEN_TYPES = new HashMap<>();
         this.PRIVILEGED_REVOKERS = new HashSet<>();
+        this.ISSUED_HANDLES = new HashMap<>();
     }
 
     // GETTERS & SETTERS
@@ -107,8 +130,19 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     // with no copy, and direct replace/remove calls bypass TOKEN_LOCK
     // entirely — mutating through this store voids the wipe-on-transition
     // discipline this module guarantees. Test/bootstrap inspection only;
-    // production code must go through the LxTokenManagerInt methods
+    // production code must go through the LxTokenManagerInt methods.
+    // reg-2 (audit F30): the store now carries an OwnerCredentialSecurityPolicyModule,
+    // so every entry point on the returned reference is policy-gated —
+    // reads, writes, lock transitions and listings all require the owner
+    // credential this module holds privately; callers without it observe
+    // only empty/null/denied outcomes
     public RegistryModule getRegistryStore() { return this.TOKEN_STORE; }
+
+    // reg-2 test support — package-private on purpose: same-package tests
+    // exercise the credential-carrying store overloads to verify owner
+    // flows and the raw-store denial boundary; foreign packages cannot
+    // reach the credential, which is what keeps the F30 gate meaningful
+    Object storeAccessCredential() { return this.STORE_CREDENTIAL; }
 
     // VALIDATORS
 
@@ -494,15 +528,17 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             SecurityTokenState state = null;
             boolean found = false;
             synchronized (this.TOKEN_LOCK) {
-                TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class);
+                TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class, this.STORE_CREDENTIAL);
                 if (record != null) {
                     found = true;
                     state = record.getState();
                     if (state == SecurityTokenState.ACTIVE && isTimeExpired(record, currentTimeMicros())) {
                         // lazy expiry transition: state flip + master
-                        // secret wipe inside TOKEN_LOCK, audit post-lock
+                        // secret wipe + issued-handle wipe inside
+                        // TOKEN_LOCK, audit post-lock
                         record.setState(SecurityTokenState.EXPIRED);
                         record.wipeSecret();
+                        wipeIssuedHandleSecretLocked(tokenId);
                         expiredRecords.add(record);
                         state = SecurityTokenState.EXPIRED;
                     }
@@ -536,8 +572,8 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             int count = 0;
             long nowMicros = currentTimeMicros();
             synchronized (this.TOKEN_LOCK) {
-                for (String key : this.TOKEN_STORE.getRegisteredKeys()) {
-                    TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class);
+                for (String key : this.TOKEN_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+                    TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class, this.STORE_CREDENTIAL);
                     if (record == null)
                         continue;
 
@@ -582,8 +618,8 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
                 // that are due but not yet transitioned
                 sweepExpiredLocked(currentTimeMicros(), expiredRecords);
 
-                for (String key : this.TOKEN_STORE.getRegisteredKeys()) {
-                    TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class);
+                for (String key : this.TOKEN_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+                    TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class, this.STORE_CREDENTIAL);
                     if (record != null && record.getState() == state)
                         tokenIds.add(record.getTokenId());
                 }
@@ -638,7 +674,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
             ensureRegistryStoreRegistered();
 
-            TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class);
+            TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class, this.STORE_CREDENTIAL);
             if (record == null)
                 return null;
 
@@ -821,7 +857,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         // record insert — the universal keyed store rejects a duplicate
         // ACTIVE key; on rejection only the master secret needs wiping
         // because nothing was stored
-        ProcessingResult<Boolean> insertResult = this.TOKEN_STORE.register(OWNER_TOKEN_MANAGER, tokenId, record);
+        ProcessingResult<Boolean> insertResult = this.TOKEN_STORE.register(OWNER_TOKEN_MANAGER, tokenId, record, this.STORE_CREDENTIAL);
         if (insertResult == null || !insertResult.getSuccess()) {
             record.wipeSecret();
             deferred.reject(LogStatus.ERROR, "Cannot issue the token [" + tokenId + "] because the token store rejected the record insert.", "store-rejected");
@@ -856,12 +892,25 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
         if (handle == null) {
             // compensating cleanup: failed issuance leaves no partial
-            // token — the record is removed and its master secret wiped
-            this.TOKEN_STORE.remove(tokenId);
+            // token — the record is removed and its master secret wiped.
+            // F16: the compensating remove result is checked — a failed
+            // remove would leave the wiped record stored, so it is
+            // logged instead of silently ignored (best-effort cleanup;
+            // the issuance rejection below still stands either way)
+            ProcessingResult<Boolean> removeResult = this.TOKEN_STORE.remove(tokenId, this.STORE_CREDENTIAL);
+            if (removeResult == null || !removeResult.getSuccess())
+                ProcessingResult.error(LogStatus.ERROR, "Cannot issue the token [" + tokenId + "] because the compensating token store remove failed.");
             record.wipeSecret();
             deferred.reject(LogStatus.ERROR, "Cannot issue the token [" + tokenId + "] because the token handle could not be built.", "handle-build-failed");
             return;
         }
+
+        // F29: register the minted handle so every later terminal
+        // transition (revoke/expire/consume) wipes its private secret
+        // copy under the same TOKEN_LOCK discipline — tracking starts
+        // only here, so the compensating paths above never hold a
+        // handle reference and need no handle wipe
+        trackIssuedHandleLocked(tokenId, handle);
 
         deferred.complete(true, LogStatus.INFO, "The token [" + tokenId + "] of type [" + tokenTypeId + "] was issued.", null, handle);
     }
@@ -881,7 +930,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         // is no longer revocable, never a stale ACTIVE
         sweepExpiredLocked(currentTimeMicros(), expiredRecords);
 
-        TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class);
+        TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class, this.STORE_CREDENTIAL);
         if (record == null) {
             deferred.reject(LogStatus.WARNING, "Cannot revoke the token [" + tokenId + "] because no such token is registered.", "unknown-token");
             return;
@@ -906,6 +955,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
         record.setState(SecurityTokenState.REVOKED);
         record.wipeSecret();
+        wipeIssuedHandleSecretLocked(tokenId);
 
         deferred.complete(true, LogStatus.INFO, "The token [" + tokenId + "] was revoked.", null, Boolean.TRUE);
     }
@@ -925,8 +975,8 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         sweepExpiredLocked(currentTimeMicros(), expiredRecords);
 
         boolean privileged = this.PRIVILEGED_REVOKERS.contains(revoker);
-        for (String key : this.TOKEN_STORE.getRegisteredKeys()) {
-            TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class);
+        for (String key : this.TOKEN_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+            TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class, this.STORE_CREDENTIAL);
             if (record == null)
                 continue;
 
@@ -944,6 +994,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
             record.setState(SecurityTokenState.REVOKED);
             record.wipeSecret();
+            wipeIssuedHandleSecretLocked(record.getTokenId());
             revokedRecords.add(record);
         }
 
@@ -974,7 +1025,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         TokenRecordModule record;
         RegisteredTokenType holder;
         synchronized (this.TOKEN_LOCK) {
-            record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class);
+            record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class, this.STORE_CREDENTIAL);
             holder = record != null ? this.TOKEN_TYPES.get(record.getTokenTypeId()) : null;
         }
 
@@ -1060,7 +1111,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         List<TokenRecordModule> consumedRecords,
         AuditContext context
     ) {
-        TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class);
+        TokenRecordModule record = this.TOKEN_STORE.get(tokenId, TokenRecordModule.class, this.STORE_CREDENTIAL);
         if (record == null) {
             deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because no such token is registered.", "unknown-token");
             return;
@@ -1096,6 +1147,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         if (isTimeExpired(record, currentTimeMicros())) {
             record.setState(SecurityTokenState.EXPIRED);
             record.wipeSecret();
+            wipeIssuedHandleSecretLocked(tokenId);
             expiredRecords.add(record);
             deferred.reject(LogStatus.WARNING, "Cannot validate the token [" + tokenId + "] because its state is [EXPIRED].", "not-active");
             return;
@@ -1148,12 +1200,16 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         // epoch-verified authorization: ACTIVE->REVOKED + master-secret
         // wipe linearize identically to revokeToken (consume is a
         // revocation with a distinguishing audit detail, not a fourth
-        // state), and the presented handle's own secret copy is wiped
-        // so the consumed credential cannot be replayed
+        // state), and the handle's own secret copy is wiped so the
+        // consumed credential cannot be replayed. wipeIssuedHandle-
+        // SecretLocked covers the tracked issued handle; the extra
+        // instanceof clear also covers a presented TokenModule that is
+        // not the tracked instance (e.g. a same-package forged handle)
         if (registered.SINGLE_USE) {
             record.setState(SecurityTokenState.REVOKED);
             record.wipeSecret();
             consumedRecords.add(record);
+            wipeIssuedHandleSecretLocked(tokenId);
             if (token instanceof TokenModule)
                 ((TokenModule) token).clearSecret();
         }
@@ -1162,16 +1218,24 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     }
 
     // lazy expiry transition shared by issueToken / getTokenState /
-    // getTokenIds / sweepExpiredTokens: every ACTIVE record whose
-    // expiresAtMicros is due flips to EXPIRED and has its master secret
-    // wiped — all inside the caller's TOKEN_LOCK hold; the transitioned
+    // getTokenIds / sweepExpiredTokens / revokeToken /
+    // revokeTokensForTarget / validateToken commit: every ACTIVE
+    // record whose expiresAtMicros is due flips to EXPIRED and has
+    // its master secret AND its issued handle's secret copy wiped —
+    // all inside the caller's TOKEN_LOCK hold; the transitioned
     // records are collected for post-lock TOKEN_EXPIRED audit events
     private void sweepExpiredLocked(
         long nowMicros,
         List<TokenRecordModule> expiredRecords
     ) {
-        for (String key : this.TOKEN_STORE.getRegisteredKeys()) {
-            TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class);
+        // F29 boundedness: drop tracking entries whose handle was
+        // GC'd or already cleared through another path — runs on every
+        // locked lifecycle pass so ISSUED_HANDLES cannot grow past
+        // the set of live issued handles
+        purgeIssuedHandleRefsLocked();
+
+        for (String key : this.TOKEN_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+            TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class, this.STORE_CREDENTIAL);
             if (record == null)
                 continue;
 
@@ -1183,6 +1247,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
             record.setState(SecurityTokenState.EXPIRED);
             record.wipeSecret();
+            wipeIssuedHandleSecretLocked(record.getTokenId());
             expiredRecords.add(record);
         }
     }
@@ -1194,8 +1259,8 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     ) {
         int count = 0;
         long nowMicros = currentTimeMicros();
-        for (String key : this.TOKEN_STORE.getRegisteredKeys()) {
-            TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class);
+        for (String key : this.TOKEN_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+            TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class, this.STORE_CREDENTIAL);
             if (record == null)
                 continue;
 
@@ -1219,7 +1284,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     private String generateUniqueTokenIdLocked() {
         for (int attempt = 0; attempt < TOKEN_ID_GENERATION_ATTEMPTS; attempt++) {
             String tokenId = "tok-" + Long.toUnsignedString(ID_RANDOM.nextLong(), 36) + Long.toUnsignedString(ID_RANDOM.nextLong(), 36);
-            if (!this.TOKEN_STORE.exists(tokenId))
+            if (!this.TOKEN_STORE.exists(tokenId, this.STORE_CREDENTIAL))
                 return tokenId;
         }
 
@@ -1406,6 +1471,70 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
     private long currentTimeMicros() {
         return System.currentTimeMillis() * 1000L;
+    }
+
+    // F29: register the freshly minted handle so every later terminal
+    // transition can wipe its private secret copy; keyed by the public
+    // token id — one handle per issued record, and ids are unique, so
+    // put can never displace a live tracking entry. Runs strictly
+    // inside the caller's TOKEN_LOCK hold
+    private void trackIssuedHandleLocked(
+        String tokenId,
+        TokenModule handle
+    ) {
+        this.ISSUED_HANDLES.put(tokenId, new WeakReference<>(handle));
+    }
+
+    // F29: terminal-transition wipe of the ISSUED handle's own secret
+    // copy — the record's master array is wiped separately by the
+    // caller; this clears the defensive copy retained inside the
+    // TokenModule so a kept LxTokenInt reference cannot keep live
+    // proof material after REVOKED/EXPIRED/CONSUMED. Runs inside the
+    // caller's TOKEN_LOCK hold; TokenModule.clearSecret() is
+    // terminal+idempotent under the secret's own monitor (T-0002: no
+    // ProcessingResult or audit event is constructed on the success
+    // path — the only log emission is the exceptional catch inside
+    // TokenSecretModule.clear, same discipline as record.wipeSecret).
+    // The tracking entry is dropped on wipe so ISSUED_HANDLES stays
+    // bounded; a missing or phantom entry is a no-op
+    private void wipeIssuedHandleSecretLocked(
+        String tokenId
+    ) {
+        try {
+            if (tokenId == null)
+                return;
+
+            WeakReference<TokenModule> reference = this.ISSUED_HANDLES.remove(tokenId);
+            if (reference == null)
+                return;
+
+            TokenModule handle = reference.get();
+            if (handle != null)
+                handle.clearSecret();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while wiping the issued handle secret [" + tokenId + "].", e);
+        }
+    }
+
+    // F29 boundedness: drop tracking entries whose handle was GC'd
+    // (phantom weak reference) or whose secret was already cleared
+    // through another path (e.g. a package-private clearSecret call);
+    // invoked at the top of sweepExpiredLocked so it piggybacks on
+    // every locked lifecycle pass under TOKEN_LOCK
+    private void purgeIssuedHandleRefsLocked() {
+        try {
+            Iterator<Map.Entry<String, WeakReference<TokenModule>>> iterator = this.ISSUED_HANDLES.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<String, WeakReference<TokenModule>> entry = iterator.next();
+                TokenModule handle = entry.getValue().get();
+                if (handle == null || handle.getSecret().isCleared())
+                    iterator.remove();
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while purging the issued handle references.", e);
+        }
     }
 
     // every token lifecycle outcome is emitted as ONE structured

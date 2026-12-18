@@ -15,6 +15,7 @@ execution engine. Implements `LxExecutionManagerInt` (and `LxAppActivityListener
 | `requestWorkloadCancellation(String workloadRunId, String reason)` | local cancellation — accepts a workload run id or a workload id; gated by `EXECUTION_MODULE_CANCELLATION_ENABLED` |
 | `requestGlobalShutdown(long drainTimeoutMillis)` | idempotent global drain — not gated by the cancellation kill-switch |
 | `fetchWorkloadStates()` | `WorkloadStateSnapshot` list for `$ exe-status` |
+| `fetchWorkloadStateMap()` | same snapshots as an unmodifiable `Map<runId, WorkloadStateSnapshot>` snapshot copy — same tracked-run retention as `fetchWorkloadStates()` |
 | `awaitTermination(long timeoutMillis)` | blocks until every active run is terminal or the timeout elapses |
 | `addRunListener(String targetId, LxExecutionListenerInt)` | exactly-once lifecycle listener — target is an active run id or a registered workload id; invoked outside engine locks |
 
@@ -27,7 +28,7 @@ support `$ exe-stats`.
 
 | Accessor | SPI type | Module |
 |----------|----------|--------|
-| `getExecutionWorkerPool()` | `WorkerPoolInt` | `ExecutionWorkerPoolModule` |
+| `getExecutionWorkerPool()` (deprecated — prefer `LxExecutionManagerInt`) | `WorkerPoolInt` | `ExecutionWorkerPoolModule` |
 | `getExecutionScheduler()` | `ExecutionSchedulerInt` | `ExecutionSchedulerModule` |
 | `getExecutionCycleController()` | `CycleControllerInt` | `CycleControllerModule` |
 | `getExecutionResolver()` | `ConfigurationResolverInt` | `ExecutionProfileResolverModule` |
@@ -40,4 +41,4 @@ Consumer contracts, lifecycle states, and cancellation semantics are documented 
 [](./) — start at
 [contracts.md](contracts.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

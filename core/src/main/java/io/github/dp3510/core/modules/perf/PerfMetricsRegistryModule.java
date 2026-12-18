@@ -68,6 +68,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // plan/universal-registry/research/ur-08-disposition.md.
 // ur-09: per-level concurrency contract —
 // plan/universal-registry/research/concurrency-model.md
+// Lifecycle (F36): stop() publishes STOPPING for the whole drain
+// (bounded scheduler shutdown + persistence stop) so a concurrent
+// start() is rejected with WARNING instead of building a second
+// sampler; the guarantee is "start() may not proceed while a stop
+// drain is outstanding" — an in-flight sampleTick (including a
+// PERSISTENCE.flushIfDue call) may still overlap the drain by design.
 public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableInt, LxStoppableInt {
 
     // VARIABLES
@@ -96,6 +102,10 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
     private volatile ScheduledExecutorService samplerScheduler;
     private volatile PerfSample LAST_SAMPLE;
     private volatile boolean ACTIVE;
+    // F36 tri-state: true from the moment stop() detaches the scheduler
+    // until the drain (bounded shutdown + persistence stop) completes;
+    // start() rejects while set
+    private volatile boolean STOPPING;
     private volatile long LAST_TICK_EPOCH_MILLIS;
 
     // sampler-thread-only GC delta state — the scheduler is single-threaded
@@ -144,6 +154,7 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
         this.samplerScheduler = null;
         this.LAST_SAMPLE = null;
         this.ACTIVE = false;
+        this.STOPPING = false;
         this.LAST_TICK_EPOCH_MILLIS = -1L;
         this.prevGcCollectionCount = UNAVAILABLE;
         this.prevGcCollectionTimeMillis = UNAVAILABLE;
@@ -151,6 +162,11 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
 
     // GETTERS & SETTERS
     public boolean isActive() { return this.ACTIVE; }
+
+    // TEST SEAM — exposes the stop-drain window so lifecycle tests can
+    // prove start() rejection deterministically instead of racing the
+    // drain timing; not part of any contract
+    boolean isStopping() { return this.STOPPING; }
 
     // PERF-08 — persistence component handle; module-class visible like
     // the query API (not part of the frozen LxPerfMetricsInt contract)
@@ -172,6 +188,13 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
             ScheduledExecutorService scheduler;
 
             synchronized (this.LIFECYCLE_LOCK) {
+                // F36: a stop drain is outstanding — starting now would
+                // race the old scheduler's termination and could leave
+                // two samplers alive; the caller may retry after the
+                // drain completes
+                if (this.STOPPING)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot start the perf metrics registry module because it is stopping.");
+
                 if (this.ACTIVE)
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot start the perf metrics registry module because it is already active.");
 
@@ -212,18 +235,29 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot stop the perf metrics registry module because it is not active.");
 
                 this.ACTIVE = false;
+                this.STOPPING = true;
                 schedulerSnapshot = this.samplerScheduler;
                 this.samplerScheduler = null;
             }
 
-            if (schedulerSnapshot != null)
-                shutdownSamplerScheduler(schedulerSnapshot);
+            // F36: STOPPING stays set for the whole drain (bounded
+            // scheduler shutdown + persistence stop) and is cleared in
+            // finally so start() stays rejected even on the error path
+            try {
+                if (schedulerSnapshot != null)
+                    shutdownSamplerScheduler(schedulerSnapshot);
 
-            // PERF-08: persistence stops with the collector so no flush
-            // can fire after the registry reports inactive
-            this.PERSISTENCE.stop();
+                // PERF-08: persistence stops with the collector so no flush
+                // can fire after the registry reports inactive
+                this.PERSISTENCE.stop();
 
-            return ProcessingResult.success(LogStatus.MESSAGE, "The perf metrics registry module was stopped.", true);
+                return ProcessingResult.success(LogStatus.MESSAGE, "The perf metrics registry module was stopped.", true);
+            }
+            finally {
+                synchronized (this.LIFECYCLE_LOCK) {
+                    this.STOPPING = false;
+                }
+            }
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the perf metrics registry module.", e);

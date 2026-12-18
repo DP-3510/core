@@ -230,10 +230,25 @@ Root mutation requires the composition-root token path — see
   NOT-A-REGISTRY criterion.
 - **`getRegistryStore()` is dangerous-use.** The concrete-store accessors on
   `ModuleManagerModule`, `BuilderRegistry`, `ModuleFactoryRegistry`,
-  `TerminalModule`, `SecretManagerModule`, and `ExecutionManagerModule`
-  expose the raw `RegistryModule`: `get(key)` returns live payloads and
-  direct mutations bypass consumer locks (e.g. `SECRET_LOCK`). Test and
-  bootstrap inspection only.
+  `TerminalModule`, `SecretManagerModule`, `TokenManagerModule`, and
+  `ExecutionManagerModule` expose the raw `RegistryModule`: `get(key)`
+  returns live payloads and direct mutations bypass consumer locks (e.g.
+  `SECRET_LOCK`). Test and bootstrap inspection only. reg-2 (audit F30):
+  the `SECRET_STORE` and `TOKEN_STORE` instances additionally carry an
+  `OwnerCredentialSecurityPolicyModule`, so EVERY entry point on those
+  two references — reads, writes, lock transitions, listings, the
+  `applySeedBatch` batch-apply and the `clearForTests` wipe (both of
+  which also have credential-carrying overloads; the no-arg forms pass
+  a null credential and are denied on owner-policy stores) — requires
+  the owner-bound credential the owning module holds privately
+  (`storeAccessCredential()`, package-private); callers without it
+  observe only null/false/empty/denied outcomes. reg-2 (audit F48): all
+  `LxRegistryInt` read methods are now `READ`-policy gated on every
+  registry — contract calls present a null credential, so a restrictive
+  policy (root token policy, owner-credential policy) denies them while
+  the default `OpenSecurityPolicyModule` keeps consumer stores
+  permissive; credential-carrying overloads exist on the concrete
+  `RegistryModule` only.
 - **Manager gates.** `registerRegistry` rejects duplicate ids and, after
   `COMPLETED`, any additional root-flagged registry
   (`core/registry/RegistryManagerModule.java:286-293`). `unregisterRegistry`
@@ -408,4 +423,4 @@ atomics (`inFlightRuns`, `activeRuns`) all remain CHM/atomic-based.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

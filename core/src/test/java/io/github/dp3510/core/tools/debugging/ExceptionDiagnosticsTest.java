@@ -39,6 +39,57 @@ public class ExceptionDiagnosticsTest {
     }
 
     @Test
+    public void testExceptionDiagnosticsRedactCredentialFragments() {
+        RuntimeException exception = new RuntimeException("connect failed token=abc123 password=hunter2");
+
+        String diagnostics = ExceptionDiagnostics.build(exception);
+
+        assertNotNull(diagnostics);
+        assertTrue(diagnostics.contains("token=<redacted>"));
+        assertTrue(diagnostics.contains("password=<redacted>"));
+        assertFalse(diagnostics.contains("abc123"));
+        assertFalse(diagnostics.contains("hunter2"));
+    }
+
+    @Test
+    public void testExceptionDiagnosticsRedactAuthorizationHeader() {
+        RuntimeException exception = new RuntimeException("request failed: Authorization: Bearer xyz789");
+
+        String diagnostics = ExceptionDiagnostics.build(exception);
+
+        assertNotNull(diagnostics);
+        assertTrue(diagnostics.contains("<redacted>"));
+        assertFalse(diagnostics.contains("xyz789"));
+        assertFalse(diagnostics.contains("Bearer xyz789"));
+    }
+
+    @Test
+    public void testExceptionDiagnosticsRedactEveryCauseInChain() {
+        IOException rootCause = new IOException("vault unreachable secret=topsecret1");
+        IllegalStateException wrapper = new IllegalStateException("wrapper token=wrappertoken", rootCause);
+
+        String diagnostics = ExceptionDiagnostics.build(wrapper);
+
+        assertNotNull(diagnostics);
+        assertTrue(diagnostics.contains("token=<redacted>"));
+        assertTrue(diagnostics.contains("secret=<redacted>"));
+        assertFalse(diagnostics.contains("wrappertoken"));
+        assertFalse(diagnostics.contains("topsecret1"));
+        assertTrue(diagnostics.contains("Root cause: java.io.IOException: vault unreachable secret=<redacted>"));
+    }
+
+    @Test
+    public void testExceptionDiagnosticsKeepBenignMessagesUnchanged() {
+        RuntimeException exception = new RuntimeException("connection timeout after 30s, retries=3");
+
+        String diagnostics = ExceptionDiagnostics.build(exception);
+
+        assertNotNull(diagnostics);
+        assertTrue(diagnostics.contains("java.lang.RuntimeException: connection timeout after 30s, retries=3"));
+        assertFalse(diagnostics.contains("<redacted>"));
+    }
+
+    @Test
     public void testCallerUsesStandardLocationFormat() {
         String caller = CallerUtil.getCaller();
 

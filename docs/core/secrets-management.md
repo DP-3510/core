@@ -45,13 +45,22 @@ strings".
 Related trust boundary: `NetworkRequestSenderModule` failure results embed the
 deepest cause's `getMessage()` verbatim, and the consolidated final result is
 emitted to the configured console/file sinks. Only the request target is
-sanitized (Vault requests get the `/***` path marker) — exception message text
-is consumer/peer-controlled, so a custom `HttpClient`, TLS peer, or
-`BodyHandler` that embeds secret material in an exception message will have it
-propagated into logs. Core never places its own managed secrets (the
-`X-Vault-Token` value, the secret-store path) into these messages; arbitrary
-exception text cannot be scrubbed exhaustively, so treat echoed cause messages
-as untrusted log content.
+sanitized (Vault requests get the `/***` path marker). Exception message text
+is consumer/peer-controlled, so every exception message that enters
+`ExceptionDiagnostics` (each cause in the chain, plus the root-cause summary)
+first passes through `SecretScrubber`, which replaces the values of
+credential-bearing fragments — sensitive `key=value`/`key: value` pairs
+(`password`, `token`, `secret`, `api_key`, session/cookie/JWT-style keys,
+`Authorization` and the shared `Output` sensitive-name heuristics),
+`Authorization`-style scheme credentials (`Basic`, `Digest`, `Bearer`,
+`Negotiate`, `Token`, `AWS4-HMAC-SHA256`), bracket- and quote-wrapped values
+(including quoted values with spaces), percent-encoded `%3D`/`%3A`
+separators, and URI userinfo — with `<redacted>` while keeping the key name
+and surrounding text.
+Core never places its own managed secrets (the `X-Vault-Token` value, the
+secret-store path) into these messages. Scrubbing is heuristic: a secret
+embedded without a recognizable key name cannot be detected, so treat echoed
+cause messages as untrusted log content.
 
 ## Bootstrap load order
 
@@ -252,4 +261,4 @@ Any loader failure fails bootstrap — core never starts with half-loaded secret
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

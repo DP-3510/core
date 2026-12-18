@@ -1,7 +1,9 @@
 package io.github.dp3510.core.execution;
 // java
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -231,6 +233,17 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             ensureWorkloadRegistryRegistered();
 
+            // F38 review — this early check is advisory only: a
+            // registration that races requestGlobalShutdown can still
+            // land in the store afterwards, but the entry is inert —
+            // runWorkload re-validates shutdownInitiated inside
+            // admissionGate at publication time, so no run can ever be
+            // admitted for it once shutdown was requested. Consumer
+            // workload.validate() above must stay OUTSIDE admissionGate
+            // (arbitrary consumer code never runs inside the central
+            // monitor), so the check cannot be made atomic here without
+            // violating that discipline; the admission gate is the
+            // authoritative enforcement point.
             if (this.shutdownInitiated.get())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot register workload [" + workloadId + "], global shutdown was already requested.");
 
@@ -569,20 +582,32 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             // built run is discarded through the same exactly-once
             // unwind as the ceiling rejection; the in-flight slot
             // reserved above is released exactly once and the consumer
-            // listeners still observe one FAILED onWorkloadFinished
+            // listeners still observe one FAILED onWorkloadFinished.
+            // F38 — the same gate section also re-checks
+            // shutdownInitiated: requestGlobalShutdown sets the flag
+            // INSIDE this monitor, so a run can never be published into
+            // activeRuns (and dispatched) after shutdown was requested —
+            // it is discarded here with the "global-shutdown" reason
+            // before it can reach scheduleWorkload
             boolean admissionRejected = false;
+            boolean rejectedByShutdown = false;
 
             synchronized (this.admissionGate) {
-                if (this.workloadRegistry.get(workloadId, RegisteredWorkload.class) == registered)
+                if (this.shutdownInitiated.get())
+                    rejectedByShutdown = true;
+                else if (this.workloadRegistry.get(workloadId, RegisteredWorkload.class) == registered)
                     this.activeRuns.put(runId, activeRun);
                 else
                     admissionRejected = true;
             }
 
-            if (admissionRejected) {
-                discardUnadmittedRun(activeRun, "workload-unregistered");
+            if (admissionRejected || rejectedByShutdown) {
+                discardUnadmittedRun(activeRun, rejectedByShutdown ? "global-shutdown" : "workload-unregistered");
                 this.inFlightRuns.decrementAndGet();
                 activeRun.getCompletionLatch().countDown();
+
+                if (rejectedByShutdown)
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], run [" + runId + "] was discarded because global shutdown was already requested.");
 
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot run workload [" + workloadId + "], run [" + runId + "] was discarded because the workload registration was removed during preparation.");
             }
@@ -756,7 +781,21 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
             ExecutionModule executionModule = fetchExecutionModule();
             long drainMillis = drainTimeoutMillis > 0 ? drainTimeoutMillis : executionModule.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;
 
-            this.shutdownInitiated.set(true);
+            // F38 — the flag is set INSIDE admissionGate: runWorkload's
+            // admission section re-reads the same flag under the same
+            // monitor before publishing into activeRuns, so no run can
+            // slip between flag-set and the activeRuns snapshot below —
+            // a run that published before this section is in the
+            // snapshot, a run arriving after is rejected at the gate.
+            // Lock order stays admissionGate-outermost; the critical
+            // section is a single atomic flag write and nothing inside
+            // the gate blocks on locks the gate-holder needs (the
+            // registry store's MUTATION_LOCK is only taken by other
+            // admissionGate sections in the established
+            // admissionGate -> MUTATION_LOCK order)
+            synchronized (this.admissionGate) {
+                this.shutdownInitiated.set(true);
+            }
             stopAbandonWatchdog();
 
             List<ActiveWorkloadRun> runs = new ArrayList<>(this.activeRuns.values());
@@ -819,6 +858,31 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching workload states.", e);
+        }
+    }
+
+    // F19 — map view of fetchWorkloadStates: same retention semantics
+    // (activeRuns only — finalized runs are removed from tracking and drop
+    // out), keyed by workload run id, returned as an unmodifiable snapshot
+    // copy so callers can never mutate engine state through the map. The
+    // CHM values() sweep is weakly consistent — entries may appear or
+    // disappear mid-iteration, which is exactly the live-view contract
+    @Override
+    public ProcessingResult<Map<String, WorkloadStateSnapshot>> fetchWorkloadStateMap() {
+        try {
+            Map<String, WorkloadStateSnapshot> stateMap = new LinkedHashMap<>();
+
+            for (ActiveWorkloadRun activeRun : this.activeRuns.values()) {
+                ProcessingResult<WorkloadStateSnapshot> snapshotResult = activeRun.getLifecycle().fetchSnapshot();
+
+                if (snapshotResult.getSuccess() && snapshotResult.getData() != null)
+                    stateMap.put(snapshotResult.getData().getRunId(), snapshotResult.getData());
+            }
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Fetched workload state map for [" + stateMap.size() + "] tracked runs.", Collections.unmodifiableMap(stateMap));
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching workload state map.", e);
         }
     }
 

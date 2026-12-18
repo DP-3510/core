@@ -1,6 +1,8 @@
 package io.github.dp3510.core.modules.perf;
 // java
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 // mvn
 // own
@@ -18,15 +20,20 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // kept per scopeId across repeated begin/end cycles (cumulative bytes,
 // sample count, last-sample timestamp); the registry also tracks the
 // peak number of concurrently open scopes. Retention is cumulative by
-// design: scopeIds accumulate for the process lifetime and the registry
-// intentionally exposes NO removal API — beginScope has no production
-// caller today (only the LxMemoryManagementInt contract surface and
-// tests reach it; PerfMetricsSeriesChurnTest documents the dormancy),
-// and TempResourceRegistry reads only isScopeOpen. When a production
-// beginScope caller appears, bounded retention (a removeScope /
-// clearScopes API) must be added together with it. ProcessingResults
-// are always constructed OUTSIDE the registry lock (T-0002 lock-audit
-// rule).
+// default: scopeIds accumulate for the process lifetime unless the
+// owner explicitly bounds it — the registry exposes removeScope /
+// clearScopes (F37) and PRODUCTION CALLERS MUST invoke them once a
+// scope's attribution is no longer needed, otherwise the map grows
+// without bound. beginScope still has no production caller today (only
+// the LxMemoryManagementInt contract surface, the MemoryManagerModule
+// passthroughs and tests reach it; PerfMetricsSeriesChurnTest documents
+// the dormancy), so no auto-eviction was added — silently dropping
+// ScopeSamples would change fetchScopeAllocatedBytes semantics for
+// still-referenced scopes; that disposition stays deferred until a
+// production beginScope caller appears. An OPEN scope cannot be removed
+// (endScope first) so openScopeCount/peakConcurrentScopes stay
+// consistent. ProcessingResults are always constructed OUTSIDE the
+// registry lock (T-0002 lock-audit rule).
 public final class MemoryScopeRegistry {
 
     // VARIABLES
@@ -149,6 +156,82 @@ public final class MemoryScopeRegistry {
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while ending the memory scope [" + scopeId + "].", e);
+        }
+    }
+
+    // DROP — explicit retention bound (F37). Removes one CLOSED
+    // scope's accumulated ScopeSample; unknown scopeIds and still-OPEN
+    // scopes are errors (an open scope must be ended first so
+    // openScopeCount/peakConcurrentScopes cannot be corrupted). After
+    // removal fetchScopeAllocatedBytes reports "no scope sample" and
+    // isScopeOpen reports false — identical to a never-seen scopeId
+    public ProcessingResult<Boolean> removeScope(
+        String scopeId
+    ) {
+        try {
+            if (scopeId == null || scopeId.isEmpty())
+                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [scopeId] is null or empty.");
+
+            boolean scopeWasRemoved = false;
+            boolean scopeWasOpen = false;
+
+            synchronized (this.REGISTRY_LOCK) {
+                ScopeSample scopeSample = this.SCOPES.get(scopeId);
+
+                if (scopeSample != null) {
+                    if (scopeSample.isOpen())
+                        scopeWasOpen = true;
+                    else {
+                        this.SCOPES.remove(scopeId);
+                        scopeWasRemoved = true;
+                    }
+                }
+            }
+
+            if (scopeWasOpen)
+                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Cannot remove the memory scope [" + scopeId + "] because it is still open; end it first.");
+
+            if (!scopeWasRemoved)
+                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Cannot remove the memory scope [" + scopeId + "] because no scope sample exists for it.");
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The memory scope [" + scopeId + "] was removed.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while removing the memory scope [" + scopeId + "].", e);
+        }
+    }
+
+    // DROP — bulk retention bound (F37). Removes every CLOSED
+    // ScopeSample in one pass; still-OPEN scopes are kept (their
+    // in-flight attribution must not be dropped mid-task) and counted
+    // in the result message. Returns success even when nothing was
+    // removed — clearing an already-empty registry is a no-op, not a
+    // failure
+    public ProcessingResult<Boolean> clearScopes() {
+        try {
+            int removedCount = 0;
+            int openCount = 0;
+
+            synchronized (this.REGISTRY_LOCK) {
+                List<String> closedScopeIds = new ArrayList<>();
+
+                for (Map.Entry<String, ScopeSample> entry : this.SCOPES.entrySet()) {
+                    if (entry.getValue().isOpen())
+                        openCount++;
+                    else
+                        closedScopeIds.add(entry.getKey());
+                }
+
+                for (int i = 0; i < closedScopeIds.size(); i++) {
+                    this.SCOPES.remove(closedScopeIds.get(i));
+                    removedCount++;
+                }
+            }
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The memory scope registry was cleared; removed [" + removedCount + "] closed scope(s), kept [" + openCount + "] open scope(s).", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while clearing the memory scopes.", e);
         }
     }
 

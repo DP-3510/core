@@ -241,9 +241,13 @@ public class RegistryConcurrencyTest {
         assertEquals(mutationAttempts.get(), applied.get() + rejectedLocked.get());
         assertTrue(applied.get() + rejectedLocked.get() > 0, "The contention run must have executed mutations.");
 
-        // normalize the gate and prove the shared keyed entry is coherent
+        // normalize the gate and prove the shared keyed entry is coherent.
+        // the concurrent replaces race the LOCKED windows, so whether any
+        // of them landed is scheduler-dependent — a deterministic probe
+        // replace proves entry coherence without the flaky precondition
         assertTrue(registry.requestUnlock().getSuccess());
-        assertNotNull(registry.get("shared-key"));
+        assertTrue(registry.replace("owner", "shared-key", "probe").getSuccess());
+        assertEquals("probe", registry.get("shared-key"));
         assertTrue(registry.exists("shared-key"));
 
         assertTrue(registry.requestLock().getSuccess());

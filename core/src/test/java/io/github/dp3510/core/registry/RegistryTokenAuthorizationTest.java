@@ -105,6 +105,39 @@ public class RegistryTokenAuthorizationTest {
         return issued.getData();
     }
 
+    // reg-2 (F48) shared helper: mints a REAL READ-scoped token on the
+    // SEEDED token manager so root-registry read assertions observe
+    // entry state instead of the READ denial shape. The
+    // "registry-unlock" type cannot carry READ (its scope validator
+    // restricts operations to {UNLOCK, WRITE}), so the test registers
+    // the permissive fixture type through the public channel and issues
+    // through LxTokenManagerInt.issueToken — the record the lazy
+    // TokenAuthorizationPolicyModule resolves via
+    // ModuleManager.getTokenManager(). package-private like
+    // issueSeededRegistryToken: registry-package tests share it
+    static LxTokenInt issueSeededRegistryReadToken(
+        String targetSecurityId
+    ) {
+        LxTokenManagerInt tokenManager = ModuleManager.getTokenManager();
+        assertNotNull(tokenManager, "The seeded token manager must be available.");
+        assertTrue(tokenManager instanceof TokenManagerModule, "The seeded token manager must be the concrete TokenManagerModule for type registration.");
+
+        TokenManagerModule tokenManagerModule = (TokenManagerModule) tokenManager;
+
+        ProcessingResult<LxTokenTypeInt> typeResult = tokenManager.requireTokenType("registry-read");
+        if (!typeResult.getSuccess())
+            assertTrue(tokenManager.registerTokenType(new PermissiveTokenType("registry-read")).getSuccess());
+
+        Set<SecurityOperationKind> permittedOperations = new LinkedHashSet<>();
+        permittedOperations.add(SecurityOperationKind.READ);
+
+        LxTokenScopeInt scope = new TokenScopeModule(targetSecurityId, permittedOperations);
+        ProcessingResult<LxTokenInt> issued = tokenManager.issueToken("registry-read", "registry-read-test", scope);
+
+        assertTrue(issued.getSuccess(), "Read token issuance failed: " + issued.getMessage());
+        return issued.getData();
+    }
+
     @Test
     public void testRegistryUnlockTypeContract() {
         RegistryUnlockTokenTypeModule type = new RegistryUnlockTokenTypeModule();
@@ -401,7 +434,10 @@ public class RegistryTokenAuthorizationTest {
         RegistryMutationBatch batch = new RegistryMutationBatch();
         batch.addKeyedRegister("owner", "policy-key", "value");
         assertTrue(root.mutateUnlocked(token, batch).getSuccess());
-        assertEquals("value", root.get("policy-key"));
+        // reg-2 (F48): root reads are READ-gated — the registry-unlock
+        // credential cannot carry READ, so the assertion presents a
+        // real READ-scoped token minted on the seeded manager
+        assertEquals("value", root.get("policy-key", issueSeededRegistryReadToken("policy-root")));
     }
 
     @Test

@@ -55,6 +55,8 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     private final ConcurrentHashMap<String, LxCancellationTokenInt> ownerTokens;
     private final AtomicBoolean shutdownFlag;
     private final AtomicLong permitSequence;
+    private final boolean permitWaitEnabled;
+    private final long permitWaitMillis;
 
     // CONSTRUCTORS
     // no-arg: resolves ExecutionModule from the ModuleManager typed registry
@@ -96,6 +98,8 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         this.ownerTokens = new ConcurrentHashMap<>();
         this.shutdownFlag = new AtomicBoolean(false);
         this.permitSequence = new AtomicLong(0L);
+        this.permitWaitEnabled = this.executionModule.EXECUTION_MODULE_PERMIT_WAIT_ENABLED;
+        this.permitWaitMillis = Math.max(0L, this.executionModule.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
 
         ProcessingResult.success(LogStatus.INFO, "Execution worker pool [" + this.poolId + "] started with ceiling [" + this.poolCeiling + "] workers and queue capacity [" + this.queueCapacity + "].");
     }
@@ -310,7 +314,18 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot register owner token, validations are not passed.");
             }
 
-            this.ownerTokens.put(ownerId, token);
+            // F42 — putIfAbsent, never a silent overwrite: a same-instance
+            // re-register is idempotent, but a DIFFERENT token for an
+            // already-registered owner is rejected so a stray
+            // registration can never silently substitute the live run's
+            // cancellation checkpoint. putIfAbsent is atomic — no
+            // check-then-act race on the security-relevant binding.
+            LxCancellationTokenInt existing = this.ownerTokens.putIfAbsent(ownerId, token);
+
+            if (existing != null && existing != token) {
+                ProcessingResult.error(LogStatus.SECURITY, "Cannot register owner token, owner [" + ownerId + "] already has a registered token.");
+                return ProcessingResult.error(LogStatus.SECURITY, "Cannot register owner token, owner [" + ownerId + "] already has a registered token.");
+            }
 
             return ProcessingResult.success(LogStatus.INFO, "Registered cancellation token for permit owner [" + ownerId + "].", true);
         }
@@ -343,9 +358,16 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // acquirers cannot overshoot the live ceiling; between attempts the
     // owner token checkpoint + a <=50 ms park give the required
     // cooperative-cancellation checkpoints during resource acquisition.
-    // T-0002 discipline: the synchronized block contains ONLY the quiet
-    // live-ceiling read, the grant math and tryAcquire — every
-    // ProcessingResult is constructed AFTER the monitor is released.
+    // T-0002 discipline: the synchronized block contains ONLY the grant
+    // math and tryAcquire — every ProcessingResult is constructed AFTER
+    // the monitor is released. F31: the live-ceiling read is hoisted OUT
+    // of permitGate because it calls consumer-implemented
+    // LxPerformanceConstraintsInt getters — arbitrary consumer code must
+    // never run inside the central permit monitor (a blocking impl would
+    // stall every acquirer). The ceiling is still re-read on every
+    // attempt per the tighten-only contract; it may be microseconds
+    // stale relative to the gate entry, which is harmless because
+    // heldUnits is always sampled inside the monitor.
     // ur-09: per-level concurrency contract —
     // plan/universal-registry/research/concurrency-model.md
     private ProcessingResult<ExecutionPermitInt> acquirePermitUnits(
@@ -353,17 +375,41 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         int demand
     ) {
         try {
+            // F18 — bounded permit wait (opt-in): waitStartedNanos anchors
+            // the deadline checked once per wait-loop iteration AFTER the
+            // cancellation checkpoint, so a cancelled token still ends the
+            // wait promptly and shutdown/interrupt keep their existing
+            // WARNING paths. permitWaitEnabled=false leaves the loop
+            // byte-for-byte unbounded — the historical behavior.
+            // Unbounded waiting does NOT imply unbounded resource
+            // consumption: every waiter is already bounded by
+            // EXECUTION_MODULE_QUEUE_CAPACITY (submitted tasks), the pool
+            // ceiling (worker threads) and EXECUTION_MODULE_MAX_WORKLOADS
+            // (admitted runs), so an unbounded wait can only park a
+            // bounded number of threads.
+            long waitStartedNanos = System.nanoTime();
+            long permitWaitBoundNanos = this.permitWaitEnabled
+                ? TimeUnit.MILLISECONDS.toNanos(this.permitWaitMillis)
+                : -1L;
+
             while (true) {
                 if (this.shutdownFlag.get()) {
                     ProcessingResult.error(LogStatus.WARNING, "Permit acquisition for owner [" + ownerId + "] aborted, the worker pool is shut down.");
                     return ProcessingResult.error(LogStatus.WARNING, "Permit acquisition aborted, the worker pool is shut down.");
                 }
 
+                // F31 — resolve the live ceiling BEFORE entering
+                // permitGate: resolveLiveCeiling calls consumer-implemented
+                // LxPerformanceConstraintsInt getters, and consumer code
+                // must never execute inside the central permit monitor.
+                // Re-read on every attempt so tightenings still apply to
+                // NEW grants immediately.
+                int liveCeiling = resolveLiveCeiling();
+
                 WorkerPermit grantedPermit = null;
                 boolean interrupted = false;
 
                 synchronized (this.permitGate) {
-                    int liveCeiling = resolveLiveCeiling();
                     int heldUnits = this.poolCeiling - this.permits.availablePermits();
                     int allowed = liveCeiling - heldUnits;
                     int grant = Math.min(demand, allowed);
@@ -428,6 +474,16 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                         ProcessingResult.error(LogStatus.WARNING, "Permit acquisition for owner [" + ownerId + "] was interrupted.");
                         return ProcessingResult.error(LogStatus.WARNING, "Permit acquisition was interrupted.");
                     }
+                }
+
+                // F18 — bounded-wait deadline: checked once per slice
+                // after the cancellation checkpoint so token cancellation
+                // always wins over the timeout within the same iteration;
+                // overshoot is bounded by PERMIT_WAIT_SLICE_MILLIS
+                if (permitWaitBoundNanos >= 0L
+                    && System.nanoTime() - waitStartedNanos >= permitWaitBoundNanos) {
+                    ProcessingResult.error(LogStatus.WARNING, "Permit acquisition for owner [" + ownerId + "] timed out after [" + this.permitWaitMillis + "] ms.");
+                    return ProcessingResult.error(LogStatus.WARNING, "Permit acquisition timed out after [" + this.permitWaitMillis + "] ms.");
                 }
             }
         }
@@ -513,9 +569,10 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // maxRealCores) with 0/negative normalized to unconstrained; re-read on
     // every acquisition attempt so tightenings apply to NEW grants while
     // held units are never revoked. Deliberately free of try/catch and
-    // ProcessingResult construction — it runs inside permitGate; a failure
-    // propagates out of the monitor to the caller's outer catch which
-    // builds the EXCEPTION result outside the lock (T-0002)
+    // ProcessingResult construction — it runs OUTSIDE permitGate (F31:
+    // the consumer-implemented perf getters must never execute inside
+    // the central permit monitor); a failure propagates to the caller's
+    // outer catch which builds the EXCEPTION result
     private int resolveLiveCeiling() {
         LxPerformanceConstraintsInt constraints = fetchPerformanceConstraints();
 
@@ -588,7 +645,9 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     // whose success result emits an INFO log per call (log spam inside the
     // ~50 ms permit wait loop). Both registry accessors are internally
     // exception-isolated (return null/false on failure), so this helper
-    // cannot throw and stays safe to call inside permitGate
+    // cannot throw; F31: it is invoked OUTSIDE permitGate because the
+    // returned consumer implementation's getters run arbitrary consumer
+    // code that must never execute inside the central permit monitor
     private static LxPerformanceConstraintsInt fetchPerformanceConstraints() {
         if (!ModuleManager.existModule(LxPerformanceConstraintsInt.class))
             return UNCONSTRAINED_PERFORMANCE_CONSTRAINTS;

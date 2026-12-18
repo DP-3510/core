@@ -102,6 +102,7 @@ public class GcMonitorModule {
     public ProcessingResult<Boolean> registerNotifications() {
         try {
             int registeredCount = 0;
+            int failureCount = 0;
             boolean emitterAbsent = false;
 
             for (int i = 0; i < this.GC_MX_BEANS.size(); i++) {
@@ -112,13 +113,24 @@ public class GcMonitorModule {
                     continue;
                 }
 
-                NotificationEmitter emitter = (NotificationEmitter) gcMxBean;
-                emitter.addNotificationListener(this.GC_NOTIFICATION_LISTENER, null, null);
-                registeredCount++;
+                // per-bean isolation: one failing emitter must not abort
+                // registration on the remaining collector beans
+                try {
+                    NotificationEmitter emitter = (NotificationEmitter) gcMxBean;
+                    emitter.addNotificationListener(this.GC_NOTIFICATION_LISTENER, null, null);
+                    registeredCount++;
+                }
+                catch (Exception beanException) {
+                    failureCount++;
+                    ProcessingResult.error(LogStatus.WARNING, "The GC notification listener could not be registered on collector bean [" + i + "]; registration continued with the remaining beans.", beanException);
+                }
             }
 
             if (emitterAbsent || this.GC_MX_BEANS.isEmpty())
                 logEmitterAbsenceOnce();
+
+            if (failureCount > 0)
+                return ProcessingResult.error(LogStatus.ERROR, "The GC notification listener was registered on [" + registeredCount + "] of [" + this.GC_MX_BEANS.size() + "] collector beans; registration failed on [" + failureCount + "] beans.");
 
             return ProcessingResult.success(LogStatus.INFO, "The GC notification listener was registered on [" + registeredCount + "] of [" + this.GC_MX_BEANS.size() + "] collector beans.", true);
         }
@@ -127,19 +139,38 @@ public class GcMonitorModule {
         }
     }
 
+    // per-bean try/catch INSIDE the loop: one bean's removal failure must
+    // not abort the rest — an aborted loop would leave the listener
+    // attached to every later bean (JVM-level leak after "shutdown")
     public ProcessingResult<Boolean> unregisterNotifications() {
         try {
+            int removedCount = 0;
+            int failureCount = 0;
+            int emitterCount = 0;
+
             for (int i = 0; i < this.GC_MX_BEANS.size(); i++) {
                 GarbageCollectorMXBean gcMxBean = this.GC_MX_BEANS.get(i);
 
                 if (!(gcMxBean instanceof NotificationEmitter))
                     continue;
 
-                NotificationEmitter emitter = (NotificationEmitter) gcMxBean;
-                emitter.removeNotificationListener(this.GC_NOTIFICATION_LISTENER);
+                emitterCount++;
+
+                try {
+                    NotificationEmitter emitter = (NotificationEmitter) gcMxBean;
+                    emitter.removeNotificationListener(this.GC_NOTIFICATION_LISTENER);
+                    removedCount++;
+                }
+                catch (Exception beanException) {
+                    failureCount++;
+                    ProcessingResult.error(LogStatus.WARNING, "The GC notification listener could not be removed from collector bean [" + i + "]; removal continued with the remaining beans.", beanException);
+                }
             }
 
-            return ProcessingResult.success(LogStatus.INFO, "The GC notification listener was unregistered.", true);
+            if (failureCount > 0)
+                return ProcessingResult.error(LogStatus.ERROR, "The GC notification listener was removed from [" + removedCount + "] of [" + emitterCount + "] collector beans; removal failed on [" + failureCount + "] beans.");
+
+            return ProcessingResult.success(LogStatus.INFO, "The GC notification listener was removed from [" + removedCount + "] of [" + emitterCount + "] collector beans.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while unregistering the GC notification listener.", e);

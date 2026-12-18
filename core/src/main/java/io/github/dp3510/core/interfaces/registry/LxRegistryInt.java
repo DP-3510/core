@@ -24,7 +24,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * metadata.
  *
  * <p>Thread safety is an implementation concern; the contract fixes the
- * lock-state gate but not the concurrency mechanism behind it.
+ * lock-state gate but not the concurrency mechanism behind them.
+ *
+ * <p>The registry manager samples {@link #getRegistryId()} and
+ * {@link #isRoot()} once at registration and relies on their lifetime
+ * stability for its root-protection bookkeeping; an implementation that
+ * violates that stability voids the manager's single-root and
+ * reserved-id guarantees.
  *
  * @since 2.0.0-beta
  */
@@ -32,15 +38,21 @@ public interface LxRegistryInt {
 
     // REGISTRY IDENTITY
     /**
-     * {@code isRoot} is declared by the registry itself at construction and
-     * is the single source of truth for root-registry protection; it never
-     * changes during the registry lifetime.
+     * The stable identifier of this registry for its whole lifetime; the
+     * registry manager samples it once at registration and uses it as the
+     * registry-map key.
      *
      * @return the stable identifier of this registry
      */
     public String getRegistryId();
 
     /**
+     * {@code isRoot} is declared by the registry itself at construction and
+     * is the single source of truth for root-registry protection; it never
+     * changes during the registry lifetime. The registry manager samples it
+     * once at registration and caches the root identity, so an
+     * implementation whose flag changes voids root-protection bookkeeping.
+     *
      * @return {@code true} if this registry carries the root-registry flag
      */
     public boolean isRoot();

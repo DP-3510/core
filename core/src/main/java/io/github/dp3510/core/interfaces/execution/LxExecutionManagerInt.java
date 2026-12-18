@@ -1,6 +1,7 @@
 package io.github.dp3510.core.interfaces.execution;
 // java
 import java.util.List;
+import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.execution.models.WorkloadStateSnapshot;
@@ -116,6 +117,26 @@ public interface LxExecutionManagerInt {
      * @return immutable lifecycle snapshots of the currently tracked runs
      */
     public ProcessingResult<List<WorkloadStateSnapshot>> fetchWorkloadStates();
+
+    /**
+     * Map view of {@link #fetchWorkloadStates()} — the same snapshots keyed
+     * by workload run id. The returned map is an unmodifiable snapshot
+     * copy taken at call time; later run-state changes are not reflected.
+     *
+     * <p>Retention semantics match {@link #fetchWorkloadStates()}: only
+     * runs still tracked by the manager (active or finishing) appear —
+     * finalized runs are removed from tracking and drop out of the map.
+     *
+     * <p>Default implementation returns an error result so existing
+     * third-party implementations stay source-compatible; the engine's
+     * own {@code ExecutionManagerModule} overrides it.
+     *
+     * @return an unmodifiable {@code Map<runId, WorkloadStateSnapshot>}
+     *         snapshot of the currently tracked runs
+     */
+    public default ProcessingResult<Map<String, WorkloadStateSnapshot>> fetchWorkloadStateMap() {
+        return ProcessingResult.error(ProcessingResult.LogStatus.ERROR, "fetchWorkloadStateMap is not supported by this execution manager implementation.");
+    }
 
     /**
      * Blocks until every active run is terminal or the timeout elapses.

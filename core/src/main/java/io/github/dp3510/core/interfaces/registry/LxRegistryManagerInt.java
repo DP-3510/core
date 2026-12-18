@@ -25,7 +25,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  *       mutation and MUST be rejected unless the root registry's own lock
  *       state is {@link RegistryLockState#UNLOCKED} — the manager consults
  *       {@link LxRegistryInt#getLockState()} and never keeps a parallel gate
- *       that could diverge from it.</li>
+ *       that could diverge from it. For an exact {@code RegistryModule}
+ *       the UNLOCKED check and consume are atomic; for foreign
+ *       implementations the gate is best-effort (the lock-state sample is
+ *       not atomic with the removal).</li>
  * </ul>
  *
  * <p>Thread safety is an implementation concern; the contract fixes the
@@ -34,6 +37,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * @since 2.0.0-beta
  */
 public interface LxRegistryManagerInt {
+
+    // RESERVED IDS
+    // the id of the single root registry installed by the bootstrap
+    // composition root; the manager enforces that this id may only ever
+    // be carried by a root-flagged registry (audit F27/F40).
+    // RegistryBootstrapModule.ROOT_REGISTRY_ID aliases this constant
+    String ROOT_REGISTRY_ID = "core-root";
 
     // REGISTRY OF REGISTRIES
     /**

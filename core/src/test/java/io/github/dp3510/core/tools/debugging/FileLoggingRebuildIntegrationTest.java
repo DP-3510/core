@@ -6,6 +6,7 @@ import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.CoreStarterModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.BuildModulesCommand;
 import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
@@ -38,6 +39,12 @@ public class FileLoggingRebuildIntegrationTest {
     private final LxAdaptivePolicyInt originalAdaptivePolicy = ModuleManager.getModule(LxAdaptivePolicyInt.class);
     private final LxPerfModuleInt originalPerfModule = ModuleManager.getModule(LxPerfModuleInt.class);
 
+    // each startCore() run writes STARTED into the shared lifecycle
+    // status — capture and restore it so later classes see the state
+    // they found (audit F45 transition validation makes dirty lifecycle
+    // state observable)
+    private final CoreLifecycleStatus originalLifecycleStatus = ModuleManager.getCoreLifecycleStatus();
+
     @AfterEach
     public void cleanUp() {
         FileLoggingControllerModule controller = ModuleManager.getFileLoggingControllerModule();
@@ -55,6 +62,11 @@ public class FileLoggingRebuildIntegrationTest {
         ModuleManager.setFileLoggingControllerModule(null);
         ModuleManager.setDebuggingModule(new DebuggingModule());
         ModuleManager.setEnvironment(EnvironmentModule.system());
+
+        if (this.originalLifecycleStatus != null)
+            ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+        else
+            ModuleManager.removeModule(CoreLifecycleStatus.class);
     }
 
     @Test

@@ -1,7 +1,9 @@
 package io.github.dp3510.core.core;
 // java
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 // mvn
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +19,8 @@ import io.github.dp3510.core.interfaces.registry.RegistryLockState;
 import io.github.dp3510.core.interfaces.registry.RootProtectionMode;
 import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
+import io.github.dp3510.core.interfaces.security.LxTokenScopeInt;
+import io.github.dp3510.core.interfaces.security.LxTokenTypeInt;
 import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
 import io.github.dp3510.core.interfaces.security.SecurityTokenState;
 import io.github.dp3510.core.modules.RootProtectionModule;
@@ -24,6 +28,8 @@ import io.github.dp3510.core.registry.RegistryManagerModule;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.registry.RegistryMutationBatch;
 import io.github.dp3510.core.secrets.SecretManagerModule;
+import io.github.dp3510.core.security.TokenManagerModule;
+import io.github.dp3510.core.security.TokenScopeModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -162,10 +168,17 @@ public class RegistryBootstrapModuleTest {
         assertNotNull(registryManager.getRegistry(secretStore.getRegistryId()), "The secret store must be registered with the registry manager.");
         assertNotNull(registryManager.getRegistry(commandStore.getRegistryId()), "The command store must be registered with the registry manager.");
 
-        // entry metadata carries the owning module and the ACTIVE state
-        assertEquals("secret-manager-module", secretStore.getEntry("ur-07-secret").getData().getOwner());
-        assertEquals(RegistryEntryState.ACTIVE, secretStore.getEntry("ur-07-secret").getData().getState());
+        // entry metadata carries the owning module and the ACTIVE state.
+        // reg-2 (F30): the secret store's raw reads are owner-credential
+        // gated and this package cannot reach the credential, so the
+        // secret store's metadata surface is asserted through the
+        // SECURITY denial shape — the owner/state proof for store
+        // entries lives on the open-policy command store below and in
+        // SecretManagerModuleTest's credentialed store assertions
+        assertFalse(secretStore.getEntry("ur-07-secret").getSuccess());
+        assertEquals(LogStatus.SECURITY, secretStore.getEntry("ur-07-secret").getLogStatus());
         assertEquals("terminal-module", commandStore.getEntry("$ ur-07-command").getData().getOwner());
+        assertEquals(RegistryEntryState.ACTIVE, commandStore.getEntry("$ ur-07-command").getData().getState());
 
         // self-registration is idempotent — repeated uses do not duplicate
         // or reject the already-registered store ids
@@ -226,8 +239,11 @@ public class RegistryBootstrapModuleTest {
         assertFalse(secondRoot.getSuccess());
         assertEquals(LogStatus.WARNING, secondRoot.getLogStatus());
 
-        // entries registered during the window remain readable after completion
-        assertTrue(rootRegistry.exists("bootstrap-entry"));
+        // entries registered during the window remain readable after completion;
+        // reg-2 (F48): root reads are READ-gated — the assertion presents a
+        // real READ-scoped token minted on the seeded token manager
+        LxTokenInt readToken = issueRootReadToken();
+        assertTrue(((RegistryModule) rootRegistry).exists("bootstrap-entry", readToken));
         assertNotNull(registryManager.getRegistry("during-bootstrap"));
     }
 
@@ -295,7 +311,10 @@ public class RegistryBootstrapModuleTest {
         ProcessingResult<Boolean> mutation = rootRegistry.register("ur-04-test", "post-bootstrap", new Object());
         assertFalse(mutation.getSuccess());
         assertEquals(LogStatus.WARNING, mutation.getLogStatus());
-        assertFalse(rootRegistry.exists("post-bootstrap"));
+        // reg-2 (F48): the absence check presents a READ-scoped token so the
+        // assertion observes entry absence, not the READ denial shape
+        LxTokenInt readToken = issueRootReadToken();
+        assertFalse(((RegistryModule) rootRegistry).exists("post-bootstrap", readToken));
 
         // the no-arg contract UNLOCK is rejected — privilege is required
         assertFalse(rootRegistry.requestUnlock().getSuccess());
@@ -312,7 +331,8 @@ public class RegistryBootstrapModuleTest {
         RegistryMutationBatch postUnlockBatch = new RegistryMutationBatch();
         postUnlockBatch.addKeyedRegister("ur-04-test", "post-unlock", new Object());
         assertTrue(((RegistryModule) rootRegistry).mutateUnlocked(tokenResult.getData(), postUnlockBatch).getSuccess());
-        assertTrue(rootRegistry.exists("post-unlock"));
+        // reg-2 (F48): root reads are READ-gated — present the READ token
+        assertTrue(((RegistryModule) rootRegistry).exists("post-unlock", issueRootReadToken()));
 
         // and the root can be LOCKed again explicitly
         assertTrue(rootRegistry.requestLock().getSuccess());
@@ -458,5 +478,75 @@ public class RegistryBootstrapModuleTest {
 
         assertTrue(second.getSuccess(), "Repeated core bootstrap failed: " + second.getMessage());
         assertEquals(RegistryBootstrapPhase.COMPLETED, ModuleManager.getRegistryManager().getBootstrapPhase());
+    }
+
+    // reg-2 (F48) test support: mints a REAL READ-scoped token on the
+    // SEEDED token manager so root-registry read assertions observe
+    // entry state instead of the READ denial shape. The "registry-unlock"
+    // type cannot carry READ (its scope validator restricts operations to
+    // {UNLOCK, WRITE}), so the test registers a permissive publicly
+    // issuable type on the concrete TokenManagerModule and issues through
+    // the public issueToken path — the same record the lazy
+    // TokenAuthorizationPolicyModule resolves via
+    // ModuleManager.getTokenManager()
+    private static LxTokenInt issueRootReadToken() {
+        LxTokenManagerInt tokenManager = ModuleManager.getTokenManager();
+        assertNotNull(tokenManager, "The seeded token manager must be available.");
+        assertTrue(tokenManager instanceof TokenManagerModule, "The seeded token manager must be the concrete TokenManagerModule.");
+
+        TokenManagerModule tokenManagerModule = (TokenManagerModule) tokenManager;
+        if (!tokenManagerModule.requireTokenType(RootReadTokenType.TYPE_ID).getSuccess())
+            assertTrue(tokenManagerModule.registerTokenType(new RootReadTokenType()).getSuccess(), "The root-read token type was not registered.");
+
+        Set<SecurityOperationKind> permittedOperations = new LinkedHashSet<>();
+        permittedOperations.add(SecurityOperationKind.READ);
+
+        LxTokenScopeInt scope = new TokenScopeModule(RegistryBootstrapModule.ROOT_REGISTRY_ID, permittedOperations);
+        ProcessingResult<LxTokenInt> issued = tokenManagerModule.issueToken(RootReadTokenType.TYPE_ID, "root-read-test", scope);
+
+        assertTrue(issued.getSuccess(), "Root read token issuance failed: " + issued.getMessage());
+        return issued.getData();
+    }
+
+    // reg-2 test double: accepts any scope and authorizes any use — the
+    // scope binding to core-root + {READ} is what the assertions exercise
+    private static class RootReadTokenType implements LxTokenTypeInt {
+
+        private static final String TYPE_ID = "test-root-read";
+
+        @Override
+        public String getTypeId() { return TYPE_ID; }
+
+        @Override
+        public int getMaxActiveTokens() { return 0; }
+
+        @Override
+        public int getSecretLengthChars() { return 16; }
+
+        @Override
+        public Long getDefaultTtlMicros() { return null; }
+
+        @Override
+        public boolean isSingleUse() { return false; }
+
+        @Override
+        public ProcessingResult<Boolean> validateScope(
+            LxTokenScopeInt scope
+        ) {
+            if (scope == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [scope] is null.");
+
+            return ProcessingResult.success(LogStatus.INFO, "The scope was accepted.", true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> authorizeUse(
+            LxTokenInt token,
+            SecurityOperationKind operation,
+            String targetSecurityId
+        ) {
+            return ProcessingResult.success(LogStatus.INFO, "The token use was authorized.", true);
+        }
+
     }
 }

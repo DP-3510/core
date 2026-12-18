@@ -190,6 +190,11 @@ public class TokenManagerConcurrencyTest {
         assertEquals(SecurityTokenState.REVOKED, manager.getTokenState(token.getTokenId()).getData());
         assertFalse(manager.validateToken(token, SecurityOperationKind.READ, "target-a").getSuccess());
         assertEquals(0, manager.getActiveTokenCount("race-revoke"));
+
+        // F29: the revocation linearization point also wiped the
+        // issued handle's own secret copy — a retained LxTokenInt
+        // cannot keep live proof material after REVOKED
+        assertTrue(token.getSecret().isCleared(), "The revoked token's handle secret copy must be wiped.");
     }
 
     @Test
@@ -215,7 +220,7 @@ public class TokenManagerConcurrencyTest {
         assertNotNull(due);
         assertNotNull(live);
 
-        final TokenRecordModule dueRecord = manager.getRegistryStore().get(due.getTokenId(), TokenRecordModule.class);
+        final TokenRecordModule dueRecord = manager.getRegistryStore().get(due.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
         assertNotNull(dueRecord);
 
         final int validators = 4;
@@ -305,6 +310,12 @@ public class TokenManagerConcurrencyTest {
         char[] master = dueRecord.secretForValidation();
         for (int i = 0; i < master.length; i++)
             assertEquals('\0', master[i], "The expired record master secret must be fully wiped.");
+
+        // F29: whichever locked path performed the EXPIRED transition
+        // (lazy validate commit or explicit sweep) also wiped the
+        // issued handle's own secret copy
+        assertTrue(due.getSecret().isCleared(), "The expired token's handle secret copy must be wiped.");
+        assertFalse(live.getSecret().isCleared(), "The live token's handle secret copy must remain intact.");
 
         assertEquals(SecurityTokenState.ACTIVE, manager.getTokenState(live.getTokenId()).getData());
         assertTrue(manager.validateToken(live, SecurityOperationKind.READ, "target-a").getSuccess());

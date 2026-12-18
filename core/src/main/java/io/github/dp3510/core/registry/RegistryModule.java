@@ -77,6 +77,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // so non-root behavior is identical; sec-03 migrated the privileged
 // paths to LxTokenInt and selective policies such as
 // TokenAuthorizationPolicyModule plug in through the ctor overload
+//
+// subclassing posture (sec-mgr-1/sec-mgr-2): RegistryManagerModule
+// dispatches its atomic unregister path on the EXACT base type
+// (getClass() == RegistryModule.class) — a subclass or any override of
+// isRoot()/getLockState()/lockIfUnlocked()/getRegistryId() is foreign
+// code and takes the two-phase unregister path, which has no atomic
+// UNLOCKED-consume
 public class RegistryModule implements LxRegistryInt {
 
     // VARIABLES
@@ -307,10 +314,58 @@ public class RegistryModule implements LxRegistryInt {
         }
     }
 
+    // reg-2 (F48/F30): credential-carrying impl overload — NOT part of
+    // LxRegistryInt. An LxTokenInt credential keeps the privileged path
+    // and is delegated to requestUnlock(LxTokenInt) so the token is
+    // policy-validated exactly once; any other credential is authorized
+    // by the policy first and then follows the same structural rules as
+    // the no-arg transition — ROOT still requires a bound token while a
+    // non-root registry treats an authorized non-token credential like
+    // the unprivileged contract transition (the sensitive stores rely on
+    // this for their owner credential)
+    public ProcessingResult<RegistryLockState> requestUnlock(
+        Object authorization
+    ) {
+        try {
+            if (authorization instanceof LxTokenInt)
+                return requestUnlock((LxTokenInt) authorization);
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.UNLOCK, authorization);
+            if (!permission.getSuccess())
+                return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.REQUEST_UNLOCK, null, null, "permission-denied");
+
+            if (this.ROOT)
+                return rejectOperation(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] requires a valid unlock token to be UNLOCKED.", RegistryOperationKind.REQUEST_UNLOCK, null, null, "root-unlock-requires-token");
+
+            DeferredResult<RegistryLockState> result = new DeferredResult<>();
+
+            synchronized (this.MUTATION_LOCK) {
+                applyLockTransition(RegistryLockState.UNLOCKED, result);
+            }
+
+            return toOperationResult(result, RegistryOperationKind.REQUEST_UNLOCK, null, null, RegistryLockState.UNLOCKED, null);
+        }
+        catch (Exception e) {
+            return failOperation(LogStatus.EXCEPTION, "Exception while requesting UNLOCK on registry [" + this.REGISTRY_ID + "].", e, RegistryOperationKind.REQUEST_UNLOCK, null, null, null);
+        }
+    }
+
     @Override
     public ProcessingResult<RegistryLockState> requestLock() {
+        return requestLock(null);
+    }
+
+    // reg-2 (F48/F30): credential-carrying impl overload — NOT part of
+    // LxRegistryInt; the contract no-arg transition is this method with
+    // a null credential. The LOCK policy decision is resolved BEFORE
+    // MUTATION_LOCK (T-0002): checkPermission runs policy code and
+    // constructs ProcessingResult, both forbidden inside the registry
+    // monitor — same discipline as mutateUnlocked
+    public ProcessingResult<RegistryLockState> requestLock(
+        Object authorization
+    ) {
         try {
-            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.LOCK, null);
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.LOCK, authorization);
             if (!permission.getSuccess())
                 return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.REQUEST_LOCK, null, null, "permission-denied");
 
@@ -403,9 +458,33 @@ public class RegistryModule implements LxRegistryInt {
         Class<T> type,
         T entry
     ) {
+        return register(owner, type, entry, null);
+    }
+
+    // reg-2 (F48/F30): credential-carrying impl overload — NOT part of
+    // LxRegistryInt; the contract mutation is this method with a null
+    // credential. The WRITE policy decision is resolved BEFORE
+    // MUTATION_LOCK (T-0002), but ONLY for non-root registries: a ROOT
+    // registry rejects every direct entry mutation structurally inside
+    // apply* regardless of policy, so consulting the policy first could
+    // only change the denial shape — the rgp-4a WARNING contract is
+    // preserved by skipping it. A policy denial is reported through the
+    // standard operation-event path
+    public <T> ProcessingResult<Boolean> register(
+        String owner,
+        Class<T> type,
+        T entry,
+        Object authorization
+    ) {
         try {
             if (!validateTypedMutationArgs(type, entry))
                 return rejectOperation(LogStatus.ERROR, "Wrong input args.", RegistryOperationKind.TYPED_REGISTER, typedEntryName(type), owner, null);
+
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.TYPED_REGISTER, typedEntryName(type), owner, "permission-denied");
+            }
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -426,9 +505,26 @@ public class RegistryModule implements LxRegistryInt {
         Class<T> type,
         T entry
     ) {
+        return replace(owner, type, entry, null);
+    }
+
+    // reg-2 (F48/F30): credential-carrying impl overload — see
+    // register(owner, type, entry, authorization)
+    public <T> ProcessingResult<Boolean> replace(
+        String owner,
+        Class<T> type,
+        T entry,
+        Object authorization
+    ) {
         try {
             if (!validateTypedMutationArgs(type, entry))
                 return rejectOperation(LogStatus.ERROR, "Wrong input args.", RegistryOperationKind.TYPED_REPLACE, typedEntryName(type), owner, null);
+
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.TYPED_REPLACE, typedEntryName(type), owner, "permission-denied");
+            }
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -447,8 +543,28 @@ public class RegistryModule implements LxRegistryInt {
     public <T> T get(
         Class<T> type
     ) {
+        return get(type, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — NOT part of
+    // LxRegistryInt; the contract read is this method with a null
+    // credential. The READ policy decision is resolved BEFORE
+    // MUTATION_LOCK (T-0002): checkPermission runs policy code and
+    // constructs ProcessingResult, both forbidden inside the registry
+    // monitor. A denied read returns the same shape as an absent entry
+    // (null) — the policy already emitted the SECURITY denial, so the
+    // read stays quiet; callers that must distinguish denial from
+    // absence use the ProcessingResult-returning require/getEntry
+    public <T> T get(
+        Class<T> type,
+        Object authorization
+    ) {
         try {
             if (type == null)
+                return null;
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
                 return null;
 
             synchronized (this.MUTATION_LOCK) {
@@ -473,9 +589,24 @@ public class RegistryModule implements LxRegistryInt {
     public ProcessingResult<Boolean> remove(
         Class<?> type
     ) {
+        return remove(type, null);
+    }
+
+    // reg-2 (F48/F30): credential-carrying impl overload — see
+    // register(owner, type, entry, authorization)
+    public ProcessingResult<Boolean> remove(
+        Class<?> type,
+        Object authorization
+    ) {
         try {
             if (type == null)
                 return rejectOperation(LogStatus.ERROR, "Variable [entry type] is null.", RegistryOperationKind.TYPED_REMOVE, null, null, null);
+
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.TYPED_REMOVE, typedEntryName(type), null, "permission-denied");
+            }
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -494,8 +625,22 @@ public class RegistryModule implements LxRegistryInt {
     public boolean exists(
         Class<?> type
     ) {
+        return exists(type, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // get(Class, Object); a denied existence check returns false, the
+    // same shape as an absent entry
+    public boolean exists(
+        Class<?> type,
+        Object authorization
+    ) {
         try {
             if (type == null)
+                return false;
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
                 return false;
 
             synchronized (this.MUTATION_LOCK) {
@@ -512,9 +657,26 @@ public class RegistryModule implements LxRegistryInt {
     public <T> ProcessingResult<T> require(
         Class<T> type
     ) {
+        return require(type, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // get(Class, Object). A READ denial is propagated as a quiet error
+    // result carrying the policy's log status and message — the policy
+    // already emitted the SECURITY denial, so the result must not log a
+    // second line; denial stays distinguishable from absence because
+    // the status is SECURITY, not the ERROR of a missing entry
+    public <T> ProcessingResult<T> require(
+        Class<T> type,
+        Object authorization
+    ) {
         try {
             if (type == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot require typed entry because variable [entry type] is null.");
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return ProcessingResult.errorWithoutOutput(permission.getLogStatus(), permission.getMessage());
 
             T entry;
             synchronized (this.MUTATION_LOCK) {
@@ -534,7 +696,20 @@ public class RegistryModule implements LxRegistryInt {
 
     @Override
     public Set<Class<?>> getRegisteredTypes() {
+        return getRegisteredTypes(null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // get(Class, Object); a denied listing returns an empty set, the
+    // same shape as an empty registry
+    public Set<Class<?>> getRegisteredTypes(
+        Object authorization
+    ) {
         try {
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return new LinkedHashSet<>();
+
             synchronized (this.MUTATION_LOCK) {
                 return new LinkedHashSet<>(this.TYPED_INDEX.keySet());
             }
@@ -552,9 +727,26 @@ public class RegistryModule implements LxRegistryInt {
         String key,
         Object entry
     ) {
+        return register(owner, key, entry, null);
+    }
+
+    // reg-2 (F48/F30): credential-carrying impl overload — see
+    // register(owner, type, entry, authorization)
+    public ProcessingResult<Boolean> register(
+        String owner,
+        String key,
+        Object entry,
+        Object authorization
+    ) {
         try {
             if (!validateKeyedMutationArgs(key, entry))
                 return rejectOperation(LogStatus.ERROR, "Wrong input args.", RegistryOperationKind.KEYED_REGISTER, key, owner, null);
+
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.KEYED_REGISTER, key, owner, "permission-denied");
+            }
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -575,9 +767,26 @@ public class RegistryModule implements LxRegistryInt {
         String key,
         Object entry
     ) {
+        return replace(owner, key, entry, null);
+    }
+
+    // reg-2 (F48/F30): credential-carrying impl overload — see
+    // register(owner, type, entry, authorization)
+    public ProcessingResult<Boolean> replace(
+        String owner,
+        String key,
+        Object entry,
+        Object authorization
+    ) {
         try {
             if (!validateKeyedMutationArgs(key, entry))
                 return rejectOperation(LogStatus.ERROR, "Wrong input args.", RegistryOperationKind.KEYED_REPLACE, key, owner, null);
+
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.KEYED_REPLACE, key, owner, "permission-denied");
+            }
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -596,8 +805,22 @@ public class RegistryModule implements LxRegistryInt {
     public Object get(
         String key
     ) {
+        return get(key, (Object) null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // get(Class, Object); a denied read returns null, the same shape as
+    // an absent entry
+    public Object get(
+        String key,
+        Object authorization
+    ) {
         try {
             if (key == null)
+                return null;
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
                 return null;
 
             synchronized (this.MUTATION_LOCK) {
@@ -619,8 +842,23 @@ public class RegistryModule implements LxRegistryInt {
         String key,
         Class<T> type
     ) {
+        return get(key, type, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // get(Class, Object); a denied read returns null, the same shape as
+    // an absent entry
+    public <T> T get(
+        String key,
+        Class<T> type,
+        Object authorization
+    ) {
         try {
             if (key == null || type == null)
+                return null;
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
                 return null;
 
             synchronized (this.MUTATION_LOCK) {
@@ -645,9 +883,24 @@ public class RegistryModule implements LxRegistryInt {
     public ProcessingResult<Boolean> remove(
         String key
     ) {
+        return remove(key, null);
+    }
+
+    // reg-2 (F48/F30): credential-carrying impl overload — see
+    // register(owner, type, entry, authorization)
+    public ProcessingResult<Boolean> remove(
+        String key,
+        Object authorization
+    ) {
         try {
             if (key == null || key.isEmpty())
                 return rejectOperation(LogStatus.ERROR, "Variable [entry key] is null or empty.", RegistryOperationKind.KEYED_REMOVE, key, null, null);
+
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return rejectOperation(permission.getLogStatus(), permission.getMessage(), RegistryOperationKind.KEYED_REMOVE, key, null, "permission-denied");
+            }
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -666,8 +919,22 @@ public class RegistryModule implements LxRegistryInt {
     public boolean exists(
         String key
     ) {
+        return exists(key, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // get(Class, Object); a denied existence check returns false, the
+    // same shape as an absent entry
+    public boolean exists(
+        String key,
+        Object authorization
+    ) {
         try {
             if (key == null)
+                return false;
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
                 return false;
 
             synchronized (this.MUTATION_LOCK) {
@@ -684,9 +951,23 @@ public class RegistryModule implements LxRegistryInt {
     public ProcessingResult<Object> require(
         String key
     ) {
+        return require(key, (Object) null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // require(Class, Object); a READ denial is propagated as a quiet
+    // error result carrying the policy's log status and message
+    public ProcessingResult<Object> require(
+        String key,
+        Object authorization
+    ) {
         try {
             if (key == null || key.isEmpty())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot require keyed entry because variable [entry key] is null or empty.");
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return ProcessingResult.errorWithoutOutput(permission.getLogStatus(), permission.getMessage());
 
             Object entry;
             synchronized (this.MUTATION_LOCK) {
@@ -709,12 +990,27 @@ public class RegistryModule implements LxRegistryInt {
         String key,
         Class<T> type
     ) {
+        return require(key, type, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // require(Class, Object); a READ denial is propagated as a quiet
+    // error result carrying the policy's log status and message
+    public <T> ProcessingResult<T> require(
+        String key,
+        Class<T> type,
+        Object authorization
+    ) {
         try {
             if (key == null || key.isEmpty())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot require keyed entry because variable [entry key] is null or empty.");
 
             if (type == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot require keyed entry [" + key + "] because variable [entry type] is null.");
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return ProcessingResult.errorWithoutOutput(permission.getLogStatus(), permission.getMessage());
 
             Object entry;
             synchronized (this.MUTATION_LOCK) {
@@ -737,7 +1033,20 @@ public class RegistryModule implements LxRegistryInt {
 
     @Override
     public Set<String> getRegisteredKeys() {
+        return getRegisteredKeys(null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // getRegisteredTypes(Object); a denied listing returns an empty set,
+    // the same shape as an empty registry
+    public Set<String> getRegisteredKeys(
+        Object authorization
+    ) {
         try {
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return new LinkedHashSet<>();
+
             synchronized (this.MUTATION_LOCK) {
                 return new LinkedHashSet<>(this.KEYED_INDEX.keySet());
             }
@@ -756,9 +1065,23 @@ public class RegistryModule implements LxRegistryInt {
     public ProcessingResult<LxRegistryEntryInt> getEntry(
         Class<?> type
     ) {
+        return getEntry(type, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // require(Class, Object); a READ denial is propagated as a quiet
+    // error result carrying the policy's log status and message
+    public ProcessingResult<LxRegistryEntryInt> getEntry(
+        Class<?> type,
+        Object authorization
+    ) {
         try {
             if (type == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Variable [entry type] is null.");
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return ProcessingResult.errorWithoutOutput(permission.getLogStatus(), permission.getMessage());
 
             LxRegistryEntryInt entry;
             synchronized (this.MUTATION_LOCK) {
@@ -779,9 +1102,22 @@ public class RegistryModule implements LxRegistryInt {
     public ProcessingResult<LxRegistryEntryInt> getEntry(
         String key
     ) {
+        return getEntry(key, null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // getEntry(Class, Object)
+    public ProcessingResult<LxRegistryEntryInt> getEntry(
+        String key,
+        Object authorization
+    ) {
         try {
             if (key == null || key.isEmpty())
                 return ProcessingResult.error(LogStatus.ERROR, "Variable [entry key] is null or empty.");
+
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return ProcessingResult.errorWithoutOutput(permission.getLogStatus(), permission.getMessage());
 
             LxRegistryEntryInt entry;
             synchronized (this.MUTATION_LOCK) {
@@ -800,7 +1136,20 @@ public class RegistryModule implements LxRegistryInt {
 
     @Override
     public Set<LxRegistryEntryInt> getEntries() {
+        return getEntries(null);
+    }
+
+    // reg-2 (F48): credential-carrying impl overload — see
+    // getRegisteredTypes(Object); a denied listing returns an empty set,
+    // the same shape as an empty registry
+    public Set<LxRegistryEntryInt> getEntries(
+        Object authorization
+    ) {
         try {
+            ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.READ, authorization);
+            if (!permission.getSuccess())
+                return new LinkedHashSet<>();
+
             synchronized (this.MUTATION_LOCK) {
                 return new LinkedHashSet<LxRegistryEntryInt>(this.ENTRIES.values());
             }
@@ -826,9 +1175,37 @@ public class RegistryModule implements LxRegistryInt {
     public void applySeedBatch(
         RegistryMutationBatch mutations
     ) {
+        applySeedBatch(mutations, null);
+    }
+
+    // reg-2 review B1 (audit F30): credential-carrying impl overload —
+    // NOT part of any contract. The batch performs WRITE-kind mutations,
+    // so it resolves the WRITE policy decision BEFORE MUTATION_LOCK
+    // exactly like the gated register/replace/remove paths (T-0002); a
+    // denied batch returns silently after the policy already emitted
+    // its SECURITY outcome. ROOT registries skip the policy consult for
+    // the same reason the direct mutations do — the structural
+    // token-applicability gate inside applyUnlockedBatch remains the
+    // authoritative denial. The sanctioned construction-time caller
+    // (ModuleManagerModule.seedDefaults on the open-policy MODULE_STORE)
+    // passes a null credential which OpenSecurityPolicyModule permits
+    // through successWithoutOutput — quiet, so the no-ProcessingResult-
+    // emission discipline the constructor requires is preserved; a
+    // restrictive policy (OwnerCredentialSecurityPolicyModule on the
+    // sensitive stores) denies the batch before any state is touched
+    public void applySeedBatch(
+        RegistryMutationBatch mutations,
+        Object authorization
+    ) {
         try {
             if (mutations == null || mutations.getMutations().isEmpty())
                 return;
+
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return;
+            }
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
@@ -853,7 +1230,29 @@ public class RegistryModule implements LxRegistryInt {
     // trail behind; the lock state is untouched. Production code must never
     // call this; it mirrors the ModuleManagerModule.resetForTests discipline
     public void clearForTests() {
+        clearForTests(null);
+    }
+
+    // reg-2 review B1 (audit F30): credential-carrying impl overload —
+    // NOT part of any contract. A full wipe is a WRITE-class mutation,
+    // so it resolves the WRITE policy decision BEFORE MUTATION_LOCK
+    // (T-0002) and a denial returns silently after the policy's SECURITY
+    // outcome; ROOT registries keep the structural-only gate like the
+    // other mutations. Test resets on open-policy stores (the
+    // ModuleManagerModule.resetForTests consumers) pass a null
+    // credential which the open policy permits quietly; on the
+    // sensitive stores the owner credential is required, so a foreign
+    // reference can no longer purge SECRET_STORE or TOKEN_STORE
+    public void clearForTests(
+        Object authorization
+    ) {
         try {
+            if (!this.ROOT) {
+                ProcessingResult<Boolean> permission = checkPermission(SecurityOperationKind.WRITE, authorization);
+                if (!permission.getSuccess())
+                    return;
+            }
+
             synchronized (this.MUTATION_LOCK) {
                 this.ENTRIES.clear();
                 this.TYPED_INDEX.clear();
@@ -1595,10 +1994,12 @@ public class RegistryModule implements LxRegistryInt {
                     return toSecurityResultError(permission);
 
                 // any other credential falls back to the contract
-                // no-arg transition (non-root open policy); the inner
-                // call re-checks UNLOCK with a null credential, which a
-                // token policy denies
-                return toSecurityResult(RegistryModule.this.requestUnlock());
+                // transition carrying the SAME credential (reg-2): the
+                // inner requestUnlock(Object) re-runs the policy gate
+                // with it, so an owner-credential store can be unlocked
+                // through the security view while a null credential
+                // behaves exactly like the no-arg path
+                return toSecurityResult(RegistryModule.this.requestUnlock(authorization));
             }
             catch (Exception e) {
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting UNLOCK through the security contract of registry [" + REGISTRY_ID + "].", e);
@@ -1616,8 +2017,12 @@ public class RegistryModule implements LxRegistryInt {
 
                 // PROTECT maps to the LOCKED transition: a protected
                 // registry's safe state is LOCKED; UNLOCK stays
-                // available through requestUnlock
-                return toSecurityResult(RegistryModule.this.requestLock());
+                // available through requestUnlock. reg-2 review N1: the
+                // SAME credential is forwarded to the inner LOCK gate —
+                // dropping it would re-check LOCK with null and deny an
+                // authorized owner-credential caller (requestUnlock
+                // forwards identically)
+                return toSecurityResult(RegistryModule.this.requestLock(authorization));
             }
             catch (Exception e) {
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while requesting PROTECT through the security contract of registry [" + REGISTRY_ID + "].", e);

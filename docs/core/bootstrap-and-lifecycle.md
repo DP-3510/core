@@ -91,6 +91,15 @@ convention brackets each layer.
 `ModuleManager.setCoreLifecycleStatus`; `$ rtm-stats` and
 `CoreRuntimeStatus.capture()` expose it.
 
+`setCoreLifecycleStatus` validates transitions (audit F45): the progress
+states are forward-only (`NOT_STARTED` < `BASIC_STARTED` < `STARTED`),
+`FAILED` is reachable from any pre-terminal state and latches with no
+outgoing transitions (a `FAILED` → `STARTED` bootstrap retry is rejected),
+`SHUTTING_DOWN` is reachable from any pre-terminal state and leads only to
+`TERMINATED`, and `TERMINATED` latches the same way. A rejected transition
+logs an error and leaves the stored status untouched; a same-state write on
+a non-terminal state is an idempotent re-mark.
+
 Do not confuse this with `LifecycleControllerModule`
 (`execution/LifecycleControllerModule.java`) — that is the **per-run**
 execution state machine (`ExecutionLifecycleState`: REGISTERED → READY →
@@ -141,7 +150,10 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
   (never values), typed/keyed module counts, `OUT_OF_MEMORY_DETECTED`.
 - `ModuleManager.isOutOfMemoryDetected()` is a one-way volatile flag set by
   `RuntimeDegradedModeModule` on the first caught `OutOfMemoryError` — shed
-  guards stay active for the rest of the JVM lifetime.
+  guards stay active for the rest of the JVM lifetime. `setOutOfMemoryDetected`
+  is mark-only (audit F44): `false` writes are ignored so the flag cannot be
+  cleared in-process; only the test-scoped `resetForTests()` /
+  `resetOutOfMemoryDetectedForTests()` reset it.
 
 ## Diagrams
 
@@ -156,8 +168,13 @@ stateDiagram-v2
     BASIC_STARTED --> STARTED : CORE_AUTO_START full bootstrap up
     NOT_STARTED --> FAILED : bootstrap step failure
     BASIC_STARTED --> FAILED : bootstrap step failure
+    STARTED --> FAILED : bootstrap step failure
+    NOT_STARTED --> SHUTTING_DOWN : ShutdownControllerModule.shutdown
+    BASIC_STARTED --> SHUTTING_DOWN : ShutdownControllerModule.shutdown
     STARTED --> SHUTTING_DOWN : ShutdownControllerModule.shutdown
     SHUTTING_DOWN --> TERMINATED : sequence ran to completion
+    note right of FAILED : terminal latch — no outgoing transitions
+    note right of TERMINATED : terminal latch — no outgoing transitions
 ```
 
 `FAILED` is set on any bootstrap step failure together with a failed
@@ -198,4 +215,4 @@ flowchart TD
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

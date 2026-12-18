@@ -316,6 +316,7 @@ Obtained via `ModuleManager.getExecutionManager()` (lazy-initialized; see
 | `requestWorkloadCancellation(String workloadRunId, String reason)` | cooperative cancellation of one run — accepts a workload **run id** or a workload id; propagates to the workload token and all task tokens; reports that cancellation was *requested* (the opt-in `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` watchdog finalizes unresponsive runs asynchronously — see [multi-task-and-cancellation.md](multi-task-and-cancellation.md#abandon-watchdog-opt-in)) |
 | `requestGlobalShutdown(long drainTimeoutMillis)` | idempotent global drain: `STOP_REQUESTED` on every active run → cooperative token cancel → bounded wait → interrupt escalation for stragglers → worker-pool shutdown; never hangs past the drain + escalation budget |
 | `fetchWorkloadStates()` | immutable `WorkloadStateSnapshot` list of currently tracked runs |
+| `fetchWorkloadStateMap()` | same snapshots keyed by workload run id in an unmodifiable snapshot map; identical tracked-run retention — finalized runs drop out |
 | `awaitTermination(long timeoutMillis)` | blocks until every active run is terminal or the timeout elapses |
 | `addRunListener(String workloadRunId, LxExecutionListenerInt)` | consumer observability hook; `workloadRunId` accepts an active run id **or** a registered workload id (applies to every run of that workload); returns the target id |
 
@@ -336,4 +337,4 @@ must not block — implementations set flags / cancel tokens. The execution
 manager subscribes internally: deactivation cancels every active workload's
 token. See [multi-task-and-cancellation.md](multi-task-and-cancellation.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

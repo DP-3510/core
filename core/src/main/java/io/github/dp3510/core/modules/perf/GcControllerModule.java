@@ -37,6 +37,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // collection; "$ gc" remains an unconditional operator override.
 // Dangerous features stay OFF by default: PERF_EXPLICIT_GC_ENABLED and
 // PERF_GC_AUTO_REQUEST_ENABLED both default to false.
+// Lifecycle (F36): stop() publishes STOPPING for the whole drain
+// (listener unregister + bounded scheduler shutdown) so a concurrent
+// start() is rejected with WARNING instead of building a second
+// scheduler; the guarantee is "start() may not proceed while a stop
+// drain is outstanding" — an in-flight housekeeping tick may still
+// overlap the drain by design.
 // The scheduler daemon "perf-gc-controller" only does housekeeping
 // (event-ring pruning) — monitoring counters are read on demand.
 public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, LxStoppableInt {
@@ -68,6 +74,10 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
     // (NTP sync, manual change) must not stall or burst the rate limits
     private volatile long lastAllowedRequestTimeNanos;
     private volatile boolean ACTIVE;
+    // F36 tri-state: true from the moment stop() detaches the scheduler
+    // until the drain (listener unregister + bounded shutdown) completes;
+    // start() rejects while set
+    private volatile boolean STOPPING;
 
     // CONSTRUCTORS
     public GcControllerModule() {
@@ -99,6 +109,7 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
         this.monitoringStartNanos = -1L;
         this.lastAllowedRequestTimeNanos = NO_ALLOWED_REQUEST_RECORDED;
         this.ACTIVE = false;
+        this.STOPPING = false;
 
         if (this.EXPLICIT_GC_DISABLED)
             ProcessingResult.error(LogStatus.WARNING, "The JVM runs with [-XX:+DisableExplicitGC]; explicit GC requests will be denied by the GC policy.");
@@ -111,6 +122,11 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
 
     public long getLastAllowedRequestTimeNanos() { return this.lastAllowedRequestTimeNanos; }
 
+    // TEST SEAM — exposes the stop-drain window so lifecycle tests can
+    // prove start() rejection deterministically instead of racing the
+    // drain timing; not part of any contract
+    boolean isStopping() { return this.STOPPING; }
+
     // LIFECYCLE
     public ProcessingResult<Boolean> start() {
         try {
@@ -118,6 +134,13 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
             ScheduledExecutorService scheduler;
 
             synchronized (this.LIFECYCLE_LOCK) {
+                // F36: a stop drain is outstanding — starting now would
+                // race the old scheduler's termination and could leave
+                // two schedulers alive; the caller may retry after the
+                // drain completes
+                if (this.STOPPING)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot start the GC controller module because it is stopping.");
+
                 if (this.ACTIVE)
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot start the GC controller module because it is already active.");
 
@@ -163,16 +186,32 @@ public class GcControllerModule implements LxGcMonitoringInt, LxStartableInt, Lx
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot stop the GC controller module because it is not active.");
 
                 this.ACTIVE = false;
+                this.STOPPING = true;
                 schedulerSnapshot = this.controllerScheduler;
                 this.controllerScheduler = null;
             }
 
-            this.MONITOR.unregisterNotifications();
+            // F36: STOPPING stays set for the whole drain (listener
+            // unregister + bounded scheduler shutdown) and is cleared in
+            // finally so start() stays rejected even on the error path
+            try {
+                ProcessingResult<Boolean> unregisterNotificationsResult = this.MONITOR.unregisterNotifications();
 
-            if (schedulerSnapshot != null)
-                shutdownControllerScheduler(schedulerSnapshot);
+                if (schedulerSnapshot != null)
+                    shutdownControllerScheduler(schedulerSnapshot);
 
-            return ProcessingResult.success(LogStatus.MESSAGE, "The GC controller module was stopped.", true);
+                // the scheduler is always drained above; a partial listener
+                // removal is still a failed stop so the caller can react
+                if (unregisterNotificationsResult == null || !unregisterNotificationsResult.getSuccess())
+                    return ProcessingResult.error(LogStatus.ERROR, "The GC controller module was stopped but the GC notification listener was not removed from every collector bean.");
+
+                return ProcessingResult.success(LogStatus.MESSAGE, "The GC controller module was stopped.", true);
+            }
+            finally {
+                synchronized (this.LIFECYCLE_LOCK) {
+                    this.STOPPING = false;
+                }
+            }
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the GC controller module.", e);

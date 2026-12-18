@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.lifecycle.ShutdownControllerModule;
 import io.github.dp3510.core.lifecycle.ShutdownHandler;
@@ -46,9 +47,9 @@ public class TerminateCommandTest {
         ModuleManager.setFileLoggingControllerModule(this.originalFileLoggingController);
 
         if (this.originalLifecycleStatus != null)
-            ModuleManager.setCoreLifecycleStatus(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+            ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
         else
-            ModuleManager.getModuleRegistry().storeModule(CoreLifecycleStatus.class, null);
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.NOT_STARTED, "Core was not started.");
     }
 
     // SUPPORT

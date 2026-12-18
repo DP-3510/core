@@ -205,7 +205,7 @@ Workload/task/cycle scheduling, concurrency ceilings, queue bounds,
 cancellation, activity watching, drain budget, and metrics. Validation gates:
 `MAX_CONCURRENCY`, `MAX_WORKLOADS`, `QUEUE_CAPACITY` ≥ `1`;
 `SHUTDOWN_DRAIN_MS`, `CANCELLATION_ABANDON_TIMEOUT_MS`,
-`METRICS_LOG_INTERVAL_MS` ≥ `0`; `ACTIVITY_WATCH_INTERVAL_MS` ≥ `50`;
+`METRICS_LOG_INTERVAL_MS`, `PERMIT_WAIT_MILLIS` ≥ `0`; `ACTIVITY_WATCH_INTERVAL_MS` ≥ `50`;
 `FAILURE_POLICY` ∈ `FAIL_FAST` | `CONTINUE_INDEPENDENT` | `RETRY_ONCE`
 (case-insensitive). See [core/execution/](../../core/execution/) for the
 execution guide.
@@ -232,6 +232,8 @@ execution guide.
 | `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS` | long | `250` | Poll interval of the `app-activity-watchdog` thread catching `IS_APP_ACTIVE` writes that bypass the prompt path. Must be ≥ `50`. | [page](variables/execution/EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS.md) |
 | `EXECUTION_MODULE_METRICS_ENABLED` | boolean | `true` | Master switch for `ExecutionMetricsRegistryModule` (`LxExecutionMetricsInt`, `$ exe-stats`). | [page](variables/execution/EXECUTION_MODULE_METRICS_ENABLED.md) |
 | `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | long | `60000` | Minimum interval between throttled metrics summary lines; `0` disables the periodic line. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md) |
+| `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | boolean | `false` | Opt-in bounded permit-acquisition wait; `false` keeps the historical unbounded wait (still bounded in practice by queue capacity, pool ceiling and workload ceiling). | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
+| `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | long | `30000` | Upper bound (ms) on one permit-acquisition wait; meaningful only when `PERMIT_WAIT_ENABLED=true`. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
 ## Network module — `NetworkModuleBuilder` (Phase 2)
 
@@ -279,7 +281,9 @@ Builds the three `HttpClient`s (`CUSTOM`, `DEFAULT`, `TRUST_EVERY_ONE`) and the
 values must be `TLSv1.2` or `TLSv1.3`; connection timeouts and
 `HTTP_REQUESTS_TIME_OUT_MS`/`HTTP_RESPONSE_MAX_BODY_BYTES`/
 `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` must be `> 0`; the
-four retry timing knobs must be `>= 0`; `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
+four retry timing knobs must be `>= 0`; `HTTP_BODY_READER_QUEUE_CAPACITY`
+must be `> 0` and `<= 2147483647`; `HTTP_BODY_READER_WAIT_MILLIS` must be
+`>= 0`; `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
 is a comma-separated allowlist of `NetworkRequestStage` tags (empty = every
 classified stage retryable).
 
@@ -311,6 +315,9 @@ when that client is enabled.
 | `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | string | empty (all stages) | Comma-separated `NetworkRequestStage` tag allowlist for retries; empty = every classified stage retryable (historical behavior). | [page](variables/clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
 | `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` | boolean | `false` | Opt-in allowing retries of non-idempotent HTTP methods; even then only provably pre-send stages retry (added by BUG-002). | [page](variables/clients/HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md) |
 | `HTTP_BODY_READER_POOL_SIZE` | long | `4` (clamped 1–64) | Bounds the shared thread pool reading streaming response bodies (added by BUG-004). | [page](variables/clients/HTTP_BODY_READER_POOL_SIZE.md) |
+| `HTTP_BODY_READER_QUEUE_CAPACITY` | integer | `256` | Bounds the queued backlog of the shared body-reader executor; a full queue rejects the send at `[body-read]` with WARNING (added by F-28). Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_BODY_READER_QUEUE_CAPACITY.md) |
+| `HTTP_BODY_READER_WAIT_ENABLED` | boolean | `false` (opt-in) | Bounded backpressure: a full body-reader queue waits up to `HTTP_BODY_READER_WAIT_MILLIS` for a slot before rejecting (added by F-28). | [page](variables/clients/HTTP_BODY_READER_WAIT_ENABLED.md) |
+| `HTTP_BODY_READER_WAIT_MILLIS` | long | `0` | Max milliseconds to wait for a free body-reader queue slot when `HTTP_BODY_READER_WAIT_ENABLED=true`; `0` = non-blocking try. Must be `>= 0`. | [page](variables/clients/HTTP_BODY_READER_WAIT_MILLIS.md) |
 
 Retry **attempt count is not env-configurable** — it is the
 `NetworkRequestSenderModule` constructor `maxAttempts` argument (default `5`),
@@ -389,4 +396,4 @@ Not every knob is an env var. Verified against source:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

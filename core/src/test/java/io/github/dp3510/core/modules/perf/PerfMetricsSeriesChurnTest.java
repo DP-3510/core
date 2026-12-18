@@ -32,7 +32,7 @@ public class PerfMetricsSeriesChurnTest {
     @BeforeEach
     public void installRegistry() {
         this.originalPerfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
 
         PerformanceTuningModule tuningModule = new PerformanceTuningModuleBuilder(EnvironmentModule.of(new HashMap<>())).build().getData();
         this.registry = new PerfMetricsRegistryModule(tuningModule);
@@ -41,7 +41,7 @@ public class PerfMetricsSeriesChurnTest {
 
     @AfterEach
     public void restoreRegistry() {
-        ModuleManager.setOutOfMemoryDetected(false);
+        ModuleManager.resetOutOfMemoryDetectedForTests();
 
         if (this.originalPerfMetrics == null)
             ModuleManager.removeModule(LxPerfMetricsInt.class);

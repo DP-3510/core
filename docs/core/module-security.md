@@ -330,9 +330,18 @@ Consequences:
   raw `RegistryModule`: `get(key)` returns live records and direct mutations
   bypass `TOKEN_LOCK` and the wipe discipline — test/bootstrap inspection
   only, same dangerous-use contract as the other `getRegistryStore()`
-  accessors. Registries built without a policy argument keep the open
-  `OpenSecurityPolicyModule` default; only the factory-built production root
-  carries `RootRegistrySecurityPolicyModule`.
+  accessors. reg-2 (audit F30) narrowed this escape for the two sensitive
+  stores: `TOKEN_STORE` and `SECRET_STORE` carry an
+  `OwnerCredentialSecurityPolicyModule` that gates every read, write,
+  lock transition, listing, `applySeedBatch` batch-apply and
+  `clearForTests` wipe behind the owner-bound credential object
+  (credential-carrying overloads exist; the no-arg forms are denied on
+  owner-policy stores) the owning module mints privately
+  (`storeAccessCredential()` is package-private, so foreign-package
+  callers cannot reach it); the
+  remaining consumer stores keep the open `OpenSecurityPolicyModule`
+  default, and only the factory-built production root carries
+  `RootRegistrySecurityPolicyModule`.
 - **Stage-2 follow-up (token-manager trust root).** Because
   `LxTokenManagerInt` is a replaceable seeded module and the STRICT issuance
   gate covers only `issueRootUnlockToken`, stage 2 should consider a
@@ -389,4 +398,4 @@ flowchart LR
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

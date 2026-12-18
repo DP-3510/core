@@ -283,7 +283,7 @@ public class TokenManagerModuleTest {
         // LOCK the backing store so the record insert is rejected —
         // the compensating path must wipe the record secret and leave
         // no residue in the store
-        assertTrue(manager.getRegistryStore().requestLock().getSuccess());
+        assertTrue(manager.getRegistryStore().requestLock(manager.storeAccessCredential()).getSuccess());
 
         ProcessingResult<LxTokenInt> rejected = manager.issueToken("store-type", "owner-a", scope);
         assertFalse(rejected.getSuccess());
@@ -291,11 +291,11 @@ public class TokenManagerModuleTest {
         // nothing was stored: no ids, no active count, empty key set
         assertTrue(manager.getTokenIds(SecurityTokenState.ACTIVE).isEmpty());
         assertEquals(0, manager.getActiveTokenCount("store-type"));
-        assertTrue(manager.getRegistryStore().getRegisteredKeys().isEmpty());
+        assertTrue(manager.getRegistryStore().getRegisteredKeys(manager.storeAccessCredential()).isEmpty());
 
         // after unlock a fresh issuance succeeds — proving the failed
         // attempt left no partial state behind
-        assertTrue(manager.getRegistryStore().requestUnlock().getSuccess());
+        assertTrue(manager.getRegistryStore().requestUnlock(manager.storeAccessCredential()).getSuccess());
         ProcessingResult<LxTokenInt> issued = manager.issueToken("store-type", "owner-a", scope);
         assertTrue(issued.getSuccess());
         assertEquals(1, manager.getActiveTokenCount("store-type"));
@@ -391,7 +391,7 @@ public class TokenManagerModuleTest {
 
         // read the stored record's master secret through the package-
         // private store before the transition — it must be non-zero
-        TokenRecordModule recordBefore = manager.getRegistryStore().get(tokenId, TokenRecordModule.class);
+        TokenRecordModule recordBefore = manager.getRegistryStore().get(tokenId, TokenRecordModule.class, manager.storeAccessCredential());
         assertNotNull(recordBefore);
         char[] masterBefore = recordBefore.secretForValidation();
         boolean hadSecretMaterial = false;
@@ -588,6 +588,61 @@ public class TokenManagerModuleTest {
         // fail-closed: no active token and no ACTIVE id residue
         assertEquals(0, manager.getActiveTokenCount("shifted-type"));
         assertTrue(manager.getTokenIds(SecurityTokenState.ACTIVE).isEmpty());
+    }
+
+    @Test
+    public void testRegistryStoreDeniesAccessWithoutOwnerCredential() {
+        // reg-2 (audit F30): the TOKEN_STORE carries an
+        // OwnerCredentialSecurityPolicyModule — every entry point on the
+        // store reference obtained through getRegistryStore() (the same
+        // instance the registry manager hands out under
+        // "core-token-registry") is policy-gated, so a caller WITHOUT the
+        // owner credential observes only denial shapes even though the
+        // record itself holds secret material
+        TokenManagerModule manager = new TokenManagerModule();
+        manager.registerTokenType(new TestTokenType("gate-type", 4, 16, null, false));
+        TokenScopeModule scope = new TokenScopeModule("target-a", Collections.singleton(SecurityOperationKind.READ));
+        ProcessingResult<LxTokenInt> issued = manager.issueToken("gate-type", "owner-a", scope);
+        assertTrue(issued.getSuccess());
+        String tokenId = issued.getData().getTokenId();
+
+        io.github.dp3510.core.registry.RegistryModule store = manager.getRegistryStore();
+
+        // null credential: reads return the absent-entry shapes
+        assertNull(store.get(tokenId, TokenRecordModule.class));
+        assertFalse(store.exists(tokenId));
+        assertTrue(store.getRegisteredKeys().isEmpty());
+        assertTrue(store.getEntries().isEmpty());
+
+        // mutations, lock transitions and the batch/wipe escapes are
+        // denied with SECURITY (reg-2 review B1)
+        assertFalse(store.register("intruder", tokenId, issued.getData()).getSuccess());
+        assertFalse(store.remove(tokenId).getSuccess());
+        assertFalse(store.requestLock().getSuccess());
+        assertFalse(store.requestUnlock().getSuccess());
+
+        io.github.dp3510.core.registry.RegistryMutationBatch wipe = new io.github.dp3510.core.registry.RegistryMutationBatch();
+        wipe.addKeyedRemove(tokenId);
+        store.applySeedBatch(wipe);
+        store.applySeedBatch(wipe, new Object());
+        store.clearForTests();
+        store.clearForTests(new Object());
+        assertNotNull(store.get(tokenId, TokenRecordModule.class, manager.storeAccessCredential()), "Denied seed/clear calls must leave the store untouched.");
+
+        // a foreign credential is denied identically — identity match only
+        assertNull(store.get(tokenId, TokenRecordModule.class, new Object()));
+        assertFalse(store.exists(tokenId, new Object()));
+
+        // the owner credential keeps every store flow working — this is
+        // the same reference the module itself uses internally
+        assertNotNull(store.get(tokenId, TokenRecordModule.class, manager.storeAccessCredential()));
+        assertTrue(store.exists(tokenId, manager.storeAccessCredential()));
+        assertFalse(store.getRegisteredKeys(manager.storeAccessCredential()).isEmpty());
+        assertTrue(store.requestLock(manager.storeAccessCredential()).getSuccess());
+        assertTrue(store.requestUnlock(manager.storeAccessCredential()).getSuccess());
+
+        // and the module surface is unaffected by the store gate
+        assertTrue(manager.validateToken(issued.getData(), SecurityOperationKind.READ, "target-a").getSuccess());
     }
 
     // INTERNAL TYPES

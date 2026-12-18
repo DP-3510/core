@@ -49,7 +49,7 @@ public class ShutdownControllerModuleTest {
             ModuleManager.addModule(LxExecutionManagerInt.class, this.originalExecutionManager);
 
         if (this.originalLifecycleStatus != null)
-            ModuleManager.setCoreLifecycleStatus(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+            ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
     }
 
     // SUPPORT

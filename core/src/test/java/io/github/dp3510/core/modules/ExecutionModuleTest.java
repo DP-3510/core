@@ -26,6 +26,8 @@ public class ExecutionModuleTest {
         assertEquals(250L, module.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertTrue(module.EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(60000L, module.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
+        assertFalse(module.EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
+        assertEquals(30000L, module.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
     }
 
     @Test
@@ -61,6 +63,8 @@ public class ExecutionModuleTest {
         assertEquals(500L, module.EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertFalse(module.EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(0L, module.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
+        assertFalse(module.EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
+        assertEquals(30000L, module.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
     }
 
     @Test
@@ -122,6 +126,58 @@ public class ExecutionModuleTest {
 
         assertTrue(module.ARE_SET);
         assertEquals(750L, module.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS);
+    }
+
+    @Test
+    public void testFullConstructorAcceptsPermitWaitBound() {
+
+        ExecutionModule module = new ExecutionModule(
+            true,
+            4,
+            8,
+            4,
+            -1L,
+            1024,
+            5000L,
+            ExecutionFailurePolicy.FAIL_FAST.ordinal(),
+
+            true,
+            0L,
+            250L,
+            true,
+            60000L,
+            true,
+            1500L
+        );
+
+        assertTrue(module.ARE_SET);
+        assertTrue(module.EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
+        assertEquals(1500L, module.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
+    }
+
+    @Test
+    public void testThirteenArgConstructorDefaultsPermitWaitToUnbounded() {
+
+        ExecutionModule module = new ExecutionModule(
+            true,
+            4,
+            8,
+            4,
+            -1L,
+            1024,
+            5000L,
+            ExecutionFailurePolicy.FAIL_FAST.ordinal(),
+
+            true,
+            0L,
+            250L,
+            true,
+            60000L
+        );
+
+        assertTrue(module.ARE_SET);
+        assertFalse(module.EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
+        assertEquals(30000L, module.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
     }
 
     @Test

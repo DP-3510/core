@@ -134,6 +134,20 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     // runs in one JVM stay idempotent.
     public ProcessingResult<Boolean> assemblePerfModuleWithResult() {
         try {
+            // the previous coordinator is stopped BEFORE any engine slot is
+            // swapped: its stop() resolves engines live, so a half-assembled
+            // replacement set would leave it stopping the wrong instances,
+            // and a failed stop must abort the rebuild before the new
+            // engines are registered
+            LxPerfModuleInt existingPerfModule = ModuleManager.getPerfModule();
+
+            if (existingPerfModule != null) {
+                ProcessingResult<Boolean> existingStopResult = existingPerfModule.stop();
+
+                if (existingStopResult == null || !existingStopResult.getSuccess())
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot assemble the perf module because the previous perf coordinator was not stopped.");
+            }
+
             PerformanceConstraintsModule performanceConstraints = new PerformanceConstraintsModule(ModuleManager.getPerformanceTuningModule());
 
             if (!upsertTypedModule(LxPerformanceConstraintsInt.class, performanceConstraints))
@@ -176,11 +190,6 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
 
             if (!upsertTypedModule(LxAdaptivePolicyInt.class, adaptivePolicyEngine))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot assemble the perf module because the adaptive policy engine module was not registered.");
-
-            LxPerfModuleInt existingPerfModule = ModuleManager.getPerfModule();
-
-            if (existingPerfModule != null)
-                existingPerfModule.stop();
 
             PerfCoordinatorModule perfCoordinator = new PerfCoordinatorModule(performanceConstraints);
 

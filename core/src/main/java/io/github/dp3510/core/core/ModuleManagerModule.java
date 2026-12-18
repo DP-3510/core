@@ -629,7 +629,13 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
             batch.addTypedReplace(OWNER_MODULE_REGISTRY, type, module);
             batch.addKeyedReplace(OWNER_MODULE_REGISTRY, key, module);
 
-            this.MODULE_STORE.mutateUnlocked(null, batch);
+            // audit F16: the batch mutation result was previously
+            // discarded — a failed fixed-root store must surface a log
+            // line even though this composition-root method stays void
+            ProcessingResult<Boolean> mutationResult = this.MODULE_STORE.mutateUnlocked(null, batch);
+
+            if (mutationResult == null || !Boolean.TRUE.equals(mutationResult.getSuccess()))
+                ProcessingResult.error(LogStatus.ERROR, "Cannot store the fixed root module [" + key + "].");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing fixed root module [" + key + "].", e);
@@ -668,7 +674,13 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 return;
             }
 
-            this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, key, module);
+            // audit F16: the replace result was previously discarded —
+            // a failed fixed-root store must surface a log line even
+            // though this composition-root method stays void
+            ProcessingResult<Boolean> replaceResult = this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, key, module);
+
+            if (replaceResult == null || !Boolean.TRUE.equals(replaceResult.getSuccess()))
+                ProcessingResult.error(LogStatus.ERROR, "Cannot store the fixed root module [" + key + "].");
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing fixed root module [" + key + "].", e);
@@ -688,11 +700,24 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
                 // the universal remove() rejects absent entries with an
                 // ERROR result; the former ConcurrentHashMap.remove was
                 // silent, so existence is checked first to preserve it
-                if (this.MODULE_STORE.exists(type))
-                    this.MODULE_STORE.remove(type);
+                if (this.MODULE_STORE.exists(type)) {
+                    // audit F16: the remove result was previously
+                    // discarded — a failed removal must surface a log
+                    // line even though this method stays void
+                    ProcessingResult<Boolean> removeResult = this.MODULE_STORE.remove(type);
+
+                    if (removeResult == null || !Boolean.TRUE.equals(removeResult.getSuccess()))
+                        ProcessingResult.error(LogStatus.ERROR, "Cannot remove the typed module [" + type.getName() + "].");
+                }
             }
             else {
-                this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, type, module);
+                // audit F16: the replace result was previously discarded —
+                // a failed store must surface a log line even though this
+                // method stays void
+                ProcessingResult<Boolean> replaceResult = this.MODULE_STORE.replace(OWNER_MODULE_REGISTRY, type, module);
+
+                if (replaceResult == null || !Boolean.TRUE.equals(replaceResult.getSuccess()))
+                    ProcessingResult.error(LogStatus.ERROR, "Cannot store the typed module [" + type.getName() + "].");
             }
         }
         catch (Exception e) {

@@ -8,7 +8,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
@@ -506,6 +510,103 @@ public class PerfMetricsRegistryModuleTest {
         // thread exits and the alive count returns to the pre-test baseline
         assertTrue(awaitNamedThreadCountAtMost("perf-metrics-registry", baselineSamplerThreads, 5000L));
         assertFalse(registry.isActive());
+    }
+
+    // F36 — while a stop drain is outstanding start() must be rejected
+    // instead of building a second sampler; the interrupt-ignoring
+    // parked OS-bean read holds the sampler tick — and therefore the
+    // drain — open deterministically (~2 s window)
+    @Test
+    public void testStartRejectedWhileStopDrainIsOutstanding() throws Exception {
+        removeSiblingEngines();
+        Map<String, String> values = new HashMap<>();
+        values.put("PERF_MONITOR_INTERVAL_MS", "100");
+        ModuleManager.setPerformanceTuningModule(buildTuningModule(values));
+
+        final CountDownLatch tickEntered = new CountDownLatch(1);
+        final CountDownLatch releaseTick = new CountDownLatch(1);
+
+        OperatingSystemMXBean parkedOsBean = newSunOsBeanProxy(new InvocationHandler() {
+            @Override
+            public Object invoke(
+                Object proxy,
+                Method method,
+                Object[] args
+            ) {
+                if ("getSystemLoadAverage".equals(method.getName())) {
+                    tickEntered.countDown();
+
+                    while (releaseTick.getCount() > 0L) {
+                        try {
+                            releaseTick.await(50L, TimeUnit.MILLISECONDS);
+                        }
+                        catch (InterruptedException e) {
+                            // shutdownNow interrupts must not release the
+                            // park — the loop simply re-parks until the
+                            // test releases it
+                        }
+                    }
+
+                    return -1.0;
+                }
+
+                return defaultProxyValue(method.getReturnType());
+            }
+        });
+
+        PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule(
+            buildTuningModule(values), null, null, parkedOsBean, null
+        );
+
+        assertTrue(registry.start().getSuccess());
+        assertTrue(tickEntered.await(5000L, TimeUnit.MILLISECONDS));
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try {
+            Future<ProcessingResult<Boolean>> stopFuture = executor.submit(new Callable<ProcessingResult<Boolean>>() {
+                @Override
+                public ProcessingResult<Boolean> call() {
+                    return registry.stop();
+                }
+            });
+
+            // wait until the STOPPING drain window is provably open
+            long drainDeadline = System.currentTimeMillis() + 5000L;
+
+            while (!registry.isStopping() && System.currentTimeMillis() < drainDeadline)
+                Thread.sleep(5L);
+
+            assertTrue(registry.isStopping());
+            // stop() is still inside the bounded drain — it cannot have
+            // completed while the tick stays parked
+            assertFalse(stopFuture.isDone());
+
+            ProcessingResult<Boolean> startDuringStopResult = registry.start();
+
+            assertFalse(startDuringStopResult.getSuccess());
+            assertTrue(startDuringStopResult.getMessage().contains("stopping"));
+
+            // a second stop() during the drain is rejected as well —
+            // ACTIVE is already false so it reports "not active"
+            assertFalse(registry.stop().getSuccess());
+
+            releaseTick.countDown();
+
+            ProcessingResult<Boolean> stopResult = stopFuture.get(30L, TimeUnit.SECONDS);
+
+            assertTrue(stopResult.getSuccess());
+            assertFalse(registry.isStopping());
+            assertFalse(registry.isActive());
+
+            // after the drain completes the module can start again
+            assertTrue(registry.start().getSuccess());
+            assertTrue(registry.stop().getSuccess());
+        }
+        finally {
+            releaseTick.countDown();
+            executor.shutdownNow();
+        }
     }
 
     // SUPPORT

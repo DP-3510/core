@@ -23,6 +23,11 @@ public class ClientsModule implements LxConfigurableInt {
     // in-flight body buffering under the per-response caps above
     public static final long DEFAULT_HTTP_BODY_READER_POOL_SIZE = 4;
 
+    // safe default for HTTP_BODY_READER_QUEUE_CAPACITY (audit F-28): 256
+    // queued streaming-body reader tasks on the shared bounded executor;
+    // bounds retained reader+stream heap growth under concurrency
+    public static final int DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY = 256;
+
     public final long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
     public final String CUSTOM_HTTP_CLIENT_TLS_VERSION;
     public final boolean BUILD_CUSTOM_HTTP_CLIENT;
@@ -65,6 +70,19 @@ public class ClientsModule implements LxConfigurableInt {
     // streaming response bodies; values <= 0 fall back to
     // DEFAULT_HTTP_BODY_READER_POOL_SIZE at send time
     public final long HTTP_BODY_READER_POOL_SIZE;
+
+    // audit F-28: bound of the shared body-reader executor task queue;
+    // values <= 0 fall back to DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY at
+    // send time, and a full queue rejects the send at [body-read] with
+    // WARNING instead of growing the heap without limit
+    public final int HTTP_BODY_READER_QUEUE_CAPACITY;
+
+    // audit F-28: opt-in bounded backpressure — when true, a full
+    // body-reader queue waits up to HTTP_BODY_READER_WAIT_MILLIS for
+    // capacity before the send is rejected
+    public final boolean HTTP_BODY_READER_WAIT_ENABLED;
+    public final long HTTP_BODY_READER_WAIT_MILLIS;
+
     public final boolean ARE_SET;
 
     public ClientsModule() {
@@ -96,6 +114,9 @@ public class ClientsModule implements LxConfigurableInt {
 
         this.HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS = false;
         this.HTTP_BODY_READER_POOL_SIZE = 0;
+        this.HTTP_BODY_READER_QUEUE_CAPACITY = 0;
+        this.HTTP_BODY_READER_WAIT_ENABLED = false;
+        this.HTTP_BODY_READER_WAIT_MILLIS = 0;
 
         this.ARE_SET = false;
     }
@@ -383,6 +404,82 @@ public class ClientsModule implements LxConfigurableInt {
         boolean HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS,
         long HTTP_BODY_READER_POOL_SIZE
     ) {
+        this(
+            CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            CUSTOM_HTTP_CLIENT_TLS_VERSION,
+            BUILD_CUSTOM_HTTP_CLIENT,
+
+            DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            DEFAULT_HTTP_CLIENT_TLS_VERSION,
+            BUILD_DEFAULT_HTTP_CLIENT,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+            BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+            HTTP_REQUESTS_TIME_OUT_MS,
+            HTTP_RESPONSE_MAX_BODY_BYTES,
+
+            CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+            DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+            TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+            HTTP_REQUESTS_RETRY_DELAY_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+            HTTP_REQUESTS_RETRY_JITTER_MS,
+            HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+            HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE,
+
+            HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS,
+            HTTP_BODY_READER_POOL_SIZE,
+
+            DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY,
+            false,
+            0
+        );
+    }
+
+    public ClientsModule(
+        long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String CUSTOM_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_CUSTOM_HTTP_CLIENT,
+
+        long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String DEFAULT_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_DEFAULT_HTTP_CLIENT,
+
+        long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+        long HTTP_REQUESTS_TIME_OUT_MS,
+        long HTTP_RESPONSE_MAX_BODY_BYTES,
+
+        boolean CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+        long HTTP_REQUESTS_RETRY_DELAY_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+        long HTTP_REQUESTS_RETRY_JITTER_MS,
+        Set<String> HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+        long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE,
+
+        boolean HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS,
+        long HTTP_BODY_READER_POOL_SIZE,
+
+        int HTTP_BODY_READER_QUEUE_CAPACITY,
+        boolean HTTP_BODY_READER_WAIT_ENABLED,
+        long HTTP_BODY_READER_WAIT_MILLIS
+    ) {
         this.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS = CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
         this.CUSTOM_HTTP_CLIENT_TLS_VERSION = CUSTOM_HTTP_CLIENT_TLS_VERSION;
         this.BUILD_CUSTOM_HTTP_CLIENT = BUILD_CUSTOM_HTTP_CLIENT;
@@ -412,6 +509,9 @@ public class ClientsModule implements LxConfigurableInt {
 
         this.HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS = HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS;
         this.HTTP_BODY_READER_POOL_SIZE = HTTP_BODY_READER_POOL_SIZE;
+        this.HTTP_BODY_READER_QUEUE_CAPACITY = HTTP_BODY_READER_QUEUE_CAPACITY;
+        this.HTTP_BODY_READER_WAIT_ENABLED = HTTP_BODY_READER_WAIT_ENABLED;
+        this.HTTP_BODY_READER_WAIT_MILLIS = HTTP_BODY_READER_WAIT_MILLIS;
 
         this.ARE_SET = true;
     }

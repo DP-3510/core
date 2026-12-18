@@ -53,7 +53,10 @@ public class RegistryBootstrapModule {
 
     // VARIABLES
     public static final String REGISTRY_MANAGER_KEY = ModuleManagerModule.REGISTRY_MANAGER_KEY;
-    public static final String ROOT_REGISTRY_ID = "core-root";
+    // aliases the shared contract constant so the registry package can
+    // enforce the reserved-id invariant without a core -> registry
+    // package cycle; the literal stays a compile-time constant
+    public static final String ROOT_REGISTRY_ID = LxRegistryManagerInt.ROOT_REGISTRY_ID;
     private static final String ROOT_UNLOCK_TOKEN_OWNER = "registry-bootstrap";
 
     // CONSTRUCTORS
@@ -476,7 +479,9 @@ public class RegistryBootstrapModule {
     // each store is a NON-ROOT RegistryModule whose lock domain stays
     // consumer-owned, so registration is allowed both inside the bootstrap
     // window and after COMPLETED. Already-registered store ids are skipped
-    // so the call is idempotent across repeated starter runs
+    // so the call is idempotent across repeated starter runs — but only
+    // when the occupying instance IS this store; a different instance
+    // under a store id is an F39 collision and fails with SECURITY
     private ProcessingResult<Boolean> registerModuleRegistryStores(
         LxRegistryManagerInt registryManager
     ) {
@@ -496,8 +501,19 @@ public class RegistryBootstrapModule {
             for (int i = 0; i < stores.length; i++) {
                 RegistryModule store = stores[i];
 
-                if (registryManager.getRegistry(store.getRegistryId()) != null)
+                LxRegistryInt existingStore = registryManager.getRegistry(store.getRegistryId());
+
+                if (existingStore != null) {
+                    // audit F39: the same instance already present is the
+                    // idempotent skip; a DIFFERENT instance occupying the
+                    // store id is a collision — fail the bootstrap open
+                    // with SECURITY instead of silently keeping the
+                    // foreign store
+                    if (existingStore != store)
+                        return ProcessingResult.error(LogStatus.SECURITY, "Cannot register the module registry store [" + store.getRegistryId() + "] because a different registry instance already occupies the id.");
+
                     continue;
+                }
 
                 ProcessingResult<Boolean> registrationResult = registryManager.registerRegistry(store);
                 if (!registrationResult.getSuccess())
