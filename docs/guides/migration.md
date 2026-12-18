@@ -264,6 +264,10 @@ prefix (`FILE_LOGGING_*`, `VAULT_*`, `KEY_STORE_*`, `TRUST_STORE_*`, `SSL_*`, `T
 New env vars introduced by `2.0.0` (all optional; see `docs/reference/configuration/variables/` for the per-variable
 contract pages):
 
+- `DEBUGGING_MODULE_CORE_OUT_PUT`, `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`,
+  `FILE_LOGGING_CORE_OUT_PUT`, `FILE_LOGGING_CORE_EVENT_OUT_PUT`,
+  `FILE_LOGGING_CORE_EVENT_FILE_NAME` — the `LogStatus.CORE` / `LogEventCategory.CORE`
+  output channels (core-milestone status toggle plus the dedicated core-events audit file).
 - `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` — per-task log files.
 - `EXECUTION_MODULE_*` (13 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
   `MAX_PARALLEL_TASKS_PER_WORKLOAD`, `QUEUE_CAPACITY`, `MAX_CYCLES`, `FAILURE_POLICY`,
@@ -510,4 +514,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

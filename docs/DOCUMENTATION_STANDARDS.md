@@ -16,7 +16,7 @@ defines the rules around it.
 3. **`ProcessingResult` / error behavior is documented where relevant.** Pages
    for modules or commands that return `ProcessingResult` state the success /
    error / `LogStatus` semantics (`INFO`, `MESSAGE`, `WARNING`, `ERROR`,
-   `SECURITY`, `EXCEPTION`) and what each outcome means for the caller.
+   `SECURITY`, `EXCEPTION`, `CORE`) and what each outcome means for the caller.
 4. **Every subsystem page links to its source package** (e.g.
    `io.github.dp3510.core.modules.execution`) and, where the surface is public,
    to the API page under `api/`.
@@ -76,4 +76,4 @@ Every page starts with an H1 title and ends with a footer line:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17

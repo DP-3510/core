@@ -2,7 +2,7 @@
 
 `io.github.dp3510.core.terminal`
 
-An interactive command loop on its own non-daemon thread (`terminal-thread`). Since 1.3.0 it
+An interactive command loop on its own daemon thread (`terminal-thread`). Since 1.3.0 it
 runs in a **separate console stream**: application output never breaks the line you are
 typing. Since 1.5.0 commands execute on separate command threads, so the `> ` prompt remains
 available while a command is processing.
@@ -22,8 +22,8 @@ CoreBootstrapModule.builder()
 ## Startup and lifecycle
 
 `ModuleManager.initTerminal()` is idempotent: repeated calls return the existing terminal instead of
-registering duplicate commands. `ModuleManager.initTerminal(true)` creates the terminal with a daemon
-thread when the host does not want the terminal itself to keep the JVM alive. `start()` installs the
+registering duplicate commands. `ModuleManager.initTerminal(false)` creates the terminal with a
+non-daemon thread when the host wants the terminal itself to keep the JVM alive. `start()` installs the
 `ConsoleControllerModule` when an interactive TTY is available (raw mode + output gate, see below), creates
 the terminal input scanner, connects `ModuleManager`'s scanner to the interruption-aware command input
 bridge, and launches the thread. The thread sleeps **500 ms** first (so `Terminal enabled.` appears
@@ -31,7 +31,7 @@ after the application's own startup logs), prints the prompt, and loops. The ter
 executes normal command logic anymore; it only routes input, so it can keep accepting input while a
 command is active.
 
-The thread is non-daemon: the JVM stays alive while the terminal runs. Ways to stop:
+The thread is a daemon by default: it never keeps the JVM alive on its own. Ways to stop:
 
 - `$ terminate` — delegates to `ShutdownControllerModule` (default `System.exit(0)`; embedded hosts can replace it);
 - `terminal.stop()` / `terminal.stopAndWait(timeoutMs)` — public API: `stop()` closes the session input stream (`terminal/tools/InterruptibleInputStreamModule`, also the stream `TerminalInputStreamModule` delegates to), which wakes the blocked read so the loop exits, then interrupts the thread; `stopAndWait(timeoutMs)` additionally joins the `terminal-thread` within the timeout;

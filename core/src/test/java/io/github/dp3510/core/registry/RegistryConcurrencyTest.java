@@ -2,6 +2,7 @@ package io.github.dp3510.core.registry;
 // java
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -22,6 +23,10 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
 import io.github.dp3510.core.interfaces.security.LxTokenInt;
+import io.github.dp3510.core.interfaces.security.LxTokenScopeInt;
+import io.github.dp3510.core.interfaces.security.LxTokenSecretInt;
+import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
+import io.github.dp3510.core.interfaces.security.SecurityTokenState;
 import io.github.dp3510.core.tools.debugging.LogEvent;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -656,7 +661,150 @@ public class RegistryConcurrencyTest {
         }
     }
 
+    @Test
+    public void testForeignTokenScopeDoesNotSerializeMutateUnlocked() throws Exception {
+        // final-sec-002: the WRITE applicability check is resolved BEFORE
+        // MUTATION_LOCK (mirroring requestUnlock(token)) — a foreign
+        // LxTokenScopeInt whose permits() blocks must not hold the
+        // registry monitor. While the hostile SPI is parked a concurrent
+        // valid-token batch on the SAME registry must complete, proving
+        // the applicability read no longer serializes registry operations
+        // on foreign code; the blocked call itself ends in the unchanged
+        // WARNING denial once the latch is released
+        final RegistryModule root = new RegistryModule("fsr02-root", true, RegistryLockState.LOCKED);
+        final LxTokenInt validToken = RegistryTokenAuthorizationTest.issueRegistryToken("fsr02-root");
+        assertNotNull(validToken);
+
+        final CountDownLatch scopeEntered = new CountDownLatch(1);
+        final CountDownLatch releaseScope = new CountDownLatch(1);
+        final LxTokenInt foreignToken = new ForeignToken(new BlockingForeignScope(scopeEntered, releaseScope));
+
+        RegistryMutationBatch foreignBatch = new RegistryMutationBatch();
+        foreignBatch.addKeyedRegister("owner", "foreign-key", "foreign-value");
+
+        final AtomicReference<ProcessingResult<Boolean>> foreignOutcome = new AtomicReference<>();
+        Thread foreignCaller = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    foreignOutcome.set(root.mutateUnlocked(foreignToken, foreignBatch));
+                }
+                catch (Exception e) {
+                    foreignOutcome.set(ProcessingResult.error(LogStatus.EXCEPTION, "Exception while applying the foreign-token batch.", e));
+                }
+            }
+        });
+        foreignCaller.start();
+
+        // the foreign permits() is now parked inside the pre-lock
+        // applicability check — before the fix it would have been parked
+        // INSIDE MUTATION_LOCK
+        assertTrue(scopeEntered.await(60, TimeUnit.SECONDS), "The foreign scope permits() was not entered.");
+
+        // proof the monitor is free: an unrelated privileged batch on the
+        // same registry completes while the hostile SPI is still blocked
+        RegistryMutationBatch validBatch = new RegistryMutationBatch();
+        validBatch.addKeyedRegister("owner", "valid-key", "valid-value");
+        ProcessingResult<Boolean> validOutcome = root.mutateUnlocked(validToken, validBatch);
+        assertTrue(validOutcome.getSuccess(), "A valid-token batch must not be serialized behind foreign token code: " + validOutcome.getMessage());
+        assertEquals("valid-value", root.get("valid-key"));
+
+        // a plain lock-state read (same monitor) is not blocked either
+        assertEquals(RegistryLockState.LOCKED, root.getLockState());
+
+        releaseScope.countDown();
+        foreignCaller.join(TimeUnit.SECONDS.toMillis(60));
+        assertFalse(foreignCaller.isAlive(), "The foreign-token caller did not finish.");
+
+        assertNotNull(foreignOutcome.get(), "The foreign-token call must have produced a result.");
+        assertFalse(foreignOutcome.get().getSuccess(), "The released foreign scope denies WRITE — the batch must fail closed.");
+        assertEquals(LogStatus.WARNING, foreignOutcome.get().getLogStatus());
+        assertNull(root.get("foreign-key"), "A denied batch must leave no entries.");
+        assertEquals(RegistryLockState.LOCKED, root.getLockState(), "The prior LOCKED state must be restored.");
+    }
+
     // INNER CLASSES
+    // final-sec-002 test doubles: a foreign LxTokenInt whose scope is
+    // caller-supplied hostile SPI; getSecret() is never reached because
+    // the open policy authorizes without touching the credential
+    private static final class ForeignToken implements LxTokenInt {
+
+        private final LxTokenScopeInt SCOPE;
+
+        public ForeignToken(
+            LxTokenScopeInt scope
+        ) {
+            this.SCOPE = scope;
+        }
+
+        @Override
+        public String getTokenId() { return "fsr02-foreign-token"; }
+
+        @Override
+        public String getTokenTypeId() { return "fsr02-foreign-type"; }
+
+        @Override
+        public String getOwner() { return "fsr02-foreign-owner"; }
+
+        @Override
+        public SecurityTokenState getState() { return SecurityTokenState.ACTIVE; }
+
+        @Override
+        public long getIssuedAtMicros() { return 0L; }
+
+        @Override
+        public Long getExpiresAtMicros() { return null; }
+
+        @Override
+        public LxTokenScopeInt getScope() { return this.SCOPE; }
+
+        @Override
+        public LxTokenSecretInt getSecret() { return null; }
+
+    }
+
+    // hostile scope: permits() parks on a latch pair and then denies —
+    // the bounded await keeps a regression from hanging the suite
+    private static final class BlockingForeignScope implements LxTokenScopeInt {
+
+        private final CountDownLatch ENTERED;
+        private final CountDownLatch RELEASE;
+
+        public BlockingForeignScope(
+            CountDownLatch entered,
+            CountDownLatch release
+        ) {
+            this.ENTERED = entered;
+            this.RELEASE = release;
+        }
+
+        @Override
+        public String getTargetSecurityId() { return "fsr02-foreign-target"; }
+
+        @Override
+        public Set<SecurityOperationKind> getPermittedOperations() {
+            return new LinkedHashSet<>();
+        }
+
+        @Override
+        public boolean permits(
+            SecurityOperationKind operation,
+            String targetSecurityId
+        ) {
+            this.ENTERED.countDown();
+
+            try {
+                this.RELEASE.await(60, TimeUnit.SECONDS);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+
+            return false;
+        }
+
+    }
+
     // thread-safe pipeline interceptor capturing only this registry's
     // structured operation events; CopyOnWriteArrayList because intercept()
     // runs concurrently on every emitting thread
