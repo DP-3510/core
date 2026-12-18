@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 // mvn
 import org.junit.jupiter.api.Test;
 // core
@@ -72,7 +73,7 @@ public class TokenSecureStorageTest {
             String secretText = secretAsString(token.getSecret());
             assertNotNull(secretText);
 
-            TokenRecordModule record = manager.getRegistryStore().get(token.getTokenId(), TokenRecordModule.class);
+            TokenRecordModule record = manager.getRegistryStore().get(token.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
             assertNotNull(record);
 
             // toString of the handle, the stored record, every emitted
@@ -143,8 +144,8 @@ public class TokenSecureStorageTest {
         LxTokenInt revoked = manager.issueToken("wipe-revoke", "owner-a", scope).getData();
         LxTokenInt lazyExpired = manager.issueToken("wipe-lazy", "owner-a", scope).getData();
 
-        TokenRecordModule revokedRecord = manager.getRegistryStore().get(revoked.getTokenId(), TokenRecordModule.class);
-        TokenRecordModule lazyRecord = manager.getRegistryStore().get(lazyExpired.getTokenId(), TokenRecordModule.class);
+        TokenRecordModule revokedRecord = manager.getRegistryStore().get(revoked.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
+        TokenRecordModule lazyRecord = manager.getRegistryStore().get(lazyExpired.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
         assertNotNull(revokedRecord);
         assertNotNull(lazyRecord);
 
@@ -166,7 +167,7 @@ public class TokenSecureStorageTest {
         // sweep expiry: the explicit maintenance pass performs the
         // transition + wipe for the remaining due record
         LxTokenInt swept = manager.issueToken("wipe-sweep", "owner-a", scope).getData();
-        TokenRecordModule sweptRecord = manager.getRegistryStore().get(swept.getTokenId(), TokenRecordModule.class);
+        TokenRecordModule sweptRecord = manager.getRegistryStore().get(swept.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
         assertNotNull(sweptRecord);
         assertFalse(allZeroed(readCharArrayField(sweptRecord, "SECRET")), "The freshly issued record must hold secret material.");
 
@@ -209,13 +210,123 @@ public class TokenSecureStorageTest {
         // single-use consume: validateToken flips ACTIVE->REVOKED,
         // wipes the record master AND clears the handle secret copy
         LxTokenInt single = manager.issueToken("wipe-single", "owner-a", scope).getData();
-        TokenRecordModule singleRecord = manager.getRegistryStore().get(single.getTokenId(), TokenRecordModule.class);
+        TokenRecordModule singleRecord = manager.getRegistryStore().get(single.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
         assertNotNull(singleRecord);
 
         assertTrue(manager.validateToken(single, SecurityOperationKind.READ, "target-a").getSuccess());
         assertAllZeroed(readCharArrayField(singleRecord, "SECRET"), "single-use consume must wipe the record master secret.");
         assertTrue(single.getSecret().isCleared(), "single-use consume must clear the handle secret copy.");
         assertAllZeroed(readHandleSecretArray((TokenModule) single), "single-use consume must wipe the handle secret copy.");
+    }
+
+    @Test
+    public void testHandleSecretWipedOnEveryTerminalTransition() throws Exception {
+        // F29: the issued handle's own TokenSecretModule copy must be
+        // wiped on EVERY terminal transition — lazy expiry, sweep
+        // expiry, single revoke, bulk target revoke and consume — not
+        // only on single-use consume. Ordering matters: every
+        // issueToken runs a lazy sweep pass before inserting, so due-
+        // expired records must be transitioned by the path under test
+        // before the next issuance can sweep them
+        TokenManagerModule manager = new TokenManagerModule();
+        manager.registerTokenType(new TestTokenType("wipe-h-revoke", 4, 16, null, false));
+        manager.registerTokenType(new TestTokenType("wipe-h-mass", 4, 16, null, false));
+        manager.registerTokenType(new TestTokenType("wipe-h-lazy", 4, 16, -1000L, false));
+        manager.registerTokenType(new TestTokenType("wipe-h-sweep", 4, 16, -1000L, false));
+        TokenScopeModule scope = new TokenScopeModule("target-a", Collections.singleton(SecurityOperationKind.READ));
+
+        LxTokenInt revoked = manager.issueToken("wipe-h-revoke", "owner-a", scope).getData();
+        LxTokenInt massA = manager.issueToken("wipe-h-mass", "owner-a", scope).getData();
+        LxTokenInt massB = manager.issueToken("wipe-h-mass", "owner-b", scope).getData();
+        // the lazy-expiry probe is issued LAST of the non-due batch so
+        // no later issuance sweeps it before the state read under test
+        LxTokenInt lazyExpired = manager.issueToken("wipe-h-lazy", "owner-a", scope).getData();
+
+        // every issued handle starts with live secret material
+        assertFalse(revoked.getSecret().isCleared());
+        assertFalse(massA.getSecret().isCleared());
+        assertFalse(massB.getSecret().isCleared());
+        assertFalse(lazyExpired.getSecret().isCleared());
+        assertFalse(allZeroed(readHandleSecretArray((TokenModule) revoked)), "The ACTIVE handle must hold secret material.");
+        assertFalse(allZeroed(readHandleSecretArray((TokenModule) lazyExpired)));
+
+        // lazy expiry via the authoritative state read: EXPIRED
+        // transition must wipe the handle copy too
+        assertEquals(SecurityTokenState.EXPIRED, manager.getTokenState(lazyExpired.getTokenId()).getData());
+        assertTrue(lazyExpired.getSecret().isCleared(), "Lazy expiry must clear the handle secret copy.");
+        assertAllZeroed(readHandleSecretArray((TokenModule) lazyExpired), "Lazy expiry must wipe the handle secret array.");
+
+        // sweep expiry: issued after the lazy probe so its own
+        // issuance sweep cannot pre-transition it; the explicit sweep
+        // performs the transition + handle wipe
+        LxTokenInt swept = manager.issueToken("wipe-h-sweep", "owner-a", scope).getData();
+        assertFalse(swept.getSecret().isCleared());
+        assertTrue(manager.sweepExpiredTokens().getSuccess());
+        assertEquals(SecurityTokenState.EXPIRED, manager.getTokenState(swept.getTokenId()).getData());
+        assertTrue(swept.getSecret().isCleared(), "Sweep expiry must clear the handle secret copy.");
+        assertAllZeroed(readHandleSecretArray((TokenModule) swept), "Sweep expiry must wipe the handle secret array.");
+
+        // single revoke by the owner
+        assertTrue(manager.revokeToken(revoked.getTokenId(), "owner-a").getSuccess());
+        assertTrue(revoked.getSecret().isCleared(), "Revoke must clear the handle secret copy.");
+        assertAllZeroed(readHandleSecretArray((TokenModule) revoked), "Revoke must wipe the handle secret array.");
+
+        // repeated revoke is rejected (not-active) and the handle
+        // stays wiped — the transition wipe is idempotent
+        assertFalse(manager.revokeToken(revoked.getTokenId(), "owner-a").getSuccess());
+        assertTrue(revoked.getSecret().isCleared());
+        assertAllZeroed(readHandleSecretArray((TokenModule) revoked), "A repeated revoke must leave the handle secret wiped.");
+
+        // bulk target revoke, owner-scoped: massA (owner-a) is wiped,
+        // massB (owner-b) is untouched and keeps its secret
+        assertTrue(manager.revokeTokensForTarget("target-a", "owner-a").getSuccess());
+        assertTrue(massA.getSecret().isCleared(), "Bulk revoke must clear the handle secret copy.");
+        assertAllZeroed(readHandleSecretArray((TokenModule) massA), "Bulk revoke must wipe the handle secret array.");
+        assertFalse(massB.getSecret().isCleared(), "A token the revoker may not revoke must keep its handle secret.");
+        assertFalse(allZeroed(readHandleSecretArray((TokenModule) massB)));
+        assertEquals(SecurityTokenState.ACTIVE, manager.getTokenState(massB.getTokenId()).getData());
+
+        // the second owner's bulk revoke wipes the remaining handle
+        assertTrue(manager.revokeTokensForTarget("target-a", "owner-b").getSuccess());
+        assertTrue(massB.getSecret().isCleared(), "The second bulk revoke must clear the remaining handle secret copy.");
+        assertAllZeroed(readHandleSecretArray((TokenModule) massB), "The second bulk revoke must wipe the handle secret array.");
+    }
+
+    @Test
+    public void testIssuedHandleTrackingIsBoundedAndPurged() throws Exception {
+        // F29 boundedness: ISSUED_HANDLES tracks one weak reference per
+        // issued handle; a terminal transition drops the entry and a
+        // handle cleared through the package-private path is purged by
+        // the next locked lifecycle pass — the map must never grow
+        // past the set of live issued handles
+        TokenManagerModule manager = new TokenManagerModule();
+        manager.registerTokenType(new TestTokenType("track-type", 0, 16, null, false));
+        TokenScopeModule scope = new TokenScopeModule("target-a", Collections.singleton(SecurityOperationKind.READ));
+
+        LxTokenInt first = manager.issueToken("track-type", "owner-a", scope).getData();
+        LxTokenInt second = manager.issueToken("track-type", "owner-b", scope).getData();
+        assertNotNull(first);
+        assertNotNull(second);
+
+        Map<?, ?> issuedHandles = readIssuedHandles(manager);
+        assertEquals(2, issuedHandles.size(), "Each issued handle must be tracked exactly once.");
+        assertTrue(issuedHandles.containsKey(first.getTokenId()));
+        assertTrue(issuedHandles.containsKey(second.getTokenId()));
+
+        // a terminal transition wipes the handle AND drops its entry
+        assertTrue(manager.revokeToken(first.getTokenId(), "owner-a").getSuccess());
+        assertEquals(1, issuedHandles.size(), "The wiped handle's tracking entry must be dropped.");
+        assertFalse(issuedHandles.containsKey(first.getTokenId()));
+
+        // a handle cleared outside the transition path (the
+        // package-private clearSecret used by tests) is purged by the
+        // next locked lifecycle pass even though its record stays
+        // ACTIVE — the tracking entry must not linger
+        ((TokenModule) second).clearSecret();
+        assertTrue(manager.sweepExpiredTokens().getSuccess());
+        assertTrue(issuedHandles.isEmpty(), "Cleared handle references must be purged from the tracking map.");
+        assertEquals(SecurityTokenState.ACTIVE, manager.getTokenState(second.getTokenId()).getData(),
+            "The purge removes only the tracking entry — the record lifecycle is untouched.");
     }
 
     @Test
@@ -229,17 +340,17 @@ public class TokenSecureStorageTest {
         // master secret; the uninserted record is not externally
         // reachable, so the wipe primitive it invokes is pinned
         // directly below on a same-package record instance
-        assertTrue(manager.getRegistryStore().requestLock().getSuccess());
+        assertTrue(manager.getRegistryStore().requestLock(manager.storeAccessCredential()).getSuccess());
 
         ProcessingResult<LxTokenInt> rejected = manager.issueToken("wipe-fail", "owner-a", scope);
         assertFalse(rejected.getSuccess());
 
-        assertTrue(manager.getRegistryStore().requestUnlock().getSuccess());
+        assertTrue(manager.getRegistryStore().requestUnlock(manager.storeAccessCredential()).getSuccess());
 
         // nothing was stored: no ids, no active count, no residue
         assertTrue(manager.getTokenIds(SecurityTokenState.ACTIVE).isEmpty());
         assertEquals(0, manager.getActiveTokenCount("wipe-fail"));
-        assertTrue(manager.getRegistryStore().getRegisteredKeys().isEmpty());
+        assertTrue(manager.getRegistryStore().getRegisteredKeys(manager.storeAccessCredential()).isEmpty());
 
         // the wipe primitive used by the compensating cleanup path:
         // TokenRecordModule.wipeSecret() must zero the master array
@@ -612,6 +723,17 @@ public class TokenSecureStorageTest {
         holderField.setAccessible(true);
         TokenSecretModule holder = (TokenSecretModule) holderField.get(token);
         return readCharArrayField(holder, "SECRET");
+    }
+
+    // reflection read of the manager's ISSUED_HANDLES weak-reference
+    // tracking map — the F29 boundedness assertions inspect the live
+    // map so entry add/drop/purge is pinned directly
+    private static Map<?, ?> readIssuedHandles(
+        TokenManagerModule manager
+    ) throws Exception {
+        Field field = TokenManagerModule.class.getDeclaredField("ISSUED_HANDLES");
+        field.setAccessible(true);
+        return (Map<?, ?>) field.get(manager);
     }
 
     private static OperationCapture attachCapture() {

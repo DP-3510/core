@@ -171,6 +171,51 @@ public class RegistryManagerModuleTest {
         assertNull(manager.getRegistry("worker"));
     }
 
+    // audit F27/F40: the reserved bootstrap root id "core-root" may only
+    // ever be carried by a root-flagged registry — a non-root impostor
+    // would take the non-root unlock-token path while wearing the root
+    // identity, so registration is rejected with SECURITY in both
+    // bootstrap phases
+    @Test
+    public void testReservedRootRegistryIdRequiresRootFlag() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+
+        ProcessingResult<Boolean> impostor = manager.registerRegistry(new RegistryModule(LxRegistryManagerInt.ROOT_REGISTRY_ID, false));
+        assertFalse(impostor.getSuccess());
+        assertEquals(LogStatus.SECURITY, impostor.getLogStatus());
+        assertNull(manager.getRegistry(LxRegistryManagerInt.ROOT_REGISTRY_ID));
+        assertNull(manager.getRootRegistry());
+
+        // the legitimate root registration under the reserved id still works
+        RegistryModule root = new RegistryModule(LxRegistryManagerInt.ROOT_REGISTRY_ID, true);
+        assertTrue(manager.registerRegistry(root).getSuccess());
+        assertSame(root, manager.getRootRegistry());
+        assertSame(root, manager.getRegistry(LxRegistryManagerInt.ROOT_REGISTRY_ID));
+
+        // the minimal invariant binds the ID, not the flag: a root
+        // registry under a different id is still allowed (bounded by the
+        // single-root rule, not by this check)
+        RegistryManagerModule dynamicManager = new RegistryManagerModule();
+        assertTrue(dynamicManager.registerRegistry(new RegistryModule("dynamic-root", true)).getSuccess());
+        assertTrue(dynamicManager.getRootRegistry().isRoot());
+        assertEquals("dynamic-root", dynamicManager.getRootRegistry().getRegistryId());
+    }
+
+    @Test
+    public void testReservedRootRegistryIdRejectedAfterBootstrap() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+        assertTrue(manager.completeBootstrap().getSuccess());
+
+        // after COMPLETED ordinary non-root registrations stay allowed,
+        // but the reserved id still demands the root flag
+        assertTrue(manager.registerRegistry(new RegistryModule("late-worker", false)).getSuccess());
+
+        ProcessingResult<Boolean> impostor = manager.registerRegistry(new RegistryModule(LxRegistryManagerInt.ROOT_REGISTRY_ID, false));
+        assertFalse(impostor.getSuccess());
+        assertEquals(LogStatus.SECURITY, impostor.getLogStatus());
+        assertNull(manager.getRegistry(LxRegistryManagerInt.ROOT_REGISTRY_ID));
+    }
+
     @Test
     public void testCreateWithRootRegistryValidation() {
         assertFalse(RegistryManagerModule.createWithRootRegistry(null).getSuccess());

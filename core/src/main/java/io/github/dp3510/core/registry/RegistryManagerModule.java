@@ -51,6 +51,13 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
     //   second root registry (exactly one root may ever exist);
     // - COMPLETED: only non-root registries may be registered or
     //   unregistered; registering a root-flagged registry is rejected;
+    // - reserved-id invariant (audit F27/F40): the bootstrap root id
+    //   LxRegistryManagerInt.ROOT_REGISTRY_ID may ONLY be carried by a
+    //   root-flagged registry — a non-root impostor holding "core-root"
+    //   would take the non-root unlock-token path while wearing the
+    //   root identity. The reverse is deliberately NOT enforced: a
+    //   dynamic L1/L2 composition root may install its own root
+    //   registry under a different id (bounded by the single-root rule);
     // - unregisterRegistry on the root registry after COMPLETED is a
     //   root-registry mutation and is rejected unless the root registry's
     //   own getLockState() is UNLOCKED — the manager consults the registry
@@ -324,6 +331,15 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         String registryId,
         DeferredResult<Boolean> result
     ) {
+        // reserved-id invariant (audit F27/F40): checked before every
+        // other rule so the violation is always reported as SECURITY,
+        // in both bootstrap phases; isRoot() is only consulted when the
+        // id matches, so ordinary registrations pay no extra call
+        if (LxRegistryManagerInt.ROOT_REGISTRY_ID.equals(registryId) && !registry.isRoot()) {
+            result.reject(LogStatus.SECURITY, "The registry [" + registryId + "] uses the reserved root registry id and requires the root flag.");
+            return;
+        }
+
         if (this.REGISTRIES.containsKey(registryId)) {
             result.reject(LogStatus.WARNING, "The registry [" + registryId + "] is already registered.");
             return;

@@ -70,8 +70,12 @@ public class RootProtectionTokenTest {
 
         ProcessingResult<Boolean> applied = root.mutateUnlocked(token, keyedBatch("valid", 2));
         assertTrue(applied.getSuccess(), "A valid token must authorize the batch: " + applied.getMessage());
-        assertEquals("value-valid-0", root.get("valid-0"));
-        assertEquals("value-valid-1", root.get("valid-1"));
+        // reg-2 (F48): root reads are READ-gated — the registry-unlock
+        // credential cannot carry READ, so the assertions present a real
+        // READ-scoped token minted on the seeded manager
+        LxTokenInt readToken = RegistryTokenAuthorizationTest.issueSeededRegistryReadToken(RegistryBootstrapModule.ROOT_REGISTRY_ID);
+        assertEquals("value-valid-0", root.get("valid-0", readToken));
+        assertEquals("value-valid-1", root.get("valid-1", readToken));
         assertEquals(RegistryLockState.LOCKED, root.getLockState(), "The prior LOCKED state must be restored after the batch.");
     }
 
@@ -235,6 +239,12 @@ public class RootProtectionTokenTest {
         LxTokenManagerInt tokenManager = ModuleManager.getTokenManager();
         assertNotNull(tokenManager);
 
+        // reg-2 (F48): root reads are READ-gated and the registry-unlock
+        // credential cannot carry READ — one reusable READ-scoped token
+        // observes the batch outcome in every round
+        final LxTokenInt readToken = RegistryTokenAuthorizationTest.issueSeededRegistryReadToken(RegistryBootstrapModule.ROOT_REGISTRY_ID);
+        assertNotNull(readToken);
+
         final int rounds = 50;
         int appliedRounds = 0;
         int deniedRounds = 0;
@@ -295,7 +305,7 @@ public class RootProtectionTokenTest {
                 // present, prior lock state restored
                 appliedRounds++;
                 for (int i = 0; i < 3; i++)
-                    assertEquals("value-lin-" + round + "-" + i, root.get("lin-" + round + "-" + i),
+                    assertEquals("value-lin-" + round + "-" + i, root.get("lin-" + round + "-" + i, readToken),
                         "Batch entry [lin-" + round + "-" + i + "] is missing or torn in round [" + round + "].");
             }
             else {
@@ -303,7 +313,7 @@ public class RootProtectionTokenTest {
                 // before MUTATION_LOCK — zero entries, lock untouched
                 deniedRounds++;
                 for (int i = 0; i < 3; i++)
-                    assertNull(root.get("lin-" + round + "-" + i),
+                    assertNull(root.get("lin-" + round + "-" + i, readToken),
                         "A denied batch must leave no entries in round [" + round + "].");
             }
 

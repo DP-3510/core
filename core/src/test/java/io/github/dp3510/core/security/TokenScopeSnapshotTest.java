@@ -78,7 +78,7 @@ public class TokenScopeSnapshotTest {
         assertTrue(issueResult.getSuccess());
         LxTokenInt token = issueResult.getData();
 
-        TokenRecordModule record = manager.getRegistryStore().get(token.getTokenId(), TokenRecordModule.class);
+        TokenRecordModule record = manager.getRegistryStore().get(token.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
         assertNotNull(record);
 
         // the stored record scope and the handle scope are the SAME
@@ -132,7 +132,7 @@ public class TokenScopeSnapshotTest {
             // fail-closed: no active token, no ACTIVE id, no residue
             assertEquals(0, manager.getActiveTokenCount("reject-type"));
             assertTrue(manager.getTokenIds(SecurityTokenState.ACTIVE).isEmpty());
-            assertTrue(manager.getRegistryStore().getRegisteredKeys().isEmpty());
+            assertTrue(manager.getRegistryStore().getRegisteredKeys(manager.storeAccessCredential()).isEmpty());
 
             List<TokenOperationEvent> events = fetchOperationEvents(capture);
             assertEquals(4, events.size(), "Every rejected issuance emits exactly one TOKEN_ISSUED outcome event.");
@@ -172,7 +172,7 @@ public class TokenScopeSnapshotTest {
         // the exact validated snapshot instance is what the handle and
         // the stored record carry
         assertSame(type.VALIDATED_SCOPE, token.getScope());
-        TokenRecordModule record = manager.getRegistryStore().get(token.getTokenId(), TokenRecordModule.class);
+        TokenRecordModule record = manager.getRegistryStore().get(token.getTokenId(), TokenRecordModule.class, manager.storeAccessCredential());
         assertNotNull(record);
         assertSame(type.VALIDATED_SCOPE, record.getScope());
 
@@ -221,7 +221,7 @@ public class TokenScopeSnapshotTest {
         ProcessingResult<LxTokenInt> issueResult = manager.issueToken("whitelist-reject-type", "owner-a", scope);
         assertFalse(issueResult.getSuccess());
         assertEquals(0, manager.getActiveTokenCount("whitelist-reject-type"));
-        assertTrue(manager.getRegistryStore().getRegisteredKeys().isEmpty());
+        assertTrue(manager.getRegistryStore().getRegisteredKeys(manager.storeAccessCredential()).isEmpty());
 
         // validateScope still saw the snapshot carrying target-b
         assertNotNull(type.VALIDATED_SCOPE);

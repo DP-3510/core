@@ -35,6 +35,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  */
 public interface LxRegistryManagerInt {
 
+    // RESERVED IDS
+    // the id of the single root registry installed by the bootstrap
+    // composition root; the manager enforces that this id may only ever
+    // be carried by a root-flagged registry (audit F27/F40).
+    // RegistryBootstrapModule.ROOT_REGISTRY_ID aliases this constant
+    String ROOT_REGISTRY_ID = "core-root";
+
     // REGISTRY OF REGISTRIES
     /**
      * Registers a {@link LxRegistryInt} with this manager, subject to the

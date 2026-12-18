@@ -3,6 +3,7 @@ package io.github.dp3510.core.secrets;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
@@ -100,7 +101,7 @@ public class SecretManagerModuleTest {
 
         // ur-07: the live stored array is reachable through the
         // universal-registry store backing the secret manager
-        char[] replacedSecret = (char[]) secretManager.getRegistryStore().get("key");
+        char[] replacedSecret = (char[]) secretManager.getRegistryStore().get("key", secretManager.storeAccessCredential());
         assertNotNull(replacedSecret);
 
         assertTrue(secretManager.put("key", "rotated".toCharArray()).getSuccess());
@@ -117,9 +118,9 @@ public class SecretManagerModuleTest {
         // ur-07 F1: the live stored array is reachable through the
         // universal-registry store; requestLock() is unprivileged on this
         // NON-ROOT consumer store
-        char[] storedSecret = (char[]) secretManager.getRegistryStore().get("key");
+        char[] storedSecret = (char[]) secretManager.getRegistryStore().get("key", secretManager.storeAccessCredential());
         assertNotNull(storedSecret);
-        assertTrue(secretManager.getRegistryStore().requestLock().getSuccess());
+        assertTrue(secretManager.getRegistryStore().requestLock(secretManager.storeAccessCredential()).getSuccess());
 
         ProcessingResult<Boolean> putResult = secretManager.put("key", "rotated".toCharArray());
 
@@ -140,9 +141,9 @@ public class SecretManagerModuleTest {
         SecretManagerModule secretManager = new SecretManagerModule();
         secretManager.put("key", "secret".toCharArray());
 
-        char[] storedSecret = (char[]) secretManager.getRegistryStore().get("key");
+        char[] storedSecret = (char[]) secretManager.getRegistryStore().get("key", secretManager.storeAccessCredential());
         assertNotNull(storedSecret);
-        assertTrue(secretManager.getRegistryStore().requestLock().getSuccess());
+        assertTrue(secretManager.getRegistryStore().requestLock(secretManager.storeAccessCredential()).getSuccess());
 
         // remove: rejected removal must not zero the still-ACTIVE array
         assertFalse(secretManager.remove("key").getSuccess());
@@ -255,5 +256,63 @@ public class SecretManagerModuleTest {
 
         if (failure.get() != null)
             throw new AssertionError("Concurrent secret access failed.", failure.get());
+    }
+
+    @Test
+    public void testRegistryStoreDeniesAccessWithoutOwnerCredential() {
+        // reg-2 (audit F30): the SECRET_STORE carries an
+        // OwnerCredentialSecurityPolicyModule — every entry point on the
+        // store reference obtained through getRegistryStore() (the same
+        // instance the registry manager hands out under
+        // "core-secret-registry") is policy-gated, so a caller WITHOUT
+        // the owner credential observes only denial shapes even though
+        // the store holds live char[] secret material
+        SecretManagerModule secretManager = new SecretManagerModule();
+        assertTrue(secretManager.put("key", "secret".toCharArray()).getSuccess());
+
+        RegistryModule store = secretManager.getRegistryStore();
+
+        // null credential: reads return the absent-entry shapes
+        assertNull(store.get("key"));
+        assertFalse(store.exists("key"));
+        assertTrue(store.getRegisteredKeys().isEmpty());
+        assertTrue(store.getEntries().isEmpty());
+
+        // mutations, lock transitions and the batch/wipe escapes are
+        // denied with SECURITY (reg-2 review B1)
+        assertFalse(store.register("intruder", "other", "x".toCharArray()).getSuccess());
+        assertFalse(store.remove("key").getSuccess());
+        assertFalse(store.requestLock().getSuccess());
+        assertFalse(store.requestUnlock().getSuccess());
+
+        io.github.dp3510.core.registry.RegistryMutationBatch wipe = new io.github.dp3510.core.registry.RegistryMutationBatch();
+        wipe.addKeyedRemove("key");
+        store.applySeedBatch(wipe);
+        store.applySeedBatch(wipe, new Object());
+        store.clearForTests();
+        store.clearForTests(new Object());
+        assertNotNull(store.get("key", secretManager.storeAccessCredential()), "Denied seed/clear calls must leave the store untouched.");
+
+        // the owner credential keeps the same escapes working for the
+        // module's own discipline — exercised here, then the store is
+        // re-seeded through the module surface
+        store.clearForTests(secretManager.storeAccessCredential());
+        assertTrue(store.getRegisteredKeys(secretManager.storeAccessCredential()).isEmpty());
+        assertTrue(secretManager.put("key", "secret".toCharArray()).getSuccess());
+
+        // a foreign credential is denied identically — identity match only
+        assertNull(store.get("key", new Object()));
+        assertFalse(store.exists("key", new Object()));
+
+        // the owner credential keeps every store flow working — this is
+        // the same reference the module itself uses internally
+        assertNotNull(store.get("key", secretManager.storeAccessCredential()));
+        assertTrue(store.exists("key", secretManager.storeAccessCredential()));
+        assertFalse(store.getRegisteredKeys(secretManager.storeAccessCredential()).isEmpty());
+        assertTrue(store.requestLock(secretManager.storeAccessCredential()).getSuccess());
+        assertTrue(store.requestUnlock(secretManager.storeAccessCredential()).getSuccess());
+
+        // and the module surface is unaffected by the store gate
+        assertEquals('s', secretManager.get("key").getData()[0]);
     }
 }

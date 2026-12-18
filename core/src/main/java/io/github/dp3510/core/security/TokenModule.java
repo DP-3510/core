@@ -79,9 +79,9 @@ public class TokenModule implements LxTokenInt {
     public SecurityTokenState getState() {
         try {
             // live-ish read via the manager peek when wired; the cached
-            // snapshot is the fallback and is also what the manager
-            // refreshes through setState on lifecycle transitions it
-            // performs itself
+            // snapshot is the issuance-time fallback — the manager
+            // never rewrites it, so a wired STATE_SOURCE is the only
+            // channel that observes post-issuance transitions
             if (this.STATE_SOURCE != null) {
                 SecurityTokenState peeked = this.STATE_SOURCE.peekState(this.TOKEN_ID);
                 if (peeked != null)
@@ -120,9 +120,13 @@ public class TokenModule implements LxTokenInt {
 
     // OTHER
     // package-private lifecycle helpers for TokenManagerModule (same
-    // package): refresh the cached snapshot and wipe the handle-side
-    // secret copy on revoke/expire/consume — the record's master copy is
-    // wiped separately under TOKEN_LOCK
+    // package): setState refreshes the cached snapshot (currently
+    // unused — live reads go through the TokenStateSource peek) and
+    // clearSecret() wipes the handle-side secret copy. clearSecret()
+    // runs on EVERY terminal transition (revoke/expire/consume)
+    // because TokenManagerModule tracks issued handles weakly and
+    // wipes them inside TOKEN_LOCK; the record's master copy is wiped
+    // separately under the same hold
     void setState(
         SecurityTokenState state
     ) {
