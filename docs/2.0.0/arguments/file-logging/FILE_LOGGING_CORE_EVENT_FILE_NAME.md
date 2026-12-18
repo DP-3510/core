@@ -36,7 +36,7 @@ never mixed into `core.log` or the per-status files. Writes are gated by
 Validation: the name must not contain `/` or `\`, must not be `.` or `..`, and
 must differ from both `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` and
 `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME`; an invalid value fails the
-file-logging configuration build.
+file-logging configuration build. Core owns the `.log` suffix: a configured name without it (any letter case) is normalized by appending `.log` before the differ-checks and storage, so `name` and `name.log` resolve to the same file.
 
 ## Example
 

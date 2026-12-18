@@ -1,5 +1,6 @@
 package io.github.dp3510.core.modules;
 // java
+import java.util.Locale;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
@@ -154,10 +155,10 @@ public class FileLoggingModule implements LxConfigurableInt {
         this.FILE_LOGGING_ENABLED = FILE_LOGGING_ENABLED;
         this.FILE_LOGGING_BASE_DIRECTORY = FILE_LOGGING_BASE_DIRECTORY;
         this.FILE_LOGGING_MODE = FILE_LOGGING_MODE;
-        this.FILE_LOGGING_ALL_IN_ONE_FILE_NAME = FILE_LOGGING_ALL_IN_ONE_FILE_NAME;
-        this.FILE_LOGGING_CORE_EVENT_FILE_NAME = FILE_LOGGING_CORE_EVENT_FILE_NAME;
+        this.FILE_LOGGING_ALL_IN_ONE_FILE_NAME = ensureLogFileSuffix(FILE_LOGGING_ALL_IN_ONE_FILE_NAME);
+        this.FILE_LOGGING_CORE_EVENT_FILE_NAME = ensureLogFileSuffix(FILE_LOGGING_CORE_EVENT_FILE_NAME);
         this.FILE_LOGGING_TERMINAL_CAPTURE = FILE_LOGGING_TERMINAL_CAPTURE;
-        this.FILE_LOGGING_TERMINAL_SESSION_FILE_NAME = FILE_LOGGING_TERMINAL_SESSION_FILE_NAME;
+        this.FILE_LOGGING_TERMINAL_SESSION_FILE_NAME = ensureLogFileSuffix(FILE_LOGGING_TERMINAL_SESSION_FILE_NAME);
         this.FILE_LOGGING_TASKS_DIRECTORY_NAME = FILE_LOGGING_TASKS_DIRECTORY_NAME;
         this.FILE_LOGGING_TASK_LOGS_ENABLED = FILE_LOGGING_TASK_LOGS_ENABLED;
 
@@ -171,6 +172,18 @@ public class FileLoggingModule implements LxConfigurableInt {
         this.FILE_LOGGING_EXCEPTION_OUT_PUT = FILE_LOGGING_EXCEPTION_OUT_PUT;
 
         this.ARE_SET = true;
+    }
+
+    // the audit/session scanners only recognize *.log files, so an
+    // extensionless configured name would produce logs nothing can find;
+    // the suffix is owned by core — callers may omit it, never required
+    public static String ensureLogFileSuffix(
+        String fileName
+    ) {
+        if (fileName == null || fileName.toLowerCase(Locale.ROOT).endsWith(".log"))
+            return fileName;
+
+        return fileName + ".log";
     }
 
     public boolean hasSameLifecycleSettings(

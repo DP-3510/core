@@ -48,6 +48,14 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
             return false;
         }
 
+        // validity is checked on the raw configured names — appending the
+        // suffix must never rescue a rejected name like ".." — while the
+        // differ-checks compare the normalized names the module will
+        // actually use, so "core" and "core.log" collide
+        String normalizedAllInOneFileName = FileLoggingModule.ensureLogFileSuffix(allInOneFileName);
+        String normalizedCoreEventFileName = FileLoggingModule.ensureLogFileSuffix(coreEventFileName);
+        String normalizedSessionFileName = FileLoggingModule.ensureLogFileSuffix(sessionFileName);
+
         if (!isValidFileName(allInOneFileName)) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_ALL_IN_ONE_FILE_NAME] is not a valid file name.");
             return false;
@@ -58,7 +66,7 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
             return false;
         }
 
-        if (coreEventFileName.equals(allInOneFileName)) {
+        if (normalizedCoreEventFileName.equals(normalizedAllInOneFileName)) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_CORE_EVENT_FILE_NAME] must differ from [FILE_LOGGING_ALL_IN_ONE_FILE_NAME].");
             return false;
         }
@@ -68,12 +76,12 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
             return false;
         }
 
-        if (sessionFileName.equals(allInOneFileName)) {
+        if (normalizedSessionFileName.equals(normalizedAllInOneFileName)) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME] must differ from [FILE_LOGGING_ALL_IN_ONE_FILE_NAME].");
             return false;
         }
 
-        if (coreEventFileName.equals(sessionFileName)) {
+        if (normalizedCoreEventFileName.equals(normalizedSessionFileName)) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_CORE_EVENT_FILE_NAME] must differ from [FILE_LOGGING_TERMINAL_SESSION_FILE_NAME].");
             return false;
         }
@@ -129,6 +137,13 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
         ProcessingResult<Boolean> errorOutPutResult = environment.parseBoolean("FILE_LOGGING_ERROR_OUT_PUT", true);
         ProcessingResult<Boolean> exceptionOutPutResult = environment.parseBoolean("FILE_LOGGING_EXCEPTION_OUT_PUT", true);
 
+        // normalize before validation so the differ-checks compare the
+        // names the module will actually use — "core" and "core.log"
+        // must collide, not slip through as distinct raw strings
+        String allInOneFileName = allInOneFileNameResult.getSuccess() ? FileLoggingModule.ensureLogFileSuffix(allInOneFileNameResult.getData()) : null;
+        String coreEventFileName = coreEventFileNameResult.getSuccess() ? FileLoggingModule.ensureLogFileSuffix(coreEventFileNameResult.getData()) : null;
+        String sessionFileName = sessionFileNameResult.getSuccess() ? FileLoggingModule.ensureLogFileSuffix(sessionFileNameResult.getData()) : null;
+
         if (enabledResult.getSuccess() &&
             baseDirectoryResult.getSuccess() &&
             modeResult.getSuccess() &&
@@ -160,8 +175,8 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
                 enabledResult.getData(),
                 baseDirectoryResult.getData(),
                 modeResult.getData().toUpperCase(Locale.ROOT),
-                allInOneFileNameResult.getData(),
-                coreEventFileNameResult.getData(),
+                allInOneFileName,
+                coreEventFileName,
                 coreOutPutResult.getData(),
                 coreEventOutPutResult.getData(),
                 infoOutPutResult.getData(),
@@ -171,7 +186,7 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
                 errorOutPutResult.getData(),
                 exceptionOutPutResult.getData(),
                 terminalCaptureResult.getData(),
-                sessionFileNameResult.getData(),
+                sessionFileName,
                 tasksDirectoryNameResult.getData(),
                 taskLogsEnabledResult.getData()
             );
