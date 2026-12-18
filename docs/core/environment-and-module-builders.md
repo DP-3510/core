@@ -14,7 +14,7 @@ plain `LxConfigurableInt` data holder; each `builders/env/modules/*Builder.java`
 implements `LxBuildableInt<T>` and turns env vars into a configured instance.
 `ModuleBuilderControllerModule` orchestrates registration and build order at
 bootstrap. Per-var reference:
-[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (149 per-var pages).
+[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (150 per-var pages).
 
 ## `LxEnvironmentInt` / `EnvironmentModule`
 
@@ -79,7 +79,13 @@ public class VaultModuleBuilder implements LxBuildableInt<VaultModule> {
 
 Rules the pattern encodes:
 
-- All parses happen first into `...Result` variables; **one** combined
+- Every builder first parses its `<PREFIX>_IS_CUSTOM` gate
+  (`environment.parseBoolean("..._IS_CUSTOM", true)`). When it is `false`,
+  the builder rebuilds against `EnvironmentModule.of(Map.of())` — an empty
+  environment — so every custom variable is ignored and the module gets pure
+  defaults. Absent or `true` preserves the normal path; an invalid value
+  fails the build.
+- All remaining parses happen first into `...Result` variables; **one** combined
   `getSuccess()` check decides — no partial builds.
 - Conditional requirements (e.g. `VAULT_HOST` only when `VAULT_USE`) are
   validated after the combined check and return `null` on failure.

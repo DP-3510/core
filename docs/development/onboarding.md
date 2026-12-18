@@ -94,7 +94,7 @@ Core is a library — there is no `core` server to start. To see it run, either:
 Runtime configuration is environment-variable driven: the `builders/env/*`
 parsers read process environment variables with defaults from
 `modules/*Module.java`. The complete knob list with real defaults is the
-[configuration reference](../reference/configuration/README.md) (149 variables);
+[configuration reference](../reference/configuration/README.md) (150 variables);
 the Docker env-file workflow is:
 
 ```bash
@@ -156,7 +156,7 @@ subsystem pages, [templates/subsystem-page.md](../templates/subsystem-page.md)
 
 - [versioning.md](versioning.md) — how this documentation tree is versioned
 - [README.md](../README.md) — documentation index and reading order
-- [reference/configuration/README.md](../reference/configuration/README.md) — all 149 env knobs with real defaults
+- [reference/configuration/README.md](../reference/configuration/README.md) — all 150 env knobs with real defaults
 - [core/environment-and-module-builders.md](../core/environment-and-module-builders.md) — the builder pattern behind §6
 - [guides/getting-started.md](../guides/getting-started.md) — consumer quickstart
 - [RELEASING.md](../../RELEASING.md) — maintainer-only release process (not part of contributing)

@@ -58,6 +58,7 @@ Controls application identity and whether the full bootstrap runs.
 | `MAIN_MODULE_CORE_AUTO_START` | `false` | [main/MAIN_MODULE_CORE_AUTO_START.md](main/MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | [main/MAIN_MODULE_IS_APP_ACTIVE.md](main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | `not-set` | [main/MAIN_MODULE_APP_NAME.md](main/MAIN_MODULE_APP_NAME.md) |
+| `MAIN_MODULE_FAILSAFE_MODE` | `false` | [main/MAIN_MODULE_FAILSAFE_MODE.md](main/MAIN_MODULE_FAILSAFE_MODE.md) |
 
 **Loaded in:** Phase 1 (always)
 

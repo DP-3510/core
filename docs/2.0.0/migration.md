@@ -269,16 +269,37 @@ contract pages):
   `FILE_LOGGING_CORE_EVENT_FILE_NAME` — the `LogStatus.CORE` / `LogEventCategory.CORE`
   output channels (core-milestone status toggle plus the dedicated core-events audit file).
 - `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` — per-task log files.
-- `EXECUTION_MODULE_*` (15 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
+- `EXECUTION_MODULE_*` (16 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
   `MAX_PARALLEL_TASKS_PER_WORKLOAD`, `QUEUE_CAPACITY`, `MAX_CYCLES`, `FAILURE_POLICY`,
   `SHUTDOWN_DRAIN_MS`, `ACTIVITY_WATCH_INTERVAL_MS`, `CANCELLATION_ENABLED`,
   `CANCELLATION_ABANDON_TIMEOUT_MS`, `METRICS_ENABLED`,
-  `METRICS_LOG_INTERVAL_MS`, `PERMIT_WAIT_ENABLED`, `PERMIT_WAIT_MILLIS`) — execution engine.
-- `PERF_*` (35 vars under `arguments/perf-module/`) — perf-module policies: CPU/core ceilings,
+  `METRICS_LOG_INTERVAL_MS`, `PERMIT_WAIT_ENABLED`, `PERMIT_WAIT_MILLIS`, `IS_CUSTOM`) — execution engine.
+- `PERF_*` (36 vars under ``arguments/perf-module/``, incl. `PERF_MODULE_IS_CUSTOM`) — perf-module policies: CPU/core ceilings,
   memory/GC thresholds, adaptive policy, metrics persistence.
+- HTTP client additions: retry policy (`HTTP_REQUESTS_RETRY_DELAY_MS`,
+  `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`,
+  `HTTP_REQUESTS_RETRY_JITTER_MS`, `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`,
+  `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS`), bounded body-reader queue
+  (`HTTP_BODY_READER_POOL_SIZE`, `HTTP_BODY_READER_QUEUE_CAPACITY`,
+  `HTTP_BODY_READER_WAIT_ENABLED`, `HTTP_BODY_READER_WAIT_MILLIS`), response size
+  caps (`HTTP_RESPONSE_MAX_BODY_BYTES`, `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES`),
+  and per-client fallbacks (`CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED`,
+  `DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED`, `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED`,
+  `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE`).
+- `ROOT_PROTECTION_MODE`, `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` — root-registry protection policy.
+- `SECURITY_TOKEN_SECRET_LENGTH_CHARS`, `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` — token infrastructure.
+- `TERMINAL_PROGRESS_*` (8 vars under ``arguments/perf-module/`/progress/`) — terminal progress rendering.
+- `MAIN_MODULE_FAILSAFE_MODE` — on core bootstrap failure, keep the JVM alive with a
+  fully workable non-daemon terminal and return the original failure result.
+- Twelve `*_IS_CUSTOM` module flags (`MAIN_MODULE_IS_CUSTOM`, `DEBUGGING_MODULE_IS_CUSTOM`,
+  `FILE_LOGGING_IS_CUSTOM`, `EXECUTION_MODULE_IS_CUSTOM`, `PERFORMANCE_MODULE_IS_CUSTOM`,
+  `PERF_MODULE_IS_CUSTOM`, `ROOT_PROTECTION_IS_CUSTOM`, `SECURITY_MODULE_IS_CUSTOM`,
+  `TERMINAL_PROGRESS_IS_CUSTOM`, `CLIENTS_MODULE_IS_CUSTOM`, `NETWORK_MODULE_IS_CUSTOM`,
+  `VAULT_MODULE_IS_CUSTOM`) — set to `false` to ignore every custom variable of that module
+  and build it with pure defaults.
 
 Deployment artifacts carrying env literals were updated in the same release:
-`docker/java-21/core-env/*.env.example` and `expl/environment/*.env.example`.
+`docker/java-21/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
 
 ## 7. Terminal command changes
 

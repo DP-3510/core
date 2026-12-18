@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**149 variables**, each parsed exactly once from the runtime `LxEnvironmentInt`
+**150 variables**, each parsed from the runtime `LxEnvironmentInt` (one exception: `MAIN_MODULE_FAILSAFE_MODE` is additionally re-read at bootstrap-failure time — see its page)
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -52,6 +52,7 @@ runtime-editing contract.
 | `MAIN_MODULE_CORE_AUTO_START` | boolean | `false` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading). `false` keeps core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | boolean | `false` | Initial business-activity flag gating consumer domain loops; toggled at runtime by `$ start` / `$ stop`. | [page](variables/main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | string | `"not-set"` | Application identity in logs, status commands, and the `Request-Maker-Id` header; derives the file-log session directory slug. Immutable after bootstrap. | [page](variables/main/MAIN_MODULE_APP_NAME.md) |
+| `MAIN_MODULE_FAILSAFE_MODE` | boolean | `false` | On core bootstrap failure, initializes the terminal non-daemon and starts it regardless of `startTerminal`, keeping a workable operator terminal while the lifecycle stays `FAILED`; the original failure result is returned unchanged. Re-read from the environment at failure time. | [page](variables/main/MAIN_MODULE_FAILSAFE_MODE.md) |
 
 ## Debugging module — `DebuggingModuleBuilder` (Phase 1)
 
@@ -443,7 +444,7 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (149 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (150 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 

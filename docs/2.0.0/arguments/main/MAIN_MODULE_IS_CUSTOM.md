@@ -24,10 +24,14 @@ Optional.
 
 Controls whether `MainModuleBuilder` parses the module's custom environment
 variables (`MAIN_MODULE_CORE_AUTO_START`, `MAIN_MODULE_IS_APP_ACTIVE`,
-`MAIN_MODULE_APP_NAME`). When set to `false`, every custom variable is
-ignored and the module is built with pure defaults — the same result as
-bootstrapping with none of them set. An invalid non-empty value fails the
-module build.
+`MAIN_MODULE_APP_NAME`, `MAIN_MODULE_FAILSAFE_MODE`). When set to `false`,
+every custom variable is ignored and the module is built with pure defaults —
+the same result as bootstrapping with none of them set. An invalid non-empty
+value fails the module build. Note: `MAIN_MODULE_FAILSAFE_MODE` is also
+re-read from the environment at bootstrap-failure time by
+`CoreBootstrapModule`, so the failsafe keep-alive still honors a set value
+even when this switch builds `MainModule` with defaults — see
+[MAIN_MODULE_FAILSAFE_MODE.md](MAIN_MODULE_FAILSAFE_MODE.md).
 
 ## Example
 

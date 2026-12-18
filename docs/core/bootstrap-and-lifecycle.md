@@ -132,6 +132,7 @@ workload/task run, not a ModuleManager module.
 | `MAIN_MODULE_CORE_AUTO_START` | `false` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/env/modules/MainModuleBuilder.java`. |
 | `MAIN_MODULE_APP_NAME` | `"not-set"` | 2.0 | Display name in status output. |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | 2.0 | Initial app-activity flag; the watchdog propagates later changes. |
+| `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, keeps a non-daemon terminal alive for operator access (see Behavior notes). Re-read from the environment at failure time by `CoreBootstrapModule`. |
 | `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | `5000` | 2.0 | Shutdown drain budget (see [network-request-sender.md](network-request-sender.md) for the module table). |
 
 `CoreVersion` reads `core-version.properties` (Maven-filtered) with `"unknown"`
@@ -145,6 +146,21 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
 - `CoreBootstrapModule.start()` returns the starter's result; when
   `startTerminal` is true it additionally requires a non-null `TerminalModule`
   and calls `terminal.start()`.
+- Bootstrap-failure failsafe (`MAIN_MODULE_FAILSAFE_MODE`, default `false`):
+  on **any** core bootstrap failure — both the `CoreStarterModule` error-result
+  path and the `CoreBootstrapModule` exception path — `start()` first calls
+  `tryFailsafeTerminalKeepAlive`, which re-reads the flag from the environment
+  at failure time (so it still applies when `MainModule` itself failed to
+  build). When `true`, the `TERMINAL` module is initialized **non-daemon** and
+  started regardless of the `startTerminal` flag, a `WARNING` is logged, and
+  the **original failure `ProcessingResult` is returned unchanged** — the core
+  lifecycle stays `FAILED` but the operator keeps a fully workable terminal
+  because the non-daemon input loop pins JVM exit. Scope: bootstrap failure
+  only; a successful bootstrap is unchanged. Limitation: a consumer that calls
+  `System.exit()` on the failure result still exits the process — failsafe
+  keeps the JVM alive only when the caller returns normally. A terminal failure
+  during failsafe activation is logged and swallowed so it never masks the
+  original bootstrap failure.
 - `CoreRuntimeStatus` (`$ rtm-stats`) captures an immutable operational
   snapshot: lifecycle state, module availability flags, secret **key names**
   (never values), typed/keyed module counts, `OUT_OF_MEMORY_DETECTED`.
