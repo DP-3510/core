@@ -39,10 +39,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // is constructed AFTER the monitor release. Audit events never carry
 // secret material and never interpolate it into DETAIL.
 //
-// issuance runs in two phases (AUD-SEC-003b / D-TSM-03): ALL user SPI —
-// the TOKEN_TYPES holder read, type.validateScope, the per-call
-// getMaxActiveTokens policy read and the scope normalization getters —
-// executes BEFORE TOKEN_LOCK is taken; inside the monitor only the
+// issuance runs in two phases (AUD-SEC-003b / D-TSM-03 + FINAL-SEC-001):
+// ALL user SPI — the TOKEN_TYPES holder read, the PUBLICLY_ISSUABLE
+// issuance gate, the scope normalization getters that build the
+// immutable snapshot FIRST, type.validateScope evaluated ON the snapshot
+// and the per-call getMaxActiveTokens policy read — executes BEFORE
+// TOKEN_LOCK is taken, in that fixed order; inside the monitor only the
 // holder-identity recheck, the lazy expiry pass, the atomic
 // active-count/insert check, unique id + secret generation and the
 // record/handle build remain. ANY failure after the record exists
@@ -55,8 +57,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // linearizes inside the one monitor, so revoke-vs-validate and
 // consume-vs-validate races resolve unambiguously (D-SEC-6).
 // validateToken itself is TWO-PHASE (AUD-SEC-003c / D-TSM-04): phase A
-// previews lock-free — record+holder read under a brief hold, then
-// scope permits, authorizeUse and the constant-time secret compare
+// previews lock-free — record+holder read under a brief hold, then the
+// VERSION epoch capture, scope permits, authorizeUse and the
+// constant-time secret compare
 // (against a wiped-in-finally copySecret snapshot) all run with NO
 // monitor held; phase B commits inside TOKEN_LOCK re-fetching the
 // record and re-verifying object identity + the VERSION epoch + ACTIVE
@@ -70,6 +73,18 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     private static final String OWNER_TOKEN_MANAGER = "token-manager-module";
     private static final int TOKEN_ID_GENERATION_ATTEMPTS = 16;
     private static final SecureRandom ID_RANDOM = new SecureRandom();
+
+    // FSR-03 / SEC-004 anti-squat: type ids reserved for privileged
+    // (composition-root) registration — the public registerTokenType
+    // rejects them so foreign code cannot win the id BEFORE the
+    // bootstrap path registers the real type (first-wins would then
+    // hand the privileged issuance channel to a hostile type policy).
+    // Registration under a reserved id goes through the impl-only
+    // registerPrivilegedTokenType, the same cast-gated trust model as
+    // registerPrivilegedRevoker
+    private static final Set<String> RESERVED_TYPE_IDS = Set.of(
+        RegistryUnlockTokenTypeModule.TYPE_ID
+    );
 
     private final RegistryModule TOKEN_STORE;
     private final Object TOKEN_LOCK;
@@ -102,12 +117,40 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     public ProcessingResult<Boolean> registerTokenType(
         LxTokenTypeInt type
     ) {
+        return registerTokenTypeInternal(type, false);
+    }
+
+    // IMPL — impl-only privileged registration (NOT part of
+    // LxTokenManagerInt): identical to registerTokenType except that
+    // RESERVED_TYPE_IDS may be bound — the composition root uses it for
+    // the "registry-unlock" type so foreign code cannot squat the
+    // reserved id through the public path first. Same cast-gated trust
+    // model as registerPrivilegedRevoker: reachable only by callers
+    // holding the concrete TokenManagerModule inside the trusted JVM
+    public ProcessingResult<Boolean> registerPrivilegedTokenType(
+        LxTokenTypeInt type
+    ) {
+        return registerTokenTypeInternal(type, true);
+    }
+
+    private ProcessingResult<Boolean> registerTokenTypeInternal(
+        LxTokenTypeInt type,
+        boolean privilegedRegistration
+    ) {
         DeferredResult<Boolean> deferred = new DeferredResult<>();
-        String typeId = type != null ? type.getTypeId() : null;
+        String typeId = null;
 
         try {
+            // FSR-03 F2: the type-id read is foreign SPI — it runs
+            // INSIDE the try so a throwing getTypeId() converts to a
+            // clean error result instead of escaping raw (same
+            // pinned-read discipline as validateToken's token id)
+            typeId = type != null ? type.getTypeId() : null;
+
             if (type == null || typeId == null || typeId.isEmpty())
                 deferred.reject(LogStatus.ERROR, "Cannot register the token type because variable [type] is null or has no type id.", "invalid-type");
+            else if (!privilegedRegistration && RESERVED_TYPE_IDS.contains(typeId))
+                deferred.reject(LogStatus.SECURITY, "Cannot register the token type [" + typeId + "] because the type id is reserved for privileged registration.", "reserved-type-id");
             else {
                 // AUD-SEC-003a / D-TSM-02: the cheap type-policy scalars
                 // are read ONCE here, before TOKEN_LOCK, and bound into
@@ -116,11 +159,23 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
                 // getMaxActiveTokens is deliberately NOT bound (D-TSM-03):
                 // RegistryUnlockTokenTypeModule resolves the latched
                 // RootProtectionModule limit lazily per call
+                // FSR-03: isPubliclyIssuable joins the bound policy
+                // scalars — read ONCE here so the issuance gate never
+                // re-invokes that SPI (a shifting impl sees the
+                // registration-time verdict)
+                // FSR-03 F1: PRIVILEGED binds the REGISTRATION CHANNEL,
+                // not a type self-declaration — only types bound through
+                // registerPrivilegedTokenType stamp their issued handles
+                // as privileged-capable; a public registration can never
+                // gain the root UNLOCK/WRITE capability regardless of
+                // the type's SPI claims
                 RegisteredTokenType registeredType = new RegisteredTokenType(
                     type,
                     type.getSecretLengthChars(),
                     type.getDefaultTtlMicros(),
-                    type.isSingleUse()
+                    type.isSingleUse(),
+                    type.isPubliclyIssuable(),
+                    privilegedRegistration
                 );
 
                 synchronized (this.TOKEN_LOCK) {
@@ -173,6 +228,31 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         String owner,
         LxTokenScopeInt scope
     ) {
+        return issueTokenInternal(tokenTypeId, owner, scope, false);
+    }
+
+    // IMPL — impl-only privileged issuance (NOT part of
+    // LxTokenManagerInt): identical to issueToken except that types
+    // whose bound isPubliclyIssuable flag is false may still be minted
+    // — the composition root uses it for the "registry-unlock" root
+    // credential through RegistryBootstrapModule.issueRootUnlockToken.
+    // Same cast-gated trust model as registerPrivilegedRevoker:
+    // reachable only by callers holding the concrete TokenManagerModule
+    // inside the trusted JVM
+    public ProcessingResult<LxTokenInt> issuePrivilegedToken(
+        String tokenTypeId,
+        String owner,
+        LxTokenScopeInt scope
+    ) {
+        return issueTokenInternal(tokenTypeId, owner, scope, true);
+    }
+
+    private ProcessingResult<LxTokenInt> issueTokenInternal(
+        String tokenTypeId,
+        String owner,
+        LxTokenScopeInt scope,
+        boolean privilegedIssuance
+    ) {
         DeferredResult<LxTokenInt> deferred = new DeferredResult<>();
         List<TokenRecordModule> expiredRecords = new ArrayList<>();
 
@@ -185,10 +265,11 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
                 ensureRegistryStoreRegistered();
 
                 // AUD-SEC-003b / D-TSM-03 phase A: every user SPI call
-                // (holder read, validateScope, getMaxActiveTokens, scope
-                // normalization) runs with NO monitor held; a null plan
+                // (holder read, PUBLICLY_ISSUABLE gate, scope snapshot
+                // normalization, validateScope(snapshot), getMaxActiveTokens)
+                // runs with NO monitor held; a null plan
                 // means the deferred outcome was already rejected
-                IssuancePlan plan = prepareIssuancePlan(tokenTypeId, scope, deferred);
+                IssuancePlan plan = prepareIssuancePlan(tokenTypeId, scope, deferred, privilegedIssuance);
                 if (plan != null) {
                     synchronized (this.TOKEN_LOCK) {
                         issueTokenLocked(tokenTypeId, owner, plan, deferred, expiredRecords);
@@ -576,16 +657,21 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     // OTHER
     // AUD-SEC-003b / D-TSM-03 phase A — runs with NO monitor held: a
     // brief TOKEN_LOCK read fetches the registration holder, then every
-    // user SPI call (validateScope, the per-call getMaxActiveTokens
-    // policy read, the scope normalization getters) and the fail-closed
-    // snapshot build execute lock-free. Returns null when the deferred
-    // outcome was already rejected; a null-holder plan still enters the
-    // locked section so the inside-lock recheck emits the authoritative
-    // "unknown-type"/"type-changed" rejection
+    // user SPI call executes lock-free in a fixed order: the scope
+    // normalization getters build the immutable TokenScopeModule
+    // snapshot FIRST (read once, fail-closed "scope-rejected" on a
+    // null/empty normalized value before any further SPI), then
+    // validateScope and the per-call getMaxActiveTokens policy read —
+    // validateScope evaluates the SNAPSHOT itself so the validated
+    // value IS the stored value (FINAL-SEC-001). Returns null when the
+    // deferred outcome was already rejected; a null-holder plan still
+    // enters the locked section so the inside-lock recheck emits the
+    // authoritative "unknown-type"/"type-changed" rejection
     private IssuancePlan prepareIssuancePlan(
         String tokenTypeId,
         LxTokenScopeInt scope,
-        DeferredResult<LxTokenInt> deferred
+        DeferredResult<LxTokenInt> deferred,
+        boolean privilegedIssuance
     ) {
         RegisteredTokenType holder;
         synchronized (this.TOKEN_LOCK) {
@@ -595,10 +681,49 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         if (holder == null)
             return new IssuancePlan(null, null, 0);
 
+        // FSR-03 / SEC-004: a type bound with isPubliclyIssuable ==
+        // false (the "registry-unlock" root credential) is minted only
+        // through the impl-only privileged channel — the public
+        // issueToken path fails closed HERE, before any further user
+        // SPI runs, so in-process callers holding only the
+        // LxTokenManagerInt surface cannot forge the credential. The
+        // verdict reads the registration-time bound scalar, never live
+        // type SPI
+        if (!privilegedIssuance && !holder.PUBLICLY_ISSUABLE) {
+            deferred.reject(LogStatus.SECURITY, "Cannot issue the token of type [" + tokenTypeId + "] because the token type does not permit issuance through the public token manager path.", "type-not-issuable");
+            return null;
+        }
+
         LxTokenTypeInt type = holder.TYPE;
 
-        // issuance-time scope validation delegated to the type policy
-        ProcessingResult<Boolean> scopeResult = type.validateScope(scope);
+        // AUD-SEC-001 / D-TSM-01 + FINAL-SEC-001: normalize the
+        // caller-supplied scope into the built-in immutable
+        // TokenScopeModule snapshot FIRST — the two getters are user
+        // SPI and therefore run here, outside the monitor, exactly
+        // once per call, so no later read can observe different
+        // values. A null or empty normalized target/operation set is
+        // malformed input: fail closed with the same "scope-rejected"
+        // detail BEFORE any further user SPI runs. The SAME snapshot
+        // instance is bound to the record, the handle AND the
+        // validateScope verdict below, so a shifting or mutable foreign
+        // scope can never split the issuance decision from the stored
+        // privileges
+        TokenScopeModule scopeSnapshot = new TokenScopeModule(
+            scope.getTargetSecurityId(),
+            scope.getPermittedOperations()
+        );
+        if (scopeSnapshot.getTargetSecurityId() == null
+            || scopeSnapshot.getTargetSecurityId().isEmpty()
+            || scopeSnapshot.getPermittedOperations() == null
+            || scopeSnapshot.getPermittedOperations().isEmpty()) {
+            deferred.reject(LogStatus.ERROR, "Cannot issue the token of type [" + tokenTypeId + "] because the scope was rejected.", "scope-rejected");
+            return null;
+        }
+
+        // issuance-time scope validation delegated to the type policy —
+        // the SNAPSHOT is evaluated, never the foreign caller-supplied
+        // object, closing the validate-vs-store TOCTOU
+        ProcessingResult<Boolean> scopeResult = type.validateScope(scopeSnapshot);
         if (scopeResult == null || !scopeResult.getSuccess()) {
             LogStatus scopeStatus = scopeResult != null ? scopeResult.getLogStatus() : LogStatus.ERROR;
             deferred.reject(scopeStatus, "Cannot issue the token of type [" + tokenTypeId + "] because the scope was rejected.", "scope-rejected");
@@ -611,26 +736,6 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         // the policy VALUE leaves the monitor; the count-vs-limit
         // check itself stays atomic inside
         int maxActiveTokens = type.getMaxActiveTokens();
-
-        // AUD-SEC-001 / D-TSM-01: normalize the caller-supplied scope
-        // into the built-in immutable TokenScopeModule snapshot — the
-        // two getters are user SPI and therefore run here, outside the
-        // monitor. A null or empty normalized target/operation set is
-        // malformed input: fail closed with the same "scope-rejected"
-        // detail. The SAME snapshot instance is bound to both the
-        // record and the handle so post-issuance mutation of a foreign
-        // scope can never alter the token's effective privileges
-        TokenScopeModule scopeSnapshot = new TokenScopeModule(
-            scope.getTargetSecurityId(),
-            scope.getPermittedOperations()
-        );
-        if (scopeSnapshot.getTargetSecurityId() == null
-            || scopeSnapshot.getTargetSecurityId().isEmpty()
-            || scopeSnapshot.getPermittedOperations() == null
-            || scopeSnapshot.getPermittedOperations().isEmpty()) {
-            deferred.reject(LogStatus.ERROR, "Cannot issue the token of type [" + tokenTypeId + "] because the scope was rejected.", "scope-rejected");
-            return null;
-        }
 
         return new IssuancePlan(holder, scopeSnapshot, maxActiveTokens);
     }
@@ -738,7 +843,8 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
                 expiresAtMicros,
                 plan.SCOPE_SNAPSHOT,
                 handleSecret,
-                this
+                this,
+                registered.PRIVILEGED
             );
         }
         catch (Exception e) {
@@ -1235,7 +1341,14 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     // LxTokenManagerInt): the composition root registers
     // administrative revoker principals allowed to revoke tokens they
     // do not own. Registration is linearized under TOKEN_LOCK and is
-    // idempotent — re-registering the same principal is a success
+    // idempotent — re-registering the same principal is a success.
+    // FINAL-SEC-003 Model A: the revoker string is a TRUSTED CLAIM —
+    // no authentication is performed; the authorized production caller
+    // is the composition root (RegistryBootstrapModule is the designated
+    // site for privileged-revoker registration alongside
+    // issueRootUnlockToken). Same cast-gated trust model as
+    // registerPrivilegedTokenType: reachable only by callers holding
+    // the concrete TokenManagerModule inside the trusted JVM
     public ProcessingResult<Boolean> registerPrivilegedRevoker(
         String revoker
     ) {
@@ -1478,32 +1591,42 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
 
     // AUD-SEC-003a / D-TSM-02: registration-time binding of the cheap
     // LxTokenTypeInt policy scalars. SECRET_LENGTH_CHARS,
-    // DEFAULT_TTL_MICROS and SINGLE_USE are read ONCE in
-    // registerTokenType (outside TOKEN_LOCK) so issuance never
-    // re-invokes that SPI under the monitor — a type impl returning
-    // different values per call sees the registration-time values.
-    // getMaxActiveTokens is deliberately NOT bound here: the
+    // DEFAULT_TTL_MICROS, SINGLE_USE and PUBLICLY_ISSUABLE (FSR-03) are
+    // read ONCE in registerTokenType (outside TOKEN_LOCK) so issuance
+    // never re-invokes that SPI under the monitor — a type impl
+    // returning different values per call sees the registration-time
+    // values. getMaxActiveTokens is deliberately NOT bound here: the
     // registry-unlock type resolves the latched RootProtectionModule
     // limit lazily per call (D-TSM-03). TYPE stays live for the
     // pre-lock validateScope on issuance and the lock-free authorizeUse
-    // preview on validation (D-TSM-04)
+    // preview on validation (D-TSM-04).
+    // FSR-03 F1: PRIVILEGED records the REGISTRATION CHANNEL (true only
+    // for registerPrivilegedTokenType) — it is stamped onto every
+    // issued TokenModule handle and is the capability signal the
+    // registry protection boundary trusts for root UNLOCK/WRITE
     private static final class RegisteredTokenType {
 
         private final LxTokenTypeInt TYPE;
         private final int SECRET_LENGTH_CHARS;
         private final Long DEFAULT_TTL_MICROS;
         private final boolean SINGLE_USE;
+        private final boolean PUBLICLY_ISSUABLE;
+        private final boolean PRIVILEGED;
 
         private RegisteredTokenType(
             LxTokenTypeInt type,
             int secretLengthChars,
             Long defaultTtlMicros,
-            boolean singleUse
+            boolean singleUse,
+            boolean publiclyIssuable,
+            boolean privileged
         ) {
             this.TYPE = type;
             this.SECRET_LENGTH_CHARS = secretLengthChars;
             this.DEFAULT_TTL_MICROS = defaultTtlMicros;
             this.SINGLE_USE = singleUse;
+            this.PUBLICLY_ISSUABLE = publiclyIssuable;
+            this.PRIVILEGED = privileged;
         }
 
     }

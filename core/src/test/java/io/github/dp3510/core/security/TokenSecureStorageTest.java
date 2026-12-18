@@ -422,7 +422,8 @@ public class TokenSecureStorageTest {
             real.getExpiresAtMicros(),
             real.getScope(),
             wrongSecret,
-            manager
+            manager,
+            false
         );
         Arrays.fill(wrongSecret, '\0');
         assertFalse(manager.validateToken(forged, SecurityOperationKind.READ, "target-a").getSuccess(),
@@ -438,7 +439,8 @@ public class TokenSecureStorageTest {
             real.getExpiresAtMicros(),
             real.getScope(),
             real.getTokenId().toCharArray(),
-            manager
+            manager,
+            false
         );
         assertFalse(manager.validateToken(idAsSecret, SecurityOperationKind.READ, "target-a").getSuccess(),
             "The token id used as secret material must fail validation.");

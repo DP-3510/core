@@ -79,6 +79,16 @@ public class RegistryUnlockTokenTypeModule implements LxTokenTypeInt {
     @Override
     public boolean isSingleUse() { return false; }
 
+    // FSR-03 / SEC-004: the registry-unlock credential is the root
+    // UNLOCK privilege — minting it through the generic public
+    // LxTokenManagerInt.issueToken path would let any in-process caller
+    // forge a root credential, so issuance is restricted to the
+    // composition-root privileged channel
+    // (TokenManagerModule.issuePrivilegedToken, reached through
+    // RegistryBootstrapModule.issueRootUnlockToken)
+    @Override
+    public boolean isPubliclyIssuable() { return false; }
+
     // VALIDATORS
     // issuance-time scope validation: the target must be a concrete
     // registry security id and the permitted operations must stay inside

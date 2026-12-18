@@ -47,9 +47,11 @@ Implementation classes are deliberately split: `RegistryModule` and
 `RegistryManagerModule` are the sole implementations; `RegistryMutationBatch`
 is a plain-data op list consumed atomically by `mutateUnlocked`
 (`core/registry/RegistryModule.java`). Root UNLOCK/WRITE privilege is an
-`LxTokenInt` issued through `LxTokenManagerInt` under the registered
-`registry-unlock` token type (`security/RegistryUnlockTokenTypeModule.java`) —
-the retired specialized `RegistryUnlockToken` class no longer exists.
+`LxTokenInt` minted under the registered `registry-unlock` token type
+(`security/RegistryUnlockTokenTypeModule.java`) exclusively through the
+impl-only privileged issuance channel — public `issueToken` cannot mint it
+(FSR-03) — the retired specialized `RegistryUnlockToken` class no longer
+exists.
 
 ## Registry store inventory
 
@@ -117,7 +119,14 @@ Root mutation requires the composition-root token path — see
   exactly one `ProcessingResult` (one log line). `RegistryOperationEventEmitter`
   (`core/registry/RegistryOperationEventEmitter.java:51`) additionally emits
   one structured `LogEvent<RegistryOperationEvent>` per mutation entry point
-  through the log pipeline; the payload never carries the entry object, so
+  through the log pipeline; the event `operation` is a `RegistryOperationKind`
+  — `TYPED_REGISTER`/`TYPED_REPLACE`/`TYPED_REMOVE`/`KEYED_REGISTER`/
+  `KEYED_REPLACE`/`KEYED_REMOVE` (entry mutations), `REQUEST_LOCK`/
+  `REQUEST_UNLOCK`/`MUTATION_BATCH` (lock-state transitions),
+  `REGISTRY_REGISTER`/`REGISTRY_UNREGISTER`/`BOOTSTRAP_COMPLETE`/
+  `UNLOCK_TOKEN_ISSUED` (retired — no producer remains)/
+  `PROTECTION_MODE_SELECTED`/`ROOT_MUTATION_DENIED` (registry-manager
+  mutations). The payload never carries the entry object, so
   stored `char[]` secrets cannot leak into sinks. Pipeline plumbing results
   use the quiet `*WithoutOutput` factories and never recurse into the
   pipeline.
@@ -138,9 +147,13 @@ Root mutation requires the composition-root token path — see
   (`IN_PRIVILEGED_BATCH` guard), so a persistently UNLOCKED root authorizes
   no entry mutation — the earlier bypass is closed. The only supported
   issuance path is `RegistryBootstrapModule.issueRootUnlockToken()`
-  (`core/core/RegistryBootstrapModule.java`), which mints a
-  `registry-unlock`-type token scoped to `core-root` with permitted
-  operations `{UNLOCK, WRITE}` through `ModuleManager.getTokenManager()`;
+  (`core/core/RegistryBootstrapModule.java`), which binds the
+  `registry-unlock` type through the impl-only
+  `TokenManagerModule.registerPrivilegedTokenType` and mints a token scoped
+  to `core-root` with permitted operations `{UNLOCK, WRITE}` through the
+  impl-only `issuePrivilegedToken` — the public `issueToken` rejects the type
+  (`"type-not-issuable"`, FSR-03) and the ROOT gate additionally requires the
+  handle's unforgeable `isPrivilegedTypeToken()` stamp;
   the issued credential is reusable (not single-use, no TTL) and stays
   valid until revoked through `LxTokenManagerInt.revokeToken` /
   `revokeTokensForTarget` or expired — the active-token cap is
@@ -156,11 +169,14 @@ Root mutation requires the composition-root token path — see
   `authorizeUse` → constant-time secret match → single-use consume),
   permits a `null` credential only for the unprivileged `LOCK` transition,
   and denies non-token credentials outright. The structural scope-binding
-  pre-check (`isTokenApplicableToRegistry` → `handle.getScope().permits(...)`)
-  runs under registry `MUTATION_LOCK`: for core-issued handles the scope is
-  the built-in immutable `TokenScopeModule` snapshot (zero user code); a
-  FOREIGN `LxTokenInt` handle can run user `permits()` there — same
-  trusted-input class as the token trusted-identity boundary
+  pre-check (`isUnlockTokenApplicable` → `isTokenApplicableToRegistry` →
+  `handle.getScope().permits(...)`, plus the ROOT privileged-type stamp
+  check) is resolved BEFORE registry `MUTATION_LOCK` is acquired
+  (final-sec-002): for core-issued handles the scope is the built-in
+  immutable `TokenScopeModule` snapshot (zero user code); a FOREIGN
+  `LxTokenInt` handle can run user `permits()` but only lock-free, never
+  inside the registry monitor — same trusted-input class as the token
+  trusted-identity boundary
   ([module-security.md](module-security.md)). `OpenSecurityPolicyModule`
   remains the default only for registries built without a policy argument.
 - **Protection-mode latch (one-time selection).**
