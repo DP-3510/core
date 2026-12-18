@@ -1,17 +1,17 @@
 # ExecutionModule
 
 `io.github.dp3510.core.modules.ExecutionModule` — immutable configuration POJO for the execution
-engine (`LxConfigurableInt`). Holds the twelve `EXECUTION_MODULE_*` fields as `public final`
+engine (`LxConfigurableInt`). Holds the fifteen `EXECUTION_MODULE_*` fields as `public final`
 constants plus `ARE_SET`; built by `ExecutionModuleBuilder` from the environment and stored via
 `ModuleManager.getExecutionModule()` / `setExecutionModule(...)`.
 
 | Field group | Fields |
 |-------------|--------|
 | Safety ceilings | `EXECUTION_MODULE_ENABLED`, `EXECUTION_MODULE_MAX_CONCURRENCY`, `EXECUTION_MODULE_MAX_WORKLOADS`, `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD`, `EXECUTION_MODULE_MAX_CYCLES`, `EXECUTION_MODULE_QUEUE_CAPACITY`, `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS`, `EXECUTION_MODULE_FAILURE_POLICY` (ordinal of `ExecutionFailurePolicy`) |
-| Behavior toggles | `EXECUTION_MODULE_CANCELLATION_ENABLED`, `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS`, `EXECUTION_MODULE_METRICS_ENABLED`, `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` |
+| Behavior toggles | `EXECUTION_MODULE_CANCELLATION_ENABLED`, `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS`, `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS`, `EXECUTION_MODULE_METRICS_ENABLED`, `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS`, `EXECUTION_MODULE_PERMIT_WAIT_ENABLED`, `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` |
 
 Per-variable contracts live in [reference/configuration/variables/execution/](../../reference/configuration/variables/execution/); resolution
 semantics (task > workload > `ExecutionDefaults` > global clamps) in
 [configuration.md](configuration.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

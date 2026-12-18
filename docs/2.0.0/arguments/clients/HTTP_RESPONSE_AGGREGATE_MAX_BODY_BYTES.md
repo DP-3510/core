@@ -6,7 +6,9 @@
 
 ## Type
 
-**Long** — bytes, greater than 0.
+**Long** — bytes, greater than 0; accepts a plain integer (bytes) or a
+decimal value with a `KB`/`MB`/`GB` suffix (powers of 1000,
+case-insensitive, decimals allowed — e.g. `512MB`, `1.5GB`).
 
 ## Category
 
@@ -59,7 +61,7 @@ export HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES=536870912
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `<= 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBytes()`; rejects values `<= 0` |
 | `NetworkRequestSenderModule` | `resolveAggregateMaxBodyBytes()` — per-send ceiling resolution feeding `HttpResponseBodyReaderModule` → `HttpResponseBodyBudgetModule` |
 
 ## Stored in

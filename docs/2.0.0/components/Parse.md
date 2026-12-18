@@ -10,6 +10,7 @@ Each parser has a strict overload and a default-value overload:
 | `toInt(name, value[, defaultValue])` | integer syntax |
 | `toPort(name, value[, defaultValue])` | integer syntax + range 1-65535 |
 | `toLong(name, value[, defaultValue])` | long syntax |
+| `toBytes(name, value[, defaultValue])` | byte size: plain integer = bytes, or decimal `KB`/`MB`/`GB` suffix (case-insensitive, decimals allowed) |
 | `toBoolean(name, value[, defaultValue])` | `true` / `false` case-insensitive |
 | `toSha256(String)` / `toSha256(char[])` | SHA-256 hex digest |
 

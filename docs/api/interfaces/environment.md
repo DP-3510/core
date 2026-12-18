@@ -20,6 +20,8 @@ public interface LxEnvironmentInt {
     public ProcessingResult<Integer> parsePort(String key, int defaultValue);
     public ProcessingResult<Long>    parseLong(String key);
     public ProcessingResult<Long>    parseLong(String key, long defaultValue);
+    public ProcessingResult<Long>    parseBytes(String key);
+    public ProcessingResult<Long>    parseBytes(String key, long defaultValue);
     public ProcessingResult<Boolean> parseBoolean(String key);
     public ProcessingResult<Boolean> parseBoolean(String key, boolean defaultValue);
     public LxEnvironmentInt with(String key, String value);

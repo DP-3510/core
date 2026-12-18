@@ -14,7 +14,7 @@ plain `LxConfigurableInt` data holder; each `builders/env/modules/*Builder.java`
 implements `LxBuildableInt<T>` and turns env vars into a configured instance.
 `ModuleBuilderControllerModule` orchestrates registration and build order at
 bootstrap. Per-var reference:
-[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (102 per-var pages).
+[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (137 per-var pages).
 
 ## `LxEnvironmentInt` / `EnvironmentModule`
 
@@ -24,7 +24,7 @@ copy** of a `Map<String,String>`:
 - `EnvironmentModule.system()` — snapshot of `System.getenv()` (seeded default).
 - `EnvironmentModule.of(map)` — explicit map (tests, embedders).
 - `get(key)`, `isSet(key)` (non-null **and** non-empty), `asMap()`.
-- `parseString`/`parseCharArray`/`parseInt`/`parsePort`/`parseLong`/`parseBoolean`
+- `parseString`/`parseCharArray`/`parseInt`/`parsePort`/`parseLong`/`parseBytes`/`parseBoolean`
   — each with a no-default and a default-value overload, all returning
   `ProcessingResult<T>` via `Parse.to*` (`tools/Parse.java`). `parsePort`
   validates the port range; `parseCharArray` exists for secret material.
@@ -101,7 +101,7 @@ Rules the pattern encodes:
   watchdog flips `IS_APP_ACTIVE` during shutdown).
 - `FileLoggingModule` adds `MODE_ALL_IN_ONE`/`MODE_PER_TYPE`/`MODE_MIXED`
   constants and value-equality helpers.
-- Module inventory (9 POJOs) is tabled in
+- Module inventory (12 POJOs) is tabled in
   [modules/Modules.md](modules/Modules.md).
 
 ## Build orchestration
@@ -110,7 +110,8 @@ Rules the pattern encodes:
 `CoreStarterModule.processing` (see [bootstrap-and-lifecycle.md](bootstrap-and-lifecycle.md)):
 
 1. **Basic** — `debugging-module`, `file-logging-module`, `main-module`,
-   `performance-module`, `performance-tuning-module`, `execution-module`.
+   `performance-module`, `performance-tuning-module`, `execution-module`,
+   `root-protection-module`, `security-module`, `progress-module`.
 2. **Additional** — gated on `MAIN_MODULE.CORE_AUTO_START`:
    `vault-module`, `network-module`, `clients-module`.
 
@@ -164,7 +165,9 @@ Representative knobs per module — full per-var pages under
 | `ClientsModule` | see [http-clients.md](http-clients.md) |
 | `PerformanceModule` | `PERFORMANCE_MODULE_STATS_LOG_ENABLED` (`true`), `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` (`60000`) |
 | `PerformanceTuningModule` | 35 `PERF_*` vars — e.g. `PERF_HEAP_WARNING_PERCENT` (`75`), `PERF_HEAP_CRITICAL_PERCENT` (`90`), `PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS` (`5000`), `PERF_GC_MONITOR_ENABLED` (`true`), `PERF_ADAPTIVE_ENABLED` (`false`) |
-| `ExecutionModule` | 13 `EXECUTION_MODULE_*` vars — e.g. `EXECUTION_MODULE_ENABLED` (`true`), `EXECUTION_MODULE_MAX_CONCURRENCY` (`availableProcessors`), `EXECUTION_MODULE_MAX_WORKLOADS` (`8`), `EXECUTION_MODULE_QUEUE_CAPACITY` (`1024`), `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` (`5000`), `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` (`0`), `EXECUTION_MODULE_FAILURE_POLICY` (`FAIL_FAST`) |
+| `ExecutionModule` | 15 `EXECUTION_MODULE_*` vars — e.g. `EXECUTION_MODULE_ENABLED` (`true`), `EXECUTION_MODULE_MAX_CONCURRENCY` (`availableProcessors`), `EXECUTION_MODULE_MAX_WORKLOADS` (`8`), `EXECUTION_MODULE_QUEUE_CAPACITY` (`1024`), `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` (`5000`), `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` (`0`), `EXECUTION_MODULE_FAILURE_POLICY` (`FAIL_FAST`) |
+| `SecurityModule` | `SECURITY_TOKEN_SECRET_LENGTH_CHARS` (`32`, `>= 16`), `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` (`16`, `>= 1`) |
+| `ProgressModule` | 8 `TERMINAL_PROGRESS_*` vars — e.g. `TERMINAL_PROGRESS_DEFAULT_WIDTH` (`80`), `TERMINAL_PROGRESS_MIN_LINE_WIDTH` (`71`), `TERMINAL_PROGRESS_MAX_LINE_WIDTH` (`120`), `TERMINAL_PROGRESS_BLINK_PERIOD_MS` (`500`), `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` (`8`) |
 
 ## Behavior notes
 
@@ -194,4 +197,4 @@ Representative knobs per module — full per-var pages under
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

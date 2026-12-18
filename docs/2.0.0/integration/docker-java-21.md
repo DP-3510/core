@@ -24,7 +24,12 @@ docker/java-21/
     ├── network.env.example     # template for application network/SSL configuration
     ├── clients.env.example     # template for HTTP client configuration
     ├── vault.env.example       # template for Vault configuration
-    └── secrets.env.example     # secret placeholders; never commit real values
+    ├── execution.env.example   # template for execution engine configuration
+    ├── performance.env.example # template for performance tuning configuration
+    ├── progress.env.example    # template for terminal progress configuration
+    ├── root-protection.env.example # template for root registry protection configuration
+    ├── secrets.env.example     # secret placeholders; never commit real values
+    └── security.env.example    # template for token security configuration
 ```
 
 ## Copy the templates before editing

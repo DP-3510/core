@@ -6,7 +6,9 @@
 
 ## Type
 
-**Long** — bytes, greater than 0.
+**Long** — bytes, greater than 0; accepts a plain integer (bytes) or a
+decimal value with a `KB`/`MB`/`GB` suffix (powers of 1000,
+case-insensitive, decimals allowed — e.g. `10MB`, `1.5GB`).
 
 ## Category
 
@@ -50,7 +52,7 @@ export HTTP_RESPONSE_MAX_BODY_BYTES=268435456
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `<= 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBytes()`; rejects values `<= 0` |
 | `NetworkRequestSenderModule` | `resolveMaxResponseBodyBytes()` — per-send cap resolution feeding `HttpResponseBodyReaderModule` |
 
 ## Stored in
@@ -61,4 +63,4 @@ export HTTP_RESPONSE_MAX_BODY_BYTES=268435456
 
 - [HTTP_REQUESTS_TIME_OUT_MS.md](HTTP_REQUESTS_TIME_OUT_MS.md) — request/response timeout that also bounds the body-read window
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

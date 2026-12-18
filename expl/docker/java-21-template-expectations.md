@@ -22,7 +22,10 @@ docker/java-21/
     ├── main.env.example
     ├── network.env.example
     ├── performance.env.example
+    ├── progress.env.example
+    ├── root-protection.env.example
     ├── secrets.env.example
+    ├── security.env.example
     └── vault.env.example
 ```
 

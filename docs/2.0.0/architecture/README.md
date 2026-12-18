@@ -75,15 +75,17 @@ mode. Progress never changes bootstrap results or terminal startup order.
 Module construction is builder-driven: `ModuleBuilderControllerModule` registers the
 `LxBuildableInt` builders for each module key and builds them in a fixed order. Basic module keys
 are `debugging-module`, `file-logging-module`, `main-module`, `performance-module`,
-`performance-tuning-module`, `execution-module`; additional keys are `vault-module`,
-`network-module`, `clients-module`.
+`performance-tuning-module`, `execution-module`, `root-protection-module`,
+`security-module`, `progress-module`; additional keys are
+`vault-module`, `network-module`, `clients-module`.
 
 ### Phase 1 — always
 
 1. Start the `core-bootstrap` progress session and store the selected `LxEnvironmentInt`
    in `ModuleManager`.
 2. Build the basic modules (`DebuggingModule`, `FileLoggingModule`, `MainModule`,
-   `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`) from that environment.
+   `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`,
+   `RootProtectionModule`, `SecurityModule`, `ProgressModule`) from that environment.
 3. Build basic tools (`ObjectMapper`, a console `Scanner` when absent, the
    `TerminalProgressControllerModule` fixed root).
 4. Stop immediately with an error result if any required step fails.
@@ -162,7 +164,7 @@ typed methods and read from an immutable `LxEnvironmentInt` abstraction:
 - `EnvironmentModule.of(map)` creates isolated test/application configuration.
 - `environment.with(key, value)` and `withAll(map)` create overlaid copies that track overridden
   keys (`isOverridden`, `fetchOverriddenKeys`, `asMap`).
-- `environment.parseBoolean/parseInt/parsePort/parseLong/parseString/parseCharArray` parse typed
+- `environment.parseBoolean/parseInt/parsePort/parseLong/parseBytes/parseString/parseCharArray` parse typed
   values through the same `ProcessingResult` validation model, with optional defaults.
 
 Core's own configuration builders use these typed environment methods, and upper layers can use the
