@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.DataStrategyType;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
+import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
 import io.github.dp3510.core.execution.models.ExecutionStrategyType;
 import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.TaskRunState;
@@ -54,6 +55,7 @@ import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
+import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.lifecycle.ShutdownControllerModule;
 import io.github.dp3510.core.lifecycle.ShutdownHandler;
 import io.github.dp3510.core.modules.ExecutionModule;
@@ -72,6 +74,13 @@ public class ExecutionManagerModuleTest {
     // @AfterEach can drain it — leaked execution-worker-* threads would
     // trip ExecutionModuleWiringTest's global thread-name scan
     private static final List<WorkerPoolInt> CREATED_POOLS = new CopyOnWriteArrayList<>();
+
+    // the shutdown test drives the real ShutdownControllerModule sequence,
+    // which writes SHUTTING_DOWN/TERMINATED into the shared lifecycle
+    // status — capture and restore it so later classes see the state
+    // they found (audit F45 transition validation makes dirty lifecycle
+    // state observable)
+    private final CoreLifecycleStatus originalLifecycleStatus = ModuleManager.getCoreLifecycleStatus();
 
     private static ExecutionModule newExecutionModule(
         int failurePolicyOrdinal
@@ -163,6 +172,11 @@ public class ExecutionManagerModuleTest {
             CREATED_POOLS.get(i).shutdown(1000L);
 
         CREATED_POOLS.clear();
+
+        if (this.originalLifecycleStatus != null)
+            ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
+        else
+            ModuleManager.removeModule(CoreLifecycleStatus.class);
     }
 
     // REGISTRATION
@@ -403,6 +417,58 @@ public class ExecutionManagerModuleTest {
         assertTrue(manager.requestWorkloadCancellation(runResult.getData(), "cleanup").getSuccess());
         assertTrue(manager.awaitTermination(15000L).getData());
         assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
+    }
+
+    // STATE MAP — fetchWorkloadStateMap (F19): run-id keyed snapshots of
+    // every tracked run, unmodifiable, same retention as fetchWorkloadStates
+    @Test
+    public void testFetchWorkloadStateMapReflectsConcurrentRuns() throws Exception {
+        ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal()));
+        FakeTask taskA = new FakeTask("map-task-a", 10000L);
+        FakeTask taskB = new FakeTask("map-task-b", 10000L);
+        FakeWorkload workloadA = new FakeWorkload("wl-map-a", taskA);
+        FakeWorkload workloadB = new FakeWorkload("wl-map-b", taskB);
+
+        assertTrue(manager.registerWorkload(workloadA).getSuccess());
+        assertTrue(manager.registerWorkload(workloadB).getSuccess());
+
+        ProcessingResult<String> runResultA = manager.runWorkload("wl-map-a");
+        ProcessingResult<String> runResultB = manager.runWorkload("wl-map-b");
+        assertTrue(runResultA.getSuccess());
+        assertTrue(runResultB.getSuccess());
+
+        assertTrue(taskA.startedLatch.await(10L, TimeUnit.SECONDS), "task A never started");
+        assertTrue(taskB.startedLatch.await(10L, TimeUnit.SECONDS), "task B never started");
+
+        ProcessingResult<Map<String, WorkloadStateSnapshot>> mapResult = manager.fetchWorkloadStateMap();
+        assertTrue(mapResult.getSuccess());
+
+        Map<String, WorkloadStateSnapshot> stateMap = mapResult.getData();
+        assertNotNull(stateMap);
+        assertEquals(2, stateMap.size(), "both in-flight runs must appear in the state map");
+
+        WorkloadStateSnapshot snapshotA = stateMap.get(runResultA.getData());
+        WorkloadStateSnapshot snapshotB = stateMap.get(runResultB.getData());
+        assertNotNull(snapshotA, "map must be keyed by workload run id [" + runResultA.getData() + "]");
+        assertNotNull(snapshotB, "map must be keyed by workload run id [" + runResultB.getData() + "]");
+        assertEquals(ExecutionLifecycleState.RUNNING, snapshotA.getState());
+        assertEquals(ExecutionLifecycleState.RUNNING, snapshotB.getState());
+        assertEquals(runResultA.getData(), snapshotA.getRunId());
+
+        // the map is an unmodifiable snapshot copy — mutation must fail
+        try {
+            stateMap.put("injected", snapshotA);
+            fail("the workload state map must be unmodifiable");
+        }
+        catch (UnsupportedOperationException expected) {
+            // expected — Collections.unmodifiableMap rejects mutation
+        }
+
+        // retention matches fetchWorkloadStates: finalized runs drop out
+        assertTrue(manager.requestWorkloadCancellation(runResultA.getData(), "cleanup-a").getSuccess());
+        assertTrue(manager.requestWorkloadCancellation(runResultB.getData(), "cleanup-b").getSuccess());
+        assertTrue(manager.awaitTermination(15000L).getData());
+        assertTrue(manager.fetchWorkloadStateMap().getData().isEmpty());
     }
 
     // SHUTDOWN INTEGRATION — §5.8: ShutdownControllerModule.shutdown
@@ -791,6 +857,56 @@ public class ExecutionManagerModuleTest {
             assertTrue(manager.runWorkloadSync("wl-follow-up").getSuccess());
             assertTrue(manager.awaitTermination(5000L).getData());
             assertEquals(0, manager.getActiveRunCount());
+        }
+        finally {
+            fetchRelease.countDown();
+            callersPool.shutdownNow();
+        }
+    }
+
+    // SHUTDOWN ADMISSION TOCTOU (F38) — a runWorkload parked inside
+    // fetchTasks when requestGlobalShutdown lands must be rejected at
+    // the admission gate: never published into activeRuns, never
+    // dispatched to the scheduler; consumers see exactly one FAILED
+    // onWorkloadFinished carrying the "global-shutdown" reason and the
+    // reserved in-flight slot is released
+    @Test
+    public void testGlobalShutdownRejectsRunAdmittedDuringPreparation() throws Exception {
+        ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal(), 1));
+        CountDownLatch fetchEntered = new CountDownLatch(1);
+        CountDownLatch fetchRelease = new CountDownLatch(1);
+        BlockingFetchWorkload workload = new BlockingFetchWorkload("wl-shutdown-race", fetchEntered, fetchRelease, new FakeTask("shutdown-race-task"));
+        FakeListener listener = new FakeListener();
+
+        assertTrue(manager.registerWorkload(workload).getSuccess());
+        assertTrue(manager.addRunListener("wl-shutdown-race", listener).getSuccess());
+
+        ExecutorService callersPool = Executors.newSingleThreadExecutor();
+        Future<ProcessingResult<String>> future = callersPool.submit(new Callable<ProcessingResult<String>>() {
+            @Override
+            public ProcessingResult<String> call() {
+                return manager.runWorkload("wl-shutdown-race");
+            }
+        });
+
+        try {
+            assertTrue(fetchEntered.await(10L, TimeUnit.SECONDS), "runWorkload never reached fetchTasks");
+
+            // shutdown lands while the run is still invisible to
+            // activeRuns — the pre-fix code published it anyway and
+            // returned "dispatched" for a run that could never execute
+            assertTrue(manager.requestGlobalShutdown(500L).getSuccess());
+
+            fetchRelease.countDown();
+            ProcessingResult<String> runResult = future.get(30L, TimeUnit.SECONDS);
+
+            assertFalse(runResult.getSuccess(), "the run must be rejected at admission after shutdown was requested");
+            assertEquals(0, manager.getActiveRunCount(), "the rejected run must never reach activeRuns");
+            assertEquals(1, listener.workloadFinishedCount.get(), "the discarded run must notify consumers exactly once");
+            assertNotNull(listener.workloadResult);
+            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            assertEquals("global-shutdown", listener.workloadResult.getErrorMessage());
+            assertEquals(0, listener.taskFinishedCount.get(), "no task was ever dispatched");
         }
         finally {
             fetchRelease.countDown();

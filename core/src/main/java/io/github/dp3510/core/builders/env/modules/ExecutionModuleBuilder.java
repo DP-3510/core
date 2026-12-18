@@ -33,7 +33,8 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
         long executionModuleActivityWatchIntervalMs,
         long executionModuleCancellationAbandonTimeoutMs,
         int executionModuleFailurePolicyOrdinal,
-        long executionModuleMetricsLogIntervalMs
+        long executionModuleMetricsLogIntervalMs,
+        long executionModulePermitWaitMillis
     ) {
         if (executionModuleMaxConcurrency < 1) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_MAX_CONCURRENCY] must be greater than or equal to [1].");
@@ -77,6 +78,11 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             return false;
         }
 
+        if (executionModulePermitWaitMillis < 0) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_PERMIT_WAIT_MILLIS] must be greater than or equal to [0].");
+            return false;
+        }
+
         return true;
     }
 
@@ -111,6 +117,8 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
         ProcessingResult<Long> executionModuleActivityWatchIntervalMsResult = environment.parseLong("EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS", 250);
         ProcessingResult<Boolean> executionModuleMetricsEnabledResult = environment.parseBoolean("EXECUTION_MODULE_METRICS_ENABLED", true);
         ProcessingResult<Long> executionModuleMetricsLogIntervalMsResult = environment.parseLong("EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS", 60000);
+        ProcessingResult<Boolean> executionModulePermitWaitEnabledResult = environment.parseBoolean("EXECUTION_MODULE_PERMIT_WAIT_ENABLED", false);
+        ProcessingResult<Long> executionModulePermitWaitMillisResult = environment.parseLong("EXECUTION_MODULE_PERMIT_WAIT_MILLIS", 30000);
 
         if (!executionModuleEnabledResult.getSuccess() ||
             !executionModuleMaxConcurrencyResult.getSuccess() ||
@@ -125,7 +133,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             !executionModuleCancellationAbandonTimeoutMsResult.getSuccess() ||
             !executionModuleActivityWatchIntervalMsResult.getSuccess() ||
             !executionModuleMetricsEnabledResult.getSuccess() ||
-            !executionModuleMetricsLogIntervalMsResult.getSuccess()
+            !executionModuleMetricsLogIntervalMsResult.getSuccess() ||
+            !executionModulePermitWaitEnabledResult.getSuccess() ||
+            !executionModulePermitWaitMillisResult.getSuccess()
         )
             return null;
 
@@ -139,7 +149,8 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModuleActivityWatchIntervalMsResult.getData(),
             executionModuleCancellationAbandonTimeoutMsResult.getData(),
             executionModuleFailurePolicyOrdinal,
-            executionModuleMetricsLogIntervalMsResult.getData()
+            executionModuleMetricsLogIntervalMsResult.getData(),
+            executionModulePermitWaitMillisResult.getData()
         ))
             return null;
 
@@ -157,7 +168,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModuleCancellationAbandonTimeoutMsResult.getData(),
             executionModuleActivityWatchIntervalMsResult.getData(),
             executionModuleMetricsEnabledResult.getData(),
-            executionModuleMetricsLogIntervalMsResult.getData()
+            executionModuleMetricsLogIntervalMsResult.getData(),
+            executionModulePermitWaitEnabledResult.getData(),
+            executionModulePermitWaitMillisResult.getData()
         );
     }
 

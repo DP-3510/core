@@ -30,6 +30,8 @@ public class ExecutionModuleBuilderTest {
         assertEquals(250L, result.getData().EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertTrue(result.getData().EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(60000L, result.getData().EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
+        assertFalse(result.getData().EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
+        assertEquals(30000L, result.getData().EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
         assertTrue(result.getData().ARE_SET);
     }
 
@@ -49,6 +51,8 @@ public class ExecutionModuleBuilderTest {
         values.put("EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS", "500");
         values.put("EXECUTION_MODULE_METRICS_ENABLED", "false");
         values.put("EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS", "0");
+        values.put("EXECUTION_MODULE_PERMIT_WAIT_ENABLED", "true");
+        values.put("EXECUTION_MODULE_PERMIT_WAIT_MILLIS", "1500");
 
         ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -66,6 +70,8 @@ public class ExecutionModuleBuilderTest {
         assertEquals(500L, result.getData().EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS);
         assertFalse(result.getData().EXECUTION_MODULE_METRICS_ENABLED);
         assertEquals(0L, result.getData().EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
+        assertTrue(result.getData().EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
+        assertEquals(1500L, result.getData().EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
         assertTrue(result.getData().ARE_SET);
     }
 
@@ -144,6 +150,16 @@ public class ExecutionModuleBuilderTest {
     public void testNegativeMetricsLogIntervalFails() {
         HashMap<String, String> values = new HashMap<>();
         values.put("EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS", "-1");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testNegativePermitWaitMillisFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_PERMIT_WAIT_MILLIS", "-1");
 
         ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
 

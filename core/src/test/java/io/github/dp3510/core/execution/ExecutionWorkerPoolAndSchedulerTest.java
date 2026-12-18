@@ -76,6 +76,32 @@ public class ExecutionWorkerPoolAndSchedulerTest {
         return new ExecutionWorkerPoolModule(newExecutionModule(maxConcurrency, 16));
     }
 
+    // F18 — bounded permit wait module: same defaults as
+    // newExecutionModule but with EXECUTION_MODULE_PERMIT_WAIT_ENABLED
+    private static ExecutionModule newBoundedWaitExecutionModule(
+        int maxConcurrency,
+        int queueCapacity,
+        long permitWaitMillis
+    ) {
+        return new ExecutionModule(
+            true,
+            maxConcurrency,
+            8,
+            4,
+            -1L,
+            queueCapacity,
+            5000L,
+            0,
+            true,
+            0L,
+            250L,
+            true,
+            60000L,
+            true,
+            permitWaitMillis
+        );
+    }
+
     private static LxExecutionProfileInt newProfile(
         ExecutionStrategyType strategy
     ) {
@@ -460,6 +486,209 @@ public class ExecutionWorkerPoolAndSchedulerTest {
                 pool.unregisterOwnerToken("owner-b");
                 pool.releasePermit(held.getData());
             }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // POOL — F18 bounded wait: a saturated ceiling fails the waiter with
+    // WARNING after EXECUTION_MODULE_PERMIT_WAIT_MILLIS instead of
+    // parking forever; no permit units leak on the timeout path
+    @Test
+    public void permitAcquisitionTimesOutWhenBoundedWaitEnabled() throws Exception {
+        ExecutionWorkerPoolModule pool = new ExecutionWorkerPoolModule(
+            "bounded-wait-pool",
+            newBoundedWaitExecutionModule(1, 16, 300L)
+        );
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 1, "test requires pool ceiling >= 1");
+
+            ProcessingResult<ExecutionPermitInt> held = pool.acquirePermit("owner-a", 1);
+            assertTrue(held.getSuccess());
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                long startNanos = System.nanoTime();
+
+                Future<ProcessingResult<ExecutionPermitInt>> future = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-b", 1);
+                    }
+                });
+
+                ProcessingResult<ExecutionPermitInt> result = future.get(10L, TimeUnit.SECONDS);
+                long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+
+                assertFalse(result.getSuccess(), "bounded acquisition must fail once the wait bound elapses");
+                assertEquals(LogStatus.WARNING, result.getLogStatus());
+                assertTrue(elapsedMillis >= 250L, "waiter returned too early [" + elapsedMillis + " ms], bound is 300 ms");
+                assertTrue(elapsedMillis < 5000L, "waiter overshot the bound badly [" + elapsedMillis + " ms]");
+
+                // the timed-out acquisition must not have consumed permit
+                // units: releasing the held permit frees the ceiling for
+                // a fresh owner immediately
+                assertTrue(pool.releasePermit(held.getData()).getSuccess());
+
+                ProcessingResult<ExecutionPermitInt> after = pool.acquirePermit("owner-c", 1);
+                assertTrue(after.getSuccess(), "ceiling must be intact after a bounded-wait timeout");
+                assertTrue(pool.releasePermit(after.getData()).getSuccess());
+            }
+            finally {
+                waiter.shutdownNow();
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // POOL — F18 bounded wait keeps the cancellation checkpoint: a token
+    // cancel during the wait still ends the acquisition promptly even
+    // when the configured bound is far in the future
+    @Test
+    public void permitAcquisitionBoundedWaitStillHonoursCancellation() throws Exception {
+        ExecutionWorkerPoolModule pool = new ExecutionWorkerPoolModule(
+            "bounded-wait-cancel-pool",
+            newBoundedWaitExecutionModule(1, 16, 60000L)
+        );
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 1, "test requires pool ceiling >= 1");
+
+            ProcessingResult<ExecutionPermitInt> held = pool.acquirePermit("owner-a", 1);
+            assertTrue(held.getSuccess());
+
+            FakeCancellationToken token = new FakeCancellationToken();
+            assertTrue(pool.registerOwnerToken("owner-b", token).getSuccess());
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<ProcessingResult<ExecutionPermitInt>> future = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-b", 1);
+                    }
+                });
+
+                Thread.sleep(200L);
+                token.requestCancellation("test-cancel");
+
+                ProcessingResult<ExecutionPermitInt> result = future.get(5L, TimeUnit.SECONDS);
+                assertFalse(result.getSuccess(), "cancelled bounded acquisition must not grant a permit");
+                assertEquals(LogStatus.WARNING, result.getLogStatus());
+            }
+            finally {
+                waiter.shutdownNow();
+                pool.unregisterOwnerToken("owner-b");
+                pool.releasePermit(held.getData());
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // POOL — F18 unbounded mode is unchanged: with
+    // EXECUTION_MODULE_PERMIT_WAIT_ENABLED=false (the default) a waiter
+    // parks past any finite bound until a permit frees or it is cancelled
+    @Test
+    public void permitAcquisitionUnboundedModeWaitsUntilPermitFreed() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(1);
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 1, "test requires pool ceiling >= 1");
+
+            ProcessingResult<ExecutionPermitInt> held = pool.acquirePermit("owner-a", 1);
+            assertTrue(held.getSuccess());
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<ProcessingResult<ExecutionPermitInt>> future = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-b", 1);
+                    }
+                });
+
+                // far beyond any plausible bounded wait — the unbounded
+                // default must still be parked
+                Thread.sleep(1200L);
+                assertFalse(future.isDone(), "unbounded waiter must still be parked after 1200 ms");
+
+                assertTrue(pool.releasePermit(held.getData()).getSuccess());
+
+                ProcessingResult<ExecutionPermitInt> result = future.get(5L, TimeUnit.SECONDS);
+                assertTrue(result.getSuccess(), "unbounded waiter must be granted once the ceiling frees");
+                assertTrue(pool.releasePermit(result.getData()).getSuccess());
+            }
+            finally {
+                waiter.shutdownNow();
+            }
+        }
+        finally {
+            pool.shutdown(5000L);
+        }
+    }
+
+    // POOL — owner token registration is putIfAbsent (F42): a
+    // same-instance re-register is idempotent, but a DIFFERENT token for
+    // an already-registered owner is rejected with SECURITY and never
+    // overwrites the live binding; after unregister the owner id frees
+    @Test
+    public void ownerTokenDoubleRegistrationIsRejected() throws Exception {
+        ExecutionWorkerPoolModule pool = newPool(1);
+
+        try {
+            assumeTrue(pool.getPoolCeiling() >= 1, "test requires pool ceiling >= 1");
+
+            FakeCancellationToken first = new FakeCancellationToken();
+            FakeCancellationToken second = new FakeCancellationToken();
+
+            assertTrue(pool.registerOwnerToken("owner-x", first).getSuccess());
+            assertTrue(pool.registerOwnerToken("owner-x", first).getSuccess(), "same-instance re-register must be idempotent");
+
+            ProcessingResult<Boolean> rejected = pool.registerOwnerToken("owner-x", second);
+            assertFalse(rejected.getSuccess(), "a different token for a registered owner must be rejected");
+            assertEquals(LogStatus.SECURITY, rejected.getLogStatus());
+
+            // prove the live binding was NOT overwritten: saturate the
+            // ceiling, park owner-x in the permit wait loop, and cancel
+            // through `first` — only the originally registered token is
+            // consulted, so the waiter must end WARNING promptly
+            ProcessingResult<ExecutionPermitInt> held = pool.acquirePermit("owner-held", 1);
+            assertTrue(held.getSuccess());
+
+            ExecutorService waiter = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<ProcessingResult<ExecutionPermitInt>> future = waiter.submit(new java.util.concurrent.Callable<ProcessingResult<ExecutionPermitInt>>() {
+                    @Override
+                    public ProcessingResult<ExecutionPermitInt> call() {
+                        return pool.acquirePermit("owner-x", 1);
+                    }
+                });
+
+                Thread.sleep(200L);
+                first.requestCancellation("test-cancel");
+
+                ProcessingResult<ExecutionPermitInt> result = future.get(5L, TimeUnit.SECONDS);
+                assertFalse(result.getSuccess(), "the original token must still drive the wait loop — the rejected registration must not have overwritten it");
+                assertEquals(LogStatus.WARNING, result.getLogStatus());
+            }
+            finally {
+                waiter.shutdownNow();
+                pool.releasePermit(held.getData());
+            }
+
+            // unregister frees the owner id for a fresh token
+            assertTrue(pool.unregisterOwnerToken("owner-x").getSuccess());
+            assertTrue(pool.registerOwnerToken("owner-x", second).getSuccess());
         }
         finally {
             pool.shutdown(5000L);

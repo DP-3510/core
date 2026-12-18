@@ -11,6 +11,8 @@ import org.openjdk.jcstress.infra.results.IIII_Result;
 import io.github.dp3510.core.execution.ExecutionWorkerPoolModule;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.spi.ExecutionPermitInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationCheckpointInt;
+import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -21,11 +23,12 @@ import static org.openjdk.jcstress.annotations.Expect.*;
 
 // mat-13 (D22/GAP-4): JCStress coverage for ExecutionWorkerPoolModule —
 // the bounded permit gate (Semaphore + permitGate check-and-acquire)
-// that enforces EXECUTION_MODULE_MAX_CONCURRENCY. This is the "or"
-// branch of the execution-admission surface: the deterministic
+// that enforces EXECUTION_MODULE_MAX_CONCURRENCY, plus the F42
+// owner-token putIfAbsent binding. This is the "or" branch of the
+// execution-admission surface: the deterministic
 // ExecutionManagerModuleTest ceiling suite covers runWorkload
 // admission end-to-end; here the permit primitives themselves are
-// raced. Two invariants:
+// raced. Three invariants:
 //   1. releasePermit() is exactly-once — a double release must be
 //      rejected by the WorkerPermit CAS and must never over-release
 //      semaphore units (detected by a probe acquire exceeding the
@@ -33,6 +36,9 @@ import static org.openjdk.jcstress.annotations.Expect.*;
 //   2. concurrent acquire/release pairs never leak or over-grant
 //      permit units (detected by a post-race probe grant that must
 //      equal the full ceiling again)
+//   3. registerOwnerToken() racing two DIFFERENT token instances for
+//      one owner id yields exactly one success — never a silent
+//      overwrite of the live cancellation binding
 // verdict scheme: r.r1 = 0 consistent / 1..2 violation class;
 // r.r2.. = raw diagnostics
 public class WorkerPoolPermitStressTest {
@@ -152,6 +158,91 @@ public class WorkerPoolPermitStressTest {
             r.r1 = r.r2 + r.r3 == 1 && r.r4 == poolCeiling ? 0 : 1;
         }
 
+    }
+
+    // F42: registerOwnerToken is putIfAbsent — two actors racing
+    // DIFFERENT token instances for the same owner id must produce
+    // exactly one success; both-success would mean a silent overwrite
+    // of the live cancellation binding (the pre-fix behavior)
+    @JCStressTest
+    @Outcome(id = "0, .*", expect = ACCEPTABLE,             desc = "Exactly one distinct-token registration won — putIfAbsent, no silent overwrite.")
+    @Outcome(id = "1, .*", expect = ACCEPTABLE_INTERESTING, desc = "Owner-token race anomaly: both registrations reported success (silent overwrite) or neither did.")
+    @State
+    public static class OwnerTokenRegistrationRace {
+
+        // see PermitReleaseExactlyOnce — nested @State classes need their
+        // own quiet-sink install; the enclosing static block never runs
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
+
+        private final ExecutionWorkerPoolModule pool = new ExecutionWorkerPoolModule(ceilingModule());
+        private final LxCancellationTokenInt tokenA = new JcstressCancellationToken();
+        private final LxCancellationTokenInt tokenB = new JcstressCancellationToken();
+
+        @Actor
+        public void actor1(
+            IIII_Result r
+        ) {
+            r.r2 = this.pool.registerOwnerToken("jcstress-owner", this.tokenA).getSuccess() ? 1 : 0;
+        }
+
+        @Actor
+        public void actor2(
+            IIII_Result r
+        ) {
+            r.r3 = this.pool.registerOwnerToken("jcstress-owner", this.tokenB).getSuccess() ? 1 : 0;
+        }
+
+        @Arbiter
+        public void arbiter(
+            IIII_Result r
+        ) {
+            r.r1 = r.r2 + r.r3 == 1 ? 0 : 1;
+        }
+
+    }
+
+    // minimal never-cancelling token for the owner-registration race —
+    // only identity matters to putIfAbsent
+    private static class JcstressCancellationToken implements LxCancellationTokenInt {
+
+        @Override
+        public boolean isCancellationRequested() { return false; }
+        @Override
+        public String getCancellationReason() { return null; }
+        @Override
+        public boolean checkpoint(
+            String location
+        ) {
+            return true;
+        }
+        @Override
+        public ProcessingResult<Boolean> requestCancellation(
+            String reason
+        ) {
+            return ProcessingResult.success(true);
+        }
+        @Override
+        public ProcessingResult<Boolean> requestCancellation(
+            String reason,
+            boolean interruptThreads
+        ) {
+            return ProcessingResult.success(true);
+        }
+        @Override
+        public void registerCheckpoint(
+            LxCancellationCheckpointInt checkpoint
+        ) {
+        }
+        @Override
+        public ProcessingResult<Boolean> awaitCheckpoint(
+            long timeoutMillis
+        ) {
+            return ProcessingResult.success(true);
+        }
+        @Override
+        public LxCancellationTokenInt getParentToken() { return null; }
     }
 
     @JCStressTest
