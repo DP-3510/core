@@ -31,7 +31,7 @@ Correlation with workloads is temporal hint data (see
 - `reclaimedBytesEstimate`, `gcTimeShare` (GC time / wall time);
 - `collectionsByCollector`, `collectionTimeMillisByCollector`;
 - `recentEvents` — bounded ring of `GcEventSummary` (pause kind
-  young/old/full via `GcPauseKind`, duration, pool deltas).
+  young/old/full/other via `GcPauseKind`, duration, pool deltas).
 
 `PERF_GC_PAUSE_WARNING_MS` (>0) warns on pauses longer than the threshold.
 `PERF_GC_NOTIFICATION_ENABLED=false` keeps counter-based monitoring but

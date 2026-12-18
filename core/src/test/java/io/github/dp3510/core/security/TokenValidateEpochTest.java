@@ -279,7 +279,8 @@ public class TokenValidateEpochTest {
                 scoped.getExpiresAtMicros(),
                 scoped.getScope(),
                 wrongSecret,
-                manager
+                manager,
+                false
             );
             Arrays.fill(wrongSecret, '\0');
             assertFalse(manager.validateToken(forged, SecurityOperationKind.READ, "target-a").getSuccess());
@@ -299,7 +300,8 @@ public class TokenValidateEpochTest {
                 null,
                 scope,
                 missingSecret,
-                manager
+                manager,
+                false
             );
             Arrays.fill(missingSecret, '\0');
             assertFalse(manager.validateToken(missing, SecurityOperationKind.READ, "target-a").getSuccess());
