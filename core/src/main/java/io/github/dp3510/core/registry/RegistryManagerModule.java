@@ -19,14 +19,20 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // (spec section 16); registry-set mutations are gated so the D-UR-2 root
 // protection cannot be bypassed through the manager
 //
-// concurrency: a single monitor (REGISTRIES_LOCK) guards the registry map
-// and the bootstrap phase; critical sections only compute an outcome and
-// the ProcessingResult is constructed AFTER the monitor is released —
-// ProcessingResult construction prints through OUTPUT_LOCK and must never
-// run inside a registry lock (T-0002 ABBA rule). Lock ordering is strictly
-// manager -> registry: the manager may read a registry's getLockState()
-// while holding REGISTRIES_LOCK, a registry never calls back into the
-// manager
+// concurrency: a single monitor (REGISTRIES_LOCK) guards the registry map,
+// the cached root identity and the bootstrap phase; critical sections only
+// compute an outcome and the ProcessingResult is constructed AFTER the
+// monitor is released — ProcessingResult construction prints through
+// OUTPUT_LOCK and must never run inside a registry lock (T-0002 ABBA
+// rule). Foreign LxRegistryInt SPI of caller-registered handles
+// (isRoot/getLockState/getRegistryId) is NEVER invoked under
+// REGISTRIES_LOCK: an EXACT RegistryModule (getClass() ==
+// RegistryModule.class — subclasses are foreign code) may still be
+// called inside the monitor under the documented manager -> registry
+// ordering (MUTATION_LOCK is a leaf; a registry never calls back into
+// the manager while the manager holds REGISTRIES_LOCK), while foreign
+// handles are sampled outside the monitor and the mutation is
+// re-verified by identity before it is applied
 public class RegistryManagerModule implements LxRegistryManagerInt {
 
     // VARIABLES
@@ -36,12 +42,33 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
     private RegistryBootstrapPhase BOOTSTRAP_PHASE;
     private volatile RootProtectionMode PROTECTION_MODE;
 
+    // cached root identity, guarded by REGISTRIES_LOCK: the root flag is
+    // contractually stable for a registry's lifetime (LxRegistryInt), so
+    // the single-root bookkeeping is maintained at register/unregister
+    // time instead of scanning foreign isRoot() implementations inside
+    // the monitor; ROOT_REGISTRY_ID mirrors the map key under which the
+    // root was registered so no foreign getRegistryId() call is needed
+    // while the lock is held
+    private LxRegistryInt ROOT_REGISTRY;
+    private String ROOT_REGISTRY_ID;
+
+    // per-id registration generation, guarded by REGISTRIES_LOCK: bumped
+    // on every successful REGISTRIES.put so the two-phase foreign
+    // unregister can distinguish the registration it evaluated from a
+    // later remove+re-register of the SAME instance (ABA) — identity
+    // equality alone cannot; maintained for every id regardless of
+    // registry type so the map stays coherent
+    private final LinkedHashMap<String, Long> REGISTRY_GENERATIONS;
+    private long NEXT_REGISTRY_GENERATION;
+
     // CONSTRUCTORS
     // the bootstrap phase always starts IN_PROGRESS; completeBootstrap()
     // performs the single allowed transition to COMPLETED
     public RegistryManagerModule() {
         this.REGISTRIES_LOCK = new Object();
         this.REGISTRIES = new LinkedHashMap<>();
+        this.REGISTRY_GENERATIONS = new LinkedHashMap<>();
+        this.NEXT_REGISTRY_GENERATION = 0;
         this.BOOTSTRAP_PHASE = RegistryBootstrapPhase.IN_PROGRESS;
     }
 
@@ -74,13 +101,19 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
             if (registryId == null || registryId.isEmpty())
                 return rejectOperation(LogStatus.ERROR, "Variable [registry id] is null or empty.", RegistryOperationKind.REGISTRY_REGISTER, null, null);
 
+            // foreign SPI sample taken before the monitor: isRoot() is
+            // contractually stable for the registry lifetime, so the
+            // pre-lock read is authoritative for the locked checks below
+            // and for the operation-event detail after the release
+            boolean registryIsRoot = registry.isRoot();
+
             DeferredResult<Boolean> result = new DeferredResult<>();
 
             synchronized (this.REGISTRIES_LOCK) {
-                applyRegisterRegistry(registry, registryId, result);
+                applyRegisterRegistry(registry, registryId, registryIsRoot, result);
             }
 
-            return toOperationResult(result, RegistryOperationKind.REGISTRY_REGISTER, registryId, registry.isRoot() ? "root-registry" : null);
+            return toOperationResult(result, RegistryOperationKind.REGISTRY_REGISTER, registryId, registryIsRoot ? "root-registry" : null);
         }
         catch (Exception e) {
             return failOperation(LogStatus.EXCEPTION, "Exception while registering a registry.", e, RegistryOperationKind.REGISTRY_REGISTER, null, null);
@@ -97,8 +130,55 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
 
             DeferredResult<Boolean> result = new DeferredResult<>();
 
+            // two-phase unregistration: the handle and the bootstrap phase
+            // are captured under a brief REGISTRIES_LOCK hold; EXACT
+            // RegistryModule instances keep the fully atomic path inside
+            // the monitor (the base implementation's SPI reads and the
+            // UNLOCKED-consume are covered by the manager -> registry
+            // ordering), while foreign LxRegistryInt handles AND
+            // RegistryModule SUBCLASSES — whose overridden SPI methods
+            // are foreign code — are evaluated AFTER the release and the
+            // removal is re-verified by identity in a second hold
+            LxRegistryInt foreignRegistry = null;
+            Long foreignGeneration = null;
+
             synchronized (this.REGISTRIES_LOCK) {
-                applyUnregisterRegistry(registryId, result);
+                LxRegistryInt registry = this.REGISTRIES.get(registryId);
+
+                if (registry == null) {
+                    result.reject(LogStatus.ERROR, "The registry [" + registryId + "] is unknown.");
+                }
+                else if (registry.getClass() == RegistryModule.class) {
+                    applyUnregisterRegistryModule(registryId, (RegistryModule) registry, result);
+                }
+                else {
+                    // handle AND registration generation captured in the
+                    // same hold: the generation lets the second hold
+                    // detect a remove+re-register of the SAME instance
+                    // (ABA) that identity equality cannot distinguish
+                    foreignRegistry = registry;
+                    foreignGeneration = this.REGISTRY_GENERATIONS.get(registryId);
+                }
+            }
+
+            if (foreignRegistry != null) {
+                // foreign SPI outside the monitor: isRoot() is
+                // contractually stable for the registry lifetime;
+                // getLockState() is sampled once whenever the root flag is
+                // set because the COMPLETED gate is re-evaluated under the
+                // second hold and the phase may have advanced meanwhile —
+                // for foreign implementations the UNLOCKED check and the
+                // removal are therefore NOT atomic (the acknowledged
+                // residual window; only an exact RegistryModule keeps
+                // the atomic lockIfUnlocked path above)
+                boolean foreignIsRoot = foreignRegistry.isRoot();
+                RegistryLockState foreignLockState = null;
+                if (foreignIsRoot)
+                    foreignLockState = foreignRegistry.getLockState();
+
+                synchronized (this.REGISTRIES_LOCK) {
+                    applyUnregisterRegistryForeign(registryId, foreignRegistry, foreignGeneration, foreignIsRoot, foreignLockState, result);
+                }
             }
 
             return toOperationResult(result, RegistryOperationKind.REGISTRY_UNREGISTER, registryId, null);
@@ -165,8 +245,11 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
     @Override
     public LxRegistryInt getRootRegistry() {
         try {
+            // the cached root identity is authoritative: the root flag is
+            // contractually stable and every registration funnels through
+            // applyRegisterRegistry, so no foreign isRoot() scan is needed
             synchronized (this.REGISTRIES_LOCK) {
-                return findRootRegistry();
+                return this.ROOT_REGISTRY;
             }
         }
         catch (Exception e) {
@@ -329,13 +412,15 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
     private void applyRegisterRegistry(
         LxRegistryInt registry,
         String registryId,
+        boolean registryIsRoot,
         DeferredResult<Boolean> result
     ) {
         // reserved-id invariant (audit F27/F40): checked before every
         // other rule so the violation is always reported as SECURITY,
-        // in both bootstrap phases; isRoot() is only consulted when the
-        // id matches, so ordinary registrations pay no extra call
-        if (LxRegistryManagerInt.ROOT_REGISTRY_ID.equals(registryId) && !registry.isRoot()) {
+        // in both bootstrap phases; the root flag was sampled before the
+        // monitor and is contractually stable, so no foreign isRoot()
+        // call runs inside REGISTRIES_LOCK
+        if (LxRegistryManagerInt.ROOT_REGISTRY_ID.equals(registryId) && !registryIsRoot) {
             result.reject(LogStatus.SECURITY, "The registry [" + registryId + "] uses the reserved root registry id and requires the root flag.");
             return;
         }
@@ -345,35 +430,45 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
             return;
         }
 
-        if (registry.isRoot()) {
+        if (registryIsRoot) {
             if (this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.COMPLETED) {
                 result.reject(LogStatus.WARNING, "The registry [" + registryId + "] is root-flagged; root registry registration is closed after bootstrap COMPLETED.");
                 return;
             }
 
-            LxRegistryInt existingRoot = findRootRegistry();
-            if (existingRoot != null) {
-                result.reject(LogStatus.WARNING, "The registry [" + registryId + "] is root-flagged; a root registry [" + existingRoot.getRegistryId() + "] is already registered.");
+            // single-root rule against the cached identity: at most one
+            // root may ever exist, and ROOT_REGISTRY_ID was captured at
+            // the existing root's registration so no foreign
+            // getRegistryId() call is needed for the message
+            if (this.ROOT_REGISTRY != null) {
+                result.reject(LogStatus.WARNING, "The registry [" + registryId + "] is root-flagged; a root registry [" + this.ROOT_REGISTRY_ID + "] is already registered.");
                 return;
             }
         }
 
         this.REGISTRIES.put(registryId, registry);
+        this.REGISTRY_GENERATIONS.put(registryId, ++this.NEXT_REGISTRY_GENERATION);
+
+        if (registryIsRoot) {
+            this.ROOT_REGISTRY = registry;
+            this.ROOT_REGISTRY_ID = registryId;
+        }
 
         result.complete(true, LogStatus.INFO, "The registry [" + registryId + "] was registered.", Boolean.TRUE);
     }
 
-    private void applyUnregisterRegistry(
+    // EXACT RegistryModule unregister body, executed inside
+    // REGISTRIES_LOCK: the dispatch guarantees registry.getClass() ==
+    // RegistryModule.class, so every call below resolves to the base
+    // implementation (subclass overrides would be foreign code and take
+    // the two-phase path instead); the documented manager -> registry
+    // ordering (MUTATION_LOCK is a leaf) then applies and no foreign SPI
+    // runs under the monitor
+    private void applyUnregisterRegistryModule(
         String registryId,
+        RegistryModule registry,
         DeferredResult<Boolean> result
     ) {
-        LxRegistryInt registry = this.REGISTRIES.get(registryId);
-
-        if (registry == null) {
-            result.reject(LogStatus.ERROR, "The registry [" + registryId + "] is unknown.");
-            return;
-        }
-
         // root unregister after bootstrap is a root-registry mutation: it
         // is rejected unless the root registry's own lock state is
         // UNLOCKED; during IN_PROGRESS the initial availability window
@@ -382,25 +477,81 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         // (lockIfUnlocked under the registry's MUTATION_LOCK), so a
         // concurrent requestLock cannot land between check and removal —
         // and the removed root is left LOCKED so stale references cannot
-        // keep mutating it. Foreign LxRegistryInt implementations fall
-        // back to the plain getLockState() check; the residual window
-        // only exists for non-RegistryModule registries
+        // keep mutating it
         if (registry.isRoot() && this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.COMPLETED) {
-            boolean unlocked;
-            if (registry instanceof RegistryModule)
-                unlocked = ((RegistryModule) registry).lockIfUnlocked();
-            else
-                unlocked = registry.getLockState() == RegistryLockState.UNLOCKED;
-
-            if (!unlocked) {
+            if (!registry.lockIfUnlocked()) {
                 result.reject(LogStatus.WARNING, "The root registry [" + registryId + "] is LOCKED; it cannot be unregistered after bootstrap COMPLETED.");
                 return;
             }
         }
 
         this.REGISTRIES.remove(registryId);
+        this.REGISTRY_GENERATIONS.remove(registryId);
+        clearRegisteredRoot(registryId);
 
         result.complete(true, LogStatus.INFO, "The registry [" + registryId + "] was unregistered.", Boolean.TRUE);
+    }
+
+    // foreign LxRegistryInt unregister body, executed inside the SECOND
+    // REGISTRIES_LOCK hold after the handle's isRoot()/getLockState()
+    // reads already ran outside the monitor; it performs map bookkeeping
+    // only and never invokes foreign SPI. The identity AND generation
+    // re-verification close the check-then-act window opened by
+    // evaluating the foreign reads between the two holds — including the
+    // ABA case where the same instance was removed and re-registered
+    // under the same id while the foreign reads were in flight
+    private void applyUnregisterRegistryForeign(
+        String registryId,
+        LxRegistryInt registry,
+        Long expectedGeneration,
+        boolean isRoot,
+        RegistryLockState lockState,
+        DeferredResult<Boolean> result
+    ) {
+        LxRegistryInt current = this.REGISTRIES.get(registryId);
+
+        if (current == null) {
+            result.reject(LogStatus.ERROR, "The registry [" + registryId + "] is unknown.");
+            return;
+        }
+
+        if (current != registry
+            || expectedGeneration == null
+            || !expectedGeneration.equals(this.REGISTRY_GENERATIONS.get(registryId))) {
+            result.reject(LogStatus.WARNING, "The registry [" + registryId + "] changed while its unregistration was evaluated.");
+            return;
+        }
+
+        // same root-unregister gate as the RegistryModule path, evaluated
+        // against the CURRENT bootstrap phase; for foreign implementations
+        // the UNLOCKED sample is not atomic with the removal — the
+        // residual TOCTOU window acknowledged for non-RegistryModule
+        // registries (their own lock transitions never synchronized on
+        // REGISTRIES_LOCK anyway)
+        if (isRoot
+            && this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.COMPLETED
+            && lockState != RegistryLockState.UNLOCKED) {
+            result.reject(LogStatus.WARNING, "The root registry [" + registryId + "] is LOCKED; it cannot be unregistered after bootstrap COMPLETED.");
+            return;
+        }
+
+        this.REGISTRIES.remove(registryId);
+        this.REGISTRY_GENERATIONS.remove(registryId);
+        clearRegisteredRoot(registryId);
+
+        result.complete(true, LogStatus.INFO, "The registry [" + registryId + "] was unregistered.", Boolean.TRUE);
+    }
+
+    // REGISTRIES_LOCK-guarded: drops the cached root identity when the
+    // unregistered id carried it; ROOT_REGISTRY_ID mirrors the map key so
+    // the comparison needs no foreign getRegistryId() call
+    private void clearRegisteredRoot(
+        String registryId
+    ) {
+        if (registryId.equals(this.ROOT_REGISTRY_ID)) {
+            this.ROOT_REGISTRY = null;
+            this.ROOT_REGISTRY_ID = null;
+        }
     }
 
     // lock-guarded protection-mode selection body; only fills the deferred
@@ -428,16 +579,6 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         this.PROTECTION_MODE = mode;
 
         result.complete(true, LogStatus.INFO, "The root protection mode [" + mode + "] was selected.", this.PROTECTION_MODE);
-    }
-
-    private LxRegistryInt findRootRegistry() {
-        LxRegistryInt[] registries = this.REGISTRIES.values().toArray(new LxRegistryInt[0]);
-        for (int i = 0; i < registries.length; i++) {
-            if (registries[i].isRoot())
-                return registries[i];
-        }
-
-        return null;
     }
 
     // ur-13: every registry-of-registries mutation outcome is emitted as

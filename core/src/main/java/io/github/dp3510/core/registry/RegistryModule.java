@@ -77,6 +77,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // so non-root behavior is identical; sec-03 migrated the privileged
 // paths to LxTokenInt and selective policies such as
 // TokenAuthorizationPolicyModule plug in through the ctor overload
+//
+// subclassing posture (sec-mgr-1/sec-mgr-2): RegistryManagerModule
+// dispatches its atomic unregister path on the EXACT base type
+// (getClass() == RegistryModule.class) — a subclass or any override of
+// isRoot()/getLockState()/lockIfUnlocked()/getRegistryId() is foreign
+// code and takes the two-phase unregister path, which has no atomic
+// UNLOCKED-consume
 public class RegistryModule implements LxRegistryInt {
 
     // VARIABLES
