@@ -31,7 +31,7 @@ A missing or empty value falls back to the default `core.log`. A non-empty value
 Per-type file names are fixed (`info.log`, `message.log`, `security.log`, `warning.log`,
 `error.log`, `exception.log`). In `MIXED` mode an entry is written only once when its per-type
 file name happens to equal this value; choosing a name outside the fixed per-type set keeps the
-combined file separate from every per-type file.
+combined file separate from every per-type file. Core owns the `.log` suffix: a configured name without it (any letter case) is normalized by appending `.log` before the differ-checks and storage, so `name` and `name.log` resolve to the same file.
 
 Changing this variable through `$ rb-modules` is a lifecycle change. When file logging is
 enabled and the replacement controller starts successfully, file logging restarts in a new run

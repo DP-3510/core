@@ -106,4 +106,53 @@ public class FileLoggingModuleBuilderTest {
         assertFalse(baseModule.hasSameLifecycleSettings(fileNameModule), "The CORE-event file name is a lifecycle setting.");
         assertFalse(baseModule.hasSameSettings(fileNameModule));
     }
+
+    @Test
+    public void testExtensionlessFileNamesGainLogSuffix() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "summary-logs");
+        values.put("FILE_LOGGING_CORE_EVENT_FILE_NAME", "core-events-logs");
+        values.put("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "io-logs");
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals("summary-logs.log", result.getData().FILE_LOGGING_ALL_IN_ONE_FILE_NAME);
+        assertEquals("core-events-logs.log", result.getData().FILE_LOGGING_CORE_EVENT_FILE_NAME);
+        assertEquals("io-logs.log", result.getData().FILE_LOGGING_TERMINAL_SESSION_FILE_NAME);
+    }
+
+    @Test
+    public void testLogSuffixIsNotDuplicated() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "summary-logs.log");
+        values.put("FILE_LOGGING_CORE_EVENT_FILE_NAME", "CORE-EVENTS.LOG");
+        values.put("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "io-logs.Log");
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals("summary-logs.log", result.getData().FILE_LOGGING_ALL_IN_ONE_FILE_NAME);
+        assertEquals("CORE-EVENTS.LOG", result.getData().FILE_LOGGING_CORE_EVENT_FILE_NAME);
+        assertEquals("io-logs.Log", result.getData().FILE_LOGGING_TERMINAL_SESSION_FILE_NAME);
+    }
+
+    @Test
+    public void testNormalizedFileNameCollisionsFailBuild() {
+        // "core" normalizes to "core.log" — identical to the default
+        // all-in-one name — so the differ-check must reject it
+        HashMap<String, String> values = new HashMap<>();
+        values.put("FILE_LOGGING_CORE_EVENT_FILE_NAME", "core");
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+
+        HashMap<String, String> sessionValues = new HashMap<>();
+        sessionValues.put("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "core");
+
+        ProcessingResult<FileLoggingModule> sessionResult = new FileLoggingModuleBuilder(EnvironmentModule.of(sessionValues)).build();
+
+        assertFalse(sessionResult.getSuccess());
+    }
 }

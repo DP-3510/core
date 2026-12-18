@@ -33,7 +33,7 @@ A missing or empty value falls back to the default `terminal-session.log`. A non
 value must not contain `/` or `\` and must not be `.` or `..`; otherwise the
 file-logging configuration build fails. The value must also differ from
 `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`: the session writer and the combined-file writer are
-independent append streams, so equal names would interleave and corrupt one file.
+independent append streams, so equal names would interleave and corrupt one file. Core owns the `.log` suffix: a configured name without it (any letter case) is normalized by appending `.log` before the differ-checks and storage, so `name` and `name.log` resolve to the same file.
 
 Changing this variable through `$ rb-modules` is a lifecycle change: the capture
 wrapper is lifecycle-bound, so it always takes the file-logging stop/start restart path.

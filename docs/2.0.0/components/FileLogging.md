@@ -52,6 +52,14 @@ mode: an entry whose status is disabled is never written to any file.
   `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`. In `MIXED` mode an entry is written only once when its
   per-type file name happens to equal `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`.
 
+Core owns the `.log` suffix for the three configured file names
+(`FILE_LOGGING_ALL_IN_ONE_FILE_NAME`, `FILE_LOGGING_CORE_EVENT_FILE_NAME`,
+`FILE_LOGGING_TERMINAL_SESSION_FILE_NAME`): a value without it — in any letter
+case — is normalized by appending `.log` before the differ-checks and storage,
+so `name` and `name.log` resolve to the same file. The audit and session
+scanners only recognize `*.log` files, which is why the suffix is mandatory
+in effect even though it is optional in configuration.
+
 Independently of `FILE_LOGGING_MODE`, `LogEventCategory.CORE` events (core
 infrastructure management/security audit events — registry operations,
 protection-mode changes, token lifecycle, lifecycle and shutdown steps) are

@@ -212,6 +212,18 @@ and the project uses semantic versioning once published.
   `CoreBootstrapModule.tryFailsafeTerminalKeepAlive`, so it still applies when
   `MainModule` itself failed to build; a consumer calling `System.exit()` on
   the failure result still exits the process.
+- File-logging file names now own the `.log` suffix: `FileLoggingModule`
+  normalizes `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`,
+  `FILE_LOGGING_CORE_EVENT_FILE_NAME` and
+  `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` through
+  `FileLoggingModule.ensureLogFileSuffix`, appending `.log` when the
+  configured value lacks it (any letter case). The env builder validates the
+  raw name but runs the differ-checks on the normalized names, so `core` and
+  `core.log` collide as before. Extensionless values previously produced files
+  the `*.log`-based audit and session scanners could not see; they now resolve
+  to the suffixed file. Note: an existing extensionless configuration starts
+  writing to the new `*.log` file name on the next run — old extensionless
+  files are left untouched.
 
 ### Changed
 
