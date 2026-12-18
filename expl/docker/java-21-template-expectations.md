@@ -6,7 +6,11 @@ JAR using core as a library.
 
 ## Template shape
 
-The repository tracks `.example` environment templates only:
+The repository tracks `.example` environment templates only, plus one
+`*.filled.env.example` sibling per `core-env/*.env.example` template. A filled file
+carries the same variables with concrete custom values and every `*_IS_CUSTOM` flag
+set to `true`; it is a reference for operators, not a template to copy blindly —
+the copy loop above also matches it and produces a harmless `*.filled.env` copy.
 
 ```text
 docker/java-21/
@@ -17,16 +21,27 @@ docker/java-21/
 │   └── infr.env.example
 └── core-env/
     ├── clients.env.example
+    ├── clients.filled.env.example
     ├── debugging.env.example
+    ├── debugging.filled.env.example
     ├── execution.env.example
+    ├── execution.filled.env.example
     ├── main.env.example
+    ├── main.filled.env.example
     ├── network.env.example
+    ├── network.filled.env.example
     ├── performance.env.example
+    ├── performance.filled.env.example
     ├── progress.env.example
+    ├── progress.filled.env.example
     ├── root-protection.env.example
+    ├── root-protection.filled.env.example
     ├── secrets.env.example
+    ├── secrets.filled.env.example
     ├── security.env.example
-    └── vault.env.example
+    ├── security.filled.env.example
+    ├── vault.env.example
+    └── vault.filled.env.example
 ```
 
 Docker Compose intentionally references operator-created real runtime filenames, not the `.example`
