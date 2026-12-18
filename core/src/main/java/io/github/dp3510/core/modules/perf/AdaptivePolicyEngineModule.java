@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
@@ -77,6 +78,11 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
     // until the bounded drain completes; start() rejects while set
     private volatile boolean STOPPING;
     private volatile boolean MEMORY_INPUT_WARNED;
+    // TEST SEAM — when set, the stop drain holds STOPPING open until the
+    // latch fires (bounded) so lifecycle tests can observe the drain
+    // window deterministically instead of racing wall-clock drain
+    // timing; null in production
+    private volatile CountDownLatch DRAIN_HOLD;
 
     // CONSTRUCTORS
     public AdaptivePolicyEngineModule() {
@@ -104,6 +110,7 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
         this.ACTIVE = false;
         this.STOPPING = false;
         this.MEMORY_INPUT_WARNED = false;
+        this.DRAIN_HOLD = null;
     }
 
     // GETTERS & SETTERS
@@ -113,6 +120,15 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
     // prove start() rejection deterministically instead of racing the
     // drain timing; not part of any contract
     boolean isStopping() { return this.STOPPING; }
+
+    // TEST SEAM — arms the drain hold consumed by the next stop(); the
+    // latch must be counted down by the test or the drain ends after the
+    // bounded wait; not part of any contract
+    void holdDrainForTest(
+        CountDownLatch drainHold
+    ) {
+        this.DRAIN_HOLD = drainHold;
+    }
 
     // LIFECYCLE
     public ProcessingResult<Boolean> start() {
@@ -173,6 +189,20 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
             try {
                 if (schedulerSnapshot != null)
                     shutdownEngineScheduler(schedulerSnapshot);
+
+                // TEST SEAM — a held drain keeps STOPPING set so tests
+                // can observe the rejection window; bounded so a leaked
+                // latch cannot wedge stop() forever
+                CountDownLatch drainHold = this.DRAIN_HOLD;
+
+                if (drainHold != null) {
+                    try {
+                        drainHold.await(60L, TimeUnit.SECONDS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
             }
             finally {
                 synchronized (this.LIFECYCLE_LOCK) {
