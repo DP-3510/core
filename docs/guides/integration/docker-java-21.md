@@ -20,17 +20,33 @@ docker/java-21/
 │   └── infr.env.example        # template for infrastructure integration configuration
 └── core-env/
     ├── main.env.example        # template for core main configuration
+    ├── main.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── debugging.env.example   # template for core logging configuration
+    ├── debugging.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── network.env.example     # template for application network/SSL configuration
+    ├── network.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── clients.env.example     # template for HTTP client configuration
+    ├── clients.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── vault.env.example       # template for Vault configuration
+    ├── vault.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── execution.env.example   # template for execution engine configuration
+    ├── execution.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── performance.env.example # template for performance tuning configuration
+    ├── performance.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── progress.env.example    # template for terminal progress configuration
+    ├── progress.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── root-protection.env.example # template for root registry protection configuration
+    ├── root-protection.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── secrets.env.example     # secret placeholders; never commit real values
-    └── security.env.example    # template for token security configuration
+    ├── secrets.filled.env.example # filled custom example values
+    ├── security.env.example    # template for token security configuration
+    └── security.filled.env.example # filled custom example; IS_CUSTOM=true
 ```
+
+Each `core-env/*.env.example` template has a `*.filled.env.example` sibling that sets
+every variable to a concrete custom value with `*_IS_CUSTOM=true`. Filled files are
+reference examples for operators; review them before use — `secrets.filled.env.example`
+in particular must never carry real secret values.
 
 ## Copy the templates before editing
 
