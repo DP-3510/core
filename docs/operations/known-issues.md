@@ -118,11 +118,15 @@ Core stores secrets as `char[]` and clears every mutable copy it controls:
   by a `/***` marker in every sanitized log target (`NetworkRequestSenderModule`),
   so the secret-store coordinate never reaches INFO logs; scheme, host and port
   are kept for diagnostics;
-- HTTP failure results echo the deepest cause's `getMessage()` verbatim into the
-  consolidated result that reaches console/file sinks — only the sanitized
-  target is redacted, so exception text from custom `HttpClient` implementations,
-  TLS peers, or `BodyHandler`s is untrusted log content (see
-  [core/secrets-management.md](../core/secrets-management.md) trust boundary).
+- exception text from custom `HttpClient` implementations, TLS peers, or
+  `BodyHandler`s passes through `SecretScrubber` before reaching
+  console/file sinks — credential-bearing `key=value`/`key: value` pairs
+  (including session/cookie/JWT-style keys), `Authorization`-family scheme
+  credentials, bracket/quoted values, and URI userinfo are replaced with
+  `<redacted>` — but a secret embedded without a recognizable key name
+  cannot be detected, so echoed cause messages remain untrusted log content
+  (see [core/secrets-management.md](../core/secrets-management.md) trust
+  boundary).
 
 Strings created by Vault JSON parsing, TLS APIs, or external systems cannot always
 be erased reliably on the JVM — immutable `String`s cannot be cleared. These
@@ -266,10 +270,15 @@ here is the contract.
   authorization additionally requires a `TokenModule` handle stamped
   `isPrivilegedTypeToken()` at issuance through the impl-only
   `registerPrivilegedTokenType`/`issuePrivilegedToken` channel — unforgeable because
-  `TokenModule`'s constructor is package-private. Remaining bound:
-  test-scoped escapes (`getRegistryStore()`, `clearForTests()`) still bypass the gate by
-  design. See [core/universal-registry.md](../core/universal-registry.md) for the
-  dangerous-use contract.
+  `TokenModule`'s constructor is package-private. reg-2 (audit F30/F48)
+  narrowed the escape surface: `getRegistryStore()` on the SECRET_STORE and
+  TOKEN_STORE now returns a policy-gated `RegistryModule`
+  (`OwnerCredentialSecurityPolicyModule` — every read/write/lock/listing,
+  `applySeedBatch` batch-apply and `clearForTests` wipe requires the
+  owner-bound credential), all registry reads are
+  `READ`-policy gated, and `clearForTests()` still purges entries including
+  on root by design. See [core/universal-registry.md](../core/universal-registry.md)
+  for the dangerous-use contract.
 - **Token owner/revoker strings are unauthenticated claims (SEC-002).**
   `LxTokenManagerInt.issueToken` records the `owner` argument verbatim, and
   `revokeToken`/`revokeTokensForTarget`/`registerPrivilegedRevoker` accept any
@@ -383,4 +392,4 @@ here is the contract.
 The Maven build is prepared for open-source release quality, but publication still requires external
 namespace verification, credentials/signing setup, repository visibility decisions, and a release
 workflow execution.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

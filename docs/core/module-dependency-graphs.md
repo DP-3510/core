@@ -121,7 +121,7 @@ flowchart LR
         GAA["getAppActivity()"]
         GPM["getPerformanceMonitor()"]
         GEM["getExecutionManager()"]
-        GEX["getExecutionWorkerPool/Scheduler/<br/>CycleController/Resolver/Metrics/<br/>CancellationToken()"]
+        GEX["getExecutionWorkerPool (deprecated)/Scheduler/<br/>CycleController/Resolver/Metrics/<br/>CancellationToken()"]
         GT["Terminal.initTerminal(daemonThread)"]
     end
 
@@ -510,4 +510,4 @@ LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

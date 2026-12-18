@@ -195,8 +195,9 @@ New accessors added in `2.0.0`:
   `setPerformanceTuningModule(...)`, `getExecutionModule()` / `setExecutionModule(...)`.
 - `getAppActivity()` (`LxAppActivityInt`), `getExecutionManager()`
   (`LxExecutionManagerInt`), `getExecutionMetrics()`, `getExecutionCancellationToken()`,
-  `getExecutionWorkerPool()`, `getExecutionScheduler()`, `getExecutionCycleController()`,
-  `getExecutionResolver()`.
+  `getExecutionWorkerPool()` (deprecated — dangerous-use internal wiring
+  surface; prefer `LxExecutionManagerInt`), `getExecutionScheduler()`,
+  `getExecutionCycleController()`, `getExecutionResolver()`.
 - `getModuleRegistry()` (`LxModuleRegistryInt`), `getBuilderRegistry()`,
   `getModuleFactoryRegistry()`.
 
@@ -514,4 +515,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

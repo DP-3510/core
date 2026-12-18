@@ -117,7 +117,7 @@ Every resolvable key and its compiled-in default (`ExecutionDefaults`):
 
 ## Global constraints — `EXECUTION_MODULE_*` env vars
 
-All thirteen variables are parsed by `ExecutionModuleBuilder` into the immutable
+All fifteen variables are parsed by `ExecutionModuleBuilder` into the immutable
 `ExecutionModule` POJO (`public final` fields + `ARE_SET`). One contract page per
 variable lives under [reference/configuration/variables/execution/](../../reference/configuration/variables/execution/)
 (group index:
@@ -147,6 +147,8 @@ consolidated index covering every core env var is
 | `EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS` | long ≥ 50 | `250` | `IS_APP_ACTIVE` watchdog poll interval (ms) |
 | `EXECUTION_MODULE_METRICS_ENABLED` | boolean | `true` | metrics registry on/off |
 | `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | long ≥ 0 | `60000` | throttled metrics file line interval (ms); `0` = off |
+| `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | boolean | `false` | opt-in bounded permit-acquisition wait — `false` keeps the historical unbounded wait (waiters stay bounded by queue capacity, pool ceiling and workload ceiling) |
+| `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | long ≥ 0 | `30000` | permit wait bound (ms); meaningful only when `PERMIT_WAIT_ENABLED=true` — on expiry `acquirePermit` fails with WARNING instead of parking |
 
 Invalid non-empty values fail the builder; missing values use the documented
 defaults.
@@ -183,4 +185,4 @@ Per-workload requests that exceed global safety keys are **clamped, never
 honored upward** — e.g. `maxParallelTasks=64` against a composed ceiling of 8
 resolves to 8 and the clamp is logged.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

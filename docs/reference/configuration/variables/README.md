@@ -348,6 +348,9 @@ Controls the three built-in `HttpClient`s and default request timeouts.
 | `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | empty (all stages) | [clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](clients/HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
 | `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` | `false` (opt-in) | [clients/HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md](clients/HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md) |
 | `HTTP_BODY_READER_POOL_SIZE` | `4` (clamped 1–64) | [clients/HTTP_BODY_READER_POOL_SIZE.md](clients/HTTP_BODY_READER_POOL_SIZE.md) |
+| `HTTP_BODY_READER_QUEUE_CAPACITY` | `256` | [clients/HTTP_BODY_READER_QUEUE_CAPACITY.md](clients/HTTP_BODY_READER_QUEUE_CAPACITY.md) |
+| `HTTP_BODY_READER_WAIT_ENABLED` | `false` (opt-in) | [clients/HTTP_BODY_READER_WAIT_ENABLED.md](clients/HTTP_BODY_READER_WAIT_ENABLED.md) |
+| `HTTP_BODY_READER_WAIT_MILLIS` | `0` | [clients/HTTP_BODY_READER_WAIT_MILLIS.md](clients/HTTP_BODY_READER_WAIT_MILLIS.md) |
 
 Per-client values are required only when that client is enabled.
 
@@ -369,4 +372,4 @@ Secrets are never given defaults. They are required only for the active secret-l
 **Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
 remote loader and removed from memory after successful loading.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

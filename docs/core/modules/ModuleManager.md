@@ -24,7 +24,7 @@ The registry is intentionally process-scoped: the supported model is one core ru
 | `LxPerfModuleInt`, `LxPerformanceConstraintsInt` | `getPerfModule()`, `getPerformanceConstraints()` — perf-module facade and live ceilings (since 2.0.0-beta-01) |
 | `LxAppActivityInt` | `getAppActivity()`, `initAppActivity()` — `IS_APP_ACTIVE` signal layer (since 2.0.0-beta-01) |
 | `LxExecutionManagerInt`, `LxExecutionMetricsInt`, `LxCancellationTokenInt` | `getExecutionManager()`, `getExecutionMetrics()`, `getExecutionCancellationToken()` plus `init*()` variants — execution engine fixed roots (since 2.0.0-beta-01) |
-| `WorkerPoolInt`, `ExecutionSchedulerInt`, `CycleControllerInt`, `ConfigurationResolverInt` | `getExecutionWorkerPool()`, `getExecutionScheduler()`, `getExecutionCycleController()`, `getExecutionResolver()` plus `init*()` variants — execution engine SPI roots (since 2.0.0-beta-01) |
+| `WorkerPoolInt`, `ExecutionSchedulerInt`, `CycleControllerInt`, `ConfigurationResolverInt` | `getExecutionWorkerPool()` (deprecated — dangerous-use internal wiring surface; consumers must go through `getExecutionManager()`/`LxExecutionManagerInt`), `getExecutionScheduler()`, `getExecutionCycleController()`, `getExecutionResolver()` plus `init*()` variants — execution engine SPI roots (since 2.0.0-beta-01) |
 | `LxModuleRegistryInt`, `BuilderRegistry`, `ModuleFactoryRegistry` | `getModuleRegistry()`, `getBuilderRegistry()`, `getModuleFactoryRegistry()` — typed-module infrastructure (since 2.0.0-beta-01) |
 | App version | `setAppVersion(String)`, `getAppVersion()` |
 | Lifecycle | `getCoreLifecycleStatus()` |
@@ -134,4 +134,4 @@ ModuleManager.getAppVersion();          // "not-set" until set
 
 Displayed by `$ main-stats` and `$ rtm-stats`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

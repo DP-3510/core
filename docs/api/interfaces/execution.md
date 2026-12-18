@@ -141,6 +141,7 @@ public interface LxExecutionManagerInt {
     public ProcessingResult<Boolean> requestWorkloadCancellation(String workloadRunId, String reason);
     public ProcessingResult<Boolean> requestGlobalShutdown(long drainTimeoutMillis); // idempotent global drain
     public ProcessingResult<List<WorkloadStateSnapshot>> fetchWorkloadStates();
+    public ProcessingResult<Map<String, WorkloadStateSnapshot>> fetchWorkloadStateMap(); // unmodifiable runId->snapshot map, same tracked-run retention
     public ProcessingResult<Boolean> awaitTermination(long timeoutMillis);
     public ProcessingResult<String> addRunListener(String workloadRunId, LxExecutionListenerInt listener);
 }
@@ -326,4 +327,4 @@ into the per-workload/task metrics registry. Writes are quiet-path operations
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18

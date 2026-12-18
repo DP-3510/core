@@ -33,6 +33,9 @@ Controls the three built-in `HttpClient`s and default request timeouts.
 | `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` | empty (all stages) | [HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) |
 | `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` | `false` (opt-in) | [HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md](HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md) |
 | `HTTP_BODY_READER_POOL_SIZE` | `4` (clamped 1–64) | [HTTP_BODY_READER_POOL_SIZE.md](HTTP_BODY_READER_POOL_SIZE.md) |
+| `HTTP_BODY_READER_QUEUE_CAPACITY` | `256` | [HTTP_BODY_READER_QUEUE_CAPACITY.md](HTTP_BODY_READER_QUEUE_CAPACITY.md) |
+| `HTTP_BODY_READER_WAIT_ENABLED` | `false` (opt-in) | [HTTP_BODY_READER_WAIT_ENABLED.md](HTTP_BODY_READER_WAIT_ENABLED.md) |
+| `HTTP_BODY_READER_WAIT_MILLIS` | `0` | [HTTP_BODY_READER_WAIT_MILLIS.md](HTTP_BODY_READER_WAIT_MILLIS.md) |
 
 Per-client values are required only when that client is enabled.
 
@@ -40,4 +43,4 @@ Per-client values are required only when that client is enabled.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
