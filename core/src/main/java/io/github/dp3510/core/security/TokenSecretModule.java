@@ -3,6 +3,9 @@ package io.github.dp3510.core.security;
 import java.security.SecureRandom;
 import java.util.Arrays;
 // mvn
+// core
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.SecurityModule;
 // own
 import io.github.dp3510.core.interfaces.security.LxTokenSecretInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -135,6 +138,27 @@ public class TokenSecretModule implements LxTokenSecretInt {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while generating the token secret.", e);
             return new char[0];
         }
+    }
+
+    // security-module env wiring: the manager-default secret length is
+    // resolved lazily from the latched SecurityModule so issuance honors
+    // SECURITY_TOKEN_SECRET_LENGTH_CHARS; an absent module (or a failed
+    // lookup) reproduces the built-in DEFAULT_SECRET_LENGTH_CHARS
+    // fail-safe. TokenManagerModule calls this from its lock-free
+    // issuance phase — NEVER under TOKEN_LOCK — because the module
+    // registry read must not nest inside the token monitor
+    static int resolveDefaultSecretLengthChars() {
+        try {
+            SecurityModule securityModule = ModuleManager.getModule(SecurityModule.class);
+
+            if (securityModule != null && securityModule.SECURITY_TOKEN_SECRET_LENGTH_CHARS > 0)
+                return securityModule.SECURITY_TOKEN_SECRET_LENGTH_CHARS;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the default token secret length.", e);
+        }
+
+        return DEFAULT_SECRET_LENGTH_CHARS;
     }
 
     // length-mismatch safe constant-time compare: the loop always runs to

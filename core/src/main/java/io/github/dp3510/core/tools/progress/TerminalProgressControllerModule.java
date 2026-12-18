@@ -430,7 +430,7 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
         if (rendererResolutionResult != null && rendererResolutionResult.getSuccess())
             ProcessingResult.error(LogStatus.ERROR, "The terminal progress renderer resolver returned a null renderer.");
 
-        return new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.DEFAULT_TERMINAL_WIDTH);
+        return new SimpleTerminalProgressRendererModule(TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth());
     }
 
     // must be called only under CONTROLLER_LOCK; every remaining session is

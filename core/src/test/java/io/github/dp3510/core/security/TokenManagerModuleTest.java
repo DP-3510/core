@@ -550,7 +550,7 @@ public class TokenManagerModuleTest {
 
         Constructor<?> holderCtor = holderClass.getDeclaredConstructor(LxTokenTypeInt.class, int.class, Long.class, boolean.class, boolean.class, boolean.class);
         holderCtor.setAccessible(true);
-        Constructor<?> planCtor = planClass.getDeclaredConstructor(holderClass, TokenScopeModule.class, int.class);
+        Constructor<?> planCtor = planClass.getDeclaredConstructor(holderClass, TokenScopeModule.class, int.class, int.class, int.class);
         planCtor.setAccessible(true);
         Constructor<?> deferredCtor = deferredClass.getDeclaredConstructor();
         deferredCtor.setAccessible(true);
@@ -564,7 +564,7 @@ public class TokenManagerModuleTest {
         // phase A saw NO registration (null holder) but the type is
         // live at commit time — the gap registration must not issue
         // under an unverified holder
-        Object nullHolderPlan = planCtor.newInstance(null, scope, 0);
+        Object nullHolderPlan = planCtor.newInstance(null, scope, 0, 0, 0);
         Object deferredNull = deferredCtor.newInstance();
         locked.invoke(manager, "shifted-type", "owner-a", nullHolderPlan, deferredNull, new ArrayList<TokenRecordModule>());
         assertEquals(Boolean.FALSE, successField.get(deferredNull));
@@ -573,7 +573,7 @@ public class TokenManagerModuleTest {
         // phase A bound a DIFFERENT holder instance for the same type
         // id — the defensive identity recheck rejects equally
         Object staleHolder = holderCtor.newInstance(new TestTokenType("shifted-type", 4, 16, null, false), 16, null, false, true, false);
-        Object stalePlan = planCtor.newInstance(staleHolder, scope, 0);
+        Object stalePlan = planCtor.newInstance(staleHolder, scope, 0, 32, 16);
         Object deferredStale = deferredCtor.newInstance();
         locked.invoke(manager, "shifted-type", "owner-a", stalePlan, deferredStale, new ArrayList<TokenRecordModule>());
         assertEquals(Boolean.FALSE, successField.get(deferredStale));
