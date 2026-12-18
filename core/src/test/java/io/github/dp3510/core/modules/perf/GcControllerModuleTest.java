@@ -63,6 +63,10 @@ public class GcControllerModuleTest {
 
         private NotificationListener registeredListener;
         private int removeCalls;
+        private boolean failOnAdd;
+        private boolean failOnRemove;
+        private volatile CountDownLatch REMOVE_ENTERED;
+        private volatile CountDownLatch REMOVE_GATE;
 
         private FakeEmitterGcMxBean(
             String name,
@@ -72,6 +76,32 @@ public class GcControllerModuleTest {
             super(name, collectionCount, collectionTime);
             this.registeredListener = null;
             this.removeCalls = 0;
+            this.failOnAdd = false;
+            this.failOnRemove = false;
+        }
+
+        public void setFailOnAdd(
+            boolean failOnAdd
+        ) {
+            this.failOnAdd = failOnAdd;
+        }
+
+        public void setFailOnRemove(
+            boolean failOnRemove
+        ) {
+            this.failOnRemove = failOnRemove;
+        }
+
+        // concurrency-test seam: REMOVE_ENTERED fires when the listener
+        // removal is invoked, REMOVE_GATE blocks it until the test
+        // releases it — holds the controller's stop drain open
+        // deterministically for the F36 start-during-stop test
+        public void setRemoveGates(
+            CountDownLatch removeEntered,
+            CountDownLatch removeGate
+        ) {
+            this.REMOVE_ENTERED = removeEntered;
+            this.REMOVE_GATE = removeGate;
         }
 
         public void addNotificationListener(
@@ -79,6 +109,9 @@ public class GcControllerModuleTest {
             javax.management.NotificationFilter filter,
             Object handback
         ) {
+            if (this.failOnAdd)
+                throw new RuntimeException("Fake emitter add failure.");
+
             this.registeredListener = listener;
         }
 
@@ -86,6 +119,21 @@ public class GcControllerModuleTest {
             NotificationListener listener
         ) {
             this.removeCalls++;
+
+            if (this.REMOVE_ENTERED != null)
+                this.REMOVE_ENTERED.countDown();
+
+            if (this.REMOVE_GATE != null) {
+                try {
+                    this.REMOVE_GATE.await();
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            if (this.failOnRemove)
+                throw new RuntimeException("Fake emitter remove failure.");
 
             if (this.registeredListener == listener)
                 this.registeredListener = null;
@@ -574,5 +622,152 @@ public class GcControllerModuleTest {
         assertEquals(3L, snapshotResult.getData().getTotalCollections());
 
         controller.stop();
+    }
+
+    // TESTS — notification unregister failure isolation (F35)
+    @Test
+    public void testUnregisterNotificationsContinuesPastFailingBean() {
+        FakeEmitterGcMxBean failingBean = new FakeEmitterGcMxBean("G1 Young Generation", 1L, 10L);
+        failingBean.setFailOnRemove(true);
+        FakeEmitterGcMxBean healthyBean = new FakeEmitterGcMxBean("G1 Old Generation", 2L, 20L);
+
+        List<GarbageCollectorMXBean> beans = new ArrayList<>();
+        beans.add(failingBean);
+        beans.add(healthyBean);
+
+        GcMonitorModule monitor = new GcMonitorModule(beans, 0, 0);
+
+        assertTrue(monitor.registerNotifications().getSuccess());
+        assertNotNull(healthyBean.registeredListener);
+
+        // the first bean's removal failure must not abort the loop — the
+        // healthy bean still loses its listener and the partial failure
+        // is reported instead of swallowed
+        ProcessingResult<Boolean> unregisterResult = monitor.unregisterNotifications();
+
+        assertFalse(unregisterResult.getSuccess());
+        assertEquals(1, failingBean.removeCalls);
+        assertEquals(1, healthyBean.removeCalls);
+        assertNull(healthyBean.registeredListener);
+
+        // repeatable: a second pass hits the same failing bean again and
+        // still reaches the healthy one
+        ProcessingResult<Boolean> secondUnregisterResult = monitor.unregisterNotifications();
+
+        assertFalse(secondUnregisterResult.getSuccess());
+        assertEquals(2, failingBean.removeCalls);
+        assertEquals(2, healthyBean.removeCalls);
+    }
+
+    @Test
+    public void testRegisterNotificationsContinuesPastFailingBean() {
+        FakeEmitterGcMxBean failingBean = new FakeEmitterGcMxBean("G1 Young Generation", 1L, 10L);
+        failingBean.setFailOnAdd(true);
+        FakeEmitterGcMxBean healthyBean = new FakeEmitterGcMxBean("G1 Old Generation", 2L, 20L);
+
+        List<GarbageCollectorMXBean> beans = new ArrayList<>();
+        beans.add(failingBean);
+        beans.add(healthyBean);
+
+        GcMonitorModule monitor = new GcMonitorModule(beans, 0, 0);
+
+        ProcessingResult<Boolean> registerResult = monitor.registerNotifications();
+
+        assertFalse(registerResult.getSuccess());
+        assertNull(failingBean.registeredListener);
+        assertNotNull(healthyBean.registeredListener);
+    }
+
+    @Test
+    public void testStopSurfacesUnregisterFailure() {
+        FakeEmitterGcMxBean failingBean = new FakeEmitterGcMxBean("G1 Young Generation", 1L, 10L);
+        failingBean.setFailOnRemove(true);
+        FakeEmitterGcMxBean healthyBean = new FakeEmitterGcMxBean("G1 Old Generation", 2L, 20L);
+
+        List<GarbageCollectorMXBean> beans = new ArrayList<>();
+        beans.add(failingBean);
+        beans.add(healthyBean);
+
+        Map<String, String> values = new HashMap<>();
+        values.put("PERF_MONITOR_INTERVAL_MS", "50");
+        GcControllerModule controller = new GcControllerModule(buildTuningModule(values), false, beans, 0, 0);
+
+        assertTrue(controller.start().getSuccess());
+        assertTrue(controller.isActive());
+        assertNotNull(healthyBean.registeredListener);
+
+        // stop() reports the partial listener-removal failure instead of
+        // discarding the unregisterNotifications result
+        ProcessingResult<Boolean> stopResult = controller.stop();
+
+        assertFalse(stopResult.getSuccess());
+        assertFalse(controller.isActive());
+        assertEquals(1, failingBean.removeCalls);
+        assertEquals(1, healthyBean.removeCalls);
+        assertNull(healthyBean.registeredListener);
+    }
+
+    // F36 — while the stop drain (listener unregister + bounded
+    // scheduler shutdown) is outstanding start() must be rejected
+    // instead of building a second scheduler; the gated emitter removal
+    // holds the drain open deterministically
+    @Test
+    public void testStartRejectedWhileStopDrainIsOutstanding() throws Exception {
+        FakeEmitterGcMxBean emitterBean = new FakeEmitterGcMxBean("G1 Young Generation", 1L, 10L);
+        CountDownLatch removeEntered = new CountDownLatch(1);
+        CountDownLatch removeGate = new CountDownLatch(1);
+        emitterBean.setRemoveGates(removeEntered, removeGate);
+
+        List<GarbageCollectorMXBean> beans = new ArrayList<>();
+        beans.add(emitterBean);
+
+        Map<String, String> values = new HashMap<>();
+        values.put("PERF_MONITOR_INTERVAL_MS", "50");
+        GcControllerModule controller = new GcControllerModule(buildTuningModule(values), false, beans, 0, 0);
+
+        assertTrue(controller.start().getSuccess());
+        assertTrue(controller.isActive());
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try {
+            Future<ProcessingResult<Boolean>> stopFuture = executor.submit(new Callable<ProcessingResult<Boolean>>() {
+                @Override
+                public ProcessingResult<Boolean> call() {
+                    return controller.stop();
+                }
+            });
+
+            // the gated removeNotificationListener call proves the stop
+            // drain is running; STOPPING was published before it
+            assertTrue(removeEntered.await(5000L, TimeUnit.SECONDS));
+            assertTrue(controller.isStopping());
+            assertFalse(stopFuture.isDone());
+
+            ProcessingResult<Boolean> startDuringStopResult = controller.start();
+
+            assertFalse(startDuringStopResult.getSuccess());
+            assertTrue(startDuringStopResult.getMessage().contains("stopping"));
+
+            // a second stop() during the drain is rejected as well
+            assertFalse(controller.stop().getSuccess());
+
+            removeGate.countDown();
+
+            ProcessingResult<Boolean> stopResult = stopFuture.get(30L, TimeUnit.SECONDS);
+
+            assertTrue(stopResult.getSuccess());
+            assertFalse(controller.isStopping());
+            assertFalse(controller.isActive());
+            assertNull(emitterBean.registeredListener);
+
+            // after the drain completes the module can start again
+            assertTrue(controller.start().getSuccess());
+            assertTrue(controller.stop().getSuccess());
+        }
+        finally {
+            removeGate.countDown();
+            executor.shutdownNow();
+        }
     }
 }

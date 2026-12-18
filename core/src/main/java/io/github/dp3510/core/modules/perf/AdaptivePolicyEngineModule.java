@@ -49,11 +49,19 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // expired entries were previously kept until overwritten); push API
 // registerDirectiveConsumer accepts at most one consumer,
 // invoked on the engine thread (implementations must return quickly).
+// Lifecycle (F33/F36): stop() publishes STOPPING for the whole bounded
+// scheduler drain so a concurrent start() is rejected with WARNING
+// instead of building a second scheduler; the guarantee is "start()
+// may not proceed while a stop drain is outstanding" — an engineTick
+// already past its ACTIVE check may still run to completion inside the
+// drain window by design (bounded by shutdownNow + the force await).
 public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStartableInt, LxStoppableInt {
 
     // VARIABLES
     private static final long DEFAULT_CHECK_INTERVAL_MS = 10000L;
     private static final long MIN_CHECK_INTERVAL_MS = 100L;
+    private static final long SCHEDULER_SHUTDOWN_DRAIN_MS = 1000L;
+    private static final long SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS = 1000L;
     private static final PerformanceTuningModule DEFAULT_TUNING_MODULE = new PerformanceTuningModule();
 
     private final Object LIFECYCLE_LOCK;
@@ -65,6 +73,9 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
     private volatile ScheduledExecutorService engineScheduler;
     private volatile LxAdaptiveDirectiveConsumerInt DIRECTIVE_CONSUMER;
     private volatile boolean ACTIVE;
+    // F36 tri-state: true from the moment stop() detaches the scheduler
+    // until the bounded drain completes; start() rejects while set
+    private volatile boolean STOPPING;
     private volatile boolean MEMORY_INPUT_WARNED;
 
     // CONSTRUCTORS
@@ -91,11 +102,17 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
         this.engineScheduler = null;
         this.DIRECTIVE_CONSUMER = null;
         this.ACTIVE = false;
+        this.STOPPING = false;
         this.MEMORY_INPUT_WARNED = false;
     }
 
     // GETTERS & SETTERS
     public boolean isActive() { return this.ACTIVE; }
+
+    // TEST SEAM — exposes the stop-drain window so lifecycle tests can
+    // prove start() rejection deterministically instead of racing the
+    // drain timing; not part of any contract
+    boolean isStopping() { return this.STOPPING; }
 
     // LIFECYCLE
     public ProcessingResult<Boolean> start() {
@@ -104,6 +121,13 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
             ScheduledExecutorService scheduler;
 
             synchronized (this.LIFECYCLE_LOCK) {
+                // F36: a stop drain is outstanding — starting now would
+                // race the old scheduler's termination and could leave
+                // two schedulers alive; the caller may retry after the
+                // drain completes
+                if (this.STOPPING)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot start the adaptive policy engine module because it is stopping.");
+
                 if (this.ACTIVE)
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot start the adaptive policy engine module because it is already active.");
 
@@ -135,12 +159,26 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
                     return ProcessingResult.error(LogStatus.WARNING, "Cannot stop the adaptive policy engine module because it is not active.");
 
                 this.ACTIVE = false;
+                this.STOPPING = true;
                 schedulerSnapshot = this.engineScheduler;
                 this.engineScheduler = null;
             }
 
-            if (schedulerSnapshot != null)
-                schedulerSnapshot.shutdown();
+            // F33: bounded drain — a live engineTick finishes inside the
+            // drain window; a hung tick is interrupted through
+            // shutdownNow and given one short bounded wait, so stop()
+            // never returns while leaving an unbounded scheduler behind.
+            // STOPPING stays set for the whole drain and is cleared in
+            // finally so start() stays rejected even on the error path
+            try {
+                if (schedulerSnapshot != null)
+                    shutdownEngineScheduler(schedulerSnapshot);
+            }
+            finally {
+                synchronized (this.LIFECYCLE_LOCK) {
+                    this.STOPPING = false;
+                }
+            }
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The adaptive policy engine module was stopped.", true);
         }
@@ -462,6 +500,43 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
                 return engineThread;
             }
         });
+    }
+
+    // bounded drain mirrors MemoryManagerModule.shutdownSamplerScheduler /
+    // GcControllerModule.shutdownControllerScheduler: a live engine tick
+    // finishes inside the drain window; a hung tick is interrupted
+    // through shutdownNow and given one short bounded wait, so stop()
+    // never returns while leaving an unbounded scheduler behind (F33)
+    private void shutdownEngineScheduler(
+        ScheduledExecutorService scheduler
+    ) {
+        try {
+            scheduler.shutdown();
+
+            if (awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_DRAIN_MS))
+                return;
+
+            ProcessingResult.error(LogStatus.WARNING, "The adaptive policy engine scheduler did not drain within [" + SCHEDULER_SHUTDOWN_DRAIN_MS + "] ms, forcing shutdownNow.");
+            scheduler.shutdownNow();
+            awaitSchedulerTermination(scheduler, SCHEDULER_SHUTDOWN_FORCE_AWAIT_MS);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while shutting down the adaptive policy engine scheduler.", e);
+        }
+    }
+
+    private boolean awaitSchedulerTermination(
+        ScheduledExecutorService scheduler,
+        long timeoutMillis
+    ) {
+        try {
+            return scheduler.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            scheduler.shutdownNow();
+            return false;
+        }
     }
 
     // one tick's resolved inputs — heap% is required (negative =

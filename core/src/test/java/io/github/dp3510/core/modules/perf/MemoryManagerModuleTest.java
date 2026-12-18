@@ -10,7 +10,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.management.ObjectName;
@@ -271,6 +275,52 @@ public class MemoryManagerModuleTest {
         }
     }
 
+    // parks inside captureSample() until RELEASE is counted down and
+    // IGNORES interrupts, so shutdownNow cannot release it — the tick
+    // stays stuck through the whole drain + force-await window (~2 s),
+    // the deterministic STOPPING-window seam for the F36 start-during-
+    // stop test
+    private static final class ParkedCaptureModule extends MemoryCaptureModule {
+
+        private final CountDownLatch TICK_ENTERED;
+        private final CountDownLatch RELEASE;
+
+        private ParkedCaptureModule(
+            CountDownLatch tickEntered,
+            CountDownLatch release
+        ) {
+            super(
+                new FakeMemoryMXBean(
+                    new MemoryUsage(0L, 10L, 20L, 100L),
+                    new MemoryUsage(0L, 1L, 2L, -1L)
+                ),
+                new ArrayList<>(),
+                new ArrayList<>(),
+                new FakeAllocationProbe(true, true, 100L)
+            );
+            this.TICK_ENTERED = tickEntered;
+            this.RELEASE = release;
+        }
+
+        @Override
+        public ProcessingResult<MemorySample> captureSample() {
+            this.TICK_ENTERED.countDown();
+
+            while (this.RELEASE.getCount() > 0L) {
+                try {
+                    this.RELEASE.await(50L, TimeUnit.MILLISECONDS);
+                }
+                catch (InterruptedException e) {
+                    // shutdownNow interrupts must not release the park —
+                    // the interrupt flag is consumed by await() and the
+                    // loop simply re-parks until the test releases it
+                }
+            }
+
+            return super.captureSample();
+        }
+    }
+
     private static final class FakeGcMonitoring implements LxGcMonitoringInt {
 
         private GcRequestDecision DECISION;
@@ -503,6 +553,132 @@ public class MemoryManagerModuleTest {
         // exits and the alive count returns to the pre-test baseline
         assertTrue(awaitNamedThreadCountAtMost("perf-memory-manager", baselineSamplerThreads, 5000L));
         assertFalse(memoryManager.isActive());
+    }
+
+    // F36 — while a stop drain is outstanding start() must be rejected
+    // instead of building a second sampler; the interrupt-ignoring
+    // parked tick holds the drain open deterministically (~2 s window)
+    @Test
+    public void testStartRejectedWhileStopDrainIsOutstanding() throws Exception {
+        CountDownLatch tickEntered = new CountDownLatch(1);
+        CountDownLatch releaseTick = new CountDownLatch(1);
+        ParkedCaptureModule captureModule = new ParkedCaptureModule(tickEntered, releaseTick);
+        MemoryManagerModule memoryManager = new MemoryManagerModule(buildTuningModule(50L), captureModule, new ArrayList<>());
+
+        assertTrue(memoryManager.start().getSuccess());
+        assertTrue(tickEntered.await(5000L, TimeUnit.MILLISECONDS));
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try {
+            Future<ProcessingResult<Boolean>> stopFuture = executor.submit(new Callable<ProcessingResult<Boolean>>() {
+                @Override
+                public ProcessingResult<Boolean> call() {
+                    return memoryManager.stop();
+                }
+            });
+
+            // wait until the STOPPING drain window is provably open
+            long drainDeadline = System.currentTimeMillis() + 5000L;
+
+            while (!memoryManager.isStopping() && System.currentTimeMillis() < drainDeadline)
+                Thread.sleep(5L);
+
+            assertTrue(memoryManager.isStopping());
+            // stop() is still inside the bounded drain — it cannot have
+            // completed while the tick stays parked
+            assertFalse(stopFuture.isDone());
+
+            ProcessingResult<Boolean> startDuringStopResult = memoryManager.start();
+
+            assertFalse(startDuringStopResult.getSuccess());
+            assertTrue(startDuringStopResult.getMessage().contains("stopping"));
+
+            // a second stop() during the drain is rejected as well —
+            // ACTIVE is already false so it reports "not active"
+            assertFalse(memoryManager.stop().getSuccess());
+
+            releaseTick.countDown();
+
+            ProcessingResult<Boolean> stopResult = stopFuture.get(30L, TimeUnit.SECONDS);
+
+            assertTrue(stopResult.getSuccess());
+            assertFalse(memoryManager.isStopping());
+            assertFalse(memoryManager.isActive());
+
+            // after the drain completes start() works again
+            assertTrue(memoryManager.start().getSuccess());
+            assertTrue(memoryManager.stop().getSuccess());
+        }
+        finally {
+            releaseTick.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    // F37 — the scope registry accumulates ScopeSamples for the process
+    // lifetime by default; removeScope/clearScopes are the explicit
+    // retention bound production callers must use
+    @Test
+    public void testScopeRegistryRemoveScopeAndClearScopesBoundRetention() {
+        MemoryScopeRegistry scopeRegistry = new MemoryScopeRegistry(new FakeAllocationProbe(true, true, 1_000_000L));
+
+        assertTrue(scopeRegistry.beginScope("scope-1", 1L).getSuccess());
+        assertTrue(scopeRegistry.endScope("scope-1").getSuccess());
+        assertTrue(scopeRegistry.beginScope("scope-2", 2L).getSuccess());
+        assertTrue(scopeRegistry.endScope("scope-2").getSuccess());
+
+        // unknown and invalid ids are errors
+        assertFalse(scopeRegistry.removeScope("never-seen").getSuccess());
+        assertFalse(scopeRegistry.removeScope(null).getSuccess());
+        assertFalse(scopeRegistry.removeScope("").getSuccess());
+
+        // an OPEN scope cannot be removed — end it first so
+        // openScopeCount/peakConcurrentScopes stay consistent
+        assertTrue(scopeRegistry.beginScope("scope-3", 3L).getSuccess());
+        assertFalse(scopeRegistry.removeScope("scope-3").getSuccess());
+        assertTrue(scopeRegistry.isScopeOpen("scope-3"));
+
+        assertTrue(scopeRegistry.endScope("scope-3").getSuccess());
+        assertTrue(scopeRegistry.removeScope("scope-3").getSuccess());
+        assertNull(scopeRegistry.fetchScopeSample("scope-3"));
+        assertFalse(scopeRegistry.isScopeOpen("scope-3"));
+
+        // clearScopes removes every CLOSED sample but keeps open ones
+        assertTrue(scopeRegistry.beginScope("scope-4", 4L).getSuccess());
+        assertTrue(scopeRegistry.endScope("scope-4").getSuccess());
+        assertTrue(scopeRegistry.beginScope("scope-5", 5L).getSuccess());
+
+        assertTrue(scopeRegistry.clearScopes().getSuccess());
+        assertNull(scopeRegistry.fetchScopeSample("scope-1"));
+        assertNull(scopeRegistry.fetchScopeSample("scope-2"));
+        assertNull(scopeRegistry.fetchScopeSample("scope-4"));
+        assertNotNull(scopeRegistry.fetchScopeSample("scope-5"));
+        assertTrue(scopeRegistry.isScopeOpen("scope-5"));
+
+        // removal after clear is an error; clearing again is a no-op
+        assertFalse(scopeRegistry.removeScope("scope-1").getSuccess());
+        assertTrue(scopeRegistry.clearScopes().getSuccess());
+    }
+
+    // F37 — the MemoryManagerModule passthroughs reach the live scope
+    // registry so production callers can bound retention without
+    // touching registry internals
+    @Test
+    public void testModuleScopeRetentionPassthroughs() {
+        MemoryManagerModule memoryManager = new MemoryManagerModule(null, null, new ArrayList<>());
+
+        assertTrue(memoryManager.beginScope("scope-m", 7L).getSuccess());
+        assertTrue(memoryManager.endScope("scope-m").getSuccess());
+        assertTrue(memoryManager.fetchScopeAllocatedBytes("scope-m").getSuccess());
+
+        assertTrue(memoryManager.removeScope("scope-m").getSuccess());
+        assertFalse(memoryManager.fetchScopeAllocatedBytes("scope-m").getSuccess());
+
+        assertTrue(memoryManager.beginScope("scope-n", 8L).getSuccess());
+        assertTrue(memoryManager.endScope("scope-n").getSuccess());
+        assertTrue(memoryManager.clearScopes().getSuccess());
+        assertFalse(memoryManager.fetchScopeAllocatedBytes("scope-n").getSuccess());
     }
 
     @Test

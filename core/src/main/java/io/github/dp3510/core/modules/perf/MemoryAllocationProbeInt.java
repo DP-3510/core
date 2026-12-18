@@ -14,6 +14,15 @@ package io.github.dp3510.core.modules.perf;
  * unavailable; consumers treat any negative value as "allocation metrics
  * disabled".
  *
+ * <p>CONTRACT: {@link #fetchAllocatedBytes(long)} is invoked by
+ * {@link MemoryScopeRegistry} INSIDE its {@code REGISTRY_LOCK} so the
+ * begin/end bracket stays atomic. Implementations MUST therefore return
+ * quickly, MUST NOT block (no I/O, no sleeps, no locks that can be held
+ * by scope callers) and MUST NOT call back into core modules — a slow
+ * or re-entrant probe would stall every scope operation on the registry.
+ * The reference implementation only reads a {@code ThreadMXBean}
+ * counter, which satisfies this contract.
+ *
  * @since 2.0.0-beta
  */
 public interface MemoryAllocationProbeInt {
