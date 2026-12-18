@@ -3,6 +3,7 @@ package io.github.dp3510.core.tools.debugging;
 import java.util.IdentityHashMap;
 // mvn
 // own
+import io.github.dp3510.core.tools.security.SecretScrubber;
 
 public class ExceptionDiagnostics {
 
@@ -100,6 +101,6 @@ public class ExceptionDiagnostics {
         if (message == null || message.isEmpty())
             return "<no message>";
 
-        return message.replace('\n', ' ').replace('\r', ' ');
+        return SecretScrubber.scrub(message).replace('\n', ' ').replace('\r', ' ');
     }
 }
