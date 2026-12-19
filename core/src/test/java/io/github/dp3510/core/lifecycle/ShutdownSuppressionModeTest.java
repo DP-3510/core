@@ -168,8 +168,11 @@ public class ShutdownSuppressionModeTest {
             installEnvironment(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
 
             // a real app terminal start records the normal-session marker
-            // because the keep-alive is not engaged
-            ModuleManager.initTerminal();
+            // because the keep-alive is not engaged — the session must be
+            // NON-daemon: since core-survivable-liveness a daemon start()
+            // pins nothing and must NOT close the failsafe window, so only
+            // a non-daemon start counts as a normal session here
+            ModuleManager.initTerminal(false);
             TerminalModule terminal = ModuleManager.getTerminal();
             assertNotNull(terminal);
             assertTrue(terminal.start().getSuccess());
@@ -418,6 +421,156 @@ public class ShutdownSuppressionModeTest {
             assertEquals(1, events.size());
             assertEquals("handler-exit", events.get(0));
             assertEquals(0, handler.receivedStatus);
+        }
+        finally {
+            streams.restoreAndClose();
+        }
+    }
+
+    // TERMINATE BYPASS — terminate() is the explicit intentional-
+    // terminate entry: with BOTH survivable flags set a failure-status
+    // shutdown(1) is suppressed first (proving the flags are live), and
+    // terminate() still runs the full sequence — the bypass no flag
+    // check can block (core-survivable-liveness revision)
+    @Test
+    public void testTerminateBypassRunsFullSequenceWithBothFlags() throws Exception {
+        PipedStreams streams = new PipedStreams();
+
+        try {
+            streams.installAsSystemIn();
+            Map<String, String> values = flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true");
+            values.put("MAIN_MODULE_FAILSAFE_MODE", "true");
+            installEnvironment(values);
+
+            List<String> events = new ArrayList<String>();
+            RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
+            ShutdownControllerModule.setShutdownHandler(handler);
+
+            // prove the suppression is actually armed: a failure-status
+            // shutdown is suppressed under both flags
+            ProcessingResult<Boolean> suppressedResult = ShutdownControllerModule.shutdown(1);
+
+            assertTrue(suppressedResult.getSuccess());
+            assertEquals(LogStatus.WARNING, suppressedResult.getLogStatus());
+            assertTrue(suppressedResult.getMessage().contains("suppressed"));
+            assertTrue(events.isEmpty());
+
+            // the explicit bypass ignores the flags entirely and runs
+            // the full sequence with status 0
+            ProcessingResult<Boolean> terminateResult = ShutdownControllerModule.terminate();
+
+            assertTrue(terminateResult.getSuccess());
+            assertFalse(terminateResult.getMessage().contains("suppressed"),
+                "terminate() must never produce a suppression result: " + terminateResult.getMessage());
+            assertEquals(1, events.size());
+            assertEquals("handler-exit", events.get(0));
+            assertEquals(0, handler.receivedStatus);
+            assertEquals(CoreLifecycleState.TERMINATED, ModuleManager.getCoreLifecycleStatus().getState());
+        }
+        finally {
+            streams.restoreAndClose();
+        }
+    }
+
+    // STOP BYPASS — stop() (LxStoppableInt) routes through the same
+    // intentional-terminate bypass: NEVER_TERMINATE cannot suppress it
+    @Test
+    public void testStopBypassesSuppressionWithNeverTerminate() {
+        installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
+
+        List<String> events = new ArrayList<String>();
+        RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
+        ShutdownControllerModule.setShutdownHandler(handler);
+
+        ProcessingResult<Boolean> stopResult = new ShutdownControllerModule().stop();
+
+        assertTrue(stopResult.getSuccess());
+        assertFalse(stopResult.getMessage().contains("suppressed"),
+            "stop() must never produce a suppression result: " + stopResult.getMessage());
+        assertEquals(1, events.size());
+        assertEquals("handler-exit", events.get(0));
+        assertEquals(0, handler.receivedStatus);
+        assertEquals(CoreLifecycleState.TERMINATED, ModuleManager.getCoreLifecycleStatus().getState());
+    }
+
+    // NEVER-TERMINATE + ENGAGED KEEP-ALIVE — the bootstrap-engaged
+    // keep-alive must not be vetoed by a FRESH ensure failure: an
+    // already-engaged non-daemon terminal is still pinning the JVM for
+    // the operator, so shutdown(1) stays suppressed even when the
+    // re-invoked ensure fails (the failing terminal replaces the engaged
+    // one to simulate the dead-session case)
+    @Test
+    public void testNeverTerminateSuppressionSurvivesKeepAliveReinvokeFailure() throws Exception {
+        PipedStreams streams = new PipedStreams();
+
+        try {
+            streams.installAsSystemIn();
+            installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
+
+            // engage the keep-alive exactly like the NEVER_TERMINATE
+            // bootstrap does — the engaged marker latches for the session
+            ProcessingResult<Boolean> keepAliveResult = TerminalKeepAliveModule.ensureNonDaemonTerminalAlive();
+            assertTrue(keepAliveResult.getSuccess());
+            assertTrue(ModuleManager.isKeepAliveTerminalEngaged());
+
+            // simulate the engaged session dying: stop the live session
+            // first so its non-daemon thread cannot leak, then swap in a
+            // terminal whose start() always fails so the next ensure
+            // re-invoke fails while the engaged marker stays latched
+            ModuleManager.getTerminal().stopAndWait(5000);
+            ModuleManager.setTerminal(new FailingStartTerminalModule());
+
+            List<String> events = new ArrayList<String>();
+            RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
+            ShutdownControllerModule.setShutdownHandler(handler);
+
+            ProcessingResult<Boolean> suppressedResult = ShutdownControllerModule.shutdown(1);
+
+            assertTrue(suppressedResult.getSuccess());
+            assertEquals(LogStatus.WARNING, suppressedResult.getLogStatus(),
+                "an already-engaged keep-alive must keep NEVER_TERMINATE suppressing: " + suppressedResult.getMessage());
+            assertTrue(suppressedResult.getMessage().contains("MAIN_MODULE_NEVER_TERMINATE_MODE"));
+            assertTrue(events.isEmpty(), "the shutdown handler must not run for a suppressed shutdown");
+            assertEquals(CoreLifecycleState.NOT_STARTED, ModuleManager.getCoreLifecycleStatus().getState(),
+                "a suppressed shutdown must not mark SHUTTING_DOWN or TERMINATED");
+        }
+        finally {
+            streams.restoreAndClose();
+        }
+    }
+
+    // FAILSAFE CONTRAST — the engaged-keep-alive veto relief is
+    // NEVER_TERMINATE-only: FAILSAFE semantics are unchanged, so a fresh
+    // keep-alive failure still falls through to the normal sequence even
+    // when a keep-alive terminal was engaged earlier
+    @Test
+    public void testFailsafeSuppressionStillVetoedByKeepAliveFailure() throws Exception {
+        PipedStreams streams = new PipedStreams();
+
+        try {
+            streams.installAsSystemIn();
+            installEnvironment(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
+
+            ProcessingResult<Boolean> keepAliveResult = TerminalKeepAliveModule.ensureNonDaemonTerminalAlive();
+            assertTrue(keepAliveResult.getSuccess());
+            assertTrue(ModuleManager.isKeepAliveTerminalEngaged());
+
+            ModuleManager.getTerminal().stopAndWait(5000);
+            ModuleManager.setTerminal(new FailingStartTerminalModule());
+
+            List<String> events = new ArrayList<String>();
+            RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
+            ShutdownControllerModule.setShutdownHandler(handler);
+
+            ProcessingResult<Boolean> shutdownResult = ShutdownControllerModule.shutdown(1);
+
+            assertTrue(shutdownResult.getSuccess());
+            assertFalse(shutdownResult.getMessage().contains("suppressed"),
+                "FAILSAFE must still fall through on a fresh keep-alive failure: " + shutdownResult.getMessage());
+            assertEquals(1, events.size());
+            assertEquals("handler-exit", events.get(0));
+            assertEquals(1, handler.receivedStatus);
+            assertEquals(CoreLifecycleState.TERMINATED, ModuleManager.getCoreLifecycleStatus().getState());
         }
         finally {
             streams.restoreAndClose();

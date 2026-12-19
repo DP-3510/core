@@ -2,11 +2,23 @@ package io.github.dp3510.core.builders.clients;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.network.NetworkRequestSenderModule;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -79,6 +91,49 @@ public class HttpClientBuildersTest {
         ProcessingResult<HttpClient> result = new DefaultHttpClientBuilder().build();
 
         assertFalse(result.getSuccess());
+    }
+
+    // core-survivable-liveness S3 — the builder-produced trust-all client
+    // must work through the PRODUCTION send path, not just as a raw
+    // HttpClient: NetworkRequestSenderModule wraps the exchange in its
+    // body-reader/cap/retry logic, so a real localhost round trip proves
+    // the OkHttp adapter is a drop-in java.net.http.HttpClient there
+    @Test
+    public void testTrustEveryOneClientSendsThroughNetworkRequestSenderModule() throws Exception {
+        ModuleManager.setClientsModule(trustEveryOneModule("TLSv1.3", true, true));
+
+        HttpClient client = new TrustEveryOneHttpClientBuilder().build().getData();
+        assertNotNull(client);
+
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        server.createContext("/ping", new HttpHandler() {
+            @Override
+            public void handle(
+                HttpExchange exchange
+            ) throws IOException {
+                byte[] payload = "trust-all-sender-ok".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, payload.length);
+                OutputStream out = exchange.getResponseBody();
+                out.write(payload);
+                out.close();
+            }
+        });
+        server.start();
+
+        try {
+            String uri = "http://127.0.0.1:" + server.getAddress().getPort() + "/ping";
+            HttpRequest request = HttpRequest.newBuilder(URI.create(uri)).GET().build();
+            NetworkRequestSenderModule sender = new NetworkRequestSenderModule(client, 1, 0);
+
+            ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 5000);
+
+            assertTrue(sendResult.getSuccess(), sendResult.getMessage());
+            assertEquals(200, sendResult.getData().statusCode());
+            assertEquals("trust-all-sender-ok", sendResult.getData().body());
+        }
+        finally {
+            server.stop(0);
+        }
     }
 
     // mat-08: CustomHttpClientBuilder guard branches — every precondition
