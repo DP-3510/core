@@ -21,9 +21,21 @@ the daemon-mode upgrade. Outcomes:
   (`NORMAL_TERMINAL_SESSION_ESTABLISHED` stays unset); a start that reports the
   "already running" early return (`data=false`) counts as failure.
 
-Callers: `CoreBootstrapModule.tryFailsafeTerminalKeepAlive` (failsafe mode on bootstrap
-failure) and `ShutdownControllerModule.evaluateShutdownSuppression` (re-invoked per
-suppressed `status != 0` shutdown; suppression requires its success).
+Callers: `CoreStarterModule` (proactive engagement at bootstrap when
+`MAIN_MODULE_NEVER_TERMINATE_MODE=true`, so the operator terminal works after
+`main()`-return — FAILSAFE deliberately gets no proactive engagement),
+`CoreBootstrapModule.tryFailsafeTerminalKeepAlive` (failsafe mode on bootstrap
+failure) and `ShutdownControllerModule.evaluateShutdownSuppression`
+(re-invoked per suppressed `status != 0` shutdown).
+
+`KEEP_ALIVE_TERMINAL_ENGAGED` is a one-way **engagement** latch, not a
+liveness check: it is set before `start()` and is never cleared when the
+session later dies or a `start()` attempt fails after the latch. Under
+`MAIN_MODULE_NEVER_TERMINATE_MODE` that is deliberate — an already-engaged
+keep-alive keeps shutdown suppression active even when a fresh ensure
+re-invoke fails, because the sentinel still pins the JVM and every suppressed
+call retries the ensure. FAILSAFE suppression, by contrast, requires a fresh
+keep-alive success on every suppressed call.
 
 Note: the in-place upgrade changes only `TerminalModule`'s thread daemon flag.
 Per-command worker threads spawned by `TerminalCommandControllerModule` keep their

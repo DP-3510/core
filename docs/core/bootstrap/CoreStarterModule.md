@@ -39,6 +39,19 @@ cannot target it.
 Successful basic bootstrap sets lifecycle state `BASIC_STARTED`. A fully enabled successful
 bootstrap sets `STARTED`.
 
+Right after `BASIC_STARTED` — before the `CORE_AUTO_START` early return, so both the
+`CoreBootstrapModule` and the direct `CoreStarterModule` paths are covered — the survivable-mode
+install point runs: when `MAIN_MODULE_FAILSAFE_MODE` or `MAIN_MODULE_NEVER_TERMINATE_MODE` parses
+`true` (null-safe `isJvmLivenessFlagEnabled`), `JvmLivenessSentinelModule.ensureSentinelEngaged()`
+starts the single-flight non-daemon `jvm-liveness-sentinel` park thread that pins the JVM for the
+app lifetime (it never initiates an exit — only `shutdown(0)`/`terminate()`/`System.exit`/
+`Runtime.halt` end it, with the JVM). `MAIN_MODULE_NEVER_TERMINATE_MODE` additionally engages
+`TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` so the operator terminal stays workable
+after `main()`-return; a keep-alive failure logs `WARNING` and never fails bootstrap. FAILSAFE gets
+no proactive keep-alive. Flags off or unparsable engage nothing — note the asymmetry that an
+unparsable `MAIN_MODULE_FAILSAFE_MODE` fails bootstrap earlier in `MainModuleBuilder`, while an
+unparsable `MAIN_MODULE_NEVER_TERMINATE_MODE` falls back to off here.
+
 Prefer [CoreBootstrapModule](CoreBootstrapModule.md) in upper layers unless direct control is needed.
 
 ## Bootstrap ordering
@@ -53,4 +66,4 @@ enabled, and its already available secrets are sufficient: `TRUST_STORE_PWD` for
 is the only configured client. When Vault itself supplies those passwords, construction is deferred to
 the final client build without failing startup at the early attempt.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

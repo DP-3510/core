@@ -8,6 +8,9 @@ import io.github.dp3510.core.lifecycle.ShutdownControllerModule;
 public class TerminateCommand implements LxNonInteractiveCommandInt {
     @Override
     public void processing() {
-        ShutdownControllerModule.shutdown(0);
+        // $ terminate is the explicit intentional-terminate path: it
+        // routes through the named bypass so survivable-mode flags can
+        // never suppress it (core-survivable-liveness)
+        ShutdownControllerModule.terminate();
     }
 }

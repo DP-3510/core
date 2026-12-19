@@ -157,7 +157,10 @@ public class TerminalKeepAliveModuleTest {
     // ACTIVE SESSION — a live terminal session is never replaced,
     // re-moded or re-marked: the helper is a no-op success, the
     // keep-alive marker stays unset and the normal-session marker set
-    // by the real start() remains
+    // by the real start() remains. The session must be NON-daemon:
+    // since core-survivable-liveness a daemon start() no longer records
+    // a normal terminal session (it pins nothing), so only a
+    // non-daemon start produces the marker this test exercises
     @Test
     public void testEnsureNonDaemonTerminalAliveNoOpsOnActiveSession() throws Exception {
         PipedStreams streams = new PipedStreams();
@@ -165,7 +168,7 @@ public class TerminalKeepAliveModuleTest {
         try {
             streams.installAsSystemIn();
 
-            ModuleManager.initTerminal();
+            ModuleManager.initTerminal(false);
             TerminalModule terminal = ModuleManager.getTerminal();
             assertNotNull(terminal);
             assertTrue(terminal.start().getSuccess());

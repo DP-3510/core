@@ -3,6 +3,8 @@ package io.github.dp3510.core.core;
 // mvn
 // own
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
+import io.github.dp3510.core.lifecycle.JvmLivenessSentinelModule;
+import io.github.dp3510.core.lifecycle.TerminalKeepAliveModule;
 import io.github.dp3510.core.loaders.DataLoadControllerModule;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
@@ -145,6 +147,39 @@ public class CoreStarterModule {
 
             ProcessingResult.success(LogStatus.CORE, "<=== L0 CORE STARTED ===>");
             bootstrapProgressModule.advance();
+
+            // jvm-liveness sentinel (core-survivable-liveness): when
+            // either survivable-mode flag is set the JVM must not exit
+            // on a main()-return over an all-daemon thread set, so a
+            // dedicated NON-DAEMON park thread pins the process for the
+            // app lifetime; flags off or unparsable engage nothing.
+            // Installed here — right after BASIC_STARTED and before the
+            // CORE_AUTO_START early return — so BOTH bootstrap paths
+            // (CoreBootstrapModule and the L1 direct CoreStarterModule
+            // path) and both auto-start modes are covered
+            boolean failsafeModeEnabled = isJvmLivenessFlagEnabled(currentEnvironment, "MAIN_MODULE_FAILSAFE_MODE");
+            boolean neverTerminateModeEnabled = isJvmLivenessFlagEnabled(currentEnvironment, "MAIN_MODULE_NEVER_TERMINATE_MODE");
+
+            if (failsafeModeEnabled || neverTerminateModeEnabled)
+                JvmLivenessSentinelModule.ensureSentinelEngaged();
+
+            // never-terminate workability (core-survivable-liveness):
+            // staying alive is only half the contract — the operator
+            // terminal must actually WORK after main()-return, so
+            // NEVER_TERMINATE also engages the non-daemon terminal
+            // keep-alive at bootstrap for the app lifetime. FAILSAFE
+            // deliberately does NOT get proactive engagement: its
+            // keep-alive stays failure-path only (bootstrap failure
+            // handlers and the shutdown suppression re-invoke).
+            // ensureNonDaemonTerminalAlive is single-flight and
+            // idempotent; a failure is logged loudly but never fails
+            // bootstrap — the sentinel pin above still holds the JVM
+            if (neverTerminateModeEnabled) {
+                ProcessingResult<Boolean> keepAliveResult = TerminalKeepAliveModule.ensureNonDaemonTerminalAlive();
+
+                if (keepAliveResult == null || !keepAliveResult.getSuccess())
+                    ProcessingResult.error(LogStatus.WARNING, "The NEVER_TERMINATE terminal keep-alive could not be engaged during core bootstrap; the JVM liveness sentinel still pins the process but the operator terminal may not survive a main()-return.");
+            }
 
             MainModule mainModule = ModuleManager.getMainModule();
 
@@ -289,6 +324,34 @@ public class CoreStarterModule {
                 bootstrapProgressModule.completeFailed();
 
             return emitBootstrapResult(false, LogStatus.EXCEPTION, "Exception while starting core.", null, e, "core-bootstrap");
+        }
+    }
+
+    // survivable-mode flags for the JVM liveness sentinel are read from
+    // the effective bootstrap environment at install time through
+    // parseBoolean(name, false) — an unset, null or unparsable flag falls
+    // back to the default (off), the same contract the shutdown
+    // suppression layer applies in isShutdownModeFlagEnabled
+    private boolean isJvmLivenessFlagEnabled(
+        LxEnvironmentInt environment,
+        String flagName
+    ) {
+        try {
+            if (environment == null)
+                return false;
+
+            ProcessingResult<Boolean> flagResult = environment.parseBoolean(flagName, false);
+
+            if (flagResult == null ||
+                !flagResult.getSuccess() ||
+                flagResult.getData() == null)
+                return false;
+
+            return flagResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the JVM liveness flag [" + flagName + "].", e);
+            return false;
         }
     }
 

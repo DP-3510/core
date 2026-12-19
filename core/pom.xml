@@ -110,6 +110,18 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
 
+        <!-- core-survivable-liveness Bug 1: TLS engine behind
+             TrustEveryOneHttpClientImpl. The Maven-resolvable artifact is
+             okhttp-jvm — `com.squareup.okhttp3:okhttp` is a Gradle-metadata
+             stub whose jar carries no classes for Maven consumers. 5.5.1 is
+             the latest stable release (published 2026-10-19, >7 days old).
+             Transitives: kotlin-stdlib, okio(-jvm). -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp-jvm</artifactId>
+            <version>5.5.1</version>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

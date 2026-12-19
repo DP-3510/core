@@ -293,10 +293,14 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
             // sticky session marker (failsafe-survivable-modes): a REAL
             // start — not the "already running" early return — records a
-            // normal terminal session unless the keep-alive helper engaged
-            // the terminal first; the shutdown layer reads the marker to
-            // tell bootstrap keep-alive sessions apart from app sessions
-            if (!ModuleManager.isKeepAliveTerminalEngaged())
+            // normal terminal session only when the session will actually
+            // pin the JVM (NON-daemon) and the keep-alive helper did not
+            // engage the terminal first; the shutdown layer reads the
+            // marker to tell bootstrap keep-alive sessions apart from app
+            // sessions. A DAEMON session pins nothing, so it must NOT
+            // close the failsafe suppression window (core-survivable-
+            // liveness marker fix)
+            if (!daemonThread && !ModuleManager.isKeepAliveTerminalEngaged())
                 ModuleManager.setNormalTerminalSessionEstablished(true);
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The terminal was started.", true);

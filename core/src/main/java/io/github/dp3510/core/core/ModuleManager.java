@@ -50,6 +50,7 @@ import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
+import io.github.dp3510.core.lifecycle.JvmLivenessSentinelModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
 import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
@@ -163,6 +164,13 @@ public class ModuleManager {
     // static state left by earlier classes.
     // Production code must never call this.
     public static void resetForTests() {
+        // the JVM liveness sentinel is a NON-daemon thread — it must be
+        // stopped BEFORE the registry reset or a leaked pin would keep
+        // the surefire JVM alive forever; guarded so the common
+        // not-engaged path stays log-noise free
+        if (JvmLivenessSentinelModule.isSentinelEngaged())
+            JvmLivenessSentinelModule.resetForTests();
+
         registry().resetForTests();
 
         APP_VERSION = "not-set";

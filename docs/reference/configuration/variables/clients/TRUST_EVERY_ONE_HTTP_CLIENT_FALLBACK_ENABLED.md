@@ -32,7 +32,8 @@ every enabled client fails, the load fails with a clean error. A successful fetc
 through this client still emits the `SECURITY` log noting the insecure fallback was
 used.
 
-Because this client accepts any certificate from any host, the fallback is disabled
+Because this client accepts any certificate from any host (chain and hostname/SAN
+verification are both bypassed), the fallback is disabled
 by default: an unconfigured deployment (missing `CLIENTS_MODULE` or a module built
 without environment variables) applies the same secure defaults — custom and default
 clients stay enabled, trust-every-one is excluded. Set the variable to `true` only on
@@ -61,4 +62,4 @@ export TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true
 - [CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED.md](CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED.md)
 - [DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED.md](DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED.md)
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

@@ -16,10 +16,19 @@ in-progress checks still run first inside `SHUTDOWN_LOCK`, then the flag check a
 `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` re-invocation run **outside** the lock;
 the latch is claimed only after re-verifying under the lock. A suppressed call returns a
 `WARNING` result naming the flag, touches no latch/lifecycle/teardown/`SHUTDOWN_HANDLER`, and
-leaves `SHUTDOWN_RESULT == null` so a later `shutdown(0)` still works. `status == 0`
-(`$ terminate`, `stop()`, `GracefulStop`) claims immediately and is never suppressed. Flags are
-read at call time via `ModuleManager.getEnvironment()`; suppression additionally requires the
-keep-alive ensure to succeed. See [TerminalKeepAliveModule.md](TerminalKeepAliveModule.md).
+leaves `SHUTDOWN_RESULT == null` so a later intentional terminate still works. Flags are
+read at call time via `ModuleManager.getEnvironment()`. Suppression requires the keep-alive
+ensure to succeed — **except** under `MAIN_MODULE_NEVER_TERMINATE_MODE` when a keep-alive was
+**already engaged** (the marker is a one-way engagement latch snapshotted before the re-invoke,
+not a liveness check): an already-engaged session keeps suppressing even if the fresh ensure
+fails, while FAILSAFE still requires a fresh success on every suppressed call. See
+[TerminalKeepAliveModule.md](TerminalKeepAliveModule.md).
+
+**Intentional terminate bypass:** `terminate()` is the named entry for deliberate shutdown —
+`$ terminate` (`TerminateCommand`) and `stop()` (`LxStoppableInt`) route through it. It runs the
+exact same claim-and-sequence logic as `shutdown(0)` but skips survivable-mode flag verification
+unconditionally; `shutdown(0)` itself also claims immediately and is never suppressed (BC
+preserved for external callers such as `GracefulStop`).
 
 It runs an
 ordered sequence where **every step has its own failure isolation** —

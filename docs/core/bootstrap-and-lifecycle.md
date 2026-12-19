@@ -36,7 +36,18 @@ every step failure sets `CoreLifecycleStatus` to `FAILED` and returns an
 4. `initAppActivity()` — `IS_APP_ACTIVE` watchdog (`AppActivityControllerModule`).
 5. File logging start via `FileLoggingControllerModule`; missing
    `FileLoggingModule` fails bootstrap.
-6. `setCoreLifecycleStatus(BASIC_STARTED)` + `"<=== L0 CORE STARTED ===>"`.
+6. `setCoreLifecycleStatus(BASIC_STARTED)` + `"<=== L0 CORE STARTED ===>"`,
+   then the survivable-mode install point: when `MAIN_MODULE_FAILSAFE_MODE`
+   or `MAIN_MODULE_NEVER_TERMINATE_MODE` parses `true`,
+   `JvmLivenessSentinelModule.ensureSentinelEngaged()` starts the single
+   non-daemon `jvm-liveness-sentinel` park thread (pins the JVM for the app
+   lifetime; invisible to shutdown — it never initiates an exit and only
+   `shutdown(0)`/`terminate()`/`System.exit`/`Runtime.halt` end it with the
+   JVM), and `MAIN_MODULE_NEVER_TERMINATE_MODE` additionally engages
+   `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` so the operator
+   terminal stays workable after `main()`-return (a keep-alive failure logs
+   `WARNING` and never fails bootstrap; FAILSAFE gets no proactive
+   engagement).
 7. `MAIN_MODULE.CORE_AUTO_START` gate — when `false` (the default), remaining
    units are skipped and bootstrap returns success with "Full bootstrap is
    disabled."
@@ -109,7 +120,10 @@ workload/task run, not a ModuleManager module.
 
 ## Shutdown
 
-`ShutdownControllerModule.shutdown(status)` / `stop()`:
+`ShutdownControllerModule.shutdown(status)` / `terminate()` / `stop()`
+(`terminate()` is the named intentional-terminate bypass — `$ terminate` and
+`stop()` route through it; it and `shutdown(0)` skip survivable-mode flag
+verification entirely):
 
 - A static latch guarantees the sequence runs **exactly once**: concurrent
   callers get an "already in progress" `WARNING` result, later callers get the
@@ -132,8 +146,8 @@ workload/task run, not a ModuleManager module.
 | `MAIN_MODULE_CORE_AUTO_START` | `false` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/env/modules/MainModuleBuilder.java`. |
 | `MAIN_MODULE_APP_NAME` | `"not-set"` | 2.0 | Display name in status output. |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | 2.0 | Initial app-activity flag; the watchdog propagates later changes. |
-| `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, engages the non-daemon terminal keep-alive for operator access; also suppresses `status != 0` shutdowns while the bootstrap window is open (see Behavior notes). Re-read from the environment at failure and shutdown-call time by `CoreBootstrapModule`/`ShutdownControllerModule`. |
-| `MAIN_MODULE_NEVER_TERMINATE_MODE` | `false` | 2.0 | Suppresses every `ShutdownControllerModule.shutdown(status != 0)` for the app lifetime — no latch claim, no teardown, no `System.exit`; `status == 0` is never suppressed. Read at shutdown-call time. |
+| `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, engages the non-daemon terminal keep-alive for operator access; also suppresses `status != 0` shutdowns while the bootstrap window is open (see Behavior notes); either survivable flag engages the `jvm-liveness-sentinel` JVM pin at bootstrap. Re-read from the environment at failure and shutdown-call time by `CoreBootstrapModule`/`ShutdownControllerModule`. |
+| `MAIN_MODULE_NEVER_TERMINATE_MODE` | `false` | 2.0 | Suppresses every `ShutdownControllerModule.shutdown(status != 0)` for the app lifetime — no latch claim, no teardown, no `System.exit`; engages the `jvm-liveness-sentinel` pin **and** the non-daemon terminal keep-alive at bootstrap so the app stays alive and workable after `main()`-return; `terminate()`/`shutdown(0)` is never suppressed. Read at bootstrap and shutdown-call time. |
 | `CORE_DEFAULT_PRESET_FALLBACK` | `false` | 2.0 | On a failed module build in the core groups, `ModuleBuilderControllerModule` falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged); no exclusions. |
 | `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | `5000` | 2.0 | Shutdown drain budget (see [network-request-sender.md](network-request-sender.md) for the module table). |
 
@@ -168,6 +182,25 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
   through `ShutdownControllerModule`. A terminal failure during failsafe
   activation is logged and swallowed so it never masks the original bootstrap
   failure.
+- JVM liveness sentinel (`MAIN_MODULE_FAILSAFE_MODE` or
+  `MAIN_MODULE_NEVER_TERMINATE_MODE`, both default `false`): right after
+  `BASIC_STARTED` — before the `CORE_AUTO_START` early return, so both the
+  `CoreBootstrapModule` and the direct `CoreStarterModule` paths are covered —
+  `CoreStarterModule` engages `JvmLivenessSentinelModule.ensureSentinelEngaged()`
+  when either flag parses `true` via the null-safe
+  `isJvmLivenessFlagEnabled` helper. The sentinel is a single-flight,
+  **non-daemon** thread named `jvm-liveness-sentinel` on a ~30 s interruptible
+  poll; it exits on interrupt or on `SHUTTING_DOWN`/`TERMINATED` and **never**
+  initiates an exit — it is invisible to shutdown, so `shutdown(0)`,
+  `terminate()`, `$ g-stop` and `Runtime.halt` are unaffected and every real
+  exit kills the thread with the JVM. Flags off or unparsable engage nothing
+  (note the asymmetry: an unparsable `MAIN_MODULE_FAILSAFE_MODE` actually fails
+  bootstrap earlier — `MainModuleBuilder` parses it strictly — while an
+  unparsable `MAIN_MODULE_NEVER_TERMINATE_MODE` falls back to off here).
+  `MAIN_MODULE_NEVER_TERMINATE_MODE` additionally engages the non-daemon
+  terminal keep-alive at the same point so the operator terminal works after
+  `main()`-return; a keep-alive failure logs `WARNING` but never fails
+  bootstrap — the sentinel pin still holds the JVM.
 - Survivable-mode shutdown suppression (`MAIN_MODULE_FAILSAFE_MODE` +
   `MAIN_MODULE_NEVER_TERMINATE_MODE`, both default `false`):
   `ShutdownControllerModule.shutdown(status)` with `status != 0` is suppressed
@@ -178,16 +211,21 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
   or `!ModuleManager.isNormalTerminalSessionEstablished()`. Both markers are
   one-way volatile latches cleared only by `resetForTests()`;
   `KEEP_ALIVE_TERMINAL_ENGAGED` is set by the keep-alive helper before
-  `start()`, and `NORMAL_TERMINAL_SESSION_ESTABLISHED` is set by a real
-  `TerminalModule.start()` only while the keep-alive is not engaged — once a
-  normal session exists, failsafe suppression is permanently inert, while a
-  survived keep-alive keeps failsafe suppression for the session (there is no
-  bootstrap-retry path). Flags are read at shutdown-call time through
-  `ModuleManager.getEnvironment()`; every suppressed call re-invokes the
-  keep-alive ensure and suppresses only on its success. `status == 0`
-  (`$ terminate`, `stop()`, `GracefulStop`) claims the latch immediately and
-  is never suppressed, so a later intentional terminate still runs the full
-  sequence.
+  `start()` — it is an **engagement latch, not a liveness check**, so under
+  NEVER_TERMINATE suppression survives a later keep-alive re-invoke failure —
+  and `NORMAL_TERMINAL_SESSION_ESTABLISHED` is set by a real
+  `TerminalModule.start()` only for a **non-daemon** session while the
+  keep-alive is not engaged — once a normal session exists, failsafe
+  suppression is permanently inert, while a survived keep-alive keeps failsafe
+  suppression for the session (there is no bootstrap-retry path). Flags are
+  read at shutdown-call time through `ModuleManager.getEnvironment()`; every
+  suppressed call re-invokes the keep-alive ensure, and suppression requires
+  its success **except** that an already-engaged keep-alive keeps
+  NEVER_TERMINATE suppressing even when the fresh ensure fails (FAILSAFE still
+  requires a fresh success on every suppressed call). Intentional termination
+  is never suppressed: `terminate()` — the named bypass used by `$ terminate`
+  and `stop()` — and `shutdown(0)` (`GracefulStop` and other external callers)
+  both skip flag verification entirely and run the full sequence.
 - Default-preset fallback (`CORE_DEFAULT_PRESET_FALLBACK`, default `false`):
   inside `buildBasicModules`/`buildAdditionalModules`, a failed `builder.build()`
   triggers `builder.buildDefaultPreset()` — all twelve env builders override it
@@ -258,6 +296,8 @@ flowchart TD
 
 - [bootstrap/CoreBootstrapModule.md](bootstrap/CoreBootstrapModule.md),
   [bootstrap/CoreStarterModule.md](bootstrap/CoreStarterModule.md),
+  [bootstrap/JvmLivenessSentinelModule.md](bootstrap/JvmLivenessSentinelModule.md),
+  [bootstrap/TerminalKeepAliveModule.md](bootstrap/TerminalKeepAliveModule.md),
   [bootstrap/CoreRuntimeStatus.md](bootstrap/CoreRuntimeStatus.md),
   [bootstrap/CoreLifecycleStatus.md](bootstrap/CoreLifecycleStatus.md),
   [bootstrap/LifecycleControllerModule.md](bootstrap/LifecycleControllerModule.md)

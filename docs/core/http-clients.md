@@ -23,7 +23,7 @@ pages under [reference/configuration/variables/clients/](../reference/configurat
 |--------|---------|--------------|---------------------------|
 | `DEFAULT_HTTP_CLIENT` | `DefaultHttpClientBuilder` | JVM-default truststore; `SSLParameters` pins `DEFAULT_HTTP_CLIENT_TLS_VERSION` and sets endpoint identification `HTTPS` | `true` |
 | `CUSTOM_HTTP_CLIENT` | `CustomHttpClientBuilder` | `TRUST_STORE_PATH`/`TRUST_STORE_TYPE` truststore + optional mTLS key managers (`KEY_STORE_*`) via `SSLContext(SSL_CONTEXT_NAME)`; `HTTP_2` version; endpoint identification `HTTPS` | `false` |
-| `TRUST_EVERY_ONE_HTTP_CLIENT` | `TrustEveryOneHttpClientBuilder` | trust-all `X509TrustManager`; **endpoint identification disabled** (`""`) — hostname verification OFF | `false` |
+| `TRUST_EVERY_ONE_HTTP_CLIENT` | `TrustEveryOneHttpClientBuilder` | trust-all `X509TrustManager` **and** always-true OkHttp `HostnameVerifier` via `TrustEveryOneHttpClientImpl` (an OkHttp-backed `java.net.http.HttpClient` adapter) — chain **and** hostname/SAN verification OFF | `false` |
 
 `CustomHttpClientBuilder` prerequisites (any failure → `WARNING` error result,
 client stays `null`): `CLIENTS_MODULE` + `NETWORK_MODULE` built,
@@ -62,7 +62,7 @@ families (`CUSTOM_HTTP_CLIENT_*`, `DEFAULT_HTTP_CLIENT_*`,
 | Variable family | Default | Since | Notes |
 |-----------------|---------|-------|-------|
 | `*_CONNECTION_TIME_OUT_MS` | `5000` | 2.0 | `HttpClient.connectTimeout`. |
-| `*_TLS_VERSION` | `TLSv1.3` | 2.0 | Pinned via `SSLParameters.setProtocols`. |
+| `*_TLS_VERSION` | `TLSv1.3` | 2.0 | Pinned via `SSLParameters.setProtocols` (custom/default) or the OkHttp `ConnectionSpec` (trust-every-one). |
 | `BUILD_*_HTTP_CLIENT` | custom `false`, default `true`, trust-every-one `false` | 2.0 | Gates whether the client is built at all. |
 | `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | `false` | 2.0 | Second explicit opt-in (SEC-001): the trust-every-one build is refused unless **both** `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` and this flag are `true`, in every environment. |
 | `*_HTTP_CLIENT_FALLBACK_ENABLED` | custom `true`, default `true`, trust-every-one `false` | 2.0 | Consumed by `NetworkSecretsLoaderModule`'s Vault fetch chain, not by the builders. |
@@ -111,9 +111,20 @@ store — so Vault itself can be fetched through the custom client — then runs
   `NetworkSecretsLoaderModule` applies the documented secure defaults
   (custom+default on, trust-every-one off).
 - The trust-every-one client disables **both** chain validation and hostname
-  verification; its build is a double opt-in (`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT`
-  **and** `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE`, SEC-001) and its use is always
-  logged at `SECURITY` level by consumers
+  verification. The builder constructs `TrustEveryOneHttpClientImpl`
+  (`tools/network`) — a `java.net.http.HttpClient` subclass backed by OkHttp —
+  because the stock JDK client always enforced HTTPS SAN/hostname verification
+  even with endpoint identification disabled, so the previous implementation was
+  never actually trust-all. The SEC-001 double opt-in
+  (`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` **and** `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE`)
+  is unchanged, the `SECURITY`-level build/use logs are unchanged, and the
+  `DEFAULT`/`CUSTOM` clients are unaffected (still plain JDK clients with
+  endpoint identification `HTTPS`). Adapter limitations: response bodies are
+  fully buffered before the caller's `BodyHandler` sees them,
+  `HttpResponse.sslSession()` returns empty, HTTP/2 push promises are
+  unsupported, the returned `CookieManager` is not wired into the transport,
+  and redirects are never followed (JDK `Redirect.NEVER` parity). Its use is
+  always logged at `SECURITY` level by consumers
   (e.g. `NetworkSecretsLoaderModule` logs when Vault secrets arrive through it).
 - `SSL_CONTEXT_NAME` default is `"TLS"` (from `NetworkModuleBuilder`),
   `KEY_STORE_TYPE`/`TRUST_STORE_TYPE` default `"PKCS12"`.
@@ -153,4 +164,4 @@ flowchart TD
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

@@ -3,7 +3,6 @@ package io.github.dp3510.core.builders.clients;
 import java.net.http.HttpClient;
 import javax.net.ssl.*;
 import java.security.cert.X509Certificate;
-import java.time.Duration;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
@@ -11,6 +10,7 @@ import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.network.TrustEveryOneHttpClientImpl;
 
 public class TrustEveryOneHttpClientBuilder implements LxBuildableInt<HttpClient> {
 
@@ -46,15 +46,17 @@ public class TrustEveryOneHttpClientBuilder implements LxBuildableInt<HttpClient
             SSLContext sslContext = SSLContext.getInstance(clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION);
             sslContext.init(null, trustAll, null);
 
-            SSLParameters sslParameters = new SSLParameters();
-            sslParameters.setProtocols(new String[] {clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION});
-            sslParameters.setEndpointIdentificationAlgorithm("");        
-
-            HttpClient trustEveryOnehttpClient  = HttpClient.newBuilder()
-                .sslContext(sslContext)
-                .sslParameters(sslParameters)
-                .connectTimeout(Duration.ofMillis(clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
-            .build();
+            // Bug 1 fix (core-survivable-liveness): the JDK HttpClient always
+            // enforces HTTPS SAN/hostname verification, so setEndpointIdentificationAlgorithm("")
+            // was a no-op and the client was never really trust-all. The OkHttp-backed
+            // impl genuinely bypasses chain AND hostname verification; every guard
+            // above (SEC-001 double opt-in) is unchanged.
+            HttpClient trustEveryOnehttpClient  = new TrustEveryOneHttpClientImpl(
+                sslContext,
+                (X509TrustManager) trustAll[0],
+                clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+                clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS
+            );
 
             return ProcessingResult.success(LogStatus.SECURITY, "INSECURE TRUST_EVERY_ONE_HTTP_CLIENT was built successfully. It trusts every certificate and must never be used in production.", trustEveryOnehttpClient);
         }
