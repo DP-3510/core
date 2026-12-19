@@ -59,8 +59,23 @@ Controls application identity and whether the full bootstrap runs.
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | [main/MAIN_MODULE_IS_APP_ACTIVE.md](main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | `not-set` | [main/MAIN_MODULE_APP_NAME.md](main/MAIN_MODULE_APP_NAME.md) |
 | `MAIN_MODULE_FAILSAFE_MODE` | `false` | [main/MAIN_MODULE_FAILSAFE_MODE.md](main/MAIN_MODULE_FAILSAFE_MODE.md) |
+| `MAIN_MODULE_NEVER_TERMINATE_MODE` | `false` | [main/MAIN_MODULE_NEVER_TERMINATE_MODE.md](main/MAIN_MODULE_NEVER_TERMINATE_MODE.md) |
 
 **Loaded in:** Phase 1 (always)
+
+---
+
+## Module build configuration
+
+Cross-module build controls consumed by `ModuleBuilderControllerModule` while it
+builds the core module groups — not tied to a single `*ModuleBuilder`.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `CORE_DEFAULT_PRESET_FALLBACK` | `false` | [modules/CORE_DEFAULT_PRESET_FALLBACK.md](modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
+
+**Loaded in:** Phase 1 and Phase 2 — parsed once per `buildBasicModules` /
+`buildAdditionalModules` group call.
 
 ---
 
@@ -439,4 +454,4 @@ Secrets are never given defaults. They are required only for the active secret-l
 **Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
 remote loader and removed from memory after successful loading.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

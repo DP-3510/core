@@ -17,6 +17,7 @@ Every file-logging variable has its own contract page under
 | Layout | `FILE_LOGGING_MODE`, `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`, `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` |
 | Terminal capture | `FILE_LOGGING_TERMINAL_CAPTURE`, `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` |
 | Per-status file toggles | `FILE_LOGGING_CORE_OUT_PUT`, `FILE_LOGGING_INFO_OUT_PUT`, `FILE_LOGGING_MESSAGE_OUT_PUT`, `FILE_LOGGING_SECURITY_OUT_PUT`, `FILE_LOGGING_WARNING_OUT_PUT`, `FILE_LOGGING_ERROR_OUT_PUT`, `FILE_LOGGING_EXCEPTION_OUT_PUT` |
+| Core-events channel | `FILE_LOGGING_CORE_EVENT_OUT_PUT`, `FILE_LOGGING_CORE_EVENT_FILE_NAME` — dedicated `core-events.log` file for `LogEventCategory.CORE` events in every `FILE_LOGGING_MODE` |
 
 Minimal example:
 
@@ -60,4 +61,4 @@ without a restart. The exact rebuild ordering is in
   `FILE_LOGGING_TASK_LOGS_ENABLED` / `FILE_LOGGING_TASKS_DIRECTORY_NAME`
 - [audit.md](audit.md) — reviewing the produced files with `$ log-sessions` / `$ log-audit`
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

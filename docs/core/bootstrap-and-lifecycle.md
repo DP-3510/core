@@ -132,7 +132,9 @@ workload/task run, not a ModuleManager module.
 | `MAIN_MODULE_CORE_AUTO_START` | `false` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/env/modules/MainModuleBuilder.java`. |
 | `MAIN_MODULE_APP_NAME` | `"not-set"` | 2.0 | Display name in status output. |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | 2.0 | Initial app-activity flag; the watchdog propagates later changes. |
-| `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, keeps a non-daemon terminal alive for operator access (see Behavior notes). Re-read from the environment at failure time by `CoreBootstrapModule`. |
+| `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, engages the non-daemon terminal keep-alive for operator access; also suppresses `status != 0` shutdowns while the bootstrap window is open (see Behavior notes). Re-read from the environment at failure and shutdown-call time by `CoreBootstrapModule`/`ShutdownControllerModule`. |
+| `MAIN_MODULE_NEVER_TERMINATE_MODE` | `false` | 2.0 | Suppresses every `ShutdownControllerModule.shutdown(status != 0)` for the app lifetime — no latch claim, no teardown, no `System.exit`; `status == 0` is never suppressed. Read at shutdown-call time. |
+| `CORE_DEFAULT_PRESET_FALLBACK` | `false` | 2.0 | On a failed module build in the core groups, `ModuleBuilderControllerModule` falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged); no exclusions. |
 | `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | `5000` | 2.0 | Shutdown drain budget (see [network-request-sender.md](network-request-sender.md) for the module table). |
 
 `CoreVersion` reads `core-version.properties` (Maven-filtered) with `"unknown"`
@@ -151,16 +153,51 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
   path and the `CoreBootstrapModule` exception path — `start()` first calls
   `tryFailsafeTerminalKeepAlive`, which re-reads the flag from the environment
   at failure time (so it still applies when `MainModule` itself failed to
-  build). When `true`, the `TERMINAL` module is initialized **non-daemon** and
-  started regardless of the `startTerminal` flag, a `WARNING` is logged, and
-  the **original failure `ProcessingResult` is returned unchanged** — the core
-  lifecycle stays `FAILED` but the operator keeps a fully workable terminal
-  because the non-daemon input loop pins JVM exit. Scope: bootstrap failure
-  only; a successful bootstrap is unchanged. Limitation: a consumer that calls
-  `System.exit()` on the failure result still exits the process — failsafe
-  keeps the JVM alive only when the caller returns normally. A terminal failure
-  during failsafe activation is logged and swallowed so it never masks the
-  original bootstrap failure.
+  build) and delegates to the shared
+  `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` helper (see
+  [bootstrap/TerminalKeepAliveModule.md](bootstrap/TerminalKeepAliveModule.md)).
+  When `true`, the `TERMINAL` module is initialized **non-daemon** — or an
+  existing inactive terminal is upgraded to non-daemon **in place**, preserving
+  its command registry — and started regardless of the `startTerminal` flag, a
+  `WARNING` is logged, and the **original failure `ProcessingResult` is
+  returned unchanged** — the core lifecycle stays `FAILED` but the operator
+  keeps a fully workable terminal because the non-daemon input loop pins JVM
+  exit. Scope: bootstrap failure only; a successful bootstrap is unchanged.
+  Limitation: a consumer that calls `System.exit()` directly on the failure
+  result still exits the process — suppression covers only shutdowns routed
+  through `ShutdownControllerModule`. A terminal failure during failsafe
+  activation is logged and swallowed so it never masks the original bootstrap
+  failure.
+- Survivable-mode shutdown suppression (`MAIN_MODULE_FAILSAFE_MODE` +
+  `MAIN_MODULE_NEVER_TERMINATE_MODE`, both default `false`):
+  `ShutdownControllerModule.shutdown(status)` with `status != 0` is suppressed
+  — no latch claim, no lifecycle marks, no teardown, no `SHUTDOWN_HANDLER`, a
+  `WARNING` result naming the flag — when `MAIN_MODULE_NEVER_TERMINATE_MODE` is
+  on (app lifetime) or when `MAIN_MODULE_FAILSAFE_MODE` is on **and** the
+  bootstrap window is still open: `ModuleManager.isKeepAliveTerminalEngaged()`
+  or `!ModuleManager.isNormalTerminalSessionEstablished()`. Both markers are
+  one-way volatile latches cleared only by `resetForTests()`;
+  `KEEP_ALIVE_TERMINAL_ENGAGED` is set by the keep-alive helper before
+  `start()`, and `NORMAL_TERMINAL_SESSION_ESTABLISHED` is set by a real
+  `TerminalModule.start()` only while the keep-alive is not engaged — once a
+  normal session exists, failsafe suppression is permanently inert, while a
+  survived keep-alive keeps failsafe suppression for the session (there is no
+  bootstrap-retry path). Flags are read at shutdown-call time through
+  `ModuleManager.getEnvironment()`; every suppressed call re-invokes the
+  keep-alive ensure and suppresses only on its success. `status == 0`
+  (`$ terminate`, `stop()`, `GracefulStop`) claims the latch immediately and
+  is never suppressed, so a later intentional terminate still runs the full
+  sequence.
+- Default-preset fallback (`CORE_DEFAULT_PRESET_FALLBACK`, default `false`):
+  inside `buildBasicModules`/`buildAdditionalModules`, a failed `builder.build()`
+  triggers `builder.buildDefaultPreset()` — all twelve env builders override it
+  with an empty-environment rebuild (`ARE_SET=true` factory defaults). The
+  original failure keeps its `ERROR` logs; the fallback logs a `WARNING` naming
+  the module key, and there are **no exclusions** — a `main-module` fallback
+  produces `CORE_AUTO_START=false`, so bootstrap "succeeds" with Phase 2
+  skipped. Preset-unavailable builders (e.g. the HTTP client builders, which
+  inherit the interface default) keep the original failure. Scope: L0 core
+  groups only — upper-layer (`L1`/`L2`) module builds bypass the controller.
 - `CoreRuntimeStatus` (`$ rtm-stats`) captures an immutable operational
   snapshot: lifecycle state, module availability flags, secret **key names**
   (never values), typed/keyed module counts, `OUT_OF_MEMORY_DETECTED`.
@@ -203,7 +240,8 @@ makes it run exactly once per JVM; concurrent callers get an in-progress
 
 ```mermaid
 flowchart TD
-    A["shutdown(status) claims the once-only latch"] --> B["mark SHUTTING_DOWN"]
+    A["shutdown(status) evaluates survivable-mode suppression first"] -->|"status != 0 and suppressed"| S["return WARNING — latch, markers and teardown untouched"]
+    A -->|"status == 0 or not suppressed"| B["claims the once-only latch, marks SHUTTING_DOWN"]
     B --> C["drainExecutionWorkloads: STOP_REQUESTED, cooperative cancel, bounded await EXECUTION_MODULE_SHUTDOWN_DRAIN_MS (5000 ms default), interrupt escalation, pool shutdown"]
     C --> D["LxPerformanceMonitorInt.stop"]
     D --> E["LxPerfModuleInt.stop (perf summaries still flush to file logging)"]
@@ -231,4 +269,4 @@ flowchart TD
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

@@ -72,10 +72,12 @@ per-item results do not flood the sinks — see the `ProcessingResult<T>` and
   `DebuggingModule.*_OUT_PUT`; file output by
   `FileLoggingModule.FILE_LOGGING_*_OUT_PUT` when file logging is enabled. A
   status enabled in neither sink produces no output but still returns the
-  result. `LogEventCategory.CORE` events are the exception: they bypass the
-  per-status toggles and are gated only by the dedicated CORE-event toggles
-  (`DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`,
-  `FILE_LOGGING_CORE_EVENT_OUT_PUT` / `FILE_LOGGING_CORE_EVENT_FILE_NAME`).
+  result. `LogEventCategory.CORE` events bypass the all-channels-off
+  suppression and reach the dedicated file channel, but on the console they
+  still honor the per-status toggle: a CORE-category line prints only when
+  `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` **and** the matching `*_OUT_PUT` are
+  both enabled (file side stays gated only by `FILE_LOGGING_CORE_EVENT_OUT_PUT`
+  / `FILE_LOGGING_CORE_EVENT_FILE_NAME`).
   A `CoreOperationEvent`'s `kind` is a `CoreOperationKind`
   (`MODULE_REGISTERED`/`MODULE_REPLACED`/`MODULE_REMOVED`/`FIXED_ROOT_STORED`/
   `LIFECYCLE_STATE_CHANGED`/`SHUTDOWN_STEP`/`ROOT_PROTECTION_DENIED`);

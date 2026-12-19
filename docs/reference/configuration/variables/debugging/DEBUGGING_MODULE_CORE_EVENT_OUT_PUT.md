@@ -29,12 +29,16 @@ operations, lifecycle state changes, shutdown steps, and token lifecycle events 
 emitted through `RegistryOperationEventEmitter`, `CoreOperationEventEmitter`, and
 `TokenOperationEventEmitter`.
 
-This toggle is **orthogonal to the per-status `*_OUT_PUT` toggles**: a
-CORE-category `WARNING` or `SECURITY` event is gated only by this variable, never
-by `DEBUGGING_MODULE_WARNING_OUT_PUT` or `DEBUGGING_MODULE_SECURITY_OUT_PUT`. It is
-the category counterpart of `DEBUGGING_MODULE_CORE_OUT_PUT`, which gates the
-`LogStatus.CORE` *severity* — the two `CORE` names are separate dimensions (see
+On the console a CORE-category event prints only when **both** this toggle and
+the per-status `*_OUT_PUT` toggle for its `LogStatus` are enabled — a
+CORE-category `INFO` line honors `DEBUGGING_MODULE_INFO_OUT_PUT`, a `WARNING`
+line honors `DEBUGGING_MODULE_WARNING_OUT_PUT`, and so on. It is the category
+counterpart of `DEBUGGING_MODULE_CORE_OUT_PUT`, which gates the `LogStatus.CORE`
+*severity* — the two `CORE` names are separate dimensions (see
 [../../../conventions/result-statuses.md](../../../conventions/result-statuses.md)).
+The dedicated file channel is unaffected: CORE-category events still go to
+`FILE_LOGGING_CORE_EVENT_FILE_NAME` gated only by
+`FILE_LOGGING_CORE_EVENT_OUT_PUT`.
 
 CORE-category events are created regardless of display config: with every toggle
 off the event still traverses the interceptor chain; this variable only decides

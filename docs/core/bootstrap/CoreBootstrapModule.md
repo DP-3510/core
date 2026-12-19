@@ -28,12 +28,24 @@ result is the core startup result, so the facade does not emit a duplicate
 
 Bootstrap-failure failsafe: when `MAIN_MODULE_FAILSAFE_MODE=true`, any core
 bootstrap failure (the `CoreStarterModule` error-result path or the
-`CoreBootstrapModule` exception path) additionally initializes the `TERMINAL`
-module non-daemon and starts it regardless of `startTerminal`, logs a
-`WARNING`, and still returns the original failure result unchanged — the
-operator keeps a workable terminal while the lifecycle stays `FAILED`. The
-flag is read from the environment at failure time, so it applies even when
-`MainModule` itself failed to build. Limitation: a consumer calling
-`System.exit()` on the failure result still exits the process.
+`CoreBootstrapModule` exception path) engages the shared
+`TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` helper — the `TERMINAL`
+module is initialized non-daemon, or an existing inactive terminal is upgraded to
+non-daemon **in place** so its command registry survives — and started regardless
+of `startTerminal`, logs a `WARNING`, and still returns the original failure
+result unchanged — the operator keeps a workable terminal while the lifecycle
+stays `FAILED`. The flag is read from the environment at failure time, so it
+applies even when `MainModule` itself failed to build.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+The same flag additionally suppresses `ShutdownControllerModule.shutdown(status)`
+with `status != 0` while the bootstrap window is open (keep-alive engaged, or no
+normal terminal session yet established — tracked by the `ModuleManager`
+`KEEP_ALIVE_TERMINAL_ENGAGED` / `NORMAL_TERMINAL_SESSION_ESTABLISHED` sticky
+markers), and `MAIN_MODULE_NEVER_TERMINATE_MODE=true` suppresses failure-status
+shutdowns for the whole app lifetime; both return a `WARNING` result instead of
+tearing down. `status == 0` termination is never suppressed. Limitation: a
+consumer calling `System.exit()` directly on the failure result still exits the
+process — suppression covers only shutdowns routed through
+`ShutdownControllerModule`. See [TerminalKeepAliveModule.md](TerminalKeepAliveModule.md).
+
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

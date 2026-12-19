@@ -14,7 +14,7 @@ plain `LxConfigurableInt` data holder; each `builders/env/modules/*Builder.java`
 implements `LxBuildableInt<T>` and turns env vars into a configured instance.
 `ModuleBuilderControllerModule` orchestrates registration and build order at
 bootstrap. Per-var reference:
-[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (150 per-var pages).
+[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (152 per-var pages).
 
 ## `LxEnvironmentInt` / `EnvironmentModule`
 
@@ -91,6 +91,14 @@ Rules the pattern encodes:
   validated after the combined check and return `null` on failure.
 - `build()` is the only public entry; `tryToBuild()` is private and returns the
   POJO or `null` — `null` always maps to an `ERROR` result.
+- `buildDefaultPreset()` (since 2.0.0-beta-01) is a `default` interface method
+  returning an "unsupported" `ERROR` result; all twelve env builders override it
+  with `new XBuilder(EnvironmentModule.of(Map.of())).build()` — an
+  empty-environment rebuild equivalent to the `*_IS_CUSTOM=false` path
+  (`ARE_SET=true` factory defaults). It exists for the
+  `CORE_DEFAULT_PRESET_FALLBACK` opt-in (see
+  [Build orchestration](#build-orchestration)); builders without a meaningful
+  default — the HTTP client builders — keep the unsupported default.
 - Builders read `ModuleManager.getEnvironment()` by default but accept an
   injected `LxEnvironmentInt` — that is how `CoreBootstrapModule.Builder.
   environment(...)`/`property(...)` reach the builders.
@@ -128,6 +136,21 @@ different class are preserved. `buildRegisteredModules` then calls
 `builder.build()` per key and `placeBuiltModule` stores the result under its
 **concrete class** via `storeModule`, which is what
 `ModuleManager.getMainModule()`/`getNetworkModule()`/… resolve.
+
+**Default-preset fallback (since 2.0.0-beta-01):** `buildBasicModules` /
+`buildAdditionalModules` parse `CORE_DEFAULT_PRESET_FALLBACK` once per group call
+(`parseBoolean(..., false)`) and thread it into `buildRegisteredModules`. When
+enabled, a failed `build()` triggers `tryPlaceDefaultPreset` →
+`builder.buildDefaultPreset()`; on success the preset module is placed and a
+`WARNING` (`"The module [key] failed to build; fell back to the default
+preset."`) is logged while the original failure keeps its `ERROR` logs. A
+missing/failed preset logs a `WARNING` and the group still reports the build
+failure. **No module is excluded** — a `main-module` fallback produces
+`CORE_AUTO_START=false`, so bootstrap succeeds with Phase 2 skipped (accepted
+degraded mode; see
+[../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md](../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md)
+for the security-posture caveats). Scope: the L0 core groups only — upper-layer
+module builds bypass this controller.
 
 Upper layers rebuild modules the same way: `RebuildToolsCommand` (`$ rb-tools`)
 and `BuildModulesCommand` (`$ rb-modules`) re-run the controller after env
@@ -179,7 +202,10 @@ Representative knobs per module — full per-var pages under
 
 - Every builder returns `ProcessingResult`; `null` POJO → `ERROR`, exception →
   `EXCEPTION` with stack trace. A single bad var fails the whole module build,
-  which fails the bootstrap phase that requested it.
+  which fails the bootstrap phase that requested it — unless
+  `CORE_DEFAULT_PRESET_FALLBACK=true` recovers the module with its
+  factory-default preset via `LxBuildableInt.buildDefaultPreset()` (the original
+  `ERROR` is preserved and a `WARNING` is logged).
 - `Parse.to*` results distinguish "unset" (default applies) from "set but
   unparseable" (`ERROR` result) — env typos surface at bootstrap, not at first
   use.
@@ -203,4 +229,4 @@ Representative knobs per module — full per-var pages under
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

@@ -203,15 +203,54 @@ and the project uses semantic versioning once published.
 - Core bootstrap failsafe mode: new optional `MAIN_MODULE_FAILSAFE_MODE`
   boolean env variable (default `false`) and `MainModule.FAILSAFE_MODE` field.
   When `true`, any core bootstrap failure — both the `CoreStarterModule`
-  error-result path and the `CoreBootstrapModule` exception path — initializes
-  the `TERMINAL` module non-daemon and starts it regardless of the
-  `startTerminal` flag, logs a `WARNING`, and returns the original failure
-  `ProcessingResult` unchanged. The non-daemon input loop pins JVM exit, so
-  the operator keeps a fully workable terminal while the core lifecycle stays
-  `FAILED`. The flag is re-read from the environment at failure time inside
-  `CoreBootstrapModule.tryFailsafeTerminalKeepAlive`, so it still applies when
-  `MainModule` itself failed to build; a consumer calling `System.exit()` on
-  the failure result still exits the process.
+  error-result path and the `CoreBootstrapModule` exception path — engages the
+  shared `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` helper: the
+  `TERMINAL` module is initialized non-daemon, or an existing inactive terminal
+  is upgraded to non-daemon **in place** (preserving its command registry), and
+  started regardless of the `startTerminal` flag, a `WARNING` is logged, and the
+  original failure `ProcessingResult` is returned unchanged. The non-daemon
+  input loop pins JVM exit, so the operator keeps a fully workable terminal
+  while the core lifecycle stays `FAILED`. The flag is re-read from the
+  environment at failure time inside `CoreBootstrapModule.tryFailsafeTerminalKeepAlive`,
+  so it still applies when `MainModule` itself failed to build.
+- Failsafe mode now also suppresses `ShutdownControllerModule.shutdown(status)`
+  with `status != 0` while the bootstrap window is open — gated by the new
+  one-way `ModuleManager` markers `KEEP_ALIVE_TERMINAL_ENGAGED` (set by the
+  keep-alive helper before `start()`) and `NORMAL_TERMINAL_SESSION_ESTABLISHED`
+  (set by a real `TerminalModule.start()` only while the keep-alive is not
+  engaged). Once a normal terminal session exists the failsafe suppression is
+  permanently inert; a survived keep-alive keeps it for the session. A
+  suppressed call returns a `WARNING` result, never claims the shutdown latch,
+  runs no teardown and no `SHUTDOWN_HANDLER`, and leaves `SHUTDOWN_RESULT` null
+  so a later `shutdown(0)` still works; `status == 0` is never suppressed.
+- Survivable never-terminate mode: new optional `MAIN_MODULE_NEVER_TERMINATE_MODE`
+  boolean env variable (default `false`). When `true`, every
+  `ShutdownControllerModule.shutdown(status != 0)` is suppressed for the app
+  lifetime through the same keep-alive-gated path — no latch claim, no
+  lifecycle marks, no teardown, no `System.exit` — while `status == 0`
+  (`$ terminate`, `stop()`, `GracefulStop`) always runs the full sequence. The
+  flag is read at shutdown-call time via `ModuleManager.getEnvironment()`;
+  suppression additionally requires `TerminalKeepAliveModule`'s ensure to
+  succeed, and `MAIN_MODULE_NEVER_TERMINATE_MODE` subsumes
+  `MAIN_MODULE_FAILSAFE_MODE` when both are set.
+- Default-preset fallback for module builds: new optional
+  `CORE_DEFAULT_PRESET_FALLBACK` boolean env variable (default `false`) and a
+  new `LxBuildableInt.buildDefaultPreset()` default method (returns an
+  "unsupported" error; BC-safe). When enabled, a failed `build()` inside the
+  core module groups (`buildBasicModules`/`buildAdditionalModules`) falls back
+  to the builder's factory-default preset — all twelve env builders override
+  `buildDefaultPreset()` with an empty-environment rebuild — placing the module
+  with a `WARNING` naming its key while the original failure keeps its `ERROR`
+  logs. **No module is excluded**: a `main-module` fallback produces
+  `CORE_AUTO_START=false` and skips the full bootstrap, and security-posture
+  defaults can weaken `vault-module` (`VAULT_USE=false`) and `network-module`
+  (`SSL_ENABLED=false`/`mTLS_ENABLED=false`). Builders without preset support
+  (e.g. the HTTP client builders) keep the original failure; scope is the L0
+  core groups only.
+- `TerminalModule.ensureNonDaemon()`: new synchronized pre-start API that
+  flips the daemon flag in place (rejected while the terminal thread is alive,
+  idempotent) so an existing terminal — including its command registry — can be
+  upgraded to non-daemon instead of replaced; `daemonThread` is now `volatile`.
 - File-logging file names now own the `.log` suffix: `FileLoggingModule`
   normalizes `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`,
   `FILE_LOGGING_CORE_EVENT_FILE_NAME` and
@@ -347,6 +386,13 @@ and the project uses semantic versioning once published.
   perf module, file logging, shutdown handler): a failing step can no longer skip the remaining
   cleanup or JVM exit, and the aggregate result reports the failure. `WARNING`-level step results
   stay non-fatal.
+- `LogEventRouterModule` console gating: `LogEventCategory.CORE` events now require **both**
+  `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` **and** the per-status `*_OUT_PUT` toggle for their
+  `LogStatus` — previously the dedicated toggle alone decided console output, so
+  `DEBUGGING_MODULE_INFO_OUT_PUT=false` still printed `[INFO]`-prefixed management lines
+  (registry stores, module sets, lifecycle marks). The dedicated file channel is unchanged:
+  CORE-category events still route to `FILE_LOGGING_CORE_EVENT_FILE_NAME` gated only by
+  `FILE_LOGGING_CORE_EVENT_OUT_PUT`.
 
 ### Security
 

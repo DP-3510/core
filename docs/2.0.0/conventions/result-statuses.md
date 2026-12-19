@@ -50,10 +50,12 @@ Category decides **which channel policy applies**, never how severe the outcome 
   (registry operations, protection-mode selection, module-registry management ops,
   lifecycle state changes, shutdown steps, token lifecycle). They are created
   regardless of display config, bypass the all-channels-off processor suppression,
-  and are gated only by the dedicated CORE-event toggles
-  (`DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`, `FILE_LOGGING_CORE_EVENT_OUT_PUT` /
-  `FILE_LOGGING_CORE_EVENT_FILE_NAME` → `core-events.log`) — never by
-  `WARNING_OUT_PUT` or any other severity toggle.
+  and are gated on the console by **both** the dedicated CORE-event toggle
+  (`DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`) **and** the per-status `*_OUT_PUT`
+  toggle for their `LogStatus` — a CORE-category `INFO` line honors
+  `INFO_OUT_PUT`. On file they keep the dedicated channel
+  (`FILE_LOGGING_CORE_EVENT_OUT_PUT` / `FILE_LOGGING_CORE_EVENT_FILE_NAME` →
+  `core-events.log`), never mixed into the per-status files.
 
 The two `CORE` names are deliberately orthogonal: a `LogStatus.CORE` severity marks a
 lifecycle *milestone* and stays `ROUTINE` category (it keeps the per-status toggles),

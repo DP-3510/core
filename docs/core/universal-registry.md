@@ -204,8 +204,9 @@ Root mutation requires the composition-root token path — see
   events (registry operations, protection-mode changes, module-registry
   management ops, lifecycle state changes, shutdown steps, token
   lifecycle): `LogEventProcessorModule` never suppresses them on the
-  all-channels-off check, the router gates console output only on
-  `DebuggingModule.CORE_EVENT_OUT_PUT` (never on `WARNING_OUT_PUT` etc.),
+  all-channels-off check, the router gates console output on
+  `DebuggingModule.CORE_EVENT_OUT_PUT` **and** the per-status `*_OUT_PUT`
+  toggle for the event's `LogStatus`,
   and `FileLogSinkModule` routes them to `FILE_LOGGING_CORE_EVENT_FILE_NAME`
   (`core-events.log` default) in every `FILE_LOGGING_MODE`, gated only by
   `FILE_LOGGING_CORE_EVENT_OUT_PUT` with immediate flush — never mixed
