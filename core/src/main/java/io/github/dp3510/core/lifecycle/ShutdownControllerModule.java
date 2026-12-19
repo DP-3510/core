@@ -68,11 +68,36 @@ public class ShutdownControllerModule implements LxStoppableInt {
     }
 
     public ProcessingResult<Boolean> stop() {
-        return shutdown(0);
+        // LxStoppableInt.stop() is an intentional terminate — it routes
+        // through the explicit bypass so survivable-mode flags can never
+        // suppress it regardless of the status semantics
+        return terminate();
+    }
+
+    // intentional-terminate bypass (core-survivable-liveness): an
+    // explicit, named entry for callers that DELIBERATELY end the
+    // process ($ terminate via TerminateCommand, stop() above). It runs
+    // the exact same claim-and-sequence logic as shutdown(0) — which
+    // already bypassed suppression for BC — but skips the
+    // survivable-mode flag evaluation unconditionally, so the bypass
+    // stays correct even if the status-0 shortcut ever changes. Every
+    // other caller keeps shutdown(status) with full flag verification:
+    // status == 0 still claims immediately (BC), status != 0 still goes
+    // through evaluateShutdownSuppression.
+    public static ProcessingResult<Boolean> terminate() {
+        ProcessingResult.success(LogStatus.INFO, "The intentional terminate bypasses survivable-mode shutdown suppression.");
+        return runShutdown(0, true);
     }
 
     public static ProcessingResult<Boolean> shutdown(
         int status
+    ) {
+        return runShutdown(status, false);
+    }
+
+    private static ProcessingResult<Boolean> runShutdown(
+        int status,
+        boolean intentionalTerminate
     ) {
         // re-entry guard (D9 minimal option b): the first caller claims
         // the shutdown under SHUTDOWN_LOCK and runs the sequence; a
@@ -91,9 +116,10 @@ public class ShutdownControllerModule implements LxStoppableInt {
                 // below is returned and the suppression path is never
                 // evaluated: the latch state is always checked FIRST
             }
-            else if (status == 0) {
+            else if (status == 0 || intentionalTerminate) {
                 // intentional terminate ($ terminate, stop(),
-                // GracefulStop) is NEVER suppressed — claim immediately
+                // GracefulStop, terminate()) is NEVER suppressed — claim
+                // immediately; status == 0 keeps the same bypass for BC
                 SHUTDOWN_IN_PROGRESS = true;
                 shutdownClaimed = true;
             }
@@ -175,6 +201,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
     ) {
         try {
             String suppressedByFlag = null;
+            boolean neverTerminateMode = isShutdownModeFlagEnabled("MAIN_MODULE_NEVER_TERMINATE_MODE");
 
             // MAIN_MODULE_NEVER_TERMINATE_MODE suppresses every
             // failure-status shutdown for the app lifetime; it is
@@ -182,7 +209,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
             // MAIN_MODULE_FAILSAFE_MODE for status != 0 — when both
             // flags are set the never-terminate mode names itself in
             // the suppression message
-            if (isShutdownModeFlagEnabled("MAIN_MODULE_NEVER_TERMINATE_MODE"))
+            if (neverTerminateMode)
                 suppressedByFlag = "MAIN_MODULE_NEVER_TERMINATE_MODE=true";
             // failsafe mode suppresses only while the bootstrap window
             // is still open: either the keep-alive already engaged a
@@ -196,13 +223,29 @@ public class ShutdownControllerModule implements LxStoppableInt {
             if (suppressedByFlag == null)
                 return null;
 
-            // every suppressed call re-invokes the keep-alive ensure
-            // and suppresses ONLY on its success — a keep-alive failure
-            // falls through to the normal shutdown sequence
+            // every suppressed call re-invokes the keep-alive ensure as
+            // belt-and-braces — NEVER_TERMINATE engages one at bootstrap
+            // so the operator terminal works for the app lifetime, and
+            // the re-invoke re-arms it if the session died. The engaged
+            // marker is snapshotted BEFORE the re-invoke: the helper
+            // latches it ahead of start(), so reading it afterwards
+            // could not tell an already-engaged session apart from a
+            // first-attempt failure. A fresh ensure failure vetoes
+            // suppression ONLY when no keep-alive terminal was already
+            // engaged: an ALREADY-engaged session is still pinning the
+            // JVM for the operator, so NEVER_TERMINATE keeps suppressing
+            // even then. FAILSAFE semantics are unchanged — its window
+            // still requires a fresh keep-alive success on every
+            // suppressed call
+            boolean keepAliveAlreadyEngaged = ModuleManager.isKeepAliveTerminalEngaged();
             ProcessingResult<Boolean> keepAliveResult = TerminalKeepAliveModule.ensureNonDaemonTerminalAlive();
 
-            if (keepAliveResult == null || !keepAliveResult.getSuccess())
+            if (keepAliveResult == null || !keepAliveResult.getSuccess()) {
+                if (neverTerminateMode && keepAliveAlreadyEngaged)
+                    return ProcessingResult.success(LogStatus.WARNING, "Shutdown for status [" + status + "] was suppressed by mode [" + suppressedByFlag + "]; the already-engaged keep-alive terminal keeps the JVM alive for operator access.", true);
+
                 return null;
+            }
 
             return ProcessingResult.success(LogStatus.WARNING, "Shutdown for status [" + status + "] was suppressed by mode [" + suppressedByFlag + "]; the terminal was kept alive for operator access.", true);
         }
