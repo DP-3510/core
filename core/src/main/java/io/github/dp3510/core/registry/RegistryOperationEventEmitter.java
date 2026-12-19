@@ -63,9 +63,11 @@ final class RegistryOperationEventEmitter {
             // CORE-3 (section 03 D5/D7): every registry operation is a
             // core management/security audit event — the LogEvent always
             // carries category CORE so it is created regardless of
-            // display config and gated only by the dedicated CORE-event
-            // channel toggles, never by the per-status *_OUT_PUT policy;
-            // severity (logStatus) and the routed line stay unchanged
+            // display config; on the console it is gated by the dedicated
+            // CORE-event channel toggle AND the per-status *_OUT_PUT
+            // toggle for its LogStatus, on the file side only by the
+            // dedicated CORE-event file channel; severity (logStatus)
+            // and the routed line stay unchanged
             LogEvent<RegistryOperationEvent> event = new LogEvent<>(
                 null,
                 logStatus,

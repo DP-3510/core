@@ -165,7 +165,7 @@ public class LogEventCategoryTest {
     }
 
     @Test
-    public void testCoreCategoryConsoleOutputGatedByCoreEventOutPut() {
+    public void testCoreCategoryConsoleOutputGatedByCoreEventAndStatusToggles() {
         // all per-status toggles off and the dedicated CORE-event console
         // toggle off: the CORE event produces no console line but still
         // reaches the named route sink with its category
@@ -192,8 +192,9 @@ public class LogEventCategoryTest {
         assertEquals(1, routeSink.LINES.size(), "Named route sinks still receive the routed line.");
         assertEquals(LogEventCategory.CORE, routeSink.LINES.get(0).category);
 
-        // with the dedicated toggle on the same event reaches the console
-        ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, false, false, false, false, false, false));
+        // with the dedicated toggle on AND the per-status WARNING toggle on,
+        // the same event reaches the console — CORE events need both
+        ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, false, false, false, true, false, false));
 
         LogEvent<Object> secondCoreEvent = new LogEvent<>(
             null,

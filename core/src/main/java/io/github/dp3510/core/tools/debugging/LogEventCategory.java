@@ -13,11 +13,15 @@ package io.github.dp3510.core.tools.debugging;
  * <p>{@link #ROUTINE} events are gated by the per-status {@code *_OUT_PUT}
  * toggles (console) and {@code FILE_LOGGING_*} toggles (file).
  * {@link #CORE} events are core infrastructure management/security audit
- * events: they are never suppressed by the per-status output policy and
- * are gated only by the dedicated CORE-event channel toggles
- * ({@code DebuggingModule.CORE_EVENT_OUT_PUT},
- * {@code FileLoggingModule.FILE_LOGGING_CORE_EVENT_OUT_PUT}) — never by
- * {@code WARNING_OUT_PUT} or any other severity toggle.
+ * events. On the console a CORE event reaches the output only when BOTH
+ * the dedicated channel toggle
+ * ({@code DebuggingModule.CORE_EVENT_OUT_PUT}) AND the per-status
+ * {@code *_OUT_PUT} toggle for the event's {@link ProcessingResult.LogStatus}
+ * are enabled — a CORE-category {@code INFO} line still honors
+ * {@code INFO_OUT_PUT}. On the file side CORE events bypass the per-status
+ * policy entirely: they are gated only by
+ * {@code FileLoggingModule.FILE_LOGGING_CORE_EVENT_OUT_PUT} and written to
+ * the dedicated {@code FILE_LOGGING_CORE_EVENT_FILE_NAME} file.
  *
  * <p>Category is structural, not textual: the routed line keeps the
  * severity prefix; the dedicated channel configuration is what makes the
@@ -30,6 +34,6 @@ public enum LogEventCategory {
     /** Routine operational output — gated by per-status {@code *_OUT_PUT} toggles. */
     ROUTINE,
 
-    /** Core infrastructure management/security audit event — gated by the dedicated CORE-event channel config, never by WARNING_OUT_PUT. */
+    /** Core infrastructure management/security audit event — console requires the dedicated CORE-event toggle AND the per-status toggle for its LogStatus; file uses the dedicated CORE-event file channel. */
     CORE
 }
