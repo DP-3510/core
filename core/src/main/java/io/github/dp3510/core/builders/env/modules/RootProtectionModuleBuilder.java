@@ -102,4 +102,14 @@ public class RootProtectionModuleBuilder implements LxBuildableInt<RootProtectio
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the root protection module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<RootProtectionModule> buildDefaultPreset() {
+        try {
+            return new RootProtectionModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the root protection module.", e);
+        }
+    }
 }

@@ -63,6 +63,15 @@ public class HttpClientBuildersTest {
         assertFalse(result.getSuccess());
     }
 
+    // non-env builders inherit the unsupported LxBuildableInt.buildDefaultPreset()
+    // contract — the default-preset fallback must leave them unchanged
+    @Test
+    public void testHttpClientBuildersDoNotSupportDefaultPreset() {
+        assertFalse(new DefaultHttpClientBuilder().buildDefaultPreset().getSuccess());
+        assertFalse(new CustomHttpClientBuilder().buildDefaultPreset().getSuccess());
+        assertFalse(new TrustEveryOneHttpClientBuilder().buildDefaultPreset().getSuccess());
+    }
+
     @Test
     public void testDisabledDefaultHttpClientIsNotBuilt() {
         ModuleManager.setClientsModule(module("TLSv1.3", false, false));

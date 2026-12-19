@@ -70,4 +70,14 @@ public class MainModuleBuilder implements LxBuildableInt<MainModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the MAIN_MODULE module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<MainModule> buildDefaultPreset() {
+        try {
+            return new MainModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the MAIN_MODULE module.", e);
+        }
+    }
 }

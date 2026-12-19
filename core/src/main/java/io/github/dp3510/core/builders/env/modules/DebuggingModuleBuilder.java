@@ -85,4 +85,14 @@ public class DebuggingModuleBuilder implements LxBuildableInt<DebuggingModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the DEBUGGING_MODULE module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<DebuggingModule> buildDefaultPreset() {
+        try {
+            return new DebuggingModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the DEBUGGING_MODULE module.", e);
+        }
+    }
 }

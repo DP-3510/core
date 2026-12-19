@@ -104,7 +104,9 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
             if (!registrationResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot build basic modules because the module builders were not registered.");
 
-            return buildRegisteredModules(BASIC_MODULE_KEYS, "basic");
+            boolean defaultPresetFallbackEnabled = parseDefaultPresetFallbackEnabled(environment);
+
+            return buildRegisteredModules(BASIC_MODULE_KEYS, "basic", defaultPresetFallbackEnabled);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building basic modules.", e);
@@ -124,7 +126,9 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
             if (!registrationResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot build additional modules because the module builders were not registered.");
 
-            return buildRegisteredModules(ADDITIONAL_MODULE_KEYS, "additional");
+            boolean defaultPresetFallbackEnabled = parseDefaultPresetFallbackEnabled(environment);
+
+            return buildRegisteredModules(ADDITIONAL_MODULE_KEYS, "additional", defaultPresetFallbackEnabled);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building additional modules.", e);
@@ -416,9 +420,29 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         }
     }
 
+    private boolean parseDefaultPresetFallbackEnabled(
+        LxEnvironmentInt environment
+    ) {
+        try {
+            if (environment == null)
+                return false;
+
+            ProcessingResult<Boolean> fallbackEnabledResult = environment.parseBoolean("CORE_DEFAULT_PRESET_FALLBACK", false);
+
+            return fallbackEnabledResult != null &&
+                fallbackEnabledResult.getSuccess() &&
+                Boolean.TRUE.equals(fallbackEnabledResult.getData());
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing the [CORE_DEFAULT_PRESET_FALLBACK] variable.", e);
+            return false;
+        }
+    }
+
     private ProcessingResult<Boolean> buildRegisteredModules(
         List<String> moduleKeys,
-        String moduleGroupName
+        String moduleGroupName,
+        boolean defaultPresetFallbackEnabled
     ) {
         try {
             boolean allModulesWereBuilt = true;
@@ -438,6 +462,9 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
                 ProcessingResult<?> moduleBuildResult = builder.build();
 
                 if (moduleBuildResult == null || !moduleBuildResult.getSuccess() || moduleBuildResult.getData() == null) {
+                    if (tryPlaceDefaultPreset(moduleKey, builder, defaultPresetFallbackEnabled))
+                        continue;
+
                     allModulesWereBuilt = false;
                     continue;
                 }
@@ -452,6 +479,32 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building " + moduleGroupName + " modules.", e);
+        }
+    }
+
+    private boolean tryPlaceDefaultPreset(
+        String moduleKey,
+        LxBuildableInt<?> builder,
+        boolean defaultPresetFallbackEnabled
+    ) {
+        try {
+            if (!defaultPresetFallbackEnabled)
+                return false;
+
+            ProcessingResult<?> defaultPresetResult = builder.buildDefaultPreset();
+
+            if (defaultPresetResult == null || !defaultPresetResult.getSuccess() || defaultPresetResult.getData() == null) {
+                ProcessingResult.error(LogStatus.WARNING, "The module [" + moduleKey + "] failed to build and its default preset is not available.");
+                return false;
+            }
+
+            ProcessingResult.success(LogStatus.WARNING, "The module [" + moduleKey + "] failed to build; fell back to the default preset.");
+            placeBuiltModule(moduleKey, defaultPresetResult.getData());
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the module [" + moduleKey + "].", e);
+            return false;
         }
     }
 

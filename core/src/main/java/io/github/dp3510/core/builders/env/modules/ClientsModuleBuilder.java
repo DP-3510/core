@@ -320,4 +320,14 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the CLIENTS_MODULE module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<ClientsModule> buildDefaultPreset() {
+        try {
+            return new ClientsModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the CLIENTS_MODULE module.", e);
+        }
+    }
 }

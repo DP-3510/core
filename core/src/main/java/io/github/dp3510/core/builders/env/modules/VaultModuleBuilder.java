@@ -97,4 +97,14 @@ public class VaultModuleBuilder implements LxBuildableInt<VaultModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the VAULT_MODULE module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<VaultModule> buildDefaultPreset() {
+        try {
+            return new VaultModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the VAULT_MODULE module.", e);
+        }
+    }
 }

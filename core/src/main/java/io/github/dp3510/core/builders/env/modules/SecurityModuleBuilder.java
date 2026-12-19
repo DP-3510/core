@@ -90,4 +90,14 @@ public class SecurityModuleBuilder implements LxBuildableInt<SecurityModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the security module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<SecurityModule> buildDefaultPreset() {
+        try {
+            return new SecurityModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the security module.", e);
+        }
+    }
 }

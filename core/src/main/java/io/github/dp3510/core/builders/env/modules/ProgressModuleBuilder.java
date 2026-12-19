@@ -157,4 +157,14 @@ public class ProgressModuleBuilder implements LxBuildableInt<ProgressModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the progress module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<ProgressModule> buildDefaultPreset() {
+        try {
+            return new ProgressModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the progress module.", e);
+        }
+    }
 }
