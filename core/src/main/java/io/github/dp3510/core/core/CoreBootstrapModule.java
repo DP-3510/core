@@ -3,7 +3,7 @@ package io.github.dp3510.core.core;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.lifecycle.TerminalKeepAliveModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -65,7 +65,12 @@ public class CoreBootstrapModule {
     // MainModule itself failed to build (the environment is seeded first);
     // any parse problem falls back to the default (off). The original
     // failure ProcessingResult is returned unchanged — upper layers still
-    // see the failure honestly. LIMITATION: a caller that invokes
+    // see the failure honestly. The keep-alive itself is delegated to
+    // TerminalKeepAliveModule.ensureNonDaemonTerminalAlive (shared with the
+    // shutdown suppression layer): an existing inactive terminal is
+    // upgraded to non-daemon IN PLACE so its command registry survives,
+    // and an already-active session is a no-op success. LIMITATION: a
+    // caller that invokes
     // System.exit() on the failure result still exits the process —
     // failsafe keeps the JVM alive only when the caller returns normally.
     // A terminal failure here is logged and swallowed so it never masks
@@ -84,22 +89,18 @@ public class CoreBootstrapModule {
             )
                 return;
 
-            ModuleManager.initTerminal(false);
+            // the shared keep-alive helper owns the terminal lifecycle:
+            // it initializes or upgrades the TERMINAL module to non-daemon
+            // in place (preserving its command registry), marks
+            // KEEP_ALIVE_TERMINAL_ENGAGED before start(), and is a no-op
+            // success when a session is already active
+            ProcessingResult<Boolean> keepAliveResult = TerminalKeepAliveModule.ensureNonDaemonTerminalAlive();
 
-            TerminalModule terminal = ModuleManager.getTerminal();
-
-            if (terminal != null) {
-                try {
-                    terminal.start();
-                }
-                catch (Exception terminalException) {
-                    ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the failsafe terminal after core bootstrap failure.", terminalException);
-                }
-
+            if (keepAliveResult.getSuccess()) {
                 ProcessingResult.error(LogStatus.WARNING, "Core bootstrap failed but failsafe mode [MAIN_MODULE_FAILSAFE_MODE=true] kept the terminal alive for operator access. Failure [" + failureMessage + "].");
             }
             else {
-                ProcessingResult.error(LogStatus.WARNING, "Core bootstrap failed and failsafe mode [MAIN_MODULE_FAILSAFE_MODE=true] is set, but the TERMINAL module could not be initialized. Failure [" + failureMessage + "].");
+                ProcessingResult.error(LogStatus.WARNING, "Core bootstrap failed and failsafe mode [MAIN_MODULE_FAILSAFE_MODE=true] is set, but the terminal keep-alive failed. Failure [" + failureMessage + "].");
             }
         }
         catch (Exception e) {

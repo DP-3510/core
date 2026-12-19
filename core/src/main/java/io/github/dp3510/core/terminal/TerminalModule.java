@@ -34,7 +34,11 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
     private final RegistryModule COMMAND_REGISTRY;
     private final LxCommandControllerInt COMMAND_CONTROLLER;
-    private final boolean daemonThread;
+    // volatile: the keep-alive helper may flip the flag in place between
+    // sessions (ensureNonDaemon), and start() reads it while holding the
+    // module monitor — the volatile guarantees the upgrade is visible to
+    // the next start() even if a caller bypassed the monitor
+    private volatile boolean daemonThread;
 
     // volatile: the terminal thread reads consoleController/terminalScanner
     // without synchronization while start()/stop() mutate them on the caller
@@ -287,6 +291,14 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             terminalThread.setDaemon(daemonThread);
             terminalThread.start();
 
+            // sticky session marker (failsafe-survivable-modes): a REAL
+            // start — not the "already running" early return — records a
+            // normal terminal session unless the keep-alive helper engaged
+            // the terminal first; the shutdown layer reads the marker to
+            // tell bootstrap keep-alive sessions apart from app sessions
+            if (!ModuleManager.isKeepAliveTerminalEngaged())
+                ModuleManager.setNormalTerminalSessionEstablished(true);
+
             return ProcessingResult.success(LogStatus.MESSAGE, "The terminal was started.", true);
         }
         catch (Exception e) {
@@ -339,6 +351,32 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         }
 
         return !thread.isAlive();
+    }
+
+    // pre-start daemon-mode upgrade (failsafe-survivable-modes): flips
+    // daemonThread to false IN PLACE so an existing — possibly
+    // command-registry-carrying — terminal module survives the keep-alive
+    // engagement instead of being replaced. Rejected while the terminal
+    // thread is alive: the daemon flag is only read inside start(), so a
+    // running session cannot be re-moded anyway. Idempotent — an already
+    // non-daemon terminal reports success without changes.
+    public synchronized ProcessingResult<Boolean> ensureNonDaemon() {
+        try {
+            Thread thread = terminalThread;
+
+            if (thread != null && thread.isAlive())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot change the daemon mode of a running terminal.");
+
+            if (!this.daemonThread)
+                return ProcessingResult.success(LogStatus.INFO, "The terminal is already in non-daemon mode.", true);
+
+            this.daemonThread = false;
+
+            return ProcessingResult.success(LogStatus.INFO, "The terminal was switched to non-daemon mode.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while ensuring the terminal non-daemon mode.", e);
+        }
     }
 
     // TOOLS
