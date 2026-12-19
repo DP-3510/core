@@ -167,6 +167,8 @@ public class ModuleManager {
 
         APP_VERSION = "not-set";
         OUT_OF_MEMORY_DETECTED = false;
+        KEEP_ALIVE_TERMINAL_ENGAGED = false;
+        NORMAL_TERMINAL_SESSION_ESTABLISHED = false;
     }
 
     // TEST SUPPORT — test-scoped only, not a production API: clears just
@@ -203,6 +205,50 @@ public class ModuleManager {
             return;
 
         OUT_OF_MEMORY_DETECTED = true;
+    }
+
+    // Sticky terminal-session markers (failsafe-survivable-modes):
+    // KEEP_ALIVE_TERMINAL_ENGAGED latches when the keep-alive helper
+    // (TerminalKeepAliveModule) engages a non-daemon terminal to survive a
+    // bootstrap failure; NORMAL_TERMINAL_SESSION_ESTABLISHED latches when a
+    // normal TerminalModule.start() starts a session while the keep-alive
+    // is NOT engaged. Both are one-way latches for the session — the
+    // setters ignore false writes exactly like the degraded-mode flag —
+    // and are cleared only by the test-scoped resetForTests(). The
+    // shutdown suppression layer reads them to tell a keep-alive session
+    // apart from a normal app terminal session.
+    private static volatile boolean KEEP_ALIVE_TERMINAL_ENGAGED = false;
+    private static volatile boolean NORMAL_TERMINAL_SESSION_ESTABLISHED = false;
+
+        // Getters
+    public static boolean isKeepAliveTerminalEngaged() {
+        return KEEP_ALIVE_TERMINAL_ENGAGED;
+    }
+
+    public static boolean isNormalTerminalSessionEstablished() {
+        return NORMAL_TERMINAL_SESSION_ESTABLISHED;
+    }
+
+        // Setters
+    // mark-only by contract: true latches the sticky session marker,
+    // false is ignored — a keep-alive engagement or a normal terminal
+    // session, once observed, is never un-observed in-process
+    public static void setKeepAliveTerminalEngaged(
+        boolean keepAliveTerminalEngaged
+    ) {
+        if (!keepAliveTerminalEngaged)
+            return;
+
+        KEEP_ALIVE_TERMINAL_ENGAGED = true;
+    }
+
+    public static void setNormalTerminalSessionEstablished(
+        boolean normalTerminalSessionEstablished
+    ) {
+        if (!normalTerminalSessionEstablished)
+            return;
+
+        NORMAL_TERMINAL_SESSION_ESTABLISHED = true;
     }
 
     // Environment

@@ -164,4 +164,4 @@ sequences, so file output always contains the plain-text bar.
 
 ## Output toggles
 
-Console toggles use `DEBUGGING_MODULE_CORE_OUT_PUT`, `DEBUGGING_MODULE_INFO_OUT_PUT`, `DEBUGGING_MODULE_MESSAGE_OUT_PUT`, `DEBUGGING_MODULE_SECURITY_OUT_PUT`, `DEBUGGING_MODULE_WARNING_OUT_PUT`, `DEBUGGING_MODULE_ERROR_OUT_PUT`, and `DEBUGGING_MODULE_EXCEPTION_OUT_PUT`. File toggles use the same status names with the `FILE_LOGGING_` prefix.
+Console toggles use `DEBUGGING_MODULE_CORE_OUT_PUT`, `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`, `DEBUGGING_MODULE_INFO_OUT_PUT`, `DEBUGGING_MODULE_MESSAGE_OUT_PUT`, `DEBUGGING_MODULE_SECURITY_OUT_PUT`, `DEBUGGING_MODULE_WARNING_OUT_PUT`, `DEBUGGING_MODULE_ERROR_OUT_PUT`, and `DEBUGGING_MODULE_EXCEPTION_OUT_PUT`. File toggles use the same status names with the `FILE_LOGGING_` prefix, plus the dedicated core-events channel `FILE_LOGGING_CORE_EVENT_OUT_PUT`. A `LogEventCategory.CORE` console line requires BOTH `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` and the per-status `*_OUT_PUT` toggle for its `LogStatus`; on the file side CORE-category events are gated only by `FILE_LOGGING_CORE_EVENT_OUT_PUT`.

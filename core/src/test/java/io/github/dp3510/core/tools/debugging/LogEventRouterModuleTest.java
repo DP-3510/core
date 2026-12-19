@@ -163,6 +163,48 @@ public class LogEventRouterModuleTest {
         assertEquals(1, this.console.countMarkerLines("mat07-validation"));
     }
 
+    @Test
+    public void testCoreCategoryEventHonorsPerStatusConsoleToggle() {
+        // 9-arg DebuggingModule: (hours, CORE_OUT_PUT, CORE_EVENT_OUT_PUT,
+        // INFO, MESSAGE, SECURITY, WARNING, ERROR, EXCEPTION)
+        // INFO_OUT_PUT=false + CORE_EVENT_OUT_PUT=true: a CORE-category INFO
+        // event must NOT reach the console — it looks like [INFO] and the
+        // INFO toggle governs it; only the dedicated core-events file
+        // channel may carry it
+        ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, false, true, true, true, true, true));
+
+        assertTrue(this.router.route(new LogEvent<>(null, LogStatus.INFO, true, "mat07-core-info-hidden", null, null, null, false, LogEventCategory.CORE)).getSuccess());
+        assertEquals(0, this.console.countMarkerLines("mat07-core-info-hidden"), "CORE-category INFO must honor INFO_OUT_PUT=false on the console.");
+
+        // flipping only INFO_OUT_PUT must reveal the same event — the
+        // CORE-event channel toggle stays enabled
+        ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, true, true, true, true, true, true));
+
+        assertTrue(this.router.route(new LogEvent<>(null, LogStatus.INFO, true, "mat07-core-info-shown", null, null, null, false, LogEventCategory.CORE)).getSuccess());
+        assertEquals(1, this.console.countMarkerLines("mat07-core-info-shown"), "CORE-category INFO must print when INFO_OUT_PUT=true and CORE_EVENT_OUT_PUT=true.");
+    }
+
+    @Test
+    public void testCoreCategoryEventHonorsWarningToggleAndCoreEventToggle() {
+        // WARNING_OUT_PUT=false hides a CORE-category WARNING even though
+        // the dedicated CORE-event channel is on
+        ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, true, true, true, false, true, true));
+
+        assertTrue(this.router.route(new LogEvent<>(null, LogStatus.WARNING, true, "mat07-core-warning-hidden", null, null, null, false, LogEventCategory.CORE)).getSuccess());
+        assertEquals(0, this.console.countMarkerLines("mat07-core-warning-hidden"), "CORE-category WARNING must honor WARNING_OUT_PUT=false on the console.");
+
+        // CORE_EVENT_OUT_PUT=false hides even an INFO-allowed event — the
+        // dedicated channel toggle remains mandatory for CORE events
+        ModuleManager.setDebuggingModule(new DebuggingModule(0, true, false, true, true, true, true, true, true));
+
+        assertTrue(this.router.route(new LogEvent<>(null, LogStatus.INFO, true, "mat07-core-event-off", null, null, null, false, LogEventCategory.CORE)).getSuccess());
+        assertEquals(0, this.console.countMarkerLines("mat07-core-event-off"), "CORE_EVENT_OUT_PUT=false must still suppress CORE-category events.");
+
+        // ROUTINE events are unaffected by the CORE-event toggle
+        assertTrue(this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-routine-info", null, null, null, false)).getSuccess());
+        assertEquals(1, this.console.countMarkerLines("mat07-routine-info"), "ROUTINE INFO must print with INFO_OUT_PUT=true regardless of CORE_EVENT_OUT_PUT.");
+    }
+
     // INNER CLASSES
     private static final class RecordedLine {
 

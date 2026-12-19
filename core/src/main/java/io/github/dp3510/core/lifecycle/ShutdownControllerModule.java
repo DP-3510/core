@@ -2,6 +2,7 @@ package io.github.dp3510.core.lifecycle;
 // java
 // mvn
 // own
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
@@ -78,16 +79,57 @@ public class ShutdownControllerModule implements LxStoppableInt {
         // second caller while one is in progress gets an in-progress
         // result, and a caller after completion gets the stored result —
         // the cleanup steps below never execute twice
-        boolean shutdownClaimed;
+        boolean shutdownClaimed = false;
+        boolean suppressionCheckRequired = false;
 
         synchronized (SHUTDOWN_LOCK) {
             if (SHUTDOWN_RESULT != null)
                 return SHUTDOWN_RESULT;
 
-            shutdownClaimed = !SHUTDOWN_IN_PROGRESS;
-
-            if (shutdownClaimed)
+            if (SHUTDOWN_IN_PROGRESS) {
+                // another caller owns the latch — the in-progress result
+                // below is returned and the suppression path is never
+                // evaluated: the latch state is always checked FIRST
+            }
+            else if (status == 0) {
+                // intentional terminate ($ terminate, stop(),
+                // GracefulStop) is NEVER suppressed — claim immediately
                 SHUTDOWN_IN_PROGRESS = true;
+                shutdownClaimed = true;
+            }
+            else {
+                // failure-status shutdown: the latch is deliberately NOT
+                // claimed yet — the survivable-mode flags are evaluated
+                // outside the lock because the env parse and the
+                // keep-alive ensure may log and allocate, and no
+                // ProcessingResult may be constructed inside
+                // SHUTDOWN_LOCK (T-0002)
+                suppressionCheckRequired = true;
+            }
+        }
+
+        if (suppressionCheckRequired) {
+            ProcessingResult<Boolean> suppressedResult = evaluateShutdownSuppression(status);
+
+            if (suppressedResult != null)
+                return suppressedResult;
+
+            // suppression declined — flags off, the failsafe bootstrap
+            // window already closed, or the keep-alive failed: re-acquire
+            // the lock and re-verify because another caller may have
+            // claimed or completed a shutdown while the flags were read
+            synchronized (SHUTDOWN_LOCK) {
+                if (SHUTDOWN_RESULT != null)
+                    return SHUTDOWN_RESULT;
+
+                if (SHUTDOWN_IN_PROGRESS) {
+                    shutdownClaimed = false;
+                }
+                else {
+                    SHUTDOWN_IN_PROGRESS = true;
+                    shutdownClaimed = true;
+                }
+            }
         }
 
         if (!shutdownClaimed)
@@ -118,6 +160,85 @@ public class ShutdownControllerModule implements LxStoppableInt {
         markLifecycleStatus(CoreLifecycleState.TERMINATED, "Core shutdown sequence completed for status [" + status + "].");
 
         return shutdownResult;
+    }
+
+    // survivable-mode suppression (failsafe-survivable-modes, plan B/C):
+    // decides OUTSIDE SHUTDOWN_LOCK whether a failure-status shutdown
+    // (status != 0) must be suppressed so the process stays alive for
+    // operator access. Returns the WARNING suppression result, or null
+    // when the shutdown must proceed normally. A suppressed call never
+    // touches the latch, the lifecycle marks, the teardown steps or the
+    // SHUTDOWN_HANDLER — SHUTDOWN_RESULT stays null so a later
+    // shutdown(0) still runs the full sequence.
+    private static ProcessingResult<Boolean> evaluateShutdownSuppression(
+        int status
+    ) {
+        try {
+            String suppressedByFlag = null;
+
+            // MAIN_MODULE_NEVER_TERMINATE_MODE suppresses every
+            // failure-status shutdown for the app lifetime; it is
+            // evaluated FIRST because it subsumes
+            // MAIN_MODULE_FAILSAFE_MODE for status != 0 — when both
+            // flags are set the never-terminate mode names itself in
+            // the suppression message
+            if (isShutdownModeFlagEnabled("MAIN_MODULE_NEVER_TERMINATE_MODE"))
+                suppressedByFlag = "MAIN_MODULE_NEVER_TERMINATE_MODE=true";
+            // failsafe mode suppresses only while the bootstrap window
+            // is still open: either the keep-alive already engaged a
+            // terminal or no normal terminal session was ever
+            // established; once a normal TerminalModule.start() session
+            // exists the failsafe is permanently inert for the session
+            else if (isShutdownModeFlagEnabled("MAIN_MODULE_FAILSAFE_MODE") &&
+                (ModuleManager.isKeepAliveTerminalEngaged() || !ModuleManager.isNormalTerminalSessionEstablished()))
+                suppressedByFlag = "MAIN_MODULE_FAILSAFE_MODE=true";
+
+            if (suppressedByFlag == null)
+                return null;
+
+            // every suppressed call re-invokes the keep-alive ensure
+            // and suppresses ONLY on its success — a keep-alive failure
+            // falls through to the normal shutdown sequence
+            ProcessingResult<Boolean> keepAliveResult = TerminalKeepAliveModule.ensureNonDaemonTerminalAlive();
+
+            if (keepAliveResult == null || !keepAliveResult.getSuccess())
+                return null;
+
+            return ProcessingResult.success(LogStatus.WARNING, "Shutdown for status [" + status + "] was suppressed by mode [" + suppressedByFlag + "]; the terminal was kept alive for operator access.", true);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while evaluating the shutdown suppression mode.", e);
+            return null;
+        }
+    }
+
+    // env flags are read at CALL TIME through ModuleManager.getEnvironment()
+    // (null-guarded — the module is seeded by default but a registry reset
+    // may leave it absent); an unset or unparsable flag falls back to the
+    // default (off), matching the failsafe-mode parse contract in
+    // CoreBootstrapModule
+    private static boolean isShutdownModeFlagEnabled(
+        String flagName
+    ) {
+        try {
+            LxEnvironmentInt environment = ModuleManager.getEnvironment();
+
+            if (environment == null)
+                return false;
+
+            ProcessingResult<Boolean> flagResult = environment.parseBoolean(flagName, false);
+
+            if (flagResult == null ||
+                !flagResult.getSuccess() ||
+                flagResult.getData() == null)
+                return false;
+
+            return flagResult.getData();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the shutdown mode flag [" + flagName + "].", e);
+            return false;
+        }
     }
 
     // the actual shutdown steps; runs exactly once per claimed latch —

@@ -120,14 +120,12 @@ public class LogEventRouterModule implements LxLogRouterInt {
             LogEventCategory category = event.getCategory();
             String outputLine = formatEvent(event);
             boolean errorStream = isErrorStream(logStatus);
-            // CORE-category events are gated only by the dedicated
-            // CORE_EVENT_OUT_PUT console toggle — never by the per-status
-            // *_OUT_PUT toggles (a CORE-category WARNING is not mixed
-            // into WARNING_OUT_PUT); ROUTINE events keep the per-status
-            // policy unchanged
-            boolean consoleOutput = category == LogEventCategory.CORE
-                ? isCoreEventConsoleOutputEnabled()
-                : LogEventProcessorModule.isConsoleOutputEnabled(logStatus);
+            // console visibility = the dedicated CORE-event channel toggle
+            // (CORE-category events only) AND the per-status console toggle —
+            // a CORE-category INFO line is still an INFO line and must honor
+            // INFO_OUT_PUT; ROUTINE events keep the per-status policy alone
+            boolean consoleOutput = LogEventProcessorModule.isConsoleOutputEnabled(logStatus)
+                && (category != LogEventCategory.CORE || isCoreEventConsoleOutputEnabled());
 
             // OUTPUT_LOCK serializes every sink write exactly like the
             // pre-pipeline print(); ROUTES_LOCK is only taken to snapshot

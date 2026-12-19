@@ -420,21 +420,29 @@ public class RegistryModuleTest {
             registry.requestLock();
             sink.LINES.clear();
 
-            // CORE-3: the denied-mutation event is CORE category, so the
-            // console route is gated only by CORE_EVENT_OUT_PUT — every
-            // per-status toggle off (WARNING_OUT_PUT included) must not
-            // suppress it
+            // CORE-category console output needs BOTH the dedicated
+            // CORE_EVENT_OUT_PUT toggle and the per-status WARNING_OUT_PUT —
+            // with WARNING_OUT_PUT off the line must be muted
             ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, false, false, false, false, false, false));
 
-            ProcessingResult<Boolean> bypassed = registry.register("test-owner", String.class, "value");
-            assertFalse(bypassed.getSuccess());
-            assertEquals(LogStatus.WARNING, bypassed.getLogStatus());
-            assertFalse(sink.LINES.isEmpty(), "The CORE-category WARNING line must reach the sink even while WARNING_OUT_PUT is false.");
+            ProcessingResult<Boolean> statusMuted = registry.register("test-owner", String.class, "value");
+            assertFalse(statusMuted.getSuccess());
+            assertEquals(LogStatus.WARNING, statusMuted.getLogStatus());
+            assertTrue(sink.LINES.isEmpty(), "The CORE-category WARNING line must not reach the sink while WARNING_OUT_PUT is false.");
+
+            // WARNING_OUT_PUT on + CORE_EVENT_OUT_PUT on -> the line prints
+            sink.LINES.clear();
+            ModuleManager.setDebuggingModule(new DebuggingModule(0, true, true, false, false, false, true, false, false));
+
+            ProcessingResult<Boolean> shown = registry.register("test-owner", String.class, "value");
+            assertFalse(shown.getSuccess());
+            assertEquals(LogStatus.WARNING, shown.getLogStatus());
+            assertFalse(sink.LINES.isEmpty(), "The CORE-category WARNING line must reach the sink when both toggles are on.");
             assertTrue(sink.LINES.get(sink.LINES.size() - 1).contains("[WARNING]"));
 
             // CORE_EVENT_OUT_PUT = false mutes the dedicated channel
             sink.LINES.clear();
-            ModuleManager.setDebuggingModule(new DebuggingModule(0, true, false, false, false, false, false, false, false));
+            ModuleManager.setDebuggingModule(new DebuggingModule(0, true, false, false, false, false, true, false, false));
 
             ProcessingResult<Boolean> gated = registry.register("test-owner", String.class, "value");
             assertFalse(gated.getSuccess());

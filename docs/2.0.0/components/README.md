@@ -23,7 +23,8 @@ Class-by-class reference for core `2.0.0-beta-01-SNAPSHOT`.
 | [Parse](Parse.md) | `io.github.dp3510.core.tools` | Env string -> typed value with validation |
 | [EnvironmentModule](EnvironmentModule.md) | `io.github.dp3510.core.tools` | Injectable immutable configuration source |
 | [Sensitive](Sensitive.md) | `io.github.dp3510.core.tools.security` | Output redaction marker for secret-bearing fields |
-| [ShutdownControllerModule](ShutdownControllerModule.md) | `io.github.dp3510.core.lifecycle` | Replaceable process-shutdown boundary |
+| [ShutdownControllerModule](ShutdownControllerModule.md) | `io.github.dp3510.core.lifecycle` | Replaceable process-shutdown boundary with survivable-mode suppression |
+| [TerminalKeepAliveModule](TerminalKeepAliveModule.md) | `io.github.dp3510.core.lifecycle` | Single-flight non-daemon terminal keep-alive shared by failsafe and shutdown suppression |
 | [CoreLifecycleStatus](CoreLifecycleStatus.md) | `io.github.dp3510.core.lifecycle` | Immutable lifecycle state snapshot |
 | [Output](Output.md) | `io.github.dp3510.core.tools` | Human-readable variable and section formatter |
 | [CallerUtil](CallerUtil.md) | `io.github.dp3510.core.tools.debugging` | Caller and stack-frame location helper |

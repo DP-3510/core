@@ -11,6 +11,7 @@ status can be muted on the console and still land in files, and vice versa.
 | LogStatus | Console env var (`DebuggingModuleBuilder`) | Default | File env var (`FileLoggingModuleBuilder`) | Default |
 |-----------|--------------------------------------------|---------|--------------------------------------------|---------|
 | `CORE` | `DEBUGGING_MODULE_CORE_OUT_PUT` | `true` | `FILE_LOGGING_CORE_OUT_PUT` | `true` |
+| `LogEventCategory.CORE` events (any `LogStatus`) | `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | `true` | `FILE_LOGGING_CORE_EVENT_OUT_PUT` → `FILE_LOGGING_CORE_EVENT_FILE_NAME` (`core-events.log`) | `true` |
 | `INFO` | `DEBUGGING_MODULE_INFO_OUT_PUT` | `false` | `FILE_LOGGING_INFO_OUT_PUT` | `false` |
 | `MESSAGE` | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | `true` | `FILE_LOGGING_MESSAGE_OUT_PUT` | `true` |
 | `SECURITY` | `DEBUGGING_MODULE_SECURITY_OUT_PUT` | `true` | `FILE_LOGGING_SECURITY_OUT_PUT` | `true` |
@@ -20,6 +21,14 @@ status can be muted on the console and still land in files, and vice versa.
 
 `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` (default `0`) is an unrelated clock
 override for timestamp display — it does not gate output.
+
+Gating note: `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` is an **AND** gate on the
+console — a `LogEventCategory.CORE` line reaches the console only when this
+toggle **and** the per-status `*_OUT_PUT` toggle for the event's `LogStatus`
+are both enabled. On the file side CORE-category events use a dedicated
+channel: `FILE_LOGGING_CORE_EVENT_OUT_PUT` alone decides whether they are
+written to `FILE_LOGGING_CORE_EVENT_FILE_NAME` (`core-events.log` by default)
+in every `FILE_LOGGING_MODE`.
 
 ## Example A — verbose console, quiet files
 
@@ -100,4 +109,4 @@ export FILE_LOGGING_EXCEPTION_OUT_PUT=true
   task-log settings) restart file logging — see
   [FileLogging.md](../FileLogging.md#rebuild-behavior--rb-modules).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

@@ -14,7 +14,8 @@ diagrams in [architecture/README.md](../../architecture/README.md).
 | [CoreRuntimeStatus.md](CoreRuntimeStatus.md) | `io.github.dp3510.core.core.CoreRuntimeStatus` — immutable live operational snapshot (`CoreRuntimeStatus.capture()`) |
 | [CoreLifecycleStatus.md](CoreLifecycleStatus.md) | `io.github.dp3510.core.lifecycle.CoreLifecycleStatus` — immutable bootstrap-state snapshot (`CoreLifecycleState`) |
 | [LifecycleControllerModule.md](LifecycleControllerModule.md) | `io.github.dp3510.core.execution.LifecycleControllerModule` — per-run lifecycle state machine (`LifecycleControllerInt` SPI) |
-| [ShutdownControllerModule.md](ShutdownControllerModule.md) | `io.github.dp3510.core.lifecycle.ShutdownControllerModule` — replaceable, re-entry-safe process-shutdown boundary |
+| [ShutdownControllerModule.md](ShutdownControllerModule.md) | `io.github.dp3510.core.lifecycle.ShutdownControllerModule` — replaceable, re-entry-safe process-shutdown boundary with survivable-mode suppression |
+| [TerminalKeepAliveModule.md](TerminalKeepAliveModule.md) | `io.github.dp3510.core.lifecycle.TerminalKeepAliveModule` — single-flight non-daemon terminal keep-alive shared by failsafe and shutdown suppression |
 | [EnvironmentModule.md](EnvironmentModule.md) | `io.github.dp3510.core.tools.EnvironmentModule` — immutable injectable configuration source and typed environment parser |
 | [DataLoadControllerModule.md](DataLoadControllerModule.md) | `io.github.dp3510.core.loaders.DataLoadControllerModule` — orchestrates env (Phase 1.5) and secret (Phase 2) data loading during bootstrap |
 
@@ -24,4 +25,4 @@ secret loading by [secrets-management.md](../secrets-management.md).
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

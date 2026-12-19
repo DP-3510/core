@@ -24,9 +24,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // (concurrency-model.md section 9)
 //
 // the emitted LogEvent always carries LogEventCategory.CORE: the event
-// is created regardless of display config and is gated only by the
-// dedicated CORE-event channel toggles, never by the per-status
-// *_OUT_PUT policy. the returned ProcessingResult is a *WithoutOutput
+// is created regardless of display config; on the console it is gated by
+// the dedicated CORE-event channel toggle AND the per-status *_OUT_PUT
+// toggle for its LogStatus, on the file side only by the dedicated
+// CORE-event file channel. the returned ProcessingResult is a *WithoutOutput
 // fabric: the log line is emitted by the pipeline event above, not by
 // result construction — one management outcome produces exactly one
 // pipeline event. message, logStatus, success, data payload and stack

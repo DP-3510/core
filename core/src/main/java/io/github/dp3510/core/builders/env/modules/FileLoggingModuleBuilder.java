@@ -207,4 +207,14 @@ public class FileLoggingModuleBuilder implements LxBuildableInt<FileLoggingModul
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the FILE_LOGGING_MODULE module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<FileLoggingModule> buildDefaultPreset() {
+        try {
+            return new FileLoggingModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the FILE_LOGGING_MODULE module.", e);
+        }
+    }
 }

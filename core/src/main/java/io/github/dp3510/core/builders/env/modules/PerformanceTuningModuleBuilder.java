@@ -267,4 +267,14 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the PERFORMANCE_TUNING_MODULE module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<PerformanceTuningModule> buildDefaultPreset() {
+        try {
+            return new PerformanceTuningModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the PERFORMANCE_TUNING_MODULE module.", e);
+        }
+    }
 }

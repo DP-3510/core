@@ -4,9 +4,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.NetworkModule;
+import io.github.dp3510.core.modules.PerformanceModule;
+import io.github.dp3510.core.modules.PerformanceTuningModule;
+import io.github.dp3510.core.modules.ProgressModule;
+import io.github.dp3510.core.modules.RootProtectionModule;
+import io.github.dp3510.core.modules.SecurityModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -321,5 +327,128 @@ public class ModulesDefaultsTest {
         ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
 
         assertFalse(result.getSuccess());
+    }
+
+    // CORE_DEFAULT_PRESET_FALLBACK: every env builder must produce the
+    // factory-defaults module (ARE_SET=true) through buildDefaultPreset(),
+    // even when its configured environment would fail build()
+    @Test
+    public void testDebuggingModuleDefaultPreset() {
+
+        ProcessingResult<DebuggingModule> result = new DebuggingModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testFileLoggingModuleDefaultPreset() {
+
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testMainModuleDefaultPreset() {
+
+        ProcessingResult<MainModule> result = new MainModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testPerformanceModuleDefaultPreset() {
+
+        ProcessingResult<PerformanceModule> result = new PerformanceModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testPerformanceTuningModuleDefaultPreset() {
+
+        ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testExecutionModuleDefaultPreset() {
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testVaultModuleDefaultPreset() {
+
+        ProcessingResult<VaultModule> result = new VaultModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testNetworkModuleDefaultPreset() {
+
+        ProcessingResult<NetworkModule> result = new NetworkModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testClientsModuleDefaultPreset() {
+
+        ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testRootProtectionModuleDefaultPreset() {
+
+        ProcessingResult<RootProtectionModule> result = new RootProtectionModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testSecurityModuleDefaultPreset() {
+
+        ProcessingResult<SecurityModule> result = new SecurityModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
+    }
+
+    @Test
+    public void testProgressModuleDefaultPreset() {
+
+        ProcessingResult<ProgressModule> result = new ProgressModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).buildDefaultPreset();
+
+        assertTrue(result.getSuccess());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().ARE_SET);
     }
 }

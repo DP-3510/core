@@ -37,6 +37,17 @@ The thread is a daemon by default: it never keeps the JVM alive on its own. Ways
 - `terminal.stop()` / `terminal.stopAndWait(timeoutMs)` — public API: `stop()` closes the session input stream (`terminal/tools/InterruptibleInputStreamModule`, also the stream `TerminalInputStreamModule` delegates to), which wakes the blocked read so the loop exits, then interrupts the thread; `stopAndWait(timeoutMs)` additionally joins the `terminal-thread` within the timeout;
 - closing the input stream (piped input) — the loop logs an error and stops cleanly.
 
+**Non-daemon upgrade and keep-alive (since 2.0.0-beta-01):** `terminal.ensureNonDaemon()`
+flips the daemon flag **in place** before the next `start()` — it is rejected while the
+terminal thread is alive, is idempotent, and preserves the command registry (unlike
+replacing the module). `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` is the
+single-flight helper that uses it: on a bootstrap failure with `MAIN_MODULE_FAILSAFE_MODE`,
+or before a suppressed `ShutdownControllerModule.shutdown(status != 0)` under
+`MAIN_MODULE_NEVER_TERMINATE_MODE`, it initializes or upgrades the terminal to non-daemon
+and starts it so the JVM stays alive for operator access. Only the terminal input thread
+is upgraded — per-command worker threads spawned by `TerminalCommandControllerModule`
+keep their construction-time daemon setting.
+
 ---
 
 ## The console stream (1.3.0)
@@ -268,4 +279,4 @@ controlled input forwarding through `writeCommandInput(...)`. A custom controlle
 through `new TerminalModule(daemonThread, commandController)` when the default controller behavior needs to
 be replaced.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

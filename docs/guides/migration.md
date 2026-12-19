@@ -269,6 +269,9 @@ contract pages):
   `FILE_LOGGING_CORE_OUT_PUT`, `FILE_LOGGING_CORE_EVENT_OUT_PUT`,
   `FILE_LOGGING_CORE_EVENT_FILE_NAME` — the `LogStatus.CORE` / `LogEventCategory.CORE`
   output channels (core-milestone status toggle plus the dedicated core-events audit file).
+  On the console a `LogEventCategory.CORE` line requires BOTH
+  `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` and the per-status `*_OUT_PUT` toggle for its
+  `LogStatus`; the file channel is gated only by `FILE_LOGGING_CORE_EVENT_OUT_PUT`.
 - `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` — per-task log files.
 - `EXECUTION_MODULE_*` (16 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
   `MAX_PARALLEL_TASKS_PER_WORKLOAD`, `QUEUE_CAPACITY`, `MAX_CYCLES`, `FAILURE_POLICY`,
@@ -291,7 +294,19 @@ contract pages):
 - `SECURITY_TOKEN_SECRET_LENGTH_CHARS`, `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` — token infrastructure.
 - `TERMINAL_PROGRESS_*` (8 vars under ``arguments/perf-module/`/progress/`) — terminal progress rendering.
 - `MAIN_MODULE_FAILSAFE_MODE` — on core bootstrap failure, keep the JVM alive with a
-  fully workable non-daemon terminal and return the original failure result.
+  fully workable non-daemon terminal and return the original failure result; also
+  suppresses `ShutdownControllerModule.shutdown(status != 0)` while the bootstrap
+  window is open (until a normal terminal session is established).
+- `MAIN_MODULE_NEVER_TERMINATE_MODE` — suppress every `status != 0` shutdown for the
+  app lifetime (no teardown, no `System.exit`); `status == 0` termination is never
+  suppressed. Read at shutdown-call time.
+- `CORE_DEFAULT_PRESET_FALLBACK` — on a failed module build in the core groups, fall
+  back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default
+  (WARNING-logged, original ERROR kept). **No exclusions**: a `main-module` fallback
+  yields `CORE_AUTO_START=false` and skips the full bootstrap, and security-posture
+  defaults can weaken `vault-module` (`VAULT_USE=false`) and `network-module`
+  (`SSL_ENABLED=false`/`mTLS_ENABLED=false`) — see the
+  [variable page](../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md).
 - Twelve `*_IS_CUSTOM` module flags (`MAIN_MODULE_IS_CUSTOM`, `DEBUGGING_MODULE_IS_CUSTOM`,
   `FILE_LOGGING_IS_CUSTOM`, `EXECUTION_MODULE_IS_CUSTOM`, `PERFORMANCE_MODULE_IS_CUSTOM`,
   `PERF_MODULE_IS_CUSTOM`, `ROOT_PROTECTION_IS_CUSTOM`, `SECURITY_MODULE_IS_CUSTOM`,
@@ -536,4 +551,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

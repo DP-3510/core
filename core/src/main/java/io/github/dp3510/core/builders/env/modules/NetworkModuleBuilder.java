@@ -150,4 +150,14 @@ public class NetworkModuleBuilder implements LxBuildableInt<NetworkModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the NETWORK_MODULE module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<NetworkModule> buildDefaultPreset() {
+        try {
+            return new NetworkModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the NETWORK_MODULE module.", e);
+        }
+    }
 }

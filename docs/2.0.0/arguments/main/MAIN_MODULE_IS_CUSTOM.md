@@ -29,7 +29,8 @@ every custom variable is ignored and the module is built with pure defaults —
 the same result as bootstrapping with none of them set. An invalid non-empty
 value fails the module build. Note: `MAIN_MODULE_FAILSAFE_MODE` is also
 re-read from the environment at bootstrap-failure time by
-`CoreBootstrapModule`, so the failsafe keep-alive still honors a set value
+`CoreBootstrapModule` and at shutdown-call time by `ShutdownControllerModule`,
+so the failsafe keep-alive and shutdown suppression still honor a set value
 even when this switch builds `MainModule` with defaults — see
 [MAIN_MODULE_FAILSAFE_MODE.md](MAIN_MODULE_FAILSAFE_MODE.md).
 

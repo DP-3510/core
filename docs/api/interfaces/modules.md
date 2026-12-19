@@ -84,12 +84,20 @@ registers core modules, `buildLxTools()` builds tools/adapters. Implemented by
 ```java
 public interface LxBuildableInt<T> {
     public ProcessingResult<T> build();
+
+    default ProcessingResult<T> buildDefaultPreset();
 }
 ```
 
 Role for config/module builders — the env builders under
 `builders/env/**` implement it; `ModuleBuilderControllerModule` iterates
 registered builders and collects their `ProcessingResult`s.
+
+`buildDefaultPreset()` (added in 2.0.0-beta-01) is a `default` method returning an
+"unsupported" `ERROR` result; the twelve env builders override it with an
+empty-environment rebuild (`new XBuilder(EnvironmentModule.of(Map.of())).build()`)
+so `CORE_DEFAULT_PRESET_FALLBACK` can substitute factory defaults for a failed
+`build()`. Builders without a meaningful default inherit the unsupported result.
 
 ## `LxModuleFactoryInt<T>`
 
@@ -105,4 +113,4 @@ as `initExecutionManager`).
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

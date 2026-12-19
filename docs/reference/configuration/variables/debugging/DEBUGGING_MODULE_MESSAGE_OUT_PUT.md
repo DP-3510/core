@@ -25,6 +25,8 @@ Optional in Phase 1.
 Enables or disables printing of `ProcessingResult` logs with the `LogStatus.MESSAGE` status.
 Every status has its own toggle, so a production setup can keep only warnings and errors while a
 development setup prints everything.
+This toggle also gates `LogEventCategory.CORE` console events whose `LogStatus` is `MESSAGE`:
+such a line reaches the console only when `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` is enabled as well.
 
 ## Example
 
@@ -47,4 +49,4 @@ export DEBUGGING_MODULE_MESSAGE_OUT_PUT=true
 
 - [DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md](DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) — time shift applied to log stamps
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

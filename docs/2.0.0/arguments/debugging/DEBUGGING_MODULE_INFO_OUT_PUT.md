@@ -25,6 +25,8 @@ Optional in Phase 1.
 Enables or disables printing of `ProcessingResult` logs with the `LogStatus.INFO` status.
 Every status has its own toggle, so a production setup can keep only warnings and errors while a
 development setup prints everything.
+This toggle also gates `LogEventCategory.CORE` console events whose `LogStatus` is `INFO`:
+such a line reaches the console only when `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` is enabled as well.
 
 ## Example
 

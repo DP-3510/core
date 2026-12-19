@@ -197,4 +197,14 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the execution module.", e);
         }
     }
+
+    @Override
+    public ProcessingResult<ExecutionModule> buildDefaultPreset() {
+        try {
+            return new ExecutionModuleBuilder(EnvironmentModule.of(Map.of())).build();
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the default preset for the execution module.", e);
+        }
+    }
 }

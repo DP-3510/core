@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**150 variables**, each parsed from the runtime `LxEnvironmentInt` (one exception: `MAIN_MODULE_FAILSAFE_MODE` is additionally re-read at bootstrap-failure time — see its page)
+**152 variables**, each parsed from the runtime `LxEnvironmentInt` (two exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — and `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time; see their pages)
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -35,7 +35,10 @@ snapshot; group indexes live in each `variables/<group>/README.md`). The
    stored in `LxSecretStoreInt` (`SecretManagerModule`). They have no defaults.
 4. A single unparsable or invalid value fails the whole module build (`null`
    POJO → `ProcessingResult.error`), which fails the bootstrap phase that
-   requested it. Missing values always fall back to the documented defaults —
+   requested it — unless `CORE_DEFAULT_PRESET_FALLBACK=true` recovers the module
+   with its factory-default preset via `LxBuildableInt.buildDefaultPreset()`
+   (the original `ERROR` is preserved and a `WARNING` is logged). Missing values
+   always fall back to the documented defaults —
    **every variable is optional unless its group notes a conditional
    requirement**.
 
@@ -52,7 +55,17 @@ runtime-editing contract.
 | `MAIN_MODULE_CORE_AUTO_START` | boolean | `false` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading). `false` keeps core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | boolean | `false` | Initial business-activity flag gating consumer domain loops; toggled at runtime by `$ start` / `$ stop`. | [page](variables/main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | string | `"not-set"` | Application identity in logs, status commands, and the `Request-Maker-Id` header; derives the file-log session directory slug. Immutable after bootstrap. | [page](variables/main/MAIN_MODULE_APP_NAME.md) |
-| `MAIN_MODULE_FAILSAFE_MODE` | boolean | `false` | On core bootstrap failure, initializes the terminal non-daemon and starts it regardless of `startTerminal`, keeping a workable operator terminal while the lifecycle stays `FAILED`; the original failure result is returned unchanged. Re-read from the environment at failure time. | [page](variables/main/MAIN_MODULE_FAILSAFE_MODE.md) |
+| `MAIN_MODULE_FAILSAFE_MODE` | boolean | `false` | On core bootstrap failure, engages the non-daemon terminal keep-alive and keeps a workable operator terminal while the lifecycle stays `FAILED`; also suppresses `status != 0` shutdowns while the bootstrap window is open. Re-read from the environment at failure and shutdown-call time. | [page](variables/main/MAIN_MODULE_FAILSAFE_MODE.md) |
+| `MAIN_MODULE_NEVER_TERMINATE_MODE` | boolean | `false` | Suppresses every `ShutdownControllerModule.shutdown(status != 0)` for the app lifetime — no teardown, no `System.exit`; `status == 0` termination is never suppressed. Read from the environment at shutdown-call time. | [page](variables/main/MAIN_MODULE_NEVER_TERMINATE_MODE.md) |
+
+## Module build configuration — `ModuleBuilderControllerModule` (Phase 1 and Phase 2)
+
+Cross-module build controls parsed once per `buildBasicModules` /
+`buildAdditionalModules` group call — not tied to a single `*ModuleBuilder`.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `CORE_DEFAULT_PRESET_FALLBACK` | boolean | `false` | On a failed module build in the core groups, falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged, original ERROR kept); no module exclusions — a `MAIN_MODULE` fallback yields `CORE_AUTO_START=false` degraded bootstrap. | [page](variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
 
 ## Debugging module — `DebuggingModuleBuilder` (Phase 1)
 
@@ -64,7 +77,7 @@ has its own toggle.
 | `DEBUGGING_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `DEBUGGING_MODULE_*` variable and builds `DebuggingModule` with pure defaults. | [page](variables/debugging/DEBUGGING_MODULE_IS_CUSTOM.md) |
 | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` | long | `0` | Hours subtracted from every log timestamp before formatting (timezone shift). | [page](variables/debugging/DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) |
 | `DEBUGGING_MODULE_CORE_OUT_PUT` | boolean | `true` | Prints `LogStatus.CORE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_CORE_OUT_PUT.md) |
-| `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | boolean | `true` | Prints `LogEventCategory.CORE` events to console; gated independently of every per-status toggle. | [page](variables/debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) |
+| `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | boolean | `true` | Console gate for `LogEventCategory.CORE` events: a console line requires this toggle AND the per-status `*_OUT_PUT` toggle for the event's `LogStatus`; the dedicated file channel is gated only by `FILE_LOGGING_CORE_EVENT_OUT_PUT`. | [page](variables/debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) |
 | `DEBUGGING_MODULE_INFO_OUT_PUT` | boolean | `false` | Prints `LogStatus.INFO` results to console. | [page](variables/debugging/DEBUGGING_MODULE_INFO_OUT_PUT.md) |
 | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | boolean | `true` | Prints `LogStatus.MESSAGE` results to console. | [page](variables/debugging/DEBUGGING_MODULE_MESSAGE_OUT_PUT.md) |
 | `DEBUGGING_MODULE_SECURITY_OUT_PUT` | boolean | `true` | Prints `LogStatus.SECURITY` results to console. | [page](variables/debugging/DEBUGGING_MODULE_SECURITY_OUT_PUT.md) |
@@ -444,10 +457,10 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (150 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (152 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
