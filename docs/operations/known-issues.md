@@ -87,7 +87,13 @@ constraints:
 ## Trust-all Vault fallback is dangerous
 
 `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` builds an `HttpClient` that disables
-certificate and hostname verification — but only when the second explicit opt-in
+certificate and hostname verification — the builder now produces
+`TrustEveryOneHttpClientImpl`, an OkHttp-backed `java.net.http.HttpClient`
+adapter whose trust-all `X509TrustManager` **and** always-true
+`HostnameVerifier` genuinely bypass both checks (the stock JDK client always
+enforced SAN/hostname verification, so the previous build was never actually
+trust-all; the `DEFAULT`/`CUSTOM` clients are unaffected plain JDK clients) —
+but only when the second explicit opt-in
 `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` is also set (SEC-001 double opt-in; the
 build is refused in every environment without both flags), and
 `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` opts that client into the Vault
@@ -392,4 +398,4 @@ here is the contract.
 The Maven build is prepared for open-source release quality, but publication still requires external
 namespace verification, credentials/signing setup, repository visibility decisions, and a release
 workflow execution.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19

@@ -264,6 +264,31 @@ and the project uses semantic versioning once published.
   writing to the new `*.log` file name on the next run — old extensionless
   files are left untouched.
 
+- Survivable-liveness hardening (`core-survivable-liveness`): when
+  `MAIN_MODULE_FAILSAFE_MODE` or `MAIN_MODULE_NEVER_TERMINATE_MODE` is set,
+  `CoreStarterModule` engages the new `JvmLivenessSentinelModule` right after
+  `BASIC_STARTED` — a single-flight non-daemon `jvm-liveness-sentinel` thread
+  that pins the JVM for the app lifetime so a `main()`-return cannot exit the
+  process while a survivable mode demands it stays alive. The sentinel never
+  initiates an exit (invisible to `shutdown(0)`, `terminate()`, `$ g-stop`,
+  `Runtime.halt`) and exits on interrupt or `SHUTTING_DOWN`/`TERMINATED`;
+  `ModuleManager.resetForTests()` stops it for test isolation.
+  `MAIN_MODULE_NEVER_TERMINATE_MODE` now also engages the non-daemon terminal
+  keep-alive at bootstrap so the operator terminal actually works after
+  `main()`-return (a keep-alive failure logs `WARNING` and never fails
+  bootstrap), and `ShutdownControllerModule` gained the additive
+  `terminate()` bypass — the named intentional-terminate entry used by `$ terminate`
+  and `stop()` — which skips survivable-mode flag verification unconditionally
+  (`shutdown(0)` keeps its immediate-claim behavior for BC). Suppression
+  semantics are otherwise unchanged: NEVER_TERMINATE still suppresses every
+  `status != 0` shutdown for the app lifetime and FAILSAFE only during the
+  bootstrap window; an already-engaged keep-alive keeps NEVER_TERMINATE
+  suppressing even when a fresh ensure re-invoke fails (the engaged marker is
+  an engagement latch, not a liveness check), while FAILSAFE still requires a
+  fresh keep-alive success per suppressed call. `TerminalModule.start()` now
+  latches `NORMAL_TERMINAL_SESSION_ESTABLISHED` only for non-daemon sessions,
+  so a daemon start can no longer close the failsafe suppression window early.
+
 ### Changed
 
 - Relicensed from GPLv2 to the Apache License, Version 2.0.
@@ -393,6 +418,20 @@ and the project uses semantic versioning once published.
   (registry stores, module sets, lifecycle marks). The dedicated file channel is unchanged:
   CORE-category events still route to `FILE_LOGGING_CORE_EVENT_FILE_NAME` gated only by
   `FILE_LOGGING_CORE_EVENT_OUT_PUT`.
+- The trust-everything `HttpClient` (`TrustEveryOneHttpClientBuilder`) now genuinely bypasses
+  **both** TLS chain-of-trust **and** hostname/SAN verification: the builder constructs the new
+  `TrustEveryOneHttpClientImpl` (`tools/network`), a `java.net.http.HttpClient` subclass backed
+  by OkHttp whose trust-all `X509TrustManager` and always-true `HostnameVerifier` replace the
+  previous JDK client — which always enforced HTTPS SAN/hostname verification even with endpoint
+  identification disabled, so the old build was never actually trust-all. The SEC-001 double
+  opt-in (`BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` + `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE`), the
+  `SECURITY`-level build/use logs, the configured TLS version pin (now via the OkHttp
+  `ConnectionSpec`), and the `DEFAULT`/`CUSTOM` clients (unaffected plain JDK clients) are
+  unchanged. Documented adapter limitations: response bodies are fully buffered before the
+  caller's `BodyHandler` sees them, `HttpResponse.sslSession()` returns empty, HTTP/2 push
+  promises are unsupported, the returned `CookieManager` is not wired into the transport, and
+  redirects are never followed (`Redirect.NEVER` parity). New compile dependency
+  `com.squareup.okhttp3:okhttp-jvm:5.5.1`.
 
 ### Security
 
