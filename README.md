@@ -96,4 +96,10 @@ requires tokens; see [SECURITY.md](SECURITY.md) and
   [env vars](docs/reference/configuration/variables/README.md) ·
   [testing guarantees](docs/testing/guarantees-registry.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
-  [Security policy](SECURITY.md) · [License](LICENSE) (Apache-2.0)
+  [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+
+## License
+
+Copyright 2026 Dmytro Pylypenko.
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
