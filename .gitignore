@@ -33,8 +33,12 @@ target/
 .env
 *.env
 
-# Local pipeline planning artifacts
-plan/
+# Local pipeline planning scratch — the canonical plan/ tree
+# (plan/README.md and plan/<slug>/ initiative dirs) IS tracked per the
+# repo-organization standard; only stray top-level files stay ignored.
+plan/*
+!plan/README.md
+!plan/*/
 
 # JCStress runner result blobs (written to module dir by org.openjdk.jcstress.Main)
 jcstress-results-*.bin.gz
