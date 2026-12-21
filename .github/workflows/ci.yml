@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, main-dev]
   pull_request:
-    branches: [main, dev]
+    branches: [main, main-dev]
   # mat-10b (D27): weekly vulnerability scan. The schedule only runs the
   # vulnerability-scan job — verify/docs skip schedule events below.
   schedule:
