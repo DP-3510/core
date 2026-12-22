@@ -28,3 +28,4 @@
 | core-2-0-stage-1 | Core 2.0 Stage 1: AUD-001 dispatch correctness + AUD-002 universal registry/security/token infra + CORE output | INTAKE | 2026-12-17 | [plan](core-2-0-stage-1/STATUS.md) |
 | token-security-remediation | Token infrastructure security audit remediation (AUD-SEC-001/003; SEC-002 dispositioned) | INTAKE | 2026-12-17 | [plan](token-security-remediation/STATUS.md) |
 | docs-full-coverage | Full per-method API docs + drift gate (PAUSED — maintenance burden) | PAUSED | 2026-12-17 | [plan](docs-full-coverage/STATUS.md) |
+| terminal-rework | Bash-like terminal + breaking LxCommandInt rework + progress-bar blink/length fix | IN_REVIEW | 2026-12-22 | [plan](terminal-rework/STATUS.md) |
