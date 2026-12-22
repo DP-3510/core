@@ -3448,3 +3448,9 @@ Intake finished via interactive Q&A. Confirmed scope recorded in `PLAN.md`. Next
   plan-tree tracking convention (bd6d183).
 - Re-review: not required. Next stage: pub-01 (commit split + push to
   main-dev) on explicit user request per protocol §1.
+
+## Initiative complete (2026-10-22)
+
+- All 33 steps IMPLEMENTED + independently APPROVED (loop-02..05 deleted by ruling).
+- Final gates: `mvn clean verify` 1904 tests 0 failures; `-Pconcurrency-tests` 1949/0; `check-docs.sh` green.
+- pub-01: 8 commits on main-dev (a82f40e..0c7aa66) split by concern — contract, engine, terminal runtime, config, commands, progress, tests, docs, plan tree — pushed to origin/main-dev per user consent. Ecosystem consumer rework descoped by user directive.
