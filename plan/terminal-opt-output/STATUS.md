@@ -49,3 +49,10 @@
 - Verified no other top-level doc enumerates the flag set: remaining hits are generic "meta-flag tokens" phrasing (TAB completion, arg-spec pages, known-issues quirks list — `--opt` adds no new quirk since it shares `--help` semantics) or frozen `docs/2.0.0/**` copies.
 - `LogOutputModule.printCommandOutput` migration: no doc claims found that command output bypasses core output tools; no doc changes needed for Task B.
 - Verification: `bash tools/docs/check-docs.sh` → markdownlint 0 issues (599 files), check-links OK, check-mermaid OK (22 blocks), check-freshness OK — "docs checks: OK".
+
+## CLOSE-OUT (2026-12-22)
+
+- Task A (--opt) + Task B (output strictness) both APPROVED by independent reviewers round 1.
+- Task C docs: 8 docs pages + 3 javadoc files updated; `tools/docs/check-docs.sh` green.
+- Gate: `mvn clean verify` BUILD SUCCESS (193 surefire classes, 0 failures/errors); transient NoSuchFileException compile errors on first two runs traced to IDE language-server racing target/classes — resolved on retry, not a code defect.
+- Published: 4 commits on main-dev pushed to origin (b8d143f, 1f47f4f, 219b1ea, 78a96a0). Core terminal rework follow-up COMPLETE.
