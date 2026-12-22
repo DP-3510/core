@@ -9,7 +9,9 @@ Installs the isolated console — only with an interactive TTY (`System.console(
 
 1. saves the current TTY mode (`stty -g`) and switches to `stty -icanon -echo`
    (line editing moves into `TerminalInputStreamModule`; `Ctrl+C` etc. stay active);
-2. reads the terminal width (`stty size`, default 80);
+2. reads the terminal width (`stty size`; the controller's own fallback stays `80` columns when no
+   TTY width can be read — progress-bar layout uses separate env-overridable
+   `TERMINAL_PROGRESS_*` width defaults, see [Terminal progress](TerminalProgress.md));
 3. redirects `System.out` and `System.err` through the gate;
 4. registers a shutdown hook restoring the TTY mode and the original streams.
 

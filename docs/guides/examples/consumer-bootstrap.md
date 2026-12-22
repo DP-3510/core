@@ -227,15 +227,17 @@ if (built.getSuccess())
 
 ## 5. Register terminal commands
 
-Commands are modules placed on the terminal after it exists. Non-interactive
-commands implement `LxNonInteractiveCommandInt` so they can run alongside an
-active interactive command; `$ help` itself can be replaced with
-`terminal.replaceCommand`:
+Commands are modules placed on the terminal after it exists. They implement
+`LxCommandInt` — `processing(TerminalCommandInvocation) → ProcessingResult<Boolean>` — and
+override `fetchInteractiveInput()` to `false` when they never read stdin so they can run
+alongside an active interactive command (the former `LxNonInteractiveCommandInt` marker);
+`$ help` itself can be replaced with `terminal.replaceCommand`:
 
 ```java
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -262,26 +264,38 @@ public class L2CommandSetterModule {
     }
 }
 
-public class FeedStatusCommand implements LxNonInteractiveCommandInt {
+public class FeedStatusCommand implements LxCommandInt {
 
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(TerminalCommandInvocation invocation) {
         try {
             FeedModule feed = ModuleManager.getModule(FeedModule.class);
 
-            if (feed == null) {
-                ProcessingResult.error(LogStatus.WARNING, "The feed module is not registered.");
-                return;
-            }
+            if (feed == null)
+                return ProcessingResult.error(LogStatus.WARNING, "The feed module is not registered.");
 
-            ProcessingResult.success(LogStatus.INFO, "Feed status reported.", true);
+            return ProcessingResult.success(LogStatus.INFO, "Feed status reported.", true);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [FeedStatusCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [FeedStatusCommand].", e);
         }
+    }
+
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;   // never reads stdin — stays available while an interactive command runs
     }
 }
 ```
+
+Commands that take arguments should also declare them through
+`fetchCommandDocs()` (`TerminalCommandDocs` / `TerminalCommandArgSpec`) — the
+command-line parser validates supplied args against the spec, TAB completion
+and `$ help` render from it, and undeclared args are rejected at parse time.
+Commands invoked with supplied args pass through the approval gate unless `-y`
+is supplied on the command line; see
+[the terminal guide](../../operations/terminal.md) for the full command-line
+contract (meta flags, `&&`/`&&*` chains, continuation, history).
 
 ## Expected bootstrap output
 
@@ -312,4 +326,4 @@ A typical operator session then starts with `$ help` — see the
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

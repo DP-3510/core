@@ -116,6 +116,22 @@ work. See
 [../../docs/core/terminal/TerminalProgress.md](../../docs/core/terminal/TerminalProgress.md) for the
 contract, color semantics, renderer fallback behavior, and limitations.
 
+## Terminal commands
+
+Consumers that register `$` commands implement the reworked `LxCommandInt`
+contract: `processing(TerminalCommandInvocation)` returns
+`ProcessingResult<Boolean>` whose `data` flag truthfully gates `&&` chain
+segments; interactive-input eligibility is declared by
+`fetchInteractiveInput()` (default `true` — override to `false` for commands
+that never read stdin; the former `LxNonInteractiveCommandInt` /
+`LxInterruptibleCommandInt` markers are deleted); `interrupt()` is a default
+no-op. Arguments are declared via `fetchCommandDocs()` — undeclared args
+reject at parse time — and supplied args trigger the approval gate unless `-y`
+is passed on the command line. Meta flags (`-y`, `--help`, `--change-args`)
+are stripped before argument validation. See
+[migration guide §11](../../docs/guides/migration.md) and the
+[terminal guide](../../docs/operations/terminal.md).
+
 ## Mixed old/new artifact warning
 
 Never mix `DP-3510-frameworks:core` and `io.github.dp-3510:core` on one application classpath. Maven

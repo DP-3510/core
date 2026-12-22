@@ -185,7 +185,8 @@ files or secret values.
 [This file](downstream/integration-expectations.md) is the integration contract for applications and upper
 framework layers. It covers local snapshot installation, the current Maven coordinate, Java package imports,
 bootstrap ownership, Spring `@Import(SslSetterModule.class)`, the exact component-scan alternative, Jackson 3
-alignment, mixed old/new artifact risk, terminal ownership, lifecycle state, and the boundary of downstream
+alignment, mixed old/new artifact risk, terminal ownership, the reworked
+`LxCommandInt` command contract, lifecycle state, and the boundary of downstream
 migration initiatives.
 
 Use it as a checklist when migrating or creating a consumer. It is documentation, not a runtime file. Adapt

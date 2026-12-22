@@ -18,14 +18,14 @@ Optional in Phase 1.
 
 ## Default
 
-`120`
+`360`
 
 ## Purpose
 
 Widest width in columns a rendered terminal-progress line may occupy.
 `TerminalProgressLineBuilderModule.resolveMaxLineWidth()` reads the latched
 `ProgressModule` lazily at every use; an absent module or a non-positive
-resolved value reproduces the public `MAX_LINE_WIDTH` constant (`120`).
+resolved value reproduces the public `MAX_LINE_WIDTH` constant (`360`).
 
 The line builder clamps every computed line width into the
 `[MIN_LINE_WIDTH, MAX_LINE_WIDTH]` window before laying out the fixed columns,
@@ -38,7 +38,7 @@ progress module build, which fails the Phase-1 bootstrap.
 ## Example
 
 ```bash
-export TERMINAL_PROGRESS_MAX_LINE_WIDTH=160
+export TERMINAL_PROGRESS_MAX_LINE_WIDTH=400
 ```
 
 ## Used by
@@ -59,4 +59,4 @@ export TERMINAL_PROGRESS_MAX_LINE_WIDTH=160
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) — smallest rendered progress line (lower bound)
 - [TERMINAL_PROGRESS_DEFAULT_WIDTH.md](TERMINAL_PROGRESS_DEFAULT_WIDTH.md) — fallback terminal width
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

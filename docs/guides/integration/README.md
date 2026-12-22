@@ -225,8 +225,13 @@ terminal.placeCommand("$ my-command", new MyCommand());
 terminal.start();
 ```
 
-Command names are normalized case-insensitively. Use `replaceCommand` to override built-ins and
-`removeCommand` to disable commands. The terminal thread is a daemon by default;
+Command names are normalized to bare lowercase kebab keys `[a-z0-9][a-z0-9-]*`; a single leading
+`$` is accepted as a cosmetic sigil and stripped at registration and at parse time.
+Commands implement `LxCommandInt`
+(`processing(TerminalCommandInvocation) → ProcessingResult<Boolean>`; `fetchInteractiveInput()`
+declares whether the command may read stdin — override to `false` for non-interactive commands —
+and `interrupt()` is the cooperative-cancellation hook). Use `replaceCommand` to override
+built-ins and `removeCommand` to disable commands. The terminal thread is a daemon by default;
 use `ModuleManager.initTerminal(false)` when it must be non-daemon (keep the JVM alive).
 
 Long-running upper-layer work can reuse core's terminal progress output through
@@ -274,4 +279,4 @@ Restore the default behavior with `ShutdownControllerModule.resetToDefault()`.
 - [Core interfaces and upper-layer examples](interfaces.md)
 - [Lx layers](lx-layers.md)
 - [Lx modules and shared module registration](modules.md)
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

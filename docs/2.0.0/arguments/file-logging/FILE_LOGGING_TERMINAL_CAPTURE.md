@@ -28,8 +28,11 @@ When file logging is enabled, mirrors the terminal session into a dedicated sess
   `System.out.println` calls, interactive prompts, progress frames, and the final progress
   bar — is forwarded to the console AND appended (ANSI-stripped, control bytes removed) to
   `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` inside the run directory;
-- every submitted user input line — `$` commands, interactive command answers, and invalid
-  input — is recorded verbatim as `[user-input:<kind>] <input>`.
+- every submitted input line is recorded as `[user-input:<kind>] <input>` with kind
+  `command` (the masked logical line — `$` commands and `&&`/`&&*` chains, where
+  values bound to `sensitive=true` arg specs render as `***`), `command-answer`
+  (interactive command answers), `invalid` (unparseable or unroutable input), or
+  `approval-answer` (command-approval prompt answers, masked the same way).
 
 Per-keystroke editing is not mirrored; the submitted line is the recorded unit.
 

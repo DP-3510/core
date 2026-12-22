@@ -124,7 +124,7 @@ Enforcing-code entries name the primary class; the research draft carries exact
 | Public-API compatibility is advisory-gated: `BackwardCompatibilityTest` pins signatures; japicmp report-only at `verify` (all break flags false); no 1.x compat declared for the 2.0.0 line. | `core/pom.xml` japicmp + baseline script; `BackwardCompatibilityTest`; `CHANGELOG.md` | `BackwardCompatibilityTest`, `PublicCoordinatesTest`, `CoreVersionTest` | covered |
 | Contract catalog: 99 `interfaces/` files (92 contracts — 91 `Lx*Int` + `Processing` — plus 7 enums: 4 `interfaces/registry` + 3 `interfaces/security`) + 11 `execution/spi/` interfaces with Javadoc (D29) and doc pages; 7 interface rows + 2 deferred-none remain thin in the mat-04 matrix (the 2 deferred-none are `LxSubtaskInt`/`LxBatchGeneratorInt` — user-decided reserved consumer-facing role contracts, documented in Javadoc + api/core execution pages). The `interfaces/security` package and `RootProtectionMode` postdate the mat-04 matrix baseline — they carry dedicated rows in the root-protection section below instead. | `interfaces/**`; `execution/spi/`; `docs/api/` | Matrix §1: 69 covered / 7 partial / 2 deferred-none; §2 SPI: 11/11 | partial |
 | Config updates are atomic: immutable `EnvironmentModule` swapped wholesale; config POJOs use `public final` fields. | `EnvironmentModule`; `ModuleManager` env setters; `modules/*Module` | `EnvironmentModuleTest`, `RuntimeEnvironmentTest`, `EditEnvironmentVariableCommandTest`, `EnvVarInspectCommandTest` | covered |
-| Terminal command surface: 28 commands registered; dedicated tests per command (mat-09 wave landing `*CommandTest` for the last 5). | `CommandSetterModule`; `terminal/available_commands/**` | `TerminalModuleTest`, `CommandSetterModuleTest`, 28 dedicated command tests | partial |
+| Terminal command surface: 29 commands registered (incl. `$ term-stats`); dedicated tests per command (mat-09 wave landing `*CommandTest` for the last 5). | `CommandSetterModule`; `terminal/available_commands/**` | `TerminalModuleTest`, `CommandSetterModuleTest`, 29 dedicated command tests | partial |
 | Module/build wiring: `LxBuildableInt` builders → config POJOs; builder results aggregated with partial-failure reporting; typed+keyed registries. | `ModuleBuilderControllerModule`; `BuilderRegistry`; `ModuleFactoryRegistry` | `ModuleBuilderControllerModuleTest`, `BuildModulesCommandTest`, `ExecutionModuleWiringTest`, `RegistryManagerModuleTest` | covered |
 
 ## Root protection, tokens & core output
@@ -174,4 +174,4 @@ Enforcing-code entries name the primary class; the research draft carries exact
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

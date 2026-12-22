@@ -7,7 +7,7 @@ result-returning method runs a builder, checks its `ProcessingResult`, and store
 | Method | Builds |
 |--------|--------|
 | `buildLxModules()` | Phase 1 basic modules, then Phase 2 additional modules |
-| `buildBasicModulesWithResult()` / `buildBasicModules(LxEnvironmentInt)` | `DebuggingModule`, `FileLoggingModule`, `MainModule`, `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`, `RootProtectionModule`, `SecurityModule`, `ProgressModule` |
+| `buildBasicModulesWithResult()` / `buildBasicModules(LxEnvironmentInt)` | `DebuggingModule`, `FileLoggingModule`, `MainModule`, `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`, `RootProtectionModule`, `SecurityModule`, `ProgressModule`, `TerminalConfigurationsModule` (since `2.0.0-beta-01` — the nine `TERMINAL_*` editor/engine knobs, all-or-nothing env parse) |
 | `buildAdditionalModulesWithResult()` / `buildAdditionalModules(LxEnvironmentInt)` | `VaultModule`, `NetworkModule`, `ClientsModule` |
 | `assemblePerfModuleWithResult()` | `PerformanceConstraintsModule` plus perf engine assembly, run after all config modules are built |
 | `buildLxTools()` | Basic tools, then all configured HTTP clients |

@@ -45,8 +45,7 @@ the same package as the class they replace.
 
 | Interface | Role | Typical implementors |
 |---|---|---|
-| `LxCommandInt` | terminal command contract (redesigned onto `LxExecutableInt`); `void processing()` kept for terminal dispatch | all `*Command` classes |
-| `LxNonInteractiveCommandInt`, `LxInterruptibleCommandInt` | command variants, re-based on `LxExecutableInt` | command classes, `TerminalProgressCommandAdapter` |
+| `LxCommandInt` | terminal command contract (`processing(TerminalCommandInvocation) → ProcessingResult<Boolean>`); interactive eligibility via `fetchInteractiveInput()`, cooperative interruption via `interrupt()` | all `*Command` classes |
 | `LxCommandControllerInt` | command dispatch/input role | `TerminalCommandControllerModule` |
 | `LxTerminalInt` | terminal command-registry and lifecycle role | `TerminalModule` |
 | `LxTerminalLeaseOwnerInt` | terminal ownership/lease role | terminal tools |
@@ -133,7 +132,7 @@ modules. Consumers never implement them.
   service picks a domain-qualified name.
 - `*Command` classes are role-named already and keep the `Command` suffix
   (naming-rule exception, see [reference/conventions/command-naming.md](../reference/conventions/command-naming.md)); they implement
-  `LxCommandInt`/`LxNonInteractiveCommandInt`.
+  `LxCommandInt` (with `fetchInteractiveInput()`/`interrupt()` flags).
 - `*Builder` classes keep the `Builder` suffix and implement `LxBuildableInt<T>`
   (naming-rule exception).
 - Execution model classes that ARE the contract implementation keep their model
@@ -192,11 +191,11 @@ Registers (populated during bootstrap):
   factory producing the module instance, used by fixed-root wiring and
   upper-layer replacement.
 
-## Orientation audit (recount 2026-12-17, post-core-2.0-stage-1 waves)
+## Orientation audit (recount 2026-12-22, post-terminal-rework)
 
 Audit rule: every public top-level type in `core/src/main` is a `*Module`
 implementing ≥1 role interface (directly or via `extends`), a value type, an
-enum, an annotation, or a role interface itself. Sweep over 360 public types:
+enum, an annotation, or a role interface itself. Sweep over 387 public types:
 
 - **105 interfaces** — 92 in `interfaces/` across the 13 role subpackages
   (commands, configuration, environment, execution, lifecycle — incl.
@@ -216,10 +215,11 @@ enum, an annotation, or a role interface itself. Sweep over 360 public types:
   (`LogEventCategory`, `CoreOperationKind`), perf enums
   (`MemoryPressureState`, `GcPauseKind`, `AdaptiveDirectiveTarget`,
   `CleanupPoint`), `TaskLogFinishStatus`, `NetworkRequestStage`,
-  `TerminalProgressMode`, `TerminalProgressStatus`,
+  `TerminalProgressMode`, `TerminalProgressStatus`, the terminal-invocation
+  enums (`TerminalCompletionContext`, `ChainGate`),
   and the `@Sensitive` annotation. (`LogStatus` is a nested enum inside
   `ProcessingResult`, not a top-level type.)
-- **135 classes** implementing ≥1 interface directly (all `*Module` service
+- **147 classes** implementing ≥1 interface directly (all `*Module` service
   classes, all `*Command`, all `*Builder`, execution model contract impls,
   `BufferedHttpResponse implements HttpResponse<T>`, `ExecutionTask implements
   Runnable`, `TerminalProgressCommandAdapter`, `SslSetterModule implements
@@ -227,15 +227,20 @@ enum, an annotation, or a role interface itself. Sweep over 360 public types:
   (`OpenSecurityPolicyModule`, `TokenAuthorizationPolicyModule`,
   `RootRegistrySecurityPolicyModule`, `TokenManagerModule`, `TokenModule`,
   `TokenScopeModule`, `TokenSecretModule`, `RegistryUnlockTokenTypeModule`),
-  and `RootProtectionModule`/`RootProtectionModuleBuilder`).
+  `RootProtectionModule`/`RootProtectionModuleBuilder`, and the
+  terminal-engine modules/meta-flag commands (`TerminalChainExecutorModule`,
+  `TerminalApprovalControllerModule`, the `terminal/engine/metaflags/*`
+  modules, `TerminalStatsCommand`)).
 - **5 classes** conforming via `extends` (role interface inherited):
   4 data-strategy modules via
   `AbstractDataStrategyModule implements LxDataStrategyInt`
   (`CopyPerTask`/`ReloadPerTask`/`SharedMutable`/`SharedReadOnly`),
   `ExecutionCancellationTokenModule` via `ExecutionCancellationToken implements
   LxCancellationTokenInt`.
-- **Remainder — 83 classes**: value types, snapshots, statics, and utilities
+- **Remainder — 96 classes**: value types, snapshots, statics, and utilities
   (`ProcessingResult`, `Output`, `Parse`, `CoreVersion`, `ModuleManager`,
+  the terminal `invocation/` value types (`TerminalCommandInvocation`,
+  `TerminalCommandDocs`, `TerminalMetaFlagContext`, argument-spec types),
   `CoreRuntimeStatus`, `CoreLifecycleStatus`, `BuilderRegistry`,
   `ModuleFactoryRegistry`, registry value types
   (`RegistryOperationEvent`, `RegistryMutationBatch`), security value types
@@ -254,7 +259,7 @@ enum, an annotation, or a role interface itself. Sweep over 360 public types:
   `RuntimeDegradedModeModule`, `LogEventPipelineModule`,
   `HttpResponseBodyBudgetModule`, `PerfMetricsPersistenceModule`,
   `RegistryBootstrapModule`).
-  Sum: 105 + 32 + 135 + 5 + 83 = 360.
+  Sum: 105 + 34 + 147 + 5 + 96 = 387.
 
 ### Documented exceptions
 
@@ -297,4 +302,4 @@ execution-model contract implementations listed above.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

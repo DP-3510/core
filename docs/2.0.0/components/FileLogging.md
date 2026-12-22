@@ -288,9 +288,11 @@ and control characters are stripped. Carriage-return progress frames become thei
 transient frames appear as readable strict `NAME [###...] PCT% ETA DESC` lines.
 
 Every user-submitted input line is recorded once as `[user-input:<kind>] <line>`, where `<kind>` is
-`command` for a `$`-command line, `command-answer` for an interactive command answer, or `invalid`
-for input that matched no command. Per-keystroke editing is not mirrored; the submitted line is the
-recorded unit.
+`command` for a submitted command line (the masked logical line — `&&`/`&&*` chains included, with
+values bound to `sensitive=true` arg specs rendered as `***`), `command-answer` for an interactive
+command answer, `invalid` for input that matched no command, or `approval-answer` for a
+command-approval prompt answer (masked the same way). Per-keystroke editing is not mirrored; the
+submitted line is the recorded unit.
 
 **Security note:** submitted input is captured verbatim, including secrets typed into interactive
 commands such as secret loaders and environment-variable editors. The session file lives in the

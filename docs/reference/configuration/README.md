@@ -290,14 +290,40 @@ the latched module lazily at every use.
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `TERMINAL_PROGRESS_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `TERMINAL_PROGRESS_*` variable and builds `ProgressModule` with pure defaults. | [page](variables/progress/TERMINAL_PROGRESS_IS_CUSTOM.md) |
-| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | int | `80` | Fallback terminal width (columns) when no live probe is available. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
+| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | int | `240` | Fallback terminal width (columns) when no live probe is available. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_WIDTH` | int | `13` | Minimum console width (columns) for the interactive renderer; below it the simple renderer is used. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_MIN_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | int | `71` | Smallest rendered progress line (columns); must be `>= 71` (layout floor `FIXED_COLUMNS_OVERHEAD` + `MIN_BAR_WIDTH` + `MIN_DESCRIPTION_WIDTH`). | [page](variables/progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
-| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | int | `120` | Widest rendered progress line (columns); must be `>= TERMINAL_PROGRESS_MIN_LINE_WIDTH`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | int | `360` | Widest rendered progress line (columns); must be `>= TERMINAL_PROGRESS_MIN_LINE_WIDTH`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
 | `TERMINAL_PROGRESS_NAME_MAX_LENGTH` | int | `24` | Progress-name column width cap (chars); longer names are truncated. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_NAME_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH` | int | `48` | Progress-description cell width cap (chars). Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_BLINK_PERIOD_MS` | int | `500` | Frontier-cell blink period (ms); `1` effectively disables the visible blink. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) |
 | `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` | int | `8` | Maximum rows of the composite terminal-progress footer block with nested sessions. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_VISIBLE_ROWS.md) |
+
+## Terminal configurations module — `TerminalConfigurationsModuleBuilder` (Phase 1)
+
+Process-wide tuning for the interactive terminal line editor and the
+command-line engine (`TerminalConfigurationsModule`): history and completion
+bounds, escape-sequence grace, chain/parser caps, approval attempts, the
+per-segment completion timeout, and the bounded command-tracker map. All
+variables are optional and parsed all-or-nothing; an absent
+`TerminalConfigurationsModule` reproduces the documented defaults exactly.
+Consumers (`TerminalInputStreamModule`, `TerminalCompletionProviderModule`,
+`TerminalCommandLineParserModule`, `TerminalApprovalControllerModule`,
+`TerminalChainExecutorModule`, `TerminalCommandControllerModule`) resolve the
+latched module lazily at every use; `$ term-stats` prints every effective
+`TERMINAL_*` value and `$ rb-modules` rebuilds the module at runtime.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `TERMINAL_HISTORY_MAX_SIZE` | int | `100` | Line-editor history cap (submitted logical lines retained for Up/Down recall). Must be `>= 1`. | [page](variables/terminal/TERMINAL_HISTORY_MAX_SIZE.md) |
+| `TERMINAL_COMPLETION_MAX_ROWS` | int | `8` | Max rendered TAB-completion candidate rows (`… +N more` overflow marker beyond). Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMPLETION_MAX_ROWS.md) |
+| `TERMINAL_COMPLETION_MAX_CANDIDATES` | int | `64` | Provider-side bound on candidates collected per TAB press. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMPLETION_MAX_CANDIDATES.md) |
+| `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` | int | `100` | Bounded grace (ms) for split escape sequences before a lone `ESC` is assumed. Must be `>= 1`. | [page](variables/terminal/TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS.md) |
+| `TERMINAL_MAX_CHAIN_SEGMENTS` | int | `16` | Max `&&`/`&&*` chain segments per submitted line. Must be `>= 1`. | [page](variables/terminal/TERMINAL_MAX_CHAIN_SEGMENTS.md) |
+| `TERMINAL_MAX_SEGMENT_TOKENS` | int | `64` | Max raw tokens per chain segment after `\` continuation joining. Must be `>= 1`. | [page](variables/terminal/TERMINAL_MAX_SEGMENT_TOKENS.md) |
+| `TERMINAL_APPROVAL_MAX_ATTEMPTS` | int | `3` | Max malformed/unrecognized approval answers before the invocation is declined. Must be `>= 1`. | [page](variables/terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md) |
+| `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | int | `300000` | Per-segment `awaitCommandCompletion` timeout (ms); a timed-out segment fails `&&` gating. Must be `>= 1`. | [page](variables/terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
+| `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | int | `64` | Bound on the invocationId→command-thread tracking maps. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
 
 ## Network module — `NetworkModuleBuilder` (Phase 2)
 
@@ -463,4 +489,4 @@ Not every knob is an env var. Verified against source:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

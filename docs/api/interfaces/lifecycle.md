@@ -100,8 +100,10 @@ public interface LxExecutableInt {
 ```
 
 One-shot work unit — loaders (`NetworkSecretsLoaderModule`), builders and
-commands adapt to it. `LxCommandInt` extends it and provides a default
-`execute()` that adapts `processing()`.
+commands adapt to it. `LxCommandInt` extends it and provides default
+`execute()`/`execute(invocation)` bridges that adapt
+`processing(TerminalCommandInvocation)` (a `null` invocation degrades to
+`TerminalCommandInvocation.EMPTY`).
 
 ## `LxAppActivityInt`
 
@@ -147,4 +149,4 @@ flags or cancel tokens. `ExecutionManagerModule` is the built-in subscriber.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

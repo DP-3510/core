@@ -224,7 +224,7 @@ now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgres
 
 | Interface | `1.5.x` shape | `2.0.0` shape |
 | --- | --- | --- |
-| `LxCommandInt` | standalone `void processing()` command contract | `extends LxExecutableInt`; `void processing()` kept for terminal dispatch, new default `ProcessingResult<Boolean> execute()` bridges it |
+| `LxCommandInt` | standalone `void processing()` command contract | `extends LxExecutableInt`; `processing(TerminalCommandInvocation)` returns `ProcessingResult<Boolean>` — the data flag is the `&&` chain gate; `execute()`/`execute(invocation)` adapt to `LxExecutableInt`; marker interfaces `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` deleted — see §11 |
 | `LxDataLoadControllerInt` | `void loadEnvData()`, `void loadRemoteData()`, `void loadEnvSecrets()`, `void loadRemoteSecrets()` | all four return `ProcessingResult<Boolean>` |
 | `LxModuleBuilderControllerInt` | `void buildLxConfigurationModules()`, `void buildLxTools()` | `ProcessingResult<Boolean> buildLxModules()`, `ProcessingResult<Boolean> buildLxTools()` |
 | `LxBuildableInt<T>` | *(did not exist)* | new generic builder contract: `ProcessingResult<T> build()` — implemented by every `XModuleBuilder` and HTTP client builder (replaces each builder's old `processing()` entry point) |
@@ -292,6 +292,7 @@ contract pages):
 - `ROOT_PROTECTION_MODE`, `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` — root-registry protection policy.
 - `SECURITY_TOKEN_SECRET_LENGTH_CHARS`, `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` — token infrastructure.
 - `TERMINAL_PROGRESS_*` (8 vars under ``arguments/perf-module/`/progress/`) — terminal progress rendering.
+- `TERMINAL_*` (9 vars under [``arguments/terminal/``](arguments/terminal/README.md)) — `TerminalConfigurationsModule` line-editor/engine knobs: `TERMINAL_HISTORY_MAX_SIZE`, `TERMINAL_COMPLETION_MAX_ROWS`, `TERMINAL_COMPLETION_MAX_CANDIDATES`, `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS`, `TERMINAL_MAX_CHAIN_SEGMENTS`, `TERMINAL_MAX_SEGMENT_TOKENS`, `TERMINAL_APPROVAL_MAX_ATTEMPTS`, `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS`, `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES`. The same release moved two progress defaults: `TERMINAL_PROGRESS_DEFAULT_WIDTH` `80`→`240` and `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360` (explicit env overrides still win; only the fallback defaults changed).
 - `MAIN_MODULE_FAILSAFE_MODE` — on core bootstrap failure, keep the JVM alive with a
   fully workable non-daemon terminal and return the original failure result; also
   suppresses `ShutdownControllerModule.shutdown(status != 0)` while the bootstrap
@@ -334,6 +335,7 @@ Commands with **no** `1.5.x` equivalent (new in `2.0.0`):
 | `$ log-sessions` | Lists auditable root log-session directories (level-1 app-session dirs). |
 | `$ exe-stats` | Execution engine metrics snapshot (registry, worker pool, per-scope series). |
 | `$ exe-status` | Live execution workload run states. |
+| `$ term-stats` | Every effective `TERMINAL_*` value — the 9 `TerminalConfigurationsModule` knobs plus the `TERMINAL_PROGRESS_*` set. |
 
 All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`, `$ clear`,
 `$ gc`, the `*-stats` family, `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ ld-ntw-sec`,
@@ -353,6 +355,8 @@ All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ termina
 | Builder entry point `processing()` on every `XModuleBuilder`/HTTP client builder | `build()` from `LxBuildableInt<T>` |
 | `LxDataLoadControllerInt` `void` methods, `LxModuleBuilderControllerInt` `void` methods | `ProcessingResult<Boolean>` signatures (§5.2) |
 | Deprecated legacy `void` overloads across loaders/setters (removed per the no-backward-compatability mandate) | the `ProcessingResult`-returning variants |
+| `interfaces.commands.LxNonInteractiveCommandInt` / `LxInterruptibleCommandInt` marker interfaces | folded into `LxCommandInt.fetchInteractiveInput()` (default `true`) and `LxCommandInt.interrupt()` (default no-op) — §11 |
+| `LxCommandInt.processing()` no-arg `void` signature; `LxTerminalInt.invokeCommand(String)`; `LxCommandControllerInt.startCommand(command)` | `processing(TerminalCommandInvocation)` → `ProcessingResult<Boolean>`; `invokeCommand(TerminalCommandInvocation)`; `startCommand(invocation, command)` + `awaitCommandCompletion` — §11 |
 
 Deprecated-API note: the `1.5.x` line deliberately preserved deprecated compatibility names during
 the earlier coordinate/package rename (see Appendix A). `2.0.0` removes them — anything listed in
@@ -416,7 +420,8 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 5. Update `ModuleManager` accessor calls per §4 (config getters/setters, `getSecretManager()` /
    `getEnvironment()` now return interfaces, `getTerminal()` returns `TerminalModule`).
 6. Update progress-bar code per §5.1 (`LxProgressSessionInt` etc.); update command implementations
-   for the `LxCommandInt`/`LxExecutableInt` shape if you implement commands.
+   for the `LxCommandInt`/`LxExecutableInt` shape if you implement commands — the terminal command
+   contract was fully reworked; follow §11.
 7. Replace `new HttpRequestSender(...)` usage with `ModuleManager.getNetworkClient()`
    (`LxNetworkClientInt.trySend`); align error handling with the `NetworkRequestStage` taxonomy.
 8. Rename the 13 env vars in §6 in deployment config, `.env` files, and `docker/`/`expl/` examples;
@@ -447,6 +452,124 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 14. Run integration smoke tests: bootstrap, module lookup, terminal commands, file logging (including
     the new session tree), network sender error paths, and — if adopted — execution-engine workloads.
 15. Update downstream documentation, examples, and env templates in the SDK/infra-plane initiatives.
+
+## 11. Terminal command-line rework (`LxCommandInt` contract, parser, meta flags, approval)
+
+The interactive terminal was reworked end-to-end: a real command-line parser,
+`&&`/`&&*` chain operators, an approval gate, meta flags (`-y`, `--help`,
+`--change-args`), TAB completion, `\` line continuation, bounded history, and a
+shared progress blink clock. Every change below is breaking for consumers that
+implement `LxCommandInt`, call `invokeCommand`, or drive
+`LxCommandControllerInt` directly. Command-line reference:
+[usage/terminal.md](usage/terminal.md); per-knob contracts: [`arguments/terminal/`](arguments/terminal/README.md).
+
+### 11.1 `LxCommandInt` — new signature
+
+| Previous shape | `2.0.0` shape |
+| --- | --- |
+| `void processing()` | `ProcessingResult<Boolean> processing(TerminalCommandInvocation)` |
+
+- `TerminalCommandInvocation` (new `terminal/invocation/` DTO package) is an
+  immutable snapshot: normalized command name, ordered raw argument map,
+  `approved` flag, and the raw/masked source segment.
+  `TerminalCommandInvocation.EMPTY` is the programmatic no-arg instance.
+- The returned `data` flag is the truthful `&&` gate: `true` means the command
+  completed successfully. Return honest results — chain gating depends on them.
+- `execute()` / `execute(invocation)` bridge to `LxExecutableInt` for
+  non-terminal callers; `interrupt()` is now a `default` no-op on the contract
+  (it replaces the deleted `LxInterruptibleCommandInt` marker).
+
+### 11.2 Marker interfaces deleted — `fetchInteractiveInput()`
+
+`LxNonInteractiveCommandInt` and `LxInterruptibleCommandInt` no longer exist.
+
+- Interactive-input eligibility is now `LxCommandInt.fetchInteractiveInput()`,
+  **default `true`** — identical to pre-rework semantics: a plain command
+  occupies the single interactive-input slot. Commands migrating from
+  `LxNonInteractiveCommandInt` **MUST override to `false`** to keep their
+  bypass; commands that never read stdin SHOULD override to `false` for
+  concurrency.
+- `interrupt()` keeps a `default` success result; override only when the
+  command handles cooperative interruption.
+
+### 11.3 Registration, lookup, and dispatch signatures
+
+- `LxTerminalInt.placeCommand` / `replaceCommand` / `removeCommand` return
+  `ProcessingResult<Boolean>` and enforce canonical kebab-case registry keys
+  (`[a-z0-9][a-z0-9-]*`). The `$` prefix is a cosmetic input alias stripped by
+  normalization — `placeCommand("$ help", ...)` and `placeCommand("help", ...)`
+  register the same bare key; non-kebab and reserved names are rejected.
+- `invokeCommand(TerminalCommandInvocation)` replaces `invokeCommand(String)` —
+  the trusted programmatic bypass that skips parsing and approval.
+- `LxCommandControllerInt.startCommand(TerminalCommandInvocation, LxCommandInt)`
+  replaces `startCommand(command)`; new
+  `awaitCommandCompletion(invocation, timeoutMs)` lets chain segments await
+  completion (tracker bounded by `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES`,
+  timeout by `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS`).
+- New `fetchCommandNames()` returns an immutable sorted snapshot of registered
+  command names — the seam `$ help` and TAB completion enumerate.
+
+### 11.4 Command docs contract — `TerminalCommandDocs` / `TerminalCommandArgSpec`
+
+`LxCommandInt.fetchCommandDocs()` declares the argument spec (`name`, aliases,
+`required`, `sensitive`) plus group/description. It feeds `$ help` rendering,
+TAB completion, approval rendering, and engine-side validation — and
+**undeclared arguments now REJECT at parse time** (they were silently ignored
+before). This is a consumer-visible breaking change: commands that tolerated
+stray args must declare them or expect rejections.
+
+### 11.5 Meta flags, chain operators, and the approval gate
+
+- Meta flags are stripped from the segment BEFORE argument validation and never
+  enter the argument map. Built-ins: `-y` (pre-approve), `--help` (print docs,
+  skip dispatch), `--change-args <pairs>` (patch args at the approval prompt).
+  Upper layers register their own via `LxTerminalInt.placeMetaFlag` /
+  `fetchMetaFlags` against the `LxTerminalMetaFlagInt` contract.
+- `&&` runs the next segment only when the previous returned `data=true`;
+  `&&*` always runs the next segment (bash `;` semantics). `\` at end of line
+  continues the logical line. Caps: `TERMINAL_MAX_CHAIN_SEGMENTS` (16) and
+  `TERMINAL_MAX_SEGMENT_TOKENS` (64).
+- **Approval gate:** a command dispatched with supplied (non-meta) arguments
+  and not already approved (`-y`) prompts `y`/`n`/`--change-args`; malformed or
+  unrecognized answers are capped by `TERMINAL_APPROVAL_MAX_ATTEMPTS` (3).
+  Intended behaviors consumers must know:
+  - `cmd --change-args` with ZERO supplied args is **inert** — approval never
+    triggers (there is nothing to approve);
+  - `help <cmd>` **does** trigger approval when args are supplied — intended;
+    bare `$ help` does not.
+- File-logging session capture kinds are now `command` (the masked logical
+  line), `command-answer`, `invalid`, and `approval-answer`; values bound to
+  `sensitive=true` arg specs render as `***` in captured lines and approval
+  echoes.
+
+### 11.6 Environment defaults, new knobs, and the shared blink clock
+
+- `TERMINAL_PROGRESS_DEFAULT_WIDTH` default `80`→`240` and
+  `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360`; explicit env overrides still
+  win — only the fallback defaults moved.
+- New `TerminalConfigurationsModule` (Phase-1 basic module
+  `terminal-configurations-module`, 9 `TERMINAL_*` knobs, all `>= 1`,
+  all-or-nothing parse) — see [`arguments/terminal/`](arguments/terminal/README.md). `$ term-stats` prints every
+  effective `TERMINAL_*` value; `$ rb-modules` rebuilds the module so edits
+  take effect at runtime.
+- The progress frontier-cell blink moved from per-session threads to ONE
+  shared process-wide clock (`TerminalProgressBlinkClockModule`);
+  `TERMINAL_PROGRESS_BLINK_PERIOD_MS` still tunes the period. Behavioral note
+  only — no public API change.
+
+### 11.7 Command-implementation migration checklist
+
+- Implement `processing(TerminalCommandInvocation)` and return honest
+  `ProcessingResult<Boolean>` (`data=true` only on real success).
+- Override `fetchInteractiveInput()` → `false` for every former
+  `LxNonInteractiveCommandInt` implementer and every command that never reads
+  stdin; override `interrupt()` only if the command handles interruption.
+- Declare `fetchCommandDocs()` argument specs — undeclared args now reject.
+- Replace `invokeCommand(String)` call sites with
+  `invokeCommand(TerminalCommandInvocation)`; replace
+  `startCommand(command)` with `startCommand(invocation, command)`.
+- Audit terminal automation for the approval prompt: commands invoked with
+  args now prompt unless `-y` is supplied on the command line.
 
 ## Appendix A — Legacy coordinate migration (pre-`1.5.x` `core.*` consumers)
 

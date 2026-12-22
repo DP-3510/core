@@ -14,10 +14,12 @@
 | `Home` / `End`, `Ctrl+A` / `Ctrl+E` | jump to line start / end |
 | `Ctrl+U` | clear from line start to cursor |
 | `Ctrl+C` | clear the line (signal handling stays with the TTY) |
-| `Enter` (`\n` or `\r`) | submit the line to the `Scanner` |
-| arrow up / down | command history (100 entries, duplicates skipped) |
+| `Tab` | complete the token under the cursor — command names at command position, declared arg flags and meta-flag tokens after a resolvable command name; ambiguous matches list candidates above the input row |
+| `Enter` (`\n` or `\r`) | submit the line to the `Scanner` — a buffer ending in `\` defers the submit and continues on the next line under the same prompt |
+| arrow up / down | command history (`TERMINAL_HISTORY_MAX_SIZE`, default 100; logical lines stored as typed — bare names, `$` aliases and chains — skipping consecutive duplicates, interactive-command answers and approval answers) |
 
-UTF-8 multi-byte input is decoded properly, and a `\r\n` pair submits only one line.
+UTF-8 multi-byte input is decoded properly (split sequences across reads are tolerated within
+`TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS`, default 100 ms), and a `\r\n` pair submits only one line.
 
 ## Contract
 
@@ -35,4 +37,4 @@ instead of blocking forever. `close()` ends only the reading session — the sha
 stays open — wakes the pending `read()` so it returns `-1`, and `reopen()` re-arms the stream for
 the next terminal start. This is what lets `TerminalModule.stop()` end the read loop deterministically.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

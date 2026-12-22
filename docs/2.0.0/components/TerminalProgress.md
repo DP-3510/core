@@ -27,8 +27,15 @@ NAME(24) [BAR(W)] PCT(13)% ETA(9) DESC(D)
 | `ETA` | 9 | `~HH:MM:SS` when a remaining-time estimate is computable, `~--:--:--` otherwise; hours are capped at 99 (`~99:59:59` maximum) so the column width never grows |
 | `DESC` | `D` | the optional progress description, left-aligned and space-padded; truncated to `D` characters with the last character replaced by `~` when longer |
 
-The whole line is padded with spaces to occupy the effective width — `min(max(terminalWidth - 1,
-71), 120)` — so columns never shift between frames, between sibling bars, or between nested bars.
+The whole line is padded with spaces to occupy the effective width —
+`min(max(terminalWidth - 1, minLineWidth), maxLineWidth)`, which defaults to
+`min(max(terminalWidth - 1, 71), 360)` — so columns never shift between frames, between sibling
+bars, or between nested bars. The width-budget defaults were tripled in `2.0.0-beta-01`
+(fallback terminal width `80 → 240`, max line width `120 → 360`); every value remains
+env-overridable through the `TERMINAL_PROGRESS_*` knobs (`TERMINAL_PROGRESS_DEFAULT_WIDTH`,
+`TERMINAL_PROGRESS_MIN_LINE_WIDTH`, `TERMINAL_PROGRESS_MAX_LINE_WIDTH`, …) resolved lazily from
+`ProgressModule`, and the console width probe's own `stty` fallback stays `80` columns — that
+fallback only applies when no TTY width can be read at all.
 The description column gets up to `PROGRESS_DESCRIPTION_MAX_LENGTH = 48` characters; whatever width
 remains after the fixed 53-column overhead (`NAME` + separators + `PCT%` + `ETA`) and the
 `MIN_BAR_WIDTH = 10` bar budget goes to the bar. Overlong names and descriptions are truncated with
@@ -278,9 +285,13 @@ If session creation itself fails the task is not run and an error is returned.
 
 For `$` commands that must honor `$ interrupt`, compose the task through
 `TerminalProgressCommandAdapter` (in `io.github.dp3510.core.terminal.tools`) and register the adapter
-as the command. It implements `LxInterruptibleCommandInt`: it runs the task on a worker thread,
-detects interruption through the existing interrupt hook and join path, marks progress interrupted,
+as the command. It implements `LxCommandInt`: it runs the task on a worker thread,
+detects interruption through the `interrupt()` hook and join path, marks progress interrupted,
 and finalizes **before** command cleanup — without changing `$ interrupt` controller mechanics.
+`processing(TerminalCommandInvocation)` returns the truthful `ProcessingResult<Boolean>` outcome
+(clean completion `data=true`; interruption, task failure and invalid input report `data=false`),
+and `fetchInteractiveInput()` deliberately keeps the default `true` so the adapter occupies the
+interactive-input slot exactly like pre-rework commands did.
 
 ```java
 TerminalModule terminal = ModuleManager.getTerminal();

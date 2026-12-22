@@ -340,10 +340,10 @@ Directory index: [progress/README.md](progress/README.md).
 | Variable | Default | File |
 |----------|---------|------|
 | `TERMINAL_PROGRESS_IS_CUSTOM` | `true` | [progress/TERMINAL_PROGRESS_IS_CUSTOM.md](progress/TERMINAL_PROGRESS_IS_CUSTOM.md) |
-| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | `80` | [progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md](progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
+| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | `240` | [progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md](progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_WIDTH` | `13` | [progress/TERMINAL_PROGRESS_MIN_WIDTH.md](progress/TERMINAL_PROGRESS_MIN_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | `71` | [progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
-| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | `120` | [progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | `360` | [progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
 | `TERMINAL_PROGRESS_NAME_MAX_LENGTH` | `24` | [progress/TERMINAL_PROGRESS_NAME_MAX_LENGTH.md](progress/TERMINAL_PROGRESS_NAME_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH` | `48` | [progress/TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md](progress/TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_BLINK_PERIOD_MS` | `500` | [progress/TERMINAL_PROGRESS_BLINK_PERIOD_MS.md](progress/TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) |
@@ -354,6 +354,40 @@ Validation gates: every variable must be `>= 1`;
 `TERMINAL_PROGRESS_MAX_LINE_WIDTH` must be `>= TERMINAL_PROGRESS_MIN_LINE_WIDTH`.
 
 **Loaded in:** Phase 1 (always)
+
+---
+
+## Terminal configuration
+
+Controls the interactive terminal line editor and the command-line engine
+(`TerminalConfigurationsModule`): history and completion bounds,
+escape-sequence grace, chain/parser caps, approval attempts, the per-segment
+completion timeout, and the bounded command-tracker map. All variables are
+optional; an absent `TerminalConfigurationsModule` reproduces the documented
+defaults exactly. Directory index: [terminal/README.md](terminal/README.md).
+
+| Variable | Default | File |
+|----------|---------|------|
+| `TERMINAL_HISTORY_MAX_SIZE` | `100` | [terminal/TERMINAL_HISTORY_MAX_SIZE.md](terminal/TERMINAL_HISTORY_MAX_SIZE.md) |
+| `TERMINAL_COMPLETION_MAX_ROWS` | `8` | [terminal/TERMINAL_COMPLETION_MAX_ROWS.md](terminal/TERMINAL_COMPLETION_MAX_ROWS.md) |
+| `TERMINAL_COMPLETION_MAX_CANDIDATES` | `64` | [terminal/TERMINAL_COMPLETION_MAX_CANDIDATES.md](terminal/TERMINAL_COMPLETION_MAX_CANDIDATES.md) |
+| `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` | `100` | [terminal/TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS.md](terminal/TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS.md) |
+| `TERMINAL_MAX_CHAIN_SEGMENTS` | `16` | [terminal/TERMINAL_MAX_CHAIN_SEGMENTS.md](terminal/TERMINAL_MAX_CHAIN_SEGMENTS.md) |
+| `TERMINAL_MAX_SEGMENT_TOKENS` | `64` | [terminal/TERMINAL_MAX_SEGMENT_TOKENS.md](terminal/TERMINAL_MAX_SEGMENT_TOKENS.md) |
+| `TERMINAL_APPROVAL_MAX_ATTEMPTS` | `3` | [terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md](terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md) |
+| `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | `300000` | [terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md](terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
+| `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | `64` | [terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md](terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
+
+Validation gates: every variable must be `>= 1`; the nine values are parsed
+all-or-nothing — any invalid non-empty value fails the module build, which
+fails the Phase-1 bootstrap.
+
+`$ term-stats` prints every effective `TERMINAL_*` value (these nine plus the
+`TERMINAL_PROGRESS_*` set); `$ rb-modules` rebuilds the module so edits take
+effect at runtime.
+
+**Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
+basic module.
 
 ---
 

@@ -39,11 +39,13 @@ before lookup, so `$ Help` and `$ help` resolve to the same command.
 - **R7. Hidden aliases**: allowed ONLY during a rename transition window (strict-output used
   them, then removed them — "zero aliases" end state). New commands ship WITHOUT aliases;
   renames may carry a hidden alias for one release then remove it.
-- **R8. Interactive vs non-interactive**: picker/selection commands implement the interactive
-  command contract (`LxCommandInt`, scanner input via `ModuleManager.getScanner()`); pure
-  snapshot/table commands implement `LxNonInteractiveCommandInt` and stay available while an
-  interactive command is active. Naming does not encode this — behavior does — but the
-  registry states it per command.
+- **R8. Interactive vs non-interactive**: picker/selection commands declare
+  `LxCommandInt.fetchInteractiveInput() == true` and read stdin via
+  `ModuleManager.getScanner()`; pure snapshot/table commands override it to `false` and stay
+  available while an interactive command holds the single input slot. (The former
+  `LxNonInteractiveCommandInt` marker was removed — `fetchInteractiveInput()==false` is its
+  replacement, and every built-in declares the flag explicitly.) Naming does not encode this —
+  behavior does — but the registry states it per command.
 - **R9. Removal**: renamed/removed commands are deleted outright (no deprecation shims in
   command names — confirmed "no backward compatibility").
 - **R10. New-command checklist**: pick scope code → noun/verb per R6 → kebab-case → register in
@@ -103,6 +105,7 @@ Every command currently placed by `CommandSetterModule` (29 `placeCommand` regis
 | `$ log-audit` | `log` | action | yes | `LogsAuditCommand` | interactively picks a log session and audits its log files |
 | `$ exe-stats` | `exe` | stats | no | `ExecutionStatsCommand` | outputs execution metrics stats (registry, worker pool, per-scope series) |
 | `$ exe-status` | `exe` | status | no | `ExecutionStatusCommand` | outputs live execution workload run states |
+| `$ term-stats` | global | stats | no | `TerminalStatsCommand` | prints every effective `TERMINAL_*` configuration value |
 
 ### Modules & secrets management
 
@@ -134,4 +137,4 @@ Old name → new name → step id. Filled by the rename planner; this doc define
 |----------|----------|------|
 | `$ rb-config` | `$ rb-modules` | REN-04 |
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

@@ -9,7 +9,7 @@ implements `LxExecutableInt`: `execute()` resolves `ModuleManager.getTerminal()`
 | Group | Commands |
 |-------|----------|
 | main | `$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate` |
-| status | `$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ prf-stats`, `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ exe-stats`, `$ exe-status` |
+| status | `$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ prf-stats`, `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ exe-stats`, `$ exe-status`, `$ term-stats` |
 | modules & secrets management | `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ rb-modules`, `$ ld-ntw-sec`, `$ rm-sec` |
 
 `$ help` prints the same grouping. Layers above core replace `$ help` / `$ all-stats` and add

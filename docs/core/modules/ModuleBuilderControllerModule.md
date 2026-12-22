@@ -7,7 +7,7 @@ result-returning method runs a builder, checks its `ProcessingResult`, and store
 | Method | Builds |
 |--------|--------|
 | `buildLxModules()` | Phase 1 basic modules, then Phase 2 additional modules |
-| `buildBasicModulesWithResult()` / `buildBasicModules(LxEnvironmentInt)` | `DebuggingModule`, `FileLoggingModule`, `MainModule`, `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`, `RootProtectionModule`, `SecurityModule`, `ProgressModule` |
+| `buildBasicModulesWithResult()` / `buildBasicModules(LxEnvironmentInt)` | `DebuggingModule`, `FileLoggingModule`, `MainModule`, `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`, `RootProtectionModule`, `SecurityModule`, `ProgressModule`, `TerminalConfigurationsModule` (since `2.0.0-beta-01` — the nine `TERMINAL_*` editor/engine knobs) |
 | `buildAdditionalModulesWithResult()` / `buildAdditionalModules(LxEnvironmentInt)` | `VaultModule`, `NetworkModule`, `ClientsModule` |
 | `assemblePerfModuleWithResult()` | `PerformanceConstraintsModule` plus perf engine assembly, run after all config modules are built |
 | `buildLxTools()` | Basic tools, then all configured HTTP clients |
@@ -34,4 +34,4 @@ empty environment); builders without an override — the HTTP client builders �
 interface default and simply keep the original failure. See
 [../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md](../../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

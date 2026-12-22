@@ -55,7 +55,7 @@ flowchart TB
     subgraph phase2["2 — config modules + tools"]
         MBC["ModuleBuilderControllerModule<br/>builders/ModuleBuilderControllerModule.java:35"]
         BR["BuilderRegistry + ModuleFactoryRegistry<br/>core/BuilderRegistry.java:27, core/ModuleFactoryRegistry.java:27"]
-        B6["basic modules x9<br/>debugging / file-logging / main /<br/>performance / performance-tuning / execution /<br/>root-protection / security / progress<br/>ModuleBuilderControllerModule.java:55-65,343-354"]
+        B6["basic modules x10<br/>debugging / file-logging / main /<br/>performance / performance-tuning / execution /<br/>root-protection / security / progress /<br/>terminal-configurations<br/>ModuleBuilderControllerModule.java:56-66,344-361"]
         BT["buildBasicToolsWithResult()<br/>ObjectMapper + Scanner<br/>ModuleBuilderControllerModule.java:232-246"]
         AA["initAppActivity() -> AppActivityControllerModule<br/>ModuleManager.java:616-633"]
         FLC["FileLoggingControllerModule(FileLoggingModule)<br/>core/CoreStarterModule.java:130-138"]
@@ -374,11 +374,12 @@ flowchart TB
     end
 
     subgraph tmInternals["TerminalModule internals"]
-        TCC["TerminalCommandControllerModule<br/>ctor arg (:55,64)"]
-        CSS["CommandSetterModule.setBuildInCommands(this)<br/>-> COMMAND_REGISTRY store (:73,137-187)"]
-        CC["ConsoleControllerModule — lazy on start (:250-255)"]
-        TIS["TerminalInputStreamModule / InterruptibleInputStreamModule (:262-266)"]
-        SCR["ModuleManager.getScanner() input loop (:355-370)"]
+        TCC["TerminalCommandControllerModule<br/>ctor arg (:132,141)"]
+        ENG["command-line engine (ctor fields :157-204):<br/>TerminalCommandLineParserModule +<br/>TerminalApprovalControllerModule +<br/>TerminalChainExecutorModule;<br/>meta flags -y/--help/--change-args<br/>registered via placeMetaFlag (:202-204)"]
+        CSS["CommandSetterModule.setBuildInCommands(this)<br/>-> COMMAND_REGISTRY store"]
+        CC["ConsoleControllerModule — lazy on start (:506-510)"]
+        TIS["TerminalInputStreamModule / InterruptibleInputStreamModule (:519-549)<br/>+ TerminalCompletionProviderModule (:527-528)"]
+        SCR["scanner.nextLine() input loop -> parser -><br/>approval -> chain executor (:679-851)"]
     end
 
     subgraph commands["commands that re-enter wiring"]
@@ -387,6 +388,7 @@ flowchart TB
         LNC["$ ld-ntw-sec -> LoadNetworkSecretsCommand<br/>new DataLoadControllerModule -> loadEnvSecrets+loadRemoteSecrets"]
         TRM["$ terminate -> TerminateCommand<br/>ShutdownControllerModule.shutdown(0)<br/>lifecycle/ShutdownControllerModule.java"]
         PST["$ perf-stats -> PerfStatsCommand<br/>initPerformanceMonitor() -> PerformanceMonitorModule<br/>terminal/available_commands/status/PerfStatsCommand.java:45-46"]
+        TST["$ term-stats -> TerminalStatsCommand<br/>prints all effective TERMINAL_* values"]
     end
 
     subgraph boundary["NOT wired by core bootstrap — consumer/upper-layer instantiated"]
@@ -417,7 +419,7 @@ Representative anchors for every edge kind above (paths relative to
 | starter → progress controller | lazy init / fixed root | `core/ModuleManager.java:551-566`, called at `core/CoreStarterModule.java:85` |
 | starter → registry manager + root | composition / fixed root | `core/RegistryBootstrapModule.java:56-97` (`createWithRootRegistry` :62, keyed store :70) |
 | starter → module builder controller | composition | `core/CoreStarterModule.java:104-109,166,199-257` |
-| builder controller → 12 config builders | registry store | `builders/ModuleBuilderControllerModule.java:323-339` (entries), `:420-427` (`builder.build()` → `placeBuiltModule` → `storeModule` :461) |
+| builder controller → 13 config builders | registry store | `builders/ModuleBuilderControllerModule.java:344-361` (`createModuleBuildEntries`), `:319` (registration), `:420-427` (`builder.build()` → `placeBuiltModule` → `storeModule` :461) |
 | builder controller → HTTP client builders | registry store | `builders/ModuleBuilderControllerModule.java:464-474,535-571` |
 | builder controller → perf assembly | composition | `builders/ModuleBuilderControllerModule.java:133-193` |
 | starter → app activity | lazy init | `core/ModuleManager.java:616-633`, called at `core/CoreStarterModule.java:120` |
@@ -443,9 +445,9 @@ Representative anchors for every edge kind above (paths relative to
 | perf assembly → 5 typed modules + coordinator | composition / registry store | `builders/ModuleBuilderControllerModule.java:135-188` |
 | coordinator → engines | runtime lookup | `modules/perf/PerfCoordinatorModule.java:74-98,168-200` |
 | engines → internal sub-modules | composition | `modules/perf/MemoryManagerModule.java:96-99`; `modules/perf/GcControllerModule.java:83`; `modules/perf/PerfMetricsRegistryModule.java:140`; `modules/perf/MemoryCaptureModule.java:51` |
-| terminal → command controller / setter / console / streams | composition + lazy | `terminal/TerminalModule.java:55-73,250-266` |
+| terminal → command controller / engine / setter / console / streams | composition + lazy | `terminal/TerminalModule.java:132-204` (ctor wiring), `:506-549` (lazy console/streams), `:527-528` (completion provider) |
 | terminal commands → builder/loader/shutdown wiring | composition | `terminal/available_commands/modules_secrets_management/{BuildModulesCommand,RebuildToolsCommand,LoadNetworkSecretsCommand}.java`; `terminal/available_commands/main/TerminateCommand.java:10-11`; `terminal/available_commands/status/PerfStatsCommand.java:45-46` |
-| consumer stores → registry-of-registries | runtime lookup (lazy) | `core/ModuleManager.java:111-132`; call sites `secrets/SecretManagerModule.java:324`, `terminal/TerminalModule.java:137,162,187`, `execution/ExecutionManagerModule.java:1359` |
+| consumer stores → registry-of-registries | runtime lookup (lazy) | `core/ModuleManager.java:111-132`; call sites `secrets/SecretManagerModule.java:324`, `terminal/TerminalModule.java:278-376` (command registry), `execution/ExecutionManagerModule.java:1359` |
 
 ## Configuration
 
@@ -510,4 +512,4 @@ LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

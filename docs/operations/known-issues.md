@@ -60,6 +60,31 @@ cooperative. Long-running commands must respond to `InterruptedException` and ch
 status in loops. Commands that ignore interruption cannot be stopped safely; core intentionally does
 not use the unsafe deprecated `Thread.stop()` operation.
 
+## Terminal command engine edge cases
+
+The `terminal/engine/` parser and approval flow have a few documented quirks (full rules in
+[Terminal usage](terminal.md)):
+
+- approval answers are masked in the session log, and `--change-args` answers are masked before
+  they reach the log;
+- `--change-args` typed at the approval prompt with **zero** supplied arguments is inert — no
+  approval is requested;
+- `--help` suppresses argument validation, so a malformed line can still render help;
+- undeclared arguments are rejected at parse time (declare them via `fetchCommandDocs()`);
+- `--value=-y`-style `=` bindings bypass the `-y` meta-flag interpretation;
+- a `\` continuation behaves differently per mode: in enhanced mode the `\` must
+  be the last character of the buffer and joining removes it **without** adding a
+  space (`loa\`⏎`d-data` → `load-data`), while simple mode joins fragments **with**
+  a space (`loa d-data`) — keep `\` at a whitespace boundary for predictable
+  tokenization;
+- modified arrow keys (e.g. `Shift+←`) are unsupported — their escape sequence degrades to
+  `ESC`-sequence-timeout handling;
+- progress bars default to a 240-column design width capped at 360 (`MIN_LINE_WIDTH` 71) with a
+  shared blink cadence; `ConsoleControllerModule` still falls back to 80 columns when width
+  detection fails;
+- `$ term-stats` prints effective `TERMINAL_*` values with token-like values cosmetically
+  redacted.
+
 ## Terminal progress limitations
 
 Since `2.0.0-beta-01-SNAPSHOT` core provides reusable terminal progress output. Its documented
@@ -398,4 +423,4 @@ here is the contract.
 The Maven build is prepared for open-source release quality, but publication still requires external
 namespace verification, credentials/signing setup, repository visibility decisions, and a release
 workflow execution.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
