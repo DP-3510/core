@@ -109,7 +109,16 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
                 if (running)
                     return ProcessingResult.success(LogStatus.INFO, "File logging is already active.", true);
 
-                Path baseDirectory = Paths.get(module.FILE_LOGGING_BASE_DIRECTORY);
+                // a programmatically built module can bypass the builder's
+                // validation; refuse to create a literal "not-set" directory
+                // in the process working directory (audit B5)
+                String baseDirectoryName = module.FILE_LOGGING_BASE_DIRECTORY;
+                if (baseDirectoryName == null ||
+                    baseDirectoryName.isEmpty() ||
+                    "not-set".equals(baseDirectoryName))
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot start file logging because [FILE_LOGGING_BASE_DIRECTORY] is not configured while file logging is enabled.");
+
+                Path baseDirectory = Paths.get(baseDirectoryName);
                 Files.createDirectories(baseDirectory);
 
                 recoverInterruptedRuns(baseDirectory);

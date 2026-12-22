@@ -12,9 +12,19 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // onto a bounded queue, so the blocking file I/O no longer runs inside
 // LogOutputModule's OUTPUT_LOCK; a dedicated daemon writer thread drains the
 // queue FIFO, which keeps the per-sink line order identical to the enqueue
-// order. the queue is bounded on purpose: a full queue makes the blocking put
-// apply backpressure to the producers instead of silently dropping audit lines
-// or growing memory without limit while the disk is stalled
+// order.
+//
+// declared per-category overflow policy (audit M3): the queue is bounded on
+// purpose so a stalled disk can never grow memory without limit, and the
+// enqueue path never blocks while the caller holds OUTPUT_LOCK —
+//   CORE-category events (management/security audit) keep block-forever
+//   backpressure via queue.put: an audit line is never silently dropped;
+//   ROUTINE and uncategorized lines use offer + evict-oldest-routine: when
+//   the queue is full the oldest non-CORE entry is dropped (reported via
+//   printStreamFailure) so routine chatter can never stall every
+//   console/log producer behind a dead disk; only when the entire backlog
+//   is CORE audit traffic does a routine producer fall back to blocking,
+//   because no routine eviction can free space without losing audit data
 public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
 
     // VARIABLES
@@ -34,8 +44,17 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
     public AsyncFileLogSinkModule(
         FileLogSinkModule delegate
     ) {
+        this(delegate, QUEUE_CAPACITY);
+    }
+
+    // capacity overload kept for tests and embedded consumers that need a
+    // smaller queue to exercise the overflow policy deterministically
+    public AsyncFileLogSinkModule(
+        FileLogSinkModule delegate,
+        int queueCapacity
+    ) {
         this.delegate = delegate;
-        this.queue = new LinkedBlockingQueue<>(QUEUE_CAPACITY);
+        this.queue = new LinkedBlockingQueue<>(Math.max(1, queueCapacity));
         this.CLOSE_LOCK = new Object();
         this.closed = false;
         this.delegateClosed = false;
@@ -89,7 +108,47 @@ public class AsyncFileLogSinkModule implements LxLogSinkInt, AutoCloseable {
                 return;
 
             PendingLogEntry entry = new PendingLogEntry(output, errorStream, logStatus, category);
-            queue.put(entry);
+
+            // per-category overflow policy (audit M3): CORE audit events
+            // block until space frees — they are never dropped; every
+            // other category offers first and evicts the oldest queued
+            // entry on overflow, reporting the drop, so routine output can
+            // never stall the producer (or OUTPUT_LOCK) behind a stalled
+            // disk. the block for CORE still happens under OUTPUT_LOCK by
+            // design — audit backpressure is the declared policy
+            if (category == LogEventCategory.CORE) {
+                queue.put(entry);
+            }
+            else if (!queue.offer(entry)) {
+                // routine overflow: evict the OLDEST non-CORE entry so an
+                // audit line is never dropped to make room for chatter;
+                // the scan is bounded by the queue capacity and runs only
+                // on the already-full path. CLOSE_MARKER must never be a
+                // candidate: it carries category=null which would qualify
+                // as non-CORE, and evicting it strands the writer in
+                // queue.take() forever, hanging close() on thread.join()
+                PendingLogEntry dropCandidate = null;
+                for (PendingLogEntry queuedEntry : queue) {
+                    if (queuedEntry != CLOSE_MARKER && queuedEntry.getCategory() != LogEventCategory.CORE) {
+                        dropCandidate = queuedEntry;
+                        break;
+                    }
+                }
+
+                if (dropCandidate != null && queue.remove(dropCandidate)) {
+                    LogOutputModule.getInstance().printStreamFailure("Async file log sink dropped the oldest queued routine log line to make room for new routine output.");
+
+                    if (!queue.offer(entry))
+                        LogOutputModule.getInstance().printStreamFailure("Async file log sink failed to enqueue the routine log line after dropping the oldest entry.");
+                }
+                else {
+                    // the whole backlog is CORE audit traffic: no routine
+                    // entry can be evicted without losing audit data, so
+                    // the routine producer falls back to the same
+                    // block-for-space policy audit events use
+                    queue.put(entry);
+                }
+            }
 
             // a producer that passed the closed check can land its entry after
             // the close marker while blocked on a full queue; withdraw it when

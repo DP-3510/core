@@ -1,6 +1,7 @@
 package io.github.dp3510.core.tools.debugging;
 // java
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.logging.LxLogInterceptorInt;
@@ -25,7 +26,13 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
     // ur-09: per-level concurrency contract (locks, happens-before,
     // forbidden patterns) — plan/universal-registry/research/concurrency-model.md
     private final ThreadLocal<Boolean> STREAM_FAILURE_REPORT_GUARD;
-    private final ConcurrentLinkedQueue<String> STREAM_FAILURE_QUEUE;
+    // bounded failure-report queue (audit L4): the reporter drains it, but
+    // a persistently failing wrapped stream could otherwise enqueue
+    // reports faster than the drain; on overflow the OLDEST report is
+    // dropped — failure reports are diagnostic, never audit data, and the
+    // recursion guard already bounds reporter self-reports
+    private static final int STREAM_FAILURE_QUEUE_CAPACITY = 1024;
+    private final BlockingQueue<String> STREAM_FAILURE_QUEUE;
     private final Object FAILURE_REPORTER_LOCK;
     private volatile boolean failureReporterRunning;
 
@@ -42,7 +49,7 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
     private LogOutputModule() {
         this.OUTPUT_LOCK = new Object();
         this.STREAM_FAILURE_REPORT_GUARD = new ThreadLocal<>();
-        this.STREAM_FAILURE_QUEUE = new ConcurrentLinkedQueue<>();
+        this.STREAM_FAILURE_QUEUE = new ArrayBlockingQueue<>(STREAM_FAILURE_QUEUE_CAPACITY);
         this.FAILURE_REPORTER_LOCK = new Object();
         this.failureReporterRunning = false;
         this.SINK = new ConsoleLogSinkModule();
@@ -111,7 +118,14 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
             if (message == null || message.isEmpty())
                 return;
 
-            STREAM_FAILURE_QUEUE.add(message);
+            // drop-oldest overflow policy: the queue is bounded so a
+            // flooding producer can never grow it without limit; the
+            // dropped head is the oldest undrained report
+            if (!STREAM_FAILURE_QUEUE.offer(message)) {
+                STREAM_FAILURE_QUEUE.poll();
+                STREAM_FAILURE_QUEUE.offer(message);
+            }
+
             startFailureReporter();
         }
         catch (Exception ignored) {

@@ -25,6 +25,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 public class ExecutionCancellationToken implements LxCancellationTokenInt {
 
     // VARIABLES
+    // bound on registered checkpoint hooks (audit M6): hooks run on every
+    // checkpoint() call — the documented hot path — so an unbounded
+    // append-only list would degrade every checkpoint to O(hooks) and
+    // retain hooks for the token lifetime; registrations past the cap are
+    // rejected loudly, and unregisterCheckpoint lets owners release hooks
+    public static final int MAX_CHECKPOINT_HOOKS = 64;
+
     private final String tokenId;
     private final ExecutionCancellationToken parentToken;
 
@@ -199,7 +206,37 @@ public class ExecutionCancellationToken implements LxCancellationTokenInt {
             return;
         }
 
-        this.checkpoints.add(checkpoint);
+        // bounded hook list (audit M6): hooks execute on every checkpoint()
+        // hot-path call, so registrations past MAX_CHECKPOINT_HOOKS are
+        // rejected instead of growing the per-checkpoint cost without
+        // limit; the check-and-add runs under the list monitor so the cap
+        // is a hard bound even under concurrent registration, and the
+        // rejection ProcessingResult is built AFTER the monitor release
+        // (T-0002 — result construction logs through OUTPUT_LOCK)
+        boolean registrationRejected;
+        synchronized (this.checkpoints) {
+            registrationRejected = this.checkpoints.size() >= MAX_CHECKPOINT_HOOKS;
+
+            if (!registrationRejected)
+                this.checkpoints.add(checkpoint);
+        }
+
+        if (registrationRejected)
+            ProcessingResult.error(LogStatus.WARNING, "Checkpoint hook registration rejected on token [" + this.tokenId + "]: the hook limit [" + MAX_CHECKPOINT_HOOKS + "] is reached; unregister a hook first.");
+    }
+
+    // INTERNAL — engine-side hook release; deliberately kept off the
+    // consumer contract (LxCancellationTokenInt) like the track/untrack
+    // helpers. Returns true when the hook was registered and removed
+    public boolean unregisterCheckpoint(
+        LxCancellationCheckpointInt checkpoint
+    ) {
+        if (checkpoint == null) {
+            ProcessingResult.error(LogStatus.ERROR, "Checkpoint hook is null.");
+            return false;
+        }
+
+        return this.checkpoints.remove(checkpoint);
     }
 
     @Override

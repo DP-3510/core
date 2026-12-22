@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 // mvn
 // own
@@ -87,6 +88,14 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 public class RegistryModule implements LxRegistryInt {
 
     // VARIABLES
+    // bound on retained REMOVED tombstones per registry (audit M4):
+    // tombstones keep only metadata — entryId/type/key/owner/timestamp —
+    // the payload reference is dropped at tombstone creation, and the
+    // oldest tombstones are evicted once the count exceeds the cap, so a
+    // churned keyed store stays O(active entries + cap) instead of
+    // O(registrations ever); only read/written under MUTATION_LOCK
+    public static final int MAX_REMOVED_TOMBSTONES = 1024;
+
     private final String REGISTRY_ID;
     private final boolean ROOT;
 
@@ -97,6 +106,7 @@ public class RegistryModule implements LxRegistryInt {
     private final LinkedHashMap<String, RegistryEntryModule> ENTRIES;
     private final LinkedHashMap<Class<?>, String> TYPED_INDEX;
     private final LinkedHashMap<String, String> KEYED_INDEX;
+    private int REMOVED_TOMBSTONE_COUNT;
 
     private final LxSecurityPolicyInt SECURITY_POLICY;
     private final LxModuleSecInt SECURITY_CONTRACT;
@@ -146,6 +156,7 @@ public class RegistryModule implements LxRegistryInt {
         this.ENTRIES = new LinkedHashMap<>();
         this.TYPED_INDEX = new LinkedHashMap<>();
         this.KEYED_INDEX = new LinkedHashMap<>();
+        this.REMOVED_TOMBSTONE_COUNT = 0;
 
         this.SECURITY_POLICY = securityPolicy != null ? securityPolicy : new OpenSecurityPolicyModule();
         this.SECURITY_CONTRACT = new SecurityContractView();
@@ -1257,6 +1268,7 @@ public class RegistryModule implements LxRegistryInt {
                 this.ENTRIES.clear();
                 this.TYPED_INDEX.clear();
                 this.KEYED_INDEX.clear();
+                this.REMOVED_TOMBSTONE_COUNT = 0;
             }
         }
         catch (Exception e) {
@@ -1403,6 +1415,45 @@ public class RegistryModule implements LxRegistryInt {
         this.KEYED_INDEX.clear();
         this.KEYED_INDEX.putAll(keyedIndexSnapshot);
         this.LOCK_STATE = priorState;
+        recountRemovedTombstones();
+    }
+
+    // TOOLS — tombstone window maintenance; must be called only under
+    // MUTATION_LOCK. evictOverflowTombstones drops the OLDEST REMOVED
+    // entries first (ENTRIES is insertion-ordered, and a re-registration
+    // removes its tombstone before appending the fresh ACTIVE entry, so
+    // tombstones always sit at their original registration position)
+    private void evictOverflowTombstones() {
+        while (this.REMOVED_TOMBSTONE_COUNT > MAX_REMOVED_TOMBSTONES) {
+            String oldestTombstoneId = null;
+
+            for (Map.Entry<String, RegistryEntryModule> entryPair : this.ENTRIES.entrySet()) {
+                if (entryPair.getValue().getState() == RegistryEntryState.REMOVED) {
+                    oldestTombstoneId = entryPair.getKey();
+                    break;
+                }
+            }
+
+            if (oldestTombstoneId == null) {
+                // count drift guard: never loop on an inconsistent counter
+                this.REMOVED_TOMBSTONE_COUNT = 0;
+                return;
+            }
+
+            this.ENTRIES.remove(oldestTombstoneId);
+            this.REMOVED_TOMBSTONE_COUNT--;
+        }
+    }
+
+    private void recountRemovedTombstones() {
+        int tombstoneCount = 0;
+
+        for (RegistryEntryModule registryEntry : this.ENTRIES.values()) {
+            if (registryEntry.getState() == RegistryEntryState.REMOVED)
+                tombstoneCount++;
+        }
+
+        this.REMOVED_TOMBSTONE_COUNT = tombstoneCount;
     }
 
     private void applyMutation(
@@ -1568,8 +1619,12 @@ public class RegistryModule implements LxRegistryInt {
         // a REMOVED tombstone is replaced by a fresh ACTIVE entry; remove+put
         // moves it to the end so getEntries reflects the latest registration
         // order instead of the tombstone's stale position
-        if (existing != null)
+        if (existing != null) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1611,8 +1666,12 @@ public class RegistryModule implements LxRegistryInt {
         String entryId = typedEntryId(type);
         RegistryEntryModule existing = this.ENTRIES.get(entryId);
 
-        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE)
+        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1659,24 +1718,26 @@ public class RegistryModule implements LxRegistryInt {
             return;
         }
 
-        // tombstone: the ACTIVE entry is replaced by a REMOVED snapshot so
-        // getEntry/getEntries keep the metadata trail while every read path
-        // (indexes + state check) already treats it as gone; RAM note —
-        // tombstones (and the entry payload they retain) accumulate for the
-        // registry lifetime with no eviction yet; a bounded tombstone policy
-        // is a ur-04+ concern if profiling shows it matters
+        // tombstone: the ACTIVE entry is replaced by a REMOVED metadata
+        // snapshot so getEntry/getEntries keep the audit trail while every
+        // read path (indexes + state check) already treats it as gone; the
+        // payload reference is dropped (audit M4 — a tombstone must not
+        // retain the removed object graph) and the bounded tombstone
+        // window below caps how many may accumulate
         RegistryEntryModule tombstone = new RegistryEntryModule(
             registryEntry.getEntryId(),
             registryEntry.getRegistryId(),
             registryEntry.getType(),
             registryEntry.getKey(),
-            registryEntry.getEntry(),
+            null,
             registryEntry.getOwner(),
             registryEntry.getRegisteredAtMicros(),
             RegistryEntryState.REMOVED
         );
 
         this.ENTRIES.put(indexedEntryId, tombstone);
+        this.REMOVED_TOMBSTONE_COUNT++;
+        evictOverflowTombstones();
 
         result.complete(true, LogStatus.INFO, "The typed entry [" + type.getName() + "] was removed from registry [" + this.REGISTRY_ID + "].", Boolean.TRUE);
     }
@@ -1706,8 +1767,12 @@ public class RegistryModule implements LxRegistryInt {
         }
 
         // tombstone re-registration moves to the end — see applyTypedRegister
-        if (existing != null)
+        if (existing != null) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1746,8 +1811,12 @@ public class RegistryModule implements LxRegistryInt {
         String entryId = keyedEntryId(key);
         RegistryEntryModule existing = this.ENTRIES.get(entryId);
 
-        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE)
+        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1794,19 +1863,22 @@ public class RegistryModule implements LxRegistryInt {
             return;
         }
 
-        // tombstone — same retention/RAM note as applyTypedRemove
+        // tombstone — same metadata-only retention and bounded window as
+        // applyTypedRemove (audit M4): the payload reference is dropped
         RegistryEntryModule tombstone = new RegistryEntryModule(
             registryEntry.getEntryId(),
             registryEntry.getRegistryId(),
             registryEntry.getType(),
             registryEntry.getKey(),
-            registryEntry.getEntry(),
+            null,
             registryEntry.getOwner(),
             registryEntry.getRegisteredAtMicros(),
             RegistryEntryState.REMOVED
         );
 
         this.ENTRIES.put(indexedEntryId, tombstone);
+        this.REMOVED_TOMBSTONE_COUNT++;
+        evictOverflowTombstones();
 
         result.complete(true, LogStatus.INFO, "The keyed entry [" + key + "] was removed from registry [" + this.REGISTRY_ID + "].", Boolean.TRUE);
     }

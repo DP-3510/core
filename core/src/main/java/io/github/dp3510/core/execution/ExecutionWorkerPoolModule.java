@@ -436,6 +436,14 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                             }
                         }
                         catch (InterruptedException e) {
+                            // NOT dead code: Semaphore.tryAcquire(permits,
+                            // 0, MILLISECONDS) still routes through AQS
+                            // tryAcquireSharedNanos, whose first action is
+                            // Thread.interrupted() — an already-interrupted
+                            // acquirer throws here even with a zero timeout.
+                            // The flag is honored after the gate loop below
+                            // (interrupt status restored + WARNING result),
+                            // matching the Thread.sleep park path.
                             interrupted = true;
                         }
                     }

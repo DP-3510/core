@@ -1,8 +1,9 @@
 package io.github.dp3510.core.tools.progress;
 // java
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,25 +26,68 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // TerminalFooterBlock (root->leaf, capped to MAX_VISIBLE_PROGRESS_ROWS)
 // pushed through the single resolved backend renderer, so the console lease
 // and the pre-terminal output wrapper stay single-owner as before
+//
+// lock discipline (audit H2): DISPLAY_LOCK guards only the session map,
+// the finalized-id guard and the backendRenderer reference — every
+// consumer-provided callback (lazy backend resolution, commitFinal,
+// clearFooterBlock, renderFooterBlock, fetchTerminalWidth inside the
+// collapsed-rows summary) runs OUTSIDE every monitor, serialized through
+// the push coalescer below so backend invocations stay strictly ordered
+// while a blocking renderer can never stall session state mutations
 public class TerminalProgressDisplayControllerModule {
 
     // VARIABLES
     public static final int MAX_VISIBLE_PROGRESS_ROWS = 8;
+    // bound on the finalized-session id guard (audit H1): display session
+    // ids are allocated monotonically per controller, so the set only needs
+    // to reject duplicates of RECENTLY finalized ids; eldest entries are
+    // evicted past the cap so the guard stays O(cap) instead of
+    // O(sessions ever)
+    public static final int MAX_FINALIZED_SESSION_IDS = 1024;
 
     private static final String COLLAPSED_ROWS_SUMMARY_PREFIX = "… +";
     private static final String COLLAPSED_ROWS_SUMMARY_SUFFIX = " more";
 
     private final Object DISPLAY_LOCK;
+    private final Object PUSH_LOCK;
     private final boolean AUTO_RESOLVE_BACKEND;
 
     // resolved lazily on first use and dropped again when the last session
     // finalizes, so every session generation gets a fresh backend renderer
-    // exactly like the single-session resolver produced before
+    // exactly like the single-session resolver produced before; only
+    // mutated under DISPLAY_LOCK or by the serialized push drain
     private LxTerminalProgressBlockRendererInt backendRenderer;
 
     // insertion order is the session stack order: root session first, leaf last
     private final LinkedHashMap<String, SessionFrame> SESSIONS;
+    // insertion-ordered so the eldest finalized id can be evicted first
+    // once MAX_FINALIZED_SESSION_IDS is exceeded
     private final Set<String> FINALIZED_SESSION_IDS;
+
+    // push coalescer state (PUSH_LOCK): at most one thread runs the
+    // snapshot->resolve->invoke drain at a time; concurrent mutators only
+    // flag pushPending and return a coalesced success — their state change
+    // is already visible to the drain's next snapshot, so no frame is lost,
+    // only merged into the freshest block
+    private boolean pushActive;
+    private boolean pushPending;
+
+    // pending last-session teardown commit, armed under DISPLAY_LOCK when
+    // the final live session leaves SESSIONS and consumed exactly once by
+    // the push drain; teardownFinalLine is null for the unregister path
+    // (commitFinal(null)) and carries the caller's line for commitSessionFinal
+    private boolean teardownPending;
+    private TerminalFooterLine teardownFinalLine;
+
+    // DISPLAY_LOCK: true while the backend may still be displaying a
+    // pushed footer block — set only after a successful
+    // renderFooterBlock and cleared by a successful commitFinal or
+    // clearFooterBlock. A CLEAR push action is meaningful only then:
+    // once the teardown commit consumed the footer lease, a later
+    // drain pass over the emptied session map must NOT emit a stale
+    // clearFooterBlock (it could wipe a footer owned by a subsequent
+    // session generation), so the snapshot degrades to a no-op
+    private boolean footerBlockVisible;
 
     // CONSTRUCTORS
     public TerminalProgressDisplayControllerModule(
@@ -65,23 +109,41 @@ public class TerminalProgressDisplayControllerModule {
         LxTerminalProgressBlockRendererInt backendRenderer
     ) {
         this.DISPLAY_LOCK = new Object();
+        this.PUSH_LOCK = new Object();
         this.AUTO_RESOLVE_BACKEND = autoResolveBackend;
         this.backendRenderer = backendRenderer;
 
         this.SESSIONS = new LinkedHashMap<>();
-        this.FINALIZED_SESSION_IDS = new HashSet<>();
+        this.FINALIZED_SESSION_IDS = new LinkedHashSet<>();
+
+        this.pushActive = false;
+        this.pushPending = false;
+
+        this.teardownPending = false;
+        this.teardownFinalLine = null;
+
+        this.footerBlockVisible = false;
     }
 
     // GETTERS
+    // resolves the backend lazily OUTSIDE DISPLAY_LOCK (consumer resolver
+    // code must never run under the display monitor); concurrent resolvers
+    // are harmless — store-if-null keeps exactly one instance
     public LxTerminalProgressBlockRendererInt fetchBackendRenderer() {
-        synchronized (DISPLAY_LOCK) {
-            return fetchBackendRendererUnsafe();
-        }
+        return ensureBackendRenderer();
     }
 
     public int fetchSessionCount() {
         synchronized (DISPLAY_LOCK) {
             return this.SESSIONS.size();
+        }
+    }
+
+    // test/diagnostic seam — package-private so tests can observe the
+    // bounded finalized-id guard without widening the public surface
+    int fetchFinalizedSessionIdCount() {
+        synchronized (DISPLAY_LOCK) {
+            return this.FINALIZED_SESSION_IDS.size();
         }
     }
 
@@ -128,13 +190,19 @@ public class TerminalProgressDisplayControllerModule {
             if (!validateSessionId(sessionId))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            synchronized (DISPLAY_LOCK) {
-                if (this.FINALIZED_SESSION_IDS.contains(sessionId))
-                    return ProcessingResult.error(LogStatus.WARNING, "Cannot register terminal progress session [" + sessionId + "] because it is already finalized.");
+            boolean alreadyFinalized;
 
-                if (!this.SESSIONS.containsKey(sessionId))
+            synchronized (DISPLAY_LOCK) {
+                alreadyFinalized = this.FINALIZED_SESSION_IDS.contains(sessionId);
+
+                if (!alreadyFinalized && !this.SESSIONS.containsKey(sessionId))
                     this.SESSIONS.put(sessionId, new SessionFrame());
             }
+
+            // the rejection ProcessingResult is built outside DISPLAY_LOCK:
+            // result construction logs and must never run under the monitor
+            if (alreadyFinalized)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot register terminal progress session [" + sessionId + "] because it is already finalized.");
 
             return ProcessingResult.success(LogStatus.INFO, "Terminal progress session [" + sessionId + "] was registered in the display.", true);
         }
@@ -150,32 +218,21 @@ public class TerminalProgressDisplayControllerModule {
             if (!validateSessionId(sessionId))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            LxTerminalProgressBlockRendererInt backendRenderer = null;
-            ProcessingResult<Boolean> teardownResult = null;
-
             synchronized (DISPLAY_LOCK) {
                 this.SESSIONS.remove(sessionId);
-                this.FINALIZED_SESSION_IDS.add(sessionId);
-
-                backendRenderer = fetchBackendRendererUnsafe();
+                markSessionFinalized(sessionId);
 
                 if (this.SESSIONS.isEmpty()) {
-                    // no live session remains: the display ends exactly like
-                    // the last final commit so the footer lease and the
-                    // pre-terminal stream wrapper are always released; the
-                    // commit and the backend drop happen under one lock so a
-                    // new session can never grab the just-committed renderer
-                    teardownResult = backendRenderer.commitFinal(null);
-
-                    if (this.AUTO_RESOLVE_BACKEND)
-                        this.backendRenderer = null;
+                    // no live session remains: arm the teardown commit so
+                    // the footer lease and the pre-terminal stream wrapper
+                    // are always released; the commit itself runs in the
+                    // serialized push drain outside every lock
+                    this.teardownPending = true;
+                    this.teardownFinalLine = null;
                 }
             }
 
-            if (teardownResult != null)
-                return teardownResult;
-
-            return rebuildAndPushBlock();
+            return pushDisplayUpdate();
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while unregistering terminal progress display session.", e);
@@ -193,15 +250,21 @@ public class TerminalProgressDisplayControllerModule {
             if (!validateFooterLineInputArg(footerLine))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            synchronized (DISPLAY_LOCK) {
-                if (this.FINALIZED_SESSION_IDS.contains(sessionId))
-                    return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal progress session [" + sessionId + "] because it is already finalized.");
+            boolean alreadyFinalized;
 
-                SessionFrame sessionFrame = fetchOrCreateSessionUnsafe(sessionId);
-                sessionFrame.liveLine = footerLine;
+            synchronized (DISPLAY_LOCK) {
+                alreadyFinalized = this.FINALIZED_SESSION_IDS.contains(sessionId);
+
+                if (!alreadyFinalized) {
+                    SessionFrame sessionFrame = fetchOrCreateSessionUnsafe(sessionId);
+                    sessionFrame.liveLine = footerLine;
+                }
             }
 
-            return rebuildAndPushBlock();
+            if (alreadyFinalized)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot render terminal progress session [" + sessionId + "] because it is already finalized.");
+
+            return pushDisplayUpdate();
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rendering terminal progress display session frame.", e);
@@ -218,76 +281,230 @@ public class TerminalProgressDisplayControllerModule {
 
             // the final line may be null: the deactivation path commits without
             // a payload exactly like the single-session renderer contract
-            LxTerminalProgressBlockRendererInt backendRenderer = null;
-            ProcessingResult<Boolean> teardownResult = null;
-
             synchronized (DISPLAY_LOCK) {
                 this.SESSIONS.remove(sessionId);
-                this.FINALIZED_SESSION_IDS.add(sessionId);
-
-                backendRenderer = fetchBackendRendererUnsafe();
+                markSessionFinalized(sessionId);
 
                 if (this.SESSIONS.isEmpty()) {
-                    // the last live session finalized: commit the real footer
-                    // once so the lease is released and the final line reaches
-                    // scrollback; the commit and the backend drop happen under
-                    // one lock so a new session can never grab the
-                    // just-committed renderer
-                    teardownResult = backendRenderer.commitFinal(footerLine);
-
-                    if (this.AUTO_RESOLVE_BACKEND)
-                        this.backendRenderer = null;
+                    // the last live session finalized: arm the teardown
+                    // commit so the lease is released and the final line
+                    // reaches scrollback; the commit runs serialized in the
+                    // push drain so it can never interleave with a render
+                    this.teardownPending = true;
+                    this.teardownFinalLine = footerLine;
                 }
             }
 
-            if (teardownResult != null)
-                return teardownResult;
-
-            return rebuildAndPushBlock();
+            return pushDisplayUpdate();
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing terminal progress display session final frame.", e);
         }
     }
 
-    // IMPL INTERNAL
-    // collects the live lines in root->leaf order and pushes the rebuilt
-    // block through the single backend channel; the whole collect+push runs
-    // under DISPLAY_LOCK so concurrent session renders can never push a
-    // stale block after a newer one
-    private ProcessingResult<Boolean> rebuildAndPushBlock() {
+    // PUSH DRAIN — the ONLY place backend renderer callbacks run. At most
+    // one thread drains at a time (pushActive under PUSH_LOCK); every
+    // iteration snapshots the display state under DISPLAY_LOCK, resolves
+    // and invokes the consumer renderer outside every monitor, then loops
+    // once more when a concurrent mutation flagged pushPending — so pushes
+    // stay strictly ordered (a stale block can never land after a newer
+    // one) while a blocked renderer stalls only other pushes, never the
+    // session state mutations. Callers coalesced behind an in-flight push
+    // get an honest queued-success: their state change is already part of
+    // the next snapshot, only the renderer outcome is not theirs to see
+    private ProcessingResult<Boolean> pushDisplayUpdate() {
+        boolean coalescedBehindInFlightPush;
+
+        synchronized (this.PUSH_LOCK) {
+            if (this.pushActive) {
+                this.pushPending = true;
+                coalescedBehindInFlightPush = true;
+            }
+            else {
+                this.pushActive = true;
+                coalescedBehindInFlightPush = false;
+            }
+        }
+
+        // the coalesced result is built outside PUSH_LOCK: result
+        // construction logs and must never run under a monitor (T-0002)
+        if (coalescedBehindInFlightPush)
+            return ProcessingResult.success(LogStatus.INFO, "Terminal progress display update was coalesced behind the in-flight push.", true);
+
         try {
-            synchronized (DISPLAY_LOCK) {
-                LxTerminalProgressBlockRendererInt backendRenderer = fetchBackendRendererUnsafe();
+            while (true) {
+                DisplayPushAction action;
+                ProcessingResult<Boolean> pushResult;
 
-                List<TerminalFooterLine> orderedLines = new ArrayList<>();
-
-                // the session map is snapshotted under the lock so the frame
-                // collection sees one consistent stack order
-                List<Map.Entry<String, SessionFrame>> sessionEntries = new ArrayList<>(this.SESSIONS.entrySet());
-                for (int i = 0; i < sessionEntries.size(); i++) {
-                    SessionFrame sessionFrame = sessionEntries.get(i).getValue();
-                    if (sessionFrame != null && sessionFrame.liveLine != null)
-                        orderedLines.add(sessionFrame.liveLine);
+                try {
+                    action = snapshotPushAction();
+                    pushResult = executePushAction(action);
+                }
+                catch (Throwable t) {
+                    // Throwable, not just Exception: an Error escaping the
+                    // drain must still reach the flag reset below instead of
+                    // leaving pushActive stuck and silently killing every
+                    // future display push
+                    pushResult = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while pushing the terminal progress display update.", t);
                 }
 
-                if (orderedLines.isEmpty())
-                    return backendRenderer.clearFooterBlock();
+                synchronized (this.PUSH_LOCK) {
+                    if (!this.pushPending) {
+                        this.pushActive = false;
+                        return pushResult;
+                    }
 
-                TerminalFooterBlock footerBlock = buildFooterBlock(orderedLines);
-                if (footerBlock == null || footerBlock.getLines().isEmpty())
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot push terminal progress display block because the footer block could not be built.");
-
-                return backendRenderer.renderFooterBlock(footerBlock);
+                    this.pushPending = false;
+                }
             }
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rebuilding and pushing the terminal progress display block.", e);
+            // defensive: the drain owner must never leave pushActive stuck;
+            // a lost pushPending only delays the display until the next
+            // session mutation, which is always followed by a fresh push
+            synchronized (this.PUSH_LOCK) {
+                this.pushActive = false;
+                this.pushPending = false;
+            }
+
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while draining the terminal progress display push.", e);
+        }
+    }
+
+    // must be called only under DISPLAY_LOCK — captures one consistent
+    // display action; the teardown commit wins over a block rebuild because
+    // it is armed only when no live session remains
+    private DisplayPushAction snapshotPushAction() {
+        synchronized (DISPLAY_LOCK) {
+            if (this.teardownPending) {
+                this.teardownPending = false;
+                TerminalFooterLine commitLine = this.teardownFinalLine;
+                this.teardownFinalLine = null;
+                return DisplayPushAction.commit(commitLine);
+            }
+
+            List<TerminalFooterLine> orderedLines = new ArrayList<>();
+
+            // LinkedHashMap iteration order IS the session stack order:
+            // root session first, leaf last
+            for (Map.Entry<String, SessionFrame> sessionEntry : this.SESSIONS.entrySet()) {
+                SessionFrame sessionFrame = sessionEntry.getValue();
+                if (sessionFrame != null && sessionFrame.liveLine != null)
+                    orderedLines.add(sessionFrame.liveLine);
+            }
+
+            if (orderedLines.isEmpty())
+                // a clear is only meaningful while a pushed footer block
+                // may still be displayed; after the teardown commit (or a
+                // prior clear, or a never-successful render) the backend
+                // holds no footer this controller owns, so the drained
+                // generation emits nothing instead of a stale clear
+                return this.footerBlockVisible
+                    ? DisplayPushAction.clear()
+                    : DisplayPushAction.none();
+
+            return DisplayPushAction.render(orderedLines);
+        }
+    }
+
+    // runs entirely outside DISPLAY_LOCK and PUSH_LOCK: consumer renderer
+    // resolution, footer-block construction (fetchTerminalWidth on the
+    // backend for the collapsed-rows summary) and the backend callback
+    // itself — none of it may execute under a central monitor
+    private ProcessingResult<Boolean> executePushAction(
+        DisplayPushAction action
+    ) {
+        try {
+            if (action.isNoop())
+                return ProcessingResult.success(LogStatus.INFO, "Terminal progress display push had no backend action for the current session state.", true);
+
+            if (action.isCommit()) {
+                LxTerminalProgressBlockRendererInt renderer = ensureBackendRenderer();
+                ProcessingResult<Boolean> commitResult = renderer.commitFinal(action.getCommitLine());
+
+                // drop the committed backend only AFTER the commit returned;
+                // the next drain iteration resolves a fresh renderer for the
+                // next generation, so a new session can never push through
+                // the just-committed renderer. A successful commit also
+                // releases the footer lease, so no pushed block can still be
+                // displayed — the visibility flag drops with it (a failed
+                // commit keeps the flag so a later clear stays possible)
+                synchronized (DISPLAY_LOCK) {
+                    if (this.AUTO_RESOLVE_BACKEND)
+                        this.backendRenderer = null;
+
+                    if (commitResult != null && Boolean.TRUE.equals(commitResult.getSuccess()))
+                        this.footerBlockVisible = false;
+                }
+
+                return commitResult;
+            }
+
+            LxTerminalProgressBlockRendererInt renderer = ensureBackendRenderer();
+
+            if (action.isClear()) {
+                ProcessingResult<Boolean> clearResult = renderer.clearFooterBlock();
+
+                // the footer is hidden only when the clear actually
+                // succeeded; a failed clear keeps the flag so the next
+                // empty-snapshot push retries it
+                if (clearResult != null && Boolean.TRUE.equals(clearResult.getSuccess())) {
+                    synchronized (DISPLAY_LOCK) {
+                        this.footerBlockVisible = false;
+                    }
+                }
+
+                return clearResult;
+            }
+
+            TerminalFooterBlock footerBlock = buildFooterBlock(action.getOrderedLines(), renderer);
+            if (footerBlock == null || footerBlock.getLines().isEmpty())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot push terminal progress display block because the footer block could not be built.");
+
+            ProcessingResult<Boolean> renderResult = renderer.renderFooterBlock(footerBlock);
+
+            // the pushed block may now be displayed, so a later empty
+            // snapshot may legitimately hide it again — only a successful
+            // render arms that clear
+            if (renderResult != null && Boolean.TRUE.equals(renderResult.getSuccess())) {
+                synchronized (DISPLAY_LOCK) {
+                    this.footerBlockVisible = true;
+                }
+            }
+
+            return renderResult;
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing the terminal progress display push action.", e);
+        }
+    }
+
+    // lazy backend resolution happens here — outside DISPLAY_LOCK — because
+    // the resolver runs consumer-visible module code; store-if-null keeps a
+    // single instance even when a getter races the push drain
+    private LxTerminalProgressBlockRendererInt ensureBackendRenderer() {
+        LxTerminalProgressBlockRendererInt renderer;
+
+        synchronized (DISPLAY_LOCK) {
+            renderer = this.backendRenderer;
+        }
+
+        if (renderer != null)
+            return renderer;
+
+        LxTerminalProgressBlockRendererInt resolvedRenderer = resolveBackendRenderer();
+
+        synchronized (DISPLAY_LOCK) {
+            if (this.backendRenderer == null)
+                this.backendRenderer = resolvedRenderer;
+
+            return this.backendRenderer;
         }
     }
 
     private TerminalFooterBlock buildFooterBlock(
-        List<TerminalFooterLine> orderedLines
+        List<TerminalFooterLine> orderedLines,
+        LxTerminalProgressBlockRendererInt renderer
     ) {
         try {
             int maxVisibleRows = resolveMaxVisibleRows();
@@ -300,7 +517,7 @@ public class TerminalProgressDisplayControllerModule {
             int hiddenRowCount = orderedLines.size() - (maxVisibleRows - 1);
             List<TerminalFooterLine> visibleLines = new ArrayList<>();
 
-            TerminalFooterLine summaryLine = buildCollapsedRowsSummaryLine(hiddenRowCount);
+            TerminalFooterLine summaryLine = buildCollapsedRowsSummaryLine(hiddenRowCount, renderer);
             if (summaryLine == null)
                 return null;
 
@@ -318,12 +535,13 @@ public class TerminalProgressDisplayControllerModule {
     }
 
     private TerminalFooterLine buildCollapsedRowsSummaryLine(
-        int hiddenRowCount
+        int hiddenRowCount,
+        LxTerminalProgressBlockRendererInt renderer
     ) {
         try {
             String summaryText = COLLAPSED_ROWS_SUMMARY_PREFIX + hiddenRowCount + COLLAPSED_ROWS_SUMMARY_SUFFIX;
 
-            int allocatedWidth = this.backendRenderer == null ? TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth() : this.backendRenderer.fetchTerminalWidth();
+            int allocatedWidth = renderer == null ? TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth() : renderer.fetchTerminalWidth();
             if (allocatedWidth < 1)
                 allocatedWidth = TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth();
 
@@ -378,12 +596,23 @@ public class TerminalProgressDisplayControllerModule {
         return MAX_VISIBLE_PROGRESS_ROWS;
     }
 
-    // must be called only under DISPLAY_LOCK
-    private LxTerminalProgressBlockRendererInt fetchBackendRendererUnsafe() {
-        if (this.backendRenderer == null)
-            this.backendRenderer = resolveBackendRenderer();
+    // must be called only under DISPLAY_LOCK — bounds the finalized-id
+    // guard: insertion order makes the eldest entry the eviction victim
+    private void markSessionFinalized(
+        String sessionId
+    ) {
+        this.FINALIZED_SESSION_IDS.add(sessionId);
 
-        return this.backendRenderer;
+        // eldest-first eviction: LinkedHashSet iterates in insertion order,
+        // so the first element is always the oldest finalized id
+        while (this.FINALIZED_SESSION_IDS.size() > MAX_FINALIZED_SESSION_IDS) {
+            Iterator<String> eldestIterator = this.FINALIZED_SESSION_IDS.iterator();
+
+            if (!eldestIterator.hasNext())
+                return;
+
+            this.FINALIZED_SESSION_IDS.remove(eldestIterator.next());
+        }
     }
 
     private SessionFrame fetchOrCreateSessionUnsafe(
@@ -427,5 +656,65 @@ public class TerminalProgressDisplayControllerModule {
         ) {
             this.liveLine = null;
         }
+    }
+
+    // one serialized display action produced under DISPLAY_LOCK and
+    // executed outside every lock by the push drain: COMMIT carries the
+    // final line (null for the unregister/deactivation path), CLEAR hides
+    // the footer when no live row remains, RENDER carries the ordered
+    // root->leaf live lines snapshot, NONE is the drained-generation
+    // no-op emitted instead of a stale CLEAR once the footer lease is
+    // already released
+    private static final class DisplayPushAction {
+
+        // VARIABLES
+        private final boolean commit;
+        private final boolean clear;
+        private final boolean noop;
+        private final TerminalFooterLine commitLine;
+        private final List<TerminalFooterLine> orderedLines;
+
+        // CONSTRUCTORS
+        private DisplayPushAction(
+            boolean commit,
+            boolean clear,
+            boolean noop,
+            TerminalFooterLine commitLine,
+            List<TerminalFooterLine> orderedLines
+        ) {
+            this.commit = commit;
+            this.clear = clear;
+            this.noop = noop;
+            this.commitLine = commitLine;
+            this.orderedLines = orderedLines;
+        }
+
+        // FACTORIES
+        private static DisplayPushAction commit(
+            TerminalFooterLine commitLine
+        ) {
+            return new DisplayPushAction(true, false, false, commitLine, null);
+        }
+
+        private static DisplayPushAction clear() {
+            return new DisplayPushAction(false, true, false, null, null);
+        }
+
+        private static DisplayPushAction none() {
+            return new DisplayPushAction(false, false, true, null, null);
+        }
+
+        private static DisplayPushAction render(
+            List<TerminalFooterLine> orderedLines
+        ) {
+            return new DisplayPushAction(false, false, false, null, orderedLines);
+        }
+
+        // TOOLS
+        private boolean isCommit() { return this.commit; }
+        private boolean isClear() { return this.clear; }
+        private boolean isNoop() { return this.noop; }
+        private TerminalFooterLine getCommitLine() { return this.commitLine; }
+        private List<TerminalFooterLine> getOrderedLines() { return this.orderedLines; }
     }
 }

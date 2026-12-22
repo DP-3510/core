@@ -579,6 +579,53 @@ public class RegistryModuleTest {
         assertFalse(registry.exists("cycle"));
     }
 
+    @Test
+    public void testRemovedTombstonesArePayloadlessAndBounded() {
+        RegistryModule registry = new RegistryModule("tombstone-bound", false);
+
+        int totalRemovals = RegistryModule.MAX_REMOVED_TOMBSTONES + 50;
+
+        for (int i = 0; i < totalRemovals; i++) {
+            String key = "churn-" + i;
+            assertTrue(registry.register("churn-owner", key, "payload-" + i).getSuccess());
+            assertTrue(registry.remove(key).getSuccess());
+        }
+
+        // the tombstone window is bounded: only the most recent
+        // MAX_REMOVED_TOMBSTONES removals keep metadata
+        int removedCount = 0;
+        LxRegistryEntryInt retainedTombstone = null;
+        List<LxRegistryEntryInt> entries = new ArrayList<>(registry.getEntries());
+        for (int i = 0; i < entries.size(); i++) {
+            LxRegistryEntryInt knownEntry = entries.get(i);
+            if (knownEntry.getState() == RegistryEntryState.REMOVED) {
+                removedCount++;
+                retainedTombstone = knownEntry;
+            }
+        }
+
+        assertEquals(RegistryModule.MAX_REMOVED_TOMBSTONES, removedCount, "The REMOVED tombstone window must stay bounded at MAX_REMOVED_TOMBSTONES.");
+
+        // tombstones retain metadata only — the removed payload is dropped
+        assertNotNull(retainedTombstone);
+        assertNull(retainedTombstone.getEntry(), "A REMOVED tombstone must not retain the entry payload.");
+        assertEquals("churn-owner", retainedTombstone.getOwner());
+        assertTrue(retainedTombstone.getRegisteredAtMicros() > 0);
+
+        // the oldest removals were evicted entirely; the newest survive
+        assertFalse(registry.getEntry("churn-0").getSuccess());
+        LxRegistryEntryInt recentTombstone = registry.getEntry("churn-" + (totalRemovals - 1)).getData();
+        assertNotNull(recentTombstone);
+        assertEquals(RegistryEntryState.REMOVED, recentTombstone.getState());
+        assertNull(recentTombstone.getEntry());
+
+        // re-registration over a retained tombstone still works and frees
+        // its tombstone slot
+        String reusableKey = "churn-" + (totalRemovals - 1);
+        assertTrue(registry.register("churn-owner", reusableKey, "payload-new").getSuccess());
+        assertEquals("payload-new", registry.get(reusableKey));
+    }
+
     // INTERNAL TYPES
     private static final class RecordingSink implements LxLogSinkInt {
 
