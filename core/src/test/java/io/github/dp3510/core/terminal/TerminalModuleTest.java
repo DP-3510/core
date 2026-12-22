@@ -370,7 +370,7 @@ public class TerminalModuleTest {
 
         List<LxTerminalMetaFlagInt> metaFlags = terminal.fetchMetaFlags();
         assertNotNull(metaFlags);
-        assertEquals(3, metaFlags.size());
+        assertEquals(4, metaFlags.size());
 
         List<String> tokens = new ArrayList<>();
         for (LxTerminalMetaFlagInt metaFlag : metaFlags) {
@@ -382,6 +382,7 @@ public class TerminalModuleTest {
 
         assertTrue(tokens.contains("-y"));
         assertTrue(tokens.contains("--help"));
+        assertTrue(tokens.contains("--opt"));
         assertTrue(tokens.contains("--change-args"));
     }
 
@@ -394,11 +395,11 @@ public class TerminalModuleTest {
 
         // token collision keeps the existing flag and still reports success
         assertTrue(terminal.placeMetaFlag(duplicateFlag).getSuccess());
-        assertEquals(3, terminal.fetchMetaFlags().size());
+        assertEquals(4, terminal.fetchMetaFlags().size());
 
         // a fresh token registers
         assertTrue(terminal.placeMetaFlag(freshFlag).getSuccess());
-        assertEquals(4, terminal.fetchMetaFlags().size());
+        assertEquals(5, terminal.fetchMetaFlags().size());
         assertTrue(terminal.fetchMetaFlags().contains(freshFlag));
 
         // null / tokenless flags are rejected
@@ -411,10 +412,12 @@ public class TerminalModuleTest {
         TerminalModule terminal = new TerminalModule();
 
         // the meta-flag contract surface (command-contract.md §1.5):
-        // -y and --help consume no following tokens; --change-args
-        // takes the flag-argument tail ("--arg value" pairs)
+        // -y, --help and --opt consume no following tokens;
+        // --change-args takes the flag-argument tail ("--arg value"
+        // pairs)
         boolean foundApproval = false;
         boolean foundHelp = false;
+        boolean foundOpt = false;
         boolean foundChangeArgs = false;
 
         for (LxTerminalMetaFlagInt metaFlag : terminal.fetchMetaFlags()) {
@@ -434,6 +437,11 @@ public class TerminalModuleTest {
                     assertFalse(metaFlag.fetchMetaFlagTakesArguments(),
                         "--help must not consume flag arguments");
                 }
+                else if ("--opt".equals(token)) {
+                    foundOpt = true;
+                    assertFalse(metaFlag.fetchMetaFlagTakesArguments(),
+                        "--opt must not consume flag arguments");
+                }
                 else if ("--change-args".equals(token)) {
                     foundChangeArgs = true;
                     assertTrue(metaFlag.fetchMetaFlagTakesArguments(),
@@ -448,6 +456,7 @@ public class TerminalModuleTest {
 
         assertTrue(foundApproval, "the -y approval meta flag must be registered");
         assertTrue(foundHelp, "the --help meta flag must be registered");
+        assertTrue(foundOpt, "the --opt meta flag must be registered");
         assertTrue(foundChangeArgs, "the --change-args meta flag must be registered");
     }
 

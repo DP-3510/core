@@ -86,6 +86,76 @@ public class CommandDocsFormatterModule {
         }
     }
 
+    /**
+     * Renders the SHORT argument summary consumed by the {@code --opt}
+     * meta flag: a header line with the command name plus a compact
+     * argument table — argument cell and description ONLY. NO usage
+     * line, NO short/long description, NO examples and NO notes
+     * sections (the compact variant of {@link #formatCommandDocs}).
+     *
+     * <p>The argument cell folds the markers the full Arguments table
+     * renders as separate columns into one cell: {@code name}, then
+     * {@code (aliases: a, b)} when aliases are declared, then
+     * {@code [required]} / {@code [positional]} markers — the same
+     * primitives ({@link #formatAliases}, required/positional flags)
+     * the full table uses.
+     *
+     * @param commandName normalized bare command name (e.g.
+     *        {@code "env-var"}); {@code null}/empty degrades to
+     *        {@code "command"}
+     * @param docs the command's declared docs; {@code null} renders a
+     *        "no documentation" notice instead of throwing
+     * @return the rendered summary text; never {@code null}
+     */
+    public String formatArgsSummary(
+        String commandName,
+        TerminalCommandDocs docs
+    ) {
+        try {
+            String resolvedName = resolveCommandName(commandName);
+
+            if (docs == null)
+                return "\n=== " + resolvedName + " ===\n\n"
+                    + "No documentation is declared for command ["
+                    + resolvedName + "].\n";
+
+            StringBuilder rendered = new StringBuilder();
+
+            rendered.append("\n=== ").append(resolvedName).append(" ===\n\n");
+
+            List<TerminalCommandArgSpec> args = docs.fetchArgs();
+            if (args == null || args.isEmpty()) {
+                rendered.append("This command declares no arguments.\n");
+                return rendered.toString();
+            }
+
+            ArrayList<String> headers = new ArrayList<>();
+            headers.add("Argument");
+            headers.add("Description");
+
+            ArrayList<ArrayList<String>> rows = new ArrayList<>();
+            for (TerminalCommandArgSpec arg : args) {
+                if (arg == null)
+                    continue;
+
+                ArrayList<String> row = new ArrayList<>();
+                row.add(formatArgumentSummaryCell(arg));
+                row.add(nullToEmpty(arg.fetchDescription()));
+                rows.add(row);
+            }
+
+            // formatTable emits its own "\n=== Arguments ===\n\n" header
+            rendered.append(Output.formatTable("Arguments", headers, rows));
+
+            return rendered.toString();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while formatting args summary [" + commandName + "].", e);
+            return "\n=== command ===\n\nCannot format the command documentation.\n";
+        }
+    }
+
     private static String resolveCommandName(
         String commandName
     ) {
@@ -159,6 +229,26 @@ public class CommandDocsFormatterModule {
 
             rendered.append("- ").append(entry.trim()).append('\n');
         }
+    }
+
+    // compact single-cell form of the full args-table columns for the
+    // --opt summary: name, declared aliases, required/positional markers
+    private static String formatArgumentSummaryCell(
+        TerminalCommandArgSpec arg
+    ) {
+        StringBuilder cell = new StringBuilder(nullToEmpty(arg.fetchName()));
+
+        String aliases = formatAliases(arg.fetchAliases());
+        if (!"-".equals(aliases))
+            cell.append(" (aliases: ").append(aliases).append(')');
+
+        if (arg.fetchRequired())
+            cell.append(" [required]");
+
+        if (arg.fetchPositional())
+            cell.append(" [positional]");
+
+        return cell.toString();
     }
 
     private static String formatAliases(

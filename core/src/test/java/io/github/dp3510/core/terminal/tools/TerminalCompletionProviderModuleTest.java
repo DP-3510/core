@@ -96,6 +96,7 @@ public class TerminalCompletionProviderModuleTest {
         return new EngineTestFixtures.FakeTerminal().metaFlags(Arrays.asList(
             new EngineTestFixtures.RecordingMetaFlag("-y"),
             new EngineTestFixtures.RecordingMetaFlag("--help"),
+            new EngineTestFixtures.RecordingMetaFlag("--opt"),
             new EngineTestFixtures.RecordingMetaFlag("--change-args", true)));
     }
 
@@ -240,15 +241,16 @@ public class TerminalCompletionProviderModuleTest {
 
         // declared order: --name, -n, --value, then meta-flag tokens
         assertEquals(
-            Arrays.asList("--name", "-n", "--value", "-y", "--help", "--change-args"),
+            Arrays.asList("--name", "-n", "--value", "-y", "--help", "--opt", "--change-args"),
             insertTexts(result.getData()));
 
-        // value-taking flags append a space; -y does not
+        // value-taking flags append a space; -y/--help/--opt do not
         List<TerminalCompletionCandidate> candidates =
             result.getData().fetchCandidates();
         assertTrue(candidates.get(0).fetchAppendSpace());
         assertFalse(candidates.get(3).fetchAppendSpace());
-        assertTrue(candidates.get(5).fetchAppendSpace());
+        assertFalse(candidates.get(5).fetchAppendSpace());
+        assertTrue(candidates.get(6).fetchAppendSpace());
 
         // arg descriptions flow into the display column
         assertEquals("Description of name", candidates.get(0).fetchDisplayText());

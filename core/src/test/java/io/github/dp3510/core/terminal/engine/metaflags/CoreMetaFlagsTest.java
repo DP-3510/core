@@ -16,11 +16,12 @@ import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagContext;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagOutcome;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
-// hermetic coverage of the three built-in meta flags
+// hermetic coverage of the four built-in meta flags
 // (engine-02): -y approval patching, --help docs rendering via the
-// context terminal, and --change-args pair parsing/validation against
-// declared arg specs — including the never-self-approves rule and the
-// spec-unresolvable literal-name degradation.
+// context terminal, --opt short args-summary rendering, and
+// --change-args pair parsing/validation against declared arg specs —
+// including the never-self-approves rule and the spec-unresolvable
+// literal-name degradation.
 public class CoreMetaFlagsTest {
 
     // CONSTRUCTORS
@@ -70,6 +71,12 @@ public class CoreMetaFlagsTest {
         LxTerminalMetaFlagInt help = new HelpMetaFlagModule();
         assertEquals(Collections.singletonList("--help"), help.fetchMetaFlagTokens());
         assertFalse(help.fetchMetaFlagTakesArguments());
+
+        LxTerminalMetaFlagInt opt = new OptMetaFlagModule();
+        assertEquals(Collections.singletonList("--opt"), opt.fetchMetaFlagTokens());
+        assertEquals("--opt", opt.fetchMetaFlagSyntax());
+        assertFalse(opt.fetchMetaFlagTakesArguments());
+        assertNotNull(opt.fetchMetaFlagDescription());
 
         LxTerminalMetaFlagInt changeArgs = new ChangeArgsMetaFlagModule();
         assertEquals(Collections.singletonList("--change-args"), changeArgs.fetchMetaFlagTokens());
@@ -168,6 +175,145 @@ public class CoreMetaFlagsTest {
     @Test
     public void testHelpFlagRendersNoDocumentationNoticeForNullDocs() {
         HelpMetaFlagModule flag = new HelpMetaFlagModule();
+        EngineTestFixtures.FakeTerminal terminal =
+            new EngineTestFixtures.FakeTerminal()
+                .command("bare", new EngineTestFixtures.FakeCommand(null));
+
+        ProcessingResult<TerminalMetaFlagOutcome> result = flag.apply(
+            invocation("bare", null, false),
+            Collections.<String>emptyList(), contextFor(terminal));
+
+        assertTrue(result.getSuccess());
+        assertEquals(TerminalMetaFlagOutcome.Kind.SHOW_HELP,
+            result.getData().fetchKind());
+        assertTrue(result.getData().fetchHelpText()
+            .contains("No documentation"));
+    }
+
+    // TESTS — --opt
+    @Test
+    public void testOptFlagRendersArgsSummaryThroughContextTerminal() {
+        OptMetaFlagModule flag = new OptMetaFlagModule();
+        TerminalCommandInvocation invocation = invocation("deploy", null, false);
+
+        ProcessingResult<TerminalMetaFlagOutcome> result = flag.apply(
+            invocation, Collections.<String>emptyList(),
+            contextFor(deployLikeTerminal()));
+
+        assertTrue(result.getSuccess());
+        TerminalMetaFlagOutcome outcome = result.getData();
+        // SHOW_HELP semantics: the segment is never executed
+        assertEquals(TerminalMetaFlagOutcome.Kind.SHOW_HELP, outcome.fetchKind());
+        String summary = outcome.fetchHelpText();
+        assertNotNull(summary);
+        assertTrue(summary.contains("=== deploy ==="));
+        // arg names + descriptions are present
+        assertTrue(summary.contains("name"));
+        assertTrue(summary.contains("Description of name"));
+        assertTrue(summary.contains("value"));
+        assertTrue(summary.contains("Description of value"));
+        // markers folded into the argument cell
+        assertTrue(summary.contains("aliases: -n"));
+        assertTrue(summary.contains("aliases: -v"));
+    }
+
+    @Test
+    public void testOptFlagSummaryHasNoLongDescriptionExamplesOrNotes() {
+        OptMetaFlagModule flag = new OptMetaFlagModule();
+
+        TerminalCommandArgSpec name = EngineTestFixtures.argSpec(
+            "name", Arrays.asList("-n"), true, true, false);
+        TerminalCommandDocs docs = TerminalCommandDocs.of(
+            "TestGroup",
+            "Deploy-like command.",
+            "Long description that must not leak.",
+            Arrays.asList(name),
+            Arrays.asList("$ deploy --name x"),
+            Arrays.asList("A note that must not leak."));
+
+        EngineTestFixtures.FakeTerminal terminal =
+            new EngineTestFixtures.FakeTerminal()
+                .command("deploy", new EngineTestFixtures.FakeCommand(docs));
+
+        ProcessingResult<TerminalMetaFlagOutcome> result = flag.apply(
+            invocation("deploy", null, false),
+            Collections.<String>emptyList(), contextFor(terminal));
+
+        assertTrue(result.getSuccess());
+        String summary = result.getData().fetchHelpText();
+        assertNotNull(summary);
+        // compact output: arg name + description + folded markers only
+        assertTrue(summary.contains("name"));
+        assertTrue(summary.contains("Description of name"));
+        assertTrue(summary.contains("aliases: -n"));
+        assertTrue(summary.contains("[required]"));
+        assertTrue(summary.contains("[positional]"));
+        // NO leakage of the verbose sections
+        assertFalse(summary.contains("Deploy-like command."));
+        assertFalse(summary.contains("Long description"));
+        assertFalse(summary.contains("=== Examples ==="));
+        assertFalse(summary.contains("=== Notes ==="));
+        assertFalse(summary.contains("$ deploy --name x"));
+        assertFalse(summary.contains("must not leak"));
+        // no example column: the fixture's example values never render
+        assertFalse(summary.contains("example-name"));
+    }
+
+    @Test
+    public void testOptFlagRendersNoArgumentsNoticeForEmptyArgs() {
+        OptMetaFlagModule flag = new OptMetaFlagModule();
+        EngineTestFixtures.FakeTerminal terminal =
+            new EngineTestFixtures.FakeTerminal()
+                .command("bare", new EngineTestFixtures.FakeCommand(
+                    EngineTestFixtures.docs("Bare command.", null)));
+
+        ProcessingResult<TerminalMetaFlagOutcome> result = flag.apply(
+            invocation("bare", null, false),
+            Collections.<String>emptyList(), contextFor(terminal));
+
+        assertTrue(result.getSuccess());
+        assertEquals(TerminalMetaFlagOutcome.Kind.SHOW_HELP,
+            result.getData().fetchKind());
+        assertTrue(result.getData().fetchHelpText()
+            .contains("declares no arguments"));
+    }
+
+    @Test
+    public void testOptFlagRejectsWithoutTerminalFacade() {
+        OptMetaFlagModule flag = new OptMetaFlagModule();
+
+        ProcessingResult<TerminalMetaFlagOutcome> result = flag.apply(
+            invocation("deploy", null, false),
+            Collections.<String>emptyList(), contextFor(null));
+
+        // error-status result still carries a valid REJECT outcome
+        assertFalse(result.getSuccess());
+        assertEquals(TerminalMetaFlagOutcome.Kind.REJECT,
+            result.getData().fetchKind());
+    }
+
+    @Test
+    public void testOptFlagRejectsBlankNameAndUnknownCommand() {
+        OptMetaFlagModule flag = new OptMetaFlagModule();
+        TerminalMetaFlagContext context = contextFor(deployLikeTerminal());
+
+        ProcessingResult<TerminalMetaFlagOutcome> blank = flag.apply(
+            invocation("", null, false),
+            Collections.<String>emptyList(), context);
+        assertEquals(TerminalMetaFlagOutcome.Kind.REJECT,
+            blank.getData().fetchKind());
+
+        ProcessingResult<TerminalMetaFlagOutcome> unknown = flag.apply(
+            invocation("ghost", null, false),
+            Collections.<String>emptyList(), context);
+        assertEquals(TerminalMetaFlagOutcome.Kind.REJECT,
+            unknown.getData().fetchKind());
+        assertTrue(unknown.getData().fetchMessage().contains("ghost"));
+    }
+
+    @Test
+    public void testOptFlagRendersNoDocumentationNoticeForNullDocs() {
+        OptMetaFlagModule flag = new OptMetaFlagModule();
         EngineTestFixtures.FakeTerminal terminal =
             new EngineTestFixtures.FakeTerminal()
                 .command("bare", new EngineTestFixtures.FakeCommand(null));

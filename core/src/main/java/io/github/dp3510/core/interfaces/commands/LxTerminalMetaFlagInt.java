@@ -10,8 +10,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 /**
  * Terminal meta-flag contract: one class per command-line meta flag
- * ({@code -y}, {@code --help}, {@code --change-args}, and any upper-layer
- * flags registered via
+ * ({@code -y}, {@code --help}, {@code --opt}, {@code --change-args},
+ * and any upper-layer flags registered via
  * {@code LxTerminalInt.placeMetaFlag(LxTerminalMetaFlagInt)}).
  *
  * <p>Meta flags are stripped from the segment BEFORE argument validation

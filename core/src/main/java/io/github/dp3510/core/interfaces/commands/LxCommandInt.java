@@ -43,7 +43,7 @@ public interface LxCommandInt extends LxExecutableInt {
 
     /**
      * Declared argument/docs contract for this command. Feeds
-     * {@code --help} rendering, tab completion, approval rendering and
+     * {@code --help}/{@code --opt} rendering, tab completion, approval rendering and
      * engine-side validation.
      *
      * @return docs metadata; default is a docs object with no args and

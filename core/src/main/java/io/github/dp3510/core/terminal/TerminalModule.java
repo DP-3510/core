@@ -30,6 +30,7 @@ import io.github.dp3510.core.terminal.engine.TerminalChainExecutorModule;
 import io.github.dp3510.core.terminal.engine.TerminalCommandLineParserModule;
 import io.github.dp3510.core.terminal.engine.metaflags.ChangeArgsMetaFlagModule;
 import io.github.dp3510.core.terminal.engine.metaflags.HelpMetaFlagModule;
+import io.github.dp3510.core.terminal.engine.metaflags.OptMetaFlagModule;
 import io.github.dp3510.core.terminal.engine.metaflags.YesApprovalMetaFlagModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandChain;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
@@ -196,11 +197,12 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         this.CHAIN_EXECUTOR = new TerminalChainExecutorModule(
             COMMAND_CONTROLLER, this, null, daemonThread);
 
-        // the three core meta flags (engine-02 implementations);
+        // the four core meta flags (engine-02 implementations);
         // loop-01 is the SOLE registration site (engine §3) — upper
         // layers register their own via placeMetaFlag
         placeMetaFlag(new YesApprovalMetaFlagModule());
         placeMetaFlag(new HelpMetaFlagModule());
+        placeMetaFlag(new OptMetaFlagModule());
         placeMetaFlag(new ChangeArgsMetaFlagModule());
 
         new CommandSetterModule().setBuildInCommands(this);

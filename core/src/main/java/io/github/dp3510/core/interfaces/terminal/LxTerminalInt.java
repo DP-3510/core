@@ -21,7 +21,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
  * Registration additionally enforces the kebab/reserved-name rule: a
  * normalized name must match {@code [a-z0-9][a-z0-9-]*} and must not equal
  * a registered meta-flag long name (e.g. {@code --help}, {@code -y},
- * {@code --change-args}); violations are rejected at registration time.
+ * {@code --opt}, {@code --change-args}); violations are rejected at registration time.
  * Note the actual semantics verified against {@code TerminalModule}:
  * {@link #placeCommand} registers only when the name is free (existing
  * entries are kept silently), and {@link #replaceCommand} reports success
@@ -121,7 +121,7 @@ public interface LxTerminalInt {
 
     /**
      * Registers a terminal meta flag ({@code -y}, {@code --help},
-     * {@code --change-args} and upper-layer flags). Same
+     * {@code --opt}, {@code --change-args} and upper-layer flags). Same
      * exists/replace semantics family as {@link #placeCommand}: place
      * keeps an existing registration for the same tokens, replace
      * upserts.
