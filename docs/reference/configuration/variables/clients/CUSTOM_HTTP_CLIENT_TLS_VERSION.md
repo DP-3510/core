@@ -23,7 +23,7 @@ Required only when `BUILD_CUSTOM_HTTP_CLIENT=true`. Supported values: `TLSv1.2`,
 ## Purpose
 
 Parsed, stored and shown by `$ cli-stats`, but **not consumed** by any builder — the custom
-mTLS client takes its protocols from network `TLS_VERSION`. Still mandatory: omitting it
+mTLS client takes its protocols from network `NETWORK_MODULE_TLS_VERSION`. Still mandatory: omitting it
 discards the whole `ClientsModule` module (see [known-issues](../../../../operations/known-issues.md)).
 
 ## Example

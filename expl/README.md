@@ -129,11 +129,11 @@ date-index archive names, platform limitations, container volume permissions, or
 [This file](environment/vault-mtls.env.example) is the Vault plus mTLS full-bootstrap example. It enables
 `MAIN_MODULE_CORE_AUTO_START=true`, SSL, mTLS, and Vault; uses the reserved host `vault.example.invalid`; uses placeholder
 keystore/truststore paths, types, and alias; and uses the placeholder KV-v2 path
-`secret/data/example-application/network`. `NTW_VAULT_SECRET_TOKEN=REPLACE_ME` is a placeholder only.
+`secret/data/example-application/network`. `VAULT_MODULE_SECRET_TOKEN=REPLACE_ME` is a placeholder only.
 
 Copy/adapt it for a deployment that intentionally loads network secrets from Vault. In the private copy,
 replace the Vault host, port, KV-v2 path, token placeholder, certificate-store paths, store types, alias, and
-timeouts with operator-managed values. Do not put `KEY_STORE_PWD` or `TRUST_STORE_PWD` in that copy when they
+timeouts with operator-managed values. Do not put `NETWORK_MODULE_KEY_STORE_PWD` or `NETWORK_MODULE_TRUST_STORE_PWD` in that copy when they
 are meant to come from Vault, and never commit the resulting private file. Keep the trust-all client disabled
 unless a controlled development case explicitly requires the insecure fallback.
 

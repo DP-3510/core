@@ -60,7 +60,7 @@ CoreStarterModule ──► ModuleBuilderControllerModule ──► *ModuleBuild
 
 CoreStarterModule ──► DataLoadControllerModule ──► *SecretsLoader ──► SecretManagerModule
                                           │
-                                          └──► VaultServerAdapterModule (when VAULT_USE=true)
+                                          └──► VaultServerAdapterModule (when VAULT_MODULE_USE=true)
 
 TerminalModule.start() ──► ConsoleControllerModule ──► System.out/System.err gate
        │                       └──► TerminalInputStreamModule ──► terminal input loop

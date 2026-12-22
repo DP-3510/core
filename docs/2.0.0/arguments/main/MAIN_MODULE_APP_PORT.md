@@ -46,4 +46,4 @@ export MAIN_MODULE_APP_PORT=8443
 
 ## Related variables
 
-- [SSL_ENABLED.md](../network/SSL_ENABLED.md) — whether SSL is active on this port
+- [NETWORK_MODULE_SSL_ENABLED.md](../network/NETWORK_MODULE_SSL_ENABLED.md) — whether SSL is active on this port

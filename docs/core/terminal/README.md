@@ -260,9 +260,9 @@ String asset = ModuleManager.getScanner().nextLine();
 ```
 
 Only one input-consuming command can be active at a time — eligibility is declared by
-`LxCommandInt.fetchInteractiveInput()` (default `true`, preserving pre-rework semantics: a plain
-command occupies the single interactive-input slot). Commands that never read input SHOULD override
-it to `false` for concurrency; all built-in non-interactive commands do. The removed
+`LxCommandInt.fetchInteractiveInput()` (default `false` since the 2.0.0 BC break: only commands
+that explicitly opt in with `true` occupy the single interactive-input slot). Commands that never
+read input inherit the safe default; interactive commands MUST override it to `true`. The removed
 `LxNonInteractiveCommandInt` marker maps to `fetchInteractiveInput()==false`, and
 `LxInterruptibleCommandInt` folded into the standard cooperative `interrupt()` hook on
 `LxCommandInt`.
@@ -296,14 +296,18 @@ a trailing `~` marker. While running the `#` cells and the numeric percent are y
 completion renders all green; interrupted and failed states render red. Final messages report the
 outcome with the elapsed duration (`completed in 00:08:12`, `interrupted after ...`, `failed after ...`).
 
-In enhanced terminal mode the live progress row is composed into the same synchronized footer block as
-the `> ` input row — it is erased and redrawn atomically above the input line, so progress never breaks
-typed input. The same block can carry an optional performance metrics row above the progress row —
-`$ prf-stats` toggles it (see
-[performance/PerformanceMonitorModule.md](../performance/PerformanceMonitorModule.md)). It is a continuously
-recomposed footer adjacent to input, not a permanently fixed
-scroll-region row. Without an interactive TTY (simple mode, detached containers, CI) there are no live
-frames; on completion the final bar is printed directly to standard output as a single colored line — the
+In enhanced terminal mode the live footer is a fixed-order region anchored at the bottom of the
+screen — top to bottom: the optional performance metrics row (`$ prf-stats`, see
+[performance/PerformanceMonitorModule.md](../performance/PerformanceMonitorModule.md)), the progress
+rows (nested sessions stack one row each, root→leaf), the transient TAB-completion rows, and the
+`> ` input row last. Scrollback — log lines, committed final bars, submitted commands — always stays
+above the region. The order **metrics → progress → completion → input** is a codified invariant of
+the line editor's single composition point (`TerminalInputStreamModule`), verified by byte-level
+ordering tests; the erase geometry counts every drawn row, including input rows wrapped by the
+terminal width. It is a continuously recomposed footer adjacent to input, not a pinned scroll-region
+row. Without an interactive TTY (simple mode, detached containers, CI) there are no live
+frames and no live hierarchy; pre-terminal bootstrap frames are best-effort transient output. On
+completion the final bar is printed directly to standard output as a single colored line — the
 accompanying `ProcessingResult` message carries only the stats (`Final state: completed [x], skipped [y],
 total [z].`), not the bar. File logs always contain the plain-text version because ANSI color sequences
 are stripped on file output. When file logging is enabled the session mirror also records console output

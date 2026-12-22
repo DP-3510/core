@@ -192,8 +192,9 @@ if (terminal != null) {
 Declare argument specs via `fetchCommandDocs()` when the command takes arguments — the engine
 then binds `--name value` / `--name=value` / `-a value` / positional forms, rejects undeclared
 arguments at parse time, and renders `--help` plus the approval prompt for supplied args.
-Commands that never read input MUST override `fetchInteractiveInput()` to `false` (the interface
-default is `true`); the former `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` markers
+The `fetchInteractiveInput()` interface default is `false`: commands that never read input
+inherit it, and commands that DO read stdin MUST override it to `true` to occupy the single
+interactive slot; the former `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` markers
 were removed — non-interactive behavior is `fetchInteractiveInput()==false` and interruption is
 the standard cooperative `Thread.interrupt()` path plus the `interrupt()` hook.
 

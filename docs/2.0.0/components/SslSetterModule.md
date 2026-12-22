@@ -3,7 +3,7 @@
 `io.github.dp3510.core.setters.SslSetterModule` — Spring `@Configuration` implementing
 `WebServerFactoryCustomizer<TomcatServletWebServerFactory>`. Applies
 `NetworkModule` (port, SSL, stores, alias, protocols) and the
-`SecretManagerModule` passwords to the embedded Tomcat. When `mTLS_ENABLED=true`, it also maps the
+`SecretManagerModule` passwords to the embedded Tomcat. When `NETWORK_MODULE_MTLS_ENABLED=true`, it also maps the
 connector client authentication mode to `ClientAuth.NEED`, so a client certificate is required
 during the TLS handshake.
 

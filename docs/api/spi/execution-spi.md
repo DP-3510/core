@@ -118,10 +118,11 @@ Implemented by `ExecutionWorkerPoolModule`. Owns permit gating, daemon worker
 threads and drain shutdown; submitters only queue `ExecutionTask` units.
 `acquirePermit` blocks with cancellation checks until a permit is granted or
 the wait is cancelled; the granted count is `min(demand, pool ceiling, live
-perf ceiling)`. `ModuleManager.getExecutionWorkerPool()` is deprecated — a
-dangerous-use internal wiring surface kept for backward compatibility;
-consumers must obtain execution capability through
-`ModuleManager.getExecutionManager()` (`LxExecutionManagerInt`) instead.
+perf ceiling)`. `ModuleManager.getExecutionWorkerPool()` was removed in 2.0.0 — a
+dangerous-use internal wiring surface; consumers must obtain execution
+capability through `ModuleManager.getExecutionManager()`
+(`LxExecutionManagerInt`) or `ModuleManager.getModule(WorkerPoolInt.class)`
+instead.
 
 ### `ExecutionPermitInt` — opaque permit handle
 

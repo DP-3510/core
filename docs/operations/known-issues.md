@@ -67,16 +67,21 @@ The `terminal/engine/` parser and approval flow have a few documented quirks (fu
 
 - approval answers are masked in the session log, and `--change-args` answers are masked before
   they reach the log;
-- `--change-args` typed at the approval prompt with **zero** supplied arguments is inert — no
-  approval is requested;
+- `--change-args` on the command line with no patch pairs is inert, but at the approval
+  prompt a bare `--change-args` answer is rejected — at least one pair is required;
 - `--help` suppresses argument validation, so a malformed line can still render help;
+- a programmatic `TerminalChainExecutorModule.execute(chain)` call without collected
+  approvals never prompts — unapproved arg-bearing segments are silently marked
+  NOT-RUN (see [Terminal usage](terminal.md) "Command chains");
 - undeclared arguments are rejected at parse time (declare them via `fetchCommandDocs()`);
 - `--value=-y`-style `=` bindings bypass the `-y` meta-flag interpretation;
 - a `\` continuation behaves differently per mode: in enhanced mode the `\` must
   be the last character of the buffer and joining removes it **without** adding a
   space (`loa\`⏎`d-data` → `load-data`), while simple mode joins fragments **with**
   a space (`loa d-data`) — keep `\` at a whitespace boundary for predictable
-  tokenization;
+  tokenization. One documented exception: when the accumulated line ends in a
+  bare `&&`/`&&*` operator the join inserts one space so the next fragment cannot
+  glue onto the operator (`ping &&\`⏎`deploy` → `ping && deploy`);
 - modified arrow keys (e.g. `Shift+←`) are unsupported — their escape sequence degrades to
   `ESC`-sequence-timeout handling;
 - progress bars default to a 240-column design width capped at 360 (`MIN_LINE_WIDTH` 71) with a
@@ -354,14 +359,15 @@ here is the contract.
 
 ### Network, secrets, and logging
 
-- **Retry policy is configurable; defaults preserve the historical behavior.** The retry delay
-  defaults to a fixed `0` ms with every failure class retried — including non-idempotent
-  requests — exactly as before. `HTTP_REQUESTS_RETRY_DELAY_MS`,
+- **Retry policy is configurable; non-idempotent methods are NOT retried by default.** The
+  retry delay defaults to a fixed `0` ms and idempotent methods (per RFC 9110) keep the full
+  retry budget, but non-idempotent requests are never retried unless the operator opts in via
+  `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS=true`. `HTTP_REQUESTS_RETRY_DELAY_MS`,
   `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`,
-  `HTTP_REQUESTS_RETRY_JITTER_MS`, and `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES` (see
-  [reference/configuration/variables/clients/](../reference/configuration/variables/clients/)) now allow fixed delay, exponential backoff,
-  jitter, and a stage allowlist; restricting the allowlist is the operator's only lever
-  against retrying non-idempotent requests.
+  `HTTP_REQUESTS_RETRY_JITTER_MS`, `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`, and
+  `HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` (see
+  [reference/configuration/variables/clients/](../reference/configuration/variables/clients/)) allow fixed delay, exponential backoff,
+  jitter, a stage allowlist, and the non-idempotent opt-in.
 - **Vault trust-all fallback.** See [Trust-all Vault fallback](#trust-all-vault-fallback-is-dangerous):
   the trust-everything client is now **opt-in** — it joins the Vault fallback chain only when
   `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` (default `false`) and the client itself
@@ -393,9 +399,13 @@ here is the contract.
   `getSuccess()` now returns `false` for those refused operations (beta-accepted
   backward-compat change). The three justified `success(WARNING)` keeps are listed on the
   convention page.
-- **API-compatibility checking is advisory.** `mvn verify` runs a japicmp comparison against
-  the previous-release baseline and writes a report under `target/japicmp/`; breaks are
-  reported, not enforced — acceptable while the line is beta-to-beta.
+- **API-compatibility checking is advisory on dev builds, strict on release.** `mvn verify`
+  runs a japicmp comparison against the previous-release baseline and writes a report under
+  `target/japicmp/`; breaks are reported, not enforced — until the `release` profile
+  (`-Prelease`), which flips both `breakBuildOn*IncompatibleModifications` flags to `true`.
+  CI sets `JAPICMP_BASELINE_REQUIRED=1`, and
+  `japicmp-baseline.sh` now fails loudly when the baseline cannot be produced instead of
+  diffing the current jar against itself.
 - **Committed example credentials.** An old docker env example (removed in the docs
   reorganization) contained two real Vault service tokens pasted as "practical examples";
   both were already revoked and GitHub secret-scanning alerts #1/#2 are resolved as
@@ -417,6 +427,74 @@ here is the contract.
   fail-fast via `-XX:+ExitOnOutOfMemoryError` and `-XX:+HeapDumpOnOutOfMemoryError`
   (see [platform-support.md](platform-support.md#out-of-memory-behavior)); a full
   degraded-mode design remains a separate future initiative.
+
+## Intentional bounds and fail-fast limits (2.0.0 hardening)
+
+The release-hardening wave added explicit residency bounds and fail-fast caps across the
+terminal, execution, registry, and logging paths. Every bound below is a declared contract —
+the overflow behavior is intentional, not a defect:
+
+- **Terminal command/chain concurrency cap.** `TERMINAL_MAX_CONCURRENT_COMMANDS` (default
+  `32`, `>= 1`, parsed all-or-nothing like its siblings — it is the tenth
+  `TerminalConfigurationsModule` knob) bounds process-wide in-flight command threads and
+  `&&`/`&&*` chain threads through `TerminalConcurrencyGateModule`'s `AtomicInteger` permit
+  counter. The gate additionally live-resolves the same env name on every acquire, so an
+  `$ env-edit` applies immediately without `$ rb-modules`; an invalid value degrades to the
+  default with a `WARNING` on that live path only (the module build itself rejects it).
+  Acquisition past the cap is **fail-fast**: the
+  dispatch is rejected with a clear error `ProcessingResult` and no thread is created;
+  permits release on every path including pre-start rollback. Chain threads and command
+  threads share the one counter — a saturated cap can transiently starve chain segments
+  (they fail their segment, never hang), and interactive commands still pass the stricter
+  single-interactive-slot gate on top. `$ term-stats` prints the effective cap and the live
+  in-flight count. See
+  [reference/configuration/variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md](../reference/configuration/variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md).
+- **Bounded registries, queues, and counters** — each with a declared overflow policy:
+  - progress finalized-session id set: `MAX_FINALIZED_SESSION_IDS = 1024`, eldest-evict;
+  - execution batch hand-off queue: `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` (default `1024`)
+    plus `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` (default `30000`; `<= 0` blocks until
+    space frees) — **block-with-timeout, then fail-fast** `offerBatch`; both are
+    `ExecutionModule` fields resolved per run by `BatchDistributionStrategyModule`
+    via `ModuleManager.getExecutionModule()` (env edits need a `$ rb-modules`
+    rebuild — see
+    [reference/configuration/variables/execution/](../reference/configuration/variables/execution/));
+  - execution metric names: `MAX_METRIC_NAMES_PER_KIND = 512` per kind; names past the cap
+    aggregate into the `_overflow` bucket, so a kind never holds more than 513 entries;
+  - registry removed-tombstones: `MAX_REMOVED_TOMBSTONES = 1024`, **payload-less**
+    (tombstones retain only metadata — entry id/type/key/owner/timestamp — the payload
+    reference is dropped at removal) with oldest-first eviction;
+  - cancellation checkpoint hooks: `MAX_CHECKPOINT_HOOKS = 64` per token — registration past
+    the cap is rejected with a `WARNING` result (check-and-add under the token's monitor);
+  - stream-failure queue (`LogOutputModule`): bounded `ArrayBlockingQueue(1024)`,
+    drop-oldest on overflow;
+  - `\` line-continuation buffer: `MAX_CONTINUATION_FRAGMENTS = 64` /
+    `MAX_CONTINUATION_LINE_LENGTH = 16384` — overflow drops the pending continuation with a
+    loud warning;
+  - async file-log sink queue: capacity 8192 with the per-category overflow policy described
+    in the `OUTPUT_LOCK` bullet above (CORE audit events block; routine entries evict
+    oldest non-CORE).
+- **`fetchInteractiveInput()` now defaults to `false`.** A command that reads stdin MUST
+  override it to `true` or it loses interactive-input eligibility — this is the replacement
+  for the deleted `LxNonInteractiveCommandInt` marker and a deliberate BC break. Former
+  non-interactive implementers need no change. See
+  [migration](../guides/migration.md) §11.2.
+- **Env-var module-prefix rename.** Bare SSL/Vault/debugging/main/performance variable names
+  were renamed to `<MODULE>_MODULE_*`; secret-store keys (`KEY_STORE_PWD`,
+  `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_*`) deliberately kept their names — env names and
+  store keys now diverge on purpose. Full old-to-new table:
+  [migration](../guides/migration.md) §6.
+- **`FILE_LOGGING_BASE_DIRECTORY` "not-set" guard.** `FileLoggingControllerModule.start()`
+  refuses to start file logging when the base directory is unset, empty, or the literal
+  `"not-set"` — closing the path where a programmatically built `FileLoggingModule`
+  (bypassing the builder's validation) created a stray `not-set/` directory in the process
+  working directory.
+- **Registry-store id collisions are surfaced, not silent.** A consumer
+  `registerConsumerRegistryStore`/`tryRegisterConsumerRegistryStore` call that loses a race
+  against a *different* store instance already occupying the same registry id is rejected
+  with a `SECURITY`-level log (the registered store wins); the typed
+  `requireAdditionalModule(key, Class)` accessor is the preferred consumption path over a
+  raw `getAdditionalModules` cast. See
+  [core/module-registry.md](../core/module-registry.md).
 
 ## Release publication is not yet complete
 

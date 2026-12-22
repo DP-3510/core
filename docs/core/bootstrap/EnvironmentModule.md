@@ -30,8 +30,8 @@ need to mutate process environment variables — for example
 also accept one.
 
 During bootstrap the selected `LxEnvironmentInt` is also passed through `DataLoadControllerModule` into
-`NetworkSecretsEnvLoaderModule` and `VaultSecretsEnvLoaderModule`, so `KEY_STORE_PWD`, `TRUST_STORE_PWD`,
-`NTW_VAULT_SECRET_PATH`, and `NTW_VAULT_SECRET_TOKEN` can be supplied programmatically without
+`NetworkSecretsEnvLoaderModule` and `VaultSecretsEnvLoaderModule`, so `NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`,
+`VAULT_MODULE_SECRET_PATH`, and `VAULT_MODULE_SECRET_TOKEN` can be supplied programmatically without
 process environment variables. No-argument runtime entry points read the runtime environment stored in
 `ModuleManager`; since 1.5.0 `$ env-edit` can update existing values in that module.
 

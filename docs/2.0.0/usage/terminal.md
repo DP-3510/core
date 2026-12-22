@@ -72,6 +72,12 @@ $ rb-modules &&* term-stats
   not prevent `&&*` successors from running.
 - Chains are capped at `TERMINAL_MAX_CHAIN_SEGMENTS` segments (default 16) and
   `TERMINAL_MAX_SEGMENT_TOKENS` tokens per segment (default 64).
+- **Programmatic/degraded execution:** `TerminalChainExecutorModule.execute(chain)`
+  called without collected approvals (the null-approvals path) never prompts — a
+  segment dispatches only when it was already marked approved or carries an empty
+  argument map; every other segment is marked NOT-RUN and `&&` gating treats it as
+  not-successful. Interactive `$`-line chains always collect approvals up front, so
+  this only affects consumers driving the executor API directly.
 
 ## Line continuation
 
@@ -110,8 +116,10 @@ supplied** on the command line:
   prompt for that segment.
 - A segment that resolves to `--help` or a rejected meta-flag outcome is never
   prompted.
-- `--change-args` typed with **zero** supplied arguments is inert: no approval is
-  triggered and nothing is patched.
+- `--change-args` on the command line with **zero** patch pairs is inert: it
+  continues unchanged and no approval is triggered by the flag itself. At the
+  approval prompt a bare `--change-args` answer is **rejected** — at least one
+  `--arg value` / `--arg=value` / `-a value` pair is required.
 
 When approval is required the prompt renders the command name, an arguments table
 (values of args declared `sensitive` are masked as `***`) and
@@ -140,10 +148,9 @@ command may hold the input slot at a time:
   the escape hatch (e.g. `$ interrupt` while a command waits for input). While the
   slot is held, bare command names are unreachable: they are consumed as answers.
 - Interactive answers and approval answers are excluded from line history.
-- Commands that never read stdin should declare `fetchInteractiveInput() == false`;
-  the interface default is `true` for backward compatibility, so consumer commands
-  migrating from the removed `LxNonInteractiveCommandInt` marker **must** override it
-  to `false` to keep their non-interactive concurrency.
+- The `fetchInteractiveInput()` interface default is `false` (since the 2.0.0
+  BC break): commands that read stdin **must** override it to `true` to occupy the
+  single interactive slot; commands that never read stdin inherit the safe default.
 
 ## Line editing
 
@@ -207,6 +214,7 @@ startup (all-or-nothing; invalid values fail configuration):
 | `TERMINAL_APPROVAL_MAX_ATTEMPTS` | 3 | Invalid approval answers before decline. |
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | 300000 | Per-segment completion wait inside a chain. |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | 64 | Bound on the invocation tracking map. |
+| `TERMINAL_MAX_CONCURRENT_COMMANDS` | 32 | Process-wide cap on in-flight command + `&&`-chain threads (fail-fast permit gate). |
 
 The existing `TERMINAL_PROGRESS_*` knobs (progress bar geometry, blink period) are
 unchanged and reported alongside these.
@@ -215,9 +223,11 @@ unchanged and reported alongside these.
 $ term-stats
 ```
 
-prints every effective `TERMINAL_*` value — the nine knobs above plus all
+prints every effective `TERMINAL_*` value — the ten knobs above plus all
 `TERMINAL_PROGRESS_*` values — with module registration state and `ARE_SET` flags,
-so env-resolved values can be told apart from built-in defaults.
+so env-resolved values can be told apart from built-in defaults. The concurrency
+cap is the one knob the gate (`TerminalConcurrencyGateModule`) also re-reads live
+per dispatch, so an `$ env-edit` reaches it without a module rebuild.
 
 ## Interruption
 
@@ -243,7 +253,7 @@ and queued normally while a command executes.
 - `LxCommandInt` — the terminal command contract:
   `processing(TerminalCommandInvocation) → ProcessingResult<Boolean>`; the boolean
   data is the truthful success signal that gates `&&` successors.
-  `fetchInteractiveInput()` (default `true`) declares whether the command may read
+  `fetchInteractiveInput()` (default `false`; interactive commands opt in with `true`) declares whether the command may read
   the single interactive input slot; `fetchCommandDocs()` declares the name, group,
   description, argument specs and examples used by `$ help`, `--help` and `Tab`
   completion.
@@ -301,10 +311,24 @@ cases:
   command and `$ interrupt` produces the correct red interrupted final state without changing the
   interruption mechanics.
 
-In enhanced terminal mode the recomposed console footer holds the `> ` input row, the live progress
-row above it, and an optional performance metrics row above the progress row; pre-terminal bootstrap
-frames are best-effort transient output; simple/non-TTY mode shows no live
-frames — on completion the final bar is printed directly to standard output as a single colored line
+In enhanced terminal mode the console footer is a fixed-order live region anchored at the bottom of
+the screen; every change erases all drawn rows and rewrites them in one atomic batch:
+
+```text
+  ┌─ scrollback: log lines, committed final bars, submitted commands ─┐
+  │  metrics row          (optional — $ prf-stats)                   │
+  │  progress rows        (footer block, root→leaf)                  │
+  │  TAB-completion rows  (transient candidate list)                 │
+  │  > input row          (prompt + buffer)                          │
+  └─ bottom edge ────────────────────────────────────────────────────┘
+```
+
+The row order is a hard invariant — **metrics → progress → completion → input** — composed by the
+single redraw path of the line editor; the erase geometry counts every drawn row (including input
+rows wrapped by the terminal width) so scrollback is never corrupted. This is a continuously
+recomposed footer adjacent to input, not a pinned terminal scroll region. Pre-terminal bootstrap
+frames are best-effort transient output and simple/non-TTY mode has no live hierarchy at all — on
+completion the final bar is printed directly to standard output as a single colored line
 while the `ProcessingResult` message carries only the stats. File logs always strip ANSI colors, and when
 file logging is enabled the session mirror records console output and submitted input — see
 [../components/FileLogging.md](../components/FileLogging.md) and

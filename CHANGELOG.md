@@ -15,13 +15,22 @@ and the project uses semantic versioning once published.
   `VaultModule`, `ClientsModule`, `PerformanceModule`), builders live under
   `builders/env/modules/`, the secrets-management package is `modules_secrets_management`, and the
   rebuild command is `$ rb-modules` (was `$ rb-config`). Environment variables gained module
-  prefixes where the mapping required it (for example `DEBUGGING_MODULE_*`,
-  `MAIN_MODULE_*`, `PERFORMANCE_MODULE_STATS_LOG_*`); see `docs/2.0.0/migration.md`.
+  prefixes: the previously unprefixed SSL/Vault knobs were renamed —
+  `SSL_ENABLED`→`NETWORK_MODULE_SSL_ENABLED`, `TLS_VERSION`→`NETWORK_MODULE_TLS_VERSION`,
+  `SSL_CONTEXT_NAME`→`NETWORK_MODULE_SSL_CONTEXT_NAME`, `KEY_STORE_*`/`TRUST_STORE_*`→
+  `NETWORK_MODULE_KEY_STORE_*`/`NETWORK_MODULE_TRUST_STORE_*` (incl. `*_PWD` env vars),
+  `mTLS_ENABLED`→`NETWORK_MODULE_MTLS_ENABLED`, `VAULT_USE`/`VAULT_PROTOCOL`/`VAULT_HOST`/
+  `VAULT_PORT`→`VAULT_MODULE_*`, `NTW_VAULT_SECRET_*`→`VAULT_MODULE_SECRET_*`, plus
+  `DEBUGGING_MODULE_*`, `MAIN_MODULE_*`, `PERFORMANCE_MODULE_STATS_LOG_*`; secret-store keys
+  (`KEY_STORE_PWD`, `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_*`) are unchanged. See
+  `docs/2.0.0/migration.md`.
 - Module orientation: every core class now implements role-based contracts (`Lx...Int` interfaces
   in `interfaces/`), concrete implementations carry the `Module` suffix, composition-root classes
   moved to the new `io.github.dp3510.core.core` package, and builders/modules are registered in
   `BuilderRegistry`/`ModuleFactoryRegistry` for reconstruction. Deprecated `ModuleManager`
-  plural additional-module APIs, the deprecated `CoreStarterModule.processing()` overload, and the old
+  plural additional-module APIs, the deprecated `CoreStarterModule.processing()` overload, the
+  deprecated `ModuleManager.getExecutionWorkerPool()` accessor (use
+  `getModule(WorkerPoolInt.class)`/`LxExecutionManagerInt`), and the old
   no-arg builder entry points were removed.
 - File logging uses a two-level session tree `<base>/<app-session>/current-run → yyyy.MM.dd-NN`
   for every application; the previous flat layout is no longer produced. Per-task log files live
@@ -243,8 +252,8 @@ and the project uses semantic versioning once published.
   with a `WARNING` naming its key while the original failure keeps its `ERROR`
   logs. **No module is excluded**: a `main-module` fallback produces
   `CORE_AUTO_START=false` and skips the full bootstrap, and security-posture
-  defaults can weaken `vault-module` (`VAULT_USE=false`) and `network-module`
-  (`SSL_ENABLED=false`/`mTLS_ENABLED=false`). Builders without preset support
+  defaults can weaken `vault-module` (`VAULT_MODULE_USE=false`) and `network-module`
+  (`NETWORK_MODULE_SSL_ENABLED=false`/`NETWORK_MODULE_MTLS_ENABLED=false`). Builders without preset support
   (e.g. the HTTP client builders) keep the original failure; scope is the L0
   core groups only.
 - `TerminalModule.ensureNonDaemon()`: new synchronized pre-start API that
@@ -729,7 +738,7 @@ and the project uses semantic versioning once published.
   `CoreStarterModule` has already reported the same successful startup.
 - Human-readable help labels such as `$ secrets-stats` and `Configurations & secrets management` are
   no longer redacted merely because they contain descriptive plural secret-related words.
-- `SslSetterModule` now maps `mTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
+- `SslSetterModule` now maps `NETWORK_MODULE_MTLS_ENABLED=true` to Tomcat `ClientAuth.NEED`, so Spring Boot servers
   actually require a client certificate instead of only configuring one-way TLS with a truststore.
 - Added a regression test covering the server-side mutual-TLS client authentication mapping.
 - `$ rebuild-conf` now applies a successfully rebuilt file-logging configuration even when an

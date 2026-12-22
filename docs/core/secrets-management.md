@@ -71,26 +71,27 @@ cause messages as untrusted log content.
 1. **Guard:** if `NETWORK_MODULE.SSL_ENABLED` and no `LxSecretStoreInt` is
    registered, bootstrap fails (`FAILED`) before any secret path runs.
 2. `loadEnvSecrets()` → `NetworkSecretsEnvLoaderModule` (gates evaluated in
-   this order — `execute()` checks `VAULT_USE` first, then `tryToLoad()`):
-   - Skipped (`INFO` success) when `VAULT_MODULE.VAULT_USE` is true — env
+   this order — `execute()` checks `VAULT_MODULE_USE` first, then `tryToLoad()`):
+   - Skipped (`INFO` success) when `VAULT_MODULE.USE` is true — env
      secrets are the non-Vault path.
    - Fails (`ERROR`) when `NETWORK_MODULE` is missing — checked before the
      SSL gate inside `tryToLoad`.
-   - Skipped (`INFO` success) when `SSL_ENABLED` is false.
+   - Skipped (`INFO` success) when `NETWORK_MODULE_SSL_ENABLED` is false.
    - Fails (`ERROR`) when no `LxSecretStoreInt` is seeded — reachable only on
      the SSL-enabled path (the bootstrap SSL guard normally fails earlier).
-   - Loads `KEY_STORE_PWD` and `TRUST_STORE_PWD` via
+   - Loads `NETWORK_MODULE_KEY_STORE_PWD` and `NETWORK_MODULE_TRUST_STORE_PWD` via
      `environment.parseCharArray` **only when the key is not already in the
      store**; a missing/unparseable var fails the step (`ERROR`).
 3. HTTP clients are built (`DEFAULT`, `TRUST_EVERY_ONE`, then `CUSTOM` — the
    custom client may be built early here when its secrets are already
    available, so Vault can be reached through it).
 4. `loadRemoteSecrets()`:
-   - `VaultSecretsEnvLoaderModule` — requires `VAULT_USE` **and**
-     `SSL_ENABLED`; stores `NTW_VAULT_SECRET_PATH` and `NTW_VAULT_SECRET_TOKEN`
-     from env as `char[]` (the Vault *coordinates*, not the secrets).
-   - `NetworkSecretsLoaderModule` — requires `SSL_ENABLED`, `VAULT_USE`, and
-     both coordinate keys present; fetches `KEY_STORE_PWD`/`TRUST_STORE_PWD`
+   - `VaultSecretsEnvLoaderModule` — requires `VAULT_MODULE_USE` **and**
+     `NETWORK_MODULE_SSL_ENABLED`; reads `VAULT_MODULE_SECRET_PATH` and `VAULT_MODULE_SECRET_TOKEN`
+     from env as `char[]` and stores them under the `NTW_VAULT_SECRET_*`
+     coordinate keys (the Vault *coordinates*, not the secrets).
+   - `NetworkSecretsLoaderModule` — requires `NETWORK_MODULE_SSL_ENABLED`, `VAULT_MODULE_USE`, and
+     both coordinate keys present; fetches the `KEY_STORE_PWD`/`TRUST_STORE_PWD` fields
      from Vault and **removes the coordinate keys afterwards**.
 
 A failed loader fails bootstrap — core never starts with half-loaded secrets.
@@ -121,19 +122,19 @@ Vault connection (parsed by `builders/env/modules/VaultModuleBuilder.java` into
 
 | Variable | Default | Since | Notes |
 |----------|---------|-------|-------|
-| `VAULT_USE` | `false` | 2.0 | Enables the Vault path; disables env-secret loading. |
-| `VAULT_PROTOCOL` | `https` | 2.0 | Only `http`/`https` accepted (case-insensitive, stored lowercase). |
-| `VAULT_PORT` | `8200` | 2.0 | Parsed via `parsePort`. |
-| `VAULT_HOST` | required when `VAULT_USE=true` | 2.0 | `VAULT_ADDR` = `protocol://host:port`. |
+| `VAULT_MODULE_USE` | `false` | 2.0 | Enables the Vault path; disables env-secret loading. |
+| `VAULT_MODULE_PROTOCOL` | `https` | 2.0 | Only `http`/`https` accepted (case-insensitive, stored lowercase). |
+| `VAULT_MODULE_PORT` | `8200` | 2.0 | Parsed via `parsePort`. |
+| `VAULT_MODULE_HOST` | required when `VAULT_MODULE_USE=true` | 2.0 | `VAULT_ADDR` = `protocol://host:port`. |
 
 Secret env vars (no defaults — required on their respective paths):
 
 | Variable | Loaded by | Since | Notes |
 |----------|-----------|-------|-------|
-| `KEY_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | mTLS client key when `mTLS_ENABLED`. |
-| `TRUST_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | Always required for `CUSTOM_HTTP_CLIENT` and Tomcat SSL. |
-| `NTW_VAULT_SECRET_PATH` | `VaultSecretsEnvLoaderModule` | 2.0 | Vault KV path; embedded in request URI. |
-| `NTW_VAULT_SECRET_TOKEN` | `VaultSecretsEnvLoaderModule` | 2.0 | Sent as `X-Vault-Token`. |
+| `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | mTLS client key when `NETWORK_MODULE_MTLS_ENABLED`. |
+| `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | Always required for `CUSTOM_HTTP_CLIENT` and Tomcat SSL. |
+| `VAULT_MODULE_SECRET_PATH` | `VaultSecretsEnvLoaderModule` | 2.0 | Vault KV path; embedded in request URI. |
+| `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsEnvLoaderModule` | 2.0 | Sent as `X-Vault-Token`. |
 
 ## Usage
 
@@ -171,7 +172,7 @@ secrets, and `$ rm-sec` removes secrets — all registered in
   `loadRemoteSecrets` fails fast with "Vault coordinates are missing" instead
   of silently reusing stale coordinates.
 - `SslSetterModule` (Spring `WebServerFactoryCustomizer`) consumes
-  `KEY_STORE_PWD`/`TRUST_STORE_PWD` via `use()`; `mTLS_ENABLED` maps to
+  `NETWORK_MODULE_KEY_STORE_PWD`/`NETWORK_MODULE_TRUST_STORE_PWD` via `use()`; `NETWORK_MODULE_MTLS_ENABLED` maps to
   `Ssl.ClientAuth.NEED`.
 
 ## Trust boundaries
@@ -184,6 +185,14 @@ anywhere in the pipeline:
   `environment.parseCharArray(...)` output verbatim — any non-empty env value
   becomes the secret; there are no format, length, or entropy checks. Whoever
   controls the process environment controls the stored secrets.
+  Operator-facing surfaces (`$ env`, `$ env-var`, and the `*-stats` sections)
+  redact values whose names look secret-like via `Output.isSensitiveName`
+  (password/pwd/token/secret/credential/private-key/api-key/access-key). When
+  introducing a consumer secret env var, **name it with a sensitive keyword**
+  so the heuristic redaction applies — a secret under a non-matching name
+  prints in full (see
+  [operations/known-issues.md](../operations/known-issues.md) "Output redaction
+  is heuristic plus annotation-based").
 - **Vault responses are trusted as secret material.** `VaultServerAdapterModule.fetchSecrets`
   reads the entire response body with `HttpResponse.BodyHandlers.ofString()`
   (no size cap), requires only HTTP 200, and returns the `/data/data` `JsonNode`.
@@ -191,7 +200,7 @@ anywhere in the pipeline:
   each required key is a non-empty string (`requireText`) — response size,
   unexpected keys, and value content are unchecked. A compromised or
   misconfigured Vault server (or a MITM on an `http://` endpoint, see
-  `VAULT_PROTOCOL`) can therefore inject arbitrary secret material.
+  `VAULT_MODULE_PROTOCOL`) can therefore inject arbitrary secret material.
 - **`SecretAction` callbacks are synchronous and unbounded.** `use()` /
   `useAndClear()` invoke `action.execute(secretCopy)` on the calling thread;
   a blocking callback holds that thread until it returns. The callback runs
@@ -223,17 +232,17 @@ Bootstrap secret-load order (`CoreStarterModule.processing` →
 flowchart TD
     A["SSL guard: NETWORK_MODULE.SSL_ENABLED requires LxSecretStoreInt registered"] --> B["loadEnvSecrets: NetworkSecretsEnvLoaderModule"]
     B --> C{"skipped?"}
-    C -- "VAULT_USE=true" --> D["env path skipped — Vault coordinates come next"]
-    C -- "SSL_ENABLED=false" --> D
+    C -- "VAULT_MODULE_USE=true" --> D["env path skipped — Vault coordinates come next"]
+    C -- "NETWORK_MODULE_SSL_ENABLED=false" --> D
     C -- "otherwise" --> C2{"NETWORK_MODULE present + LxSecretStoreInt seeded?"}
     C2 -- "no" --> CE["ERROR: NETWORK_MODULE not built / secret store missing — fails bootstrap"]
     C2 -- "yes" --> E["store KEY_STORE_PWD + TRUST_STORE_PWD from env via parseCharArray (only when key absent; failure fails bootstrap)"]
     E --> F
     D --> F["build DEFAULT_HTTP_CLIENT, then TRUST_EVERY_ONE when enabled; early CUSTOM attempt when secrets already suffice"]
-    F --> G["loadRemoteSecrets step 1: VaultSecretsEnvLoaderModule stores NTW_VAULT_SECRET_PATH + NTW_VAULT_SECRET_TOKEN coordinates — skipped unless VAULT_USE + SSL_ENABLED"]
+    F --> G["loadRemoteSecrets step 1: VaultSecretsEnvLoaderModule stores NTW_VAULT_SECRET_PATH + NTW_VAULT_SECRET_TOKEN coordinates — skipped unless VAULT_MODULE_USE + NETWORK_MODULE_SSL_ENABLED"]
     G --> H{"NetworkSecretsLoaderModule gates"}
-    H -- "SSL_ENABLED=false or VAULT_USE=false" --> Z["remote load skipped (success)"]
-    H -- "VAULT_USE + SSL_ENABLED" --> I{"coordinate keys present?"}
+    H -- "NETWORK_MODULE_SSL_ENABLED=false or VAULT_MODULE_USE=false" --> Z["remote load skipped (success)"]
+    H -- "VAULT_MODULE_USE + NETWORK_MODULE_SSL_ENABLED" --> I{"coordinate keys present?"}
     I -- "no" --> Y["ERROR: Vault coordinates are missing — fails bootstrap"]
     I -- "yes" --> J["fetchSecrets: GET VAULT_ADDR/v1/path with X-Vault-Token via LxNetworkClientInt"]
     J --> K{"client fallback chain"}
@@ -261,4 +270,4 @@ Any loader failure fails bootstrap — core never starts with half-loaded secret
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

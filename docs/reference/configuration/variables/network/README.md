@@ -1,6 +1,6 @@
-# Network variables (`SSL_*`, `mTLS_ENABLED`, `KEY_STORE_*`, `TRUST_STORE_*`, `TLS_VERSION`, `SSL_CONTEXT_NAME`)
+# Network variables (`NETWORK_MODULE_*`)
 
-One file per environment variable consumed by `NetworkModuleBuilder` — server port, SSL/TLS, and keystore/truststore paths. Store paths and `KEY_STORE_ALIAS` are required only when `SSL_ENABLED=true`.
+One file per environment variable consumed by `NetworkModuleBuilder` — server port, SSL/TLS, and keystore/truststore paths. Store paths and `NETWORK_MODULE_KEY_STORE_ALIAS` are required only when `NETWORK_MODULE_SSL_ENABLED=true`.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -12,18 +12,18 @@ Controls server port, SSL/TLS, and keystore/truststore paths.
 |----------|---------|---------|
 | `NETWORK_MODULE_IS_CUSTOM` | `true` | [NETWORK_MODULE_IS_CUSTOM.md](NETWORK_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_APP_PORT` | `8080` | [main/MAIN_MODULE_APP_PORT.md](../main/MAIN_MODULE_APP_PORT.md) |
-| `SSL_ENABLED` | `false` | [SSL_ENABLED.md](SSL_ENABLED.md) |
-| `SSL_CONTEXT_NAME` | `TLS` | [SSL_CONTEXT_NAME.md](SSL_CONTEXT_NAME.md) |
-| `TLS_VERSION` | `TLSv1.3` | [TLS_VERSION.md](TLS_VERSION.md) |
-| `mTLS_ENABLED` | `false` | [mTLS_ENABLED.md](mTLS_ENABLED.md) |
-| `KEY_STORE_PATH` | `not-set` | [KEY_STORE_PATH.md](KEY_STORE_PATH.md) |
-| `KEY_STORE_TYPE` | `PKCS12` when SSL is enabled | [KEY_STORE_TYPE.md](KEY_STORE_TYPE.md) |
-| `TRUST_STORE_PATH` | `not-set` | [TRUST_STORE_PATH.md](TRUST_STORE_PATH.md) |
-| `TRUST_STORE_TYPE` | `PKCS12` when SSL is enabled | [TRUST_STORE_TYPE.md](TRUST_STORE_TYPE.md) |
-| `KEY_STORE_ALIAS` | `not-set` | [KEY_STORE_ALIAS.md](KEY_STORE_ALIAS.md) |
+| `NETWORK_MODULE_SSL_ENABLED` | `false` | [NETWORK_MODULE_SSL_ENABLED.md](NETWORK_MODULE_SSL_ENABLED.md) |
+| `NETWORK_MODULE_SSL_CONTEXT_NAME` | `TLS` | [NETWORK_MODULE_SSL_CONTEXT_NAME.md](NETWORK_MODULE_SSL_CONTEXT_NAME.md) |
+| `NETWORK_MODULE_TLS_VERSION` | `TLSv1.3` | [NETWORK_MODULE_TLS_VERSION.md](NETWORK_MODULE_TLS_VERSION.md) |
+| `NETWORK_MODULE_MTLS_ENABLED` | `false` | [NETWORK_MODULE_MTLS_ENABLED.md](NETWORK_MODULE_MTLS_ENABLED.md) |
+| `NETWORK_MODULE_KEY_STORE_PATH` | `not-set` | [NETWORK_MODULE_KEY_STORE_PATH.md](NETWORK_MODULE_KEY_STORE_PATH.md) |
+| `NETWORK_MODULE_KEY_STORE_TYPE` | `PKCS12` when SSL is enabled | [NETWORK_MODULE_KEY_STORE_TYPE.md](NETWORK_MODULE_KEY_STORE_TYPE.md) |
+| `NETWORK_MODULE_TRUST_STORE_PATH` | `not-set` | [NETWORK_MODULE_TRUST_STORE_PATH.md](NETWORK_MODULE_TRUST_STORE_PATH.md) |
+| `NETWORK_MODULE_TRUST_STORE_TYPE` | `PKCS12` when SSL is enabled | [NETWORK_MODULE_TRUST_STORE_TYPE.md](NETWORK_MODULE_TRUST_STORE_TYPE.md) |
+| `NETWORK_MODULE_KEY_STORE_ALIAS` | `not-set` | [NETWORK_MODULE_KEY_STORE_ALIAS.md](NETWORK_MODULE_KEY_STORE_ALIAS.md) |
 
-The third column links to the detailed contract. Store paths and `KEY_STORE_ALIAS` are required only
-when `SSL_ENABLED=true`; store types are optional then and default to `PKCS12`.
+The third column links to the detailed contract. Store paths and `NETWORK_MODULE_KEY_STORE_ALIAS` are required only
+when `NETWORK_MODULE_SSL_ENABLED=true`; store types are optional then and default to `PKCS12`.
 
 **Loaded in:** Phase 2 (when `MAIN_MODULE_CORE_AUTO_START=true`)
 

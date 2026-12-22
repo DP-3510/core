@@ -74,7 +74,7 @@ body:
     attributes:
       label: Relevant configuration keys
       description: List only relevant configuration/environment key names. Never include values for passwords, tokens, secrets, private keys, or credentials.
-      placeholder: FILE_LOGGING_ENABLED, FILE_LOGGING_MODE, SSL_ENABLED
+      placeholder: FILE_LOGGING_ENABLED, FILE_LOGGING_MODE, NETWORK_MODULE_SSL_ENABLED
     validations:
       required: false
   - type: textarea

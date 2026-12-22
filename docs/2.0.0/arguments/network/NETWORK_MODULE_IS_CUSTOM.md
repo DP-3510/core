@@ -23,8 +23,8 @@ Optional.
 ## Purpose
 
 Controls whether `NetworkModuleBuilder` parses the module's custom
-environment variables (`MAIN_MODULE_APP_PORT`, `SSL_ENABLED`, `mTLS_ENABLED`,
-`TLS_VERSION`, `SSL_CONTEXT_NAME`, and every `KEY_STORE_*`/`TRUST_STORE_*`
+environment variables (`MAIN_MODULE_APP_PORT`, `NETWORK_MODULE_SSL_ENABLED`, `NETWORK_MODULE_MTLS_ENABLED`,
+`NETWORK_MODULE_TLS_VERSION`, `NETWORK_MODULE_SSL_CONTEXT_NAME`, and every `NETWORK_MODULE_KEY_STORE_*`/`NETWORK_MODULE_TRUST_STORE_*`
 knob). When set to `false`, every custom variable is ignored and the module
 is built with pure defaults — plain HTTP on the default port, exactly as if
 none of them were set. An invalid non-empty value fails the module build.
@@ -47,5 +47,5 @@ Not stored — consumed only at build time; the built `NetworkModule` carries th
 
 ## Related variables
 
-- [SSL_ENABLED.md](SSL_ENABLED.md) — TLS master switch
+- [NETWORK_MODULE_SSL_ENABLED.md](NETWORK_MODULE_SSL_ENABLED.md) — TLS master switch
 - [../README.md](../README.md) — environment variables index

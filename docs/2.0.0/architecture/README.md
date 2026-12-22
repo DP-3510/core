@@ -105,7 +105,7 @@ are `debugging-module`, `file-logging-module`, `main-module`, `performance-modul
 2. Load environment-provided network secrets (`DataLoadControllerModule.loadEnvSecrets`).
 3. Build the default secure HTTP client, then the trust-all client only when explicitly enabled.
 4. Attempt an early custom-client build when it is configured, SSL is enabled, and its already
-   available secrets are sufficient (`TRUST_STORE_PWD`, plus `KEY_STORE_PWD` when `mTLS_ENABLED=true`).
+   available secrets are sufficient (`NETWORK_MODULE_TRUST_STORE_PWD`, plus `NETWORK_MODULE_KEY_STORE_PWD` when `NETWORK_MODULE_MTLS_ENABLED=true`).
    This early attempt lets Vault use the custom client; the final client build remains authoritative.
 5. Load remote Vault network secrets (`loadRemoteSecrets`).
 6. Build all configured HTTP clients (`buildHttpClientsWithResult`).
@@ -227,7 +227,7 @@ while commands run. `TerminalCommandControllerModule` starts each command on its
 input-consuming command before parsing, and supports cooperative interruption through `$ interrupt`.
 Commands implement `LxCommandInt` — `processing(TerminalCommandInvocation) →
 ProcessingResult<Boolean>` whose boolean data gates `&&` successors; interactive-slot eligibility
-is declared by `fetchInteractiveInput()` (default `true`; the removed
+is declared by `fetchInteractiveInput()` (default `false` since the 2.0.0 BC break — interactive commands opt in with `true`; the removed
 `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` markers folded into it and the
 `interrupt()` hook), and `TerminalProgressCommandAdapter` adapts progress-aware commands onto the
 same contract.

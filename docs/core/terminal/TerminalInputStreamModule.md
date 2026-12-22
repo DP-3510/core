@@ -30,6 +30,16 @@ one line per call, typed-ahead input queues up.
 `Scanner(System.in)` is replaced only when the console controller installs; otherwise the
 original scanner stays.
 
+## Footer composition
+
+Every repaint composes the live region in one fixed order — metrics row, progress rows
+(root→leaf), TAB-completion rows, then the `> ` input row — anchored at the bottom of the screen
+with scrollback above it. The erase geometry counts every drawn row, including input rows wrapped
+by the terminal width, so scrollback is never corrupted. This ordering is a codified invariant
+verified by byte-level tests (`ConsoleFooterHierarchyTest`). `refreshTerminalWidth()` re-probes
+`stty size` on demand — there is no SIGWINCH hook, so call it after a detected resize or on a
+timer to keep erase geometry and footer validation correct.
+
 ## Stop support
 
 The raw source is wrapped in `InterruptibleInputStreamModule`, which polls `available()` under a lock

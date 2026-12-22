@@ -20,7 +20,7 @@ was tested.
 ## Java and dependency platform
 
 - Core classes are compiled for Java 21.
-- The Maven build enforcer currently requires Java `[21,22)` and Maven `[3.8,)` when building core
+- The Maven build enforcer currently requires Java `[21,)` and Maven `[3.8,)` when building core
   itself.
 - The library can be used without Spring Boot. Spring Boot integration is optional and limited to
   consumers that align with the documented Boot generation.

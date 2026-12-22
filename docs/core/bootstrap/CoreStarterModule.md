@@ -61,8 +61,8 @@ starts `FileLoggingControllerModule` before marking lifecycle state `BASIC_START
 disabled, that start is a successful no-op.
 
 `CUSTOM_HTTP_CLIENT` is attempted ahead of remote Vault loading whenever it is configured, SSL is
-enabled, and its already available secrets are sufficient: `TRUST_STORE_PWD` for one-way TLS, plus
-`KEY_STORE_PWD` when `mTLS_ENABLED=true`. This lets Vault be reached through the custom client when it
+enabled, and its already available secrets are sufficient: `NETWORK_MODULE_TRUST_STORE_PWD` for one-way TLS, plus
+`NETWORK_MODULE_KEY_STORE_PWD` when `NETWORK_MODULE_MTLS_ENABLED=true`. This lets Vault be reached through the custom client when it
 is the only configured client. When Vault itself supplies those passwords, construction is deferred to
 the final client build without failing startup at the early attempt.
 

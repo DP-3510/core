@@ -290,8 +290,8 @@ detects interruption through the `interrupt()` hook and join path, marks progres
 and finalizes **before** command cleanup — without changing `$ interrupt` controller mechanics.
 `processing(TerminalCommandInvocation)` returns the truthful `ProcessingResult<Boolean>` outcome
 (clean completion `data=true`; interruption, task failure and invalid input report `data=false`),
-and `fetchInteractiveInput()` deliberately keeps the default `true` so the adapter occupies the
-interactive-input slot exactly like pre-rework commands did.
+and `fetchInteractiveInput()` explicitly returns `true` so the adapter occupies the
+interactive-input slot (the interface default is `false` since the 2.0.0 BC break).
 
 ```java
 TerminalModule terminal = ModuleManager.getTerminal();

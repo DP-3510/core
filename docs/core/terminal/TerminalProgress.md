@@ -203,10 +203,15 @@ the one real backend renderer and assembles the stacked `TerminalFooterBlock`:
 
 Important behavior details:
 
-- In enhanced terminal mode the "bottom" position is a **continuously recomposed footer block** —
-  progress row plus input row, with an optional performance metrics row (`$ prf-stats`, see
-  [PerformanceMonitorModule](../performance/PerformanceMonitorModule.md)) above the progress row, erased and redrawn atomically
-  through `ConsoleControllerModule`. It is not a permanently fixed scroll-region row.
+- In enhanced terminal mode the "bottom" position is a **continuously recomposed footer region**
+  anchored at the bottom of the screen — top to bottom: the optional performance metrics row
+  (`$ prf-stats`, see [PerformanceMonitorModule](../performance/PerformanceMonitorModule.md)), the
+  progress rows (nested sessions stack one row each, root→leaf), the transient TAB-completion rows,
+  and the `> ` input row — erased and redrawn atomically through `ConsoleControllerModule`. The row
+  order **metrics → progress → completion → input** is a codified invariant of the line editor's
+  single composition point, verified by byte-level ordering tests
+  (`ConsoleFooterHierarchyTest`); scrollback always stays above the region. It is not a permanently
+  fixed scroll-region row.
 - Pre-terminal bootstrap frames are coordinated through the `System.out`/`System.err`
   footer wrapper: every application write on either stream erases the footer row before
   writing and redraws it after a newline, so frames stay on the bottom row without
@@ -227,7 +232,9 @@ Important behavior details:
   never underestimates the long-run pace. It reads `~--:--:--` at percent `<= 0` or `>= 100`, when
   under a second of work is estimated to remain, and on every non-`RUNNING` or interrupted line —
   including all final lines, which always emit `~--:--:--`.
-- Terminal width is read once at session creation; terminal resize during a session is unsupported.
+- Terminal width is read at console install and can be re-probed on demand via
+  `ConsoleControllerModule.refreshTerminalWidth()` / `TerminalInputStreamModule.refreshTerminalWidth()`
+  (no SIGWINCH hook — hosts call it after detecting a resize); there is no automatic resize handling.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
 
 ## Final output
@@ -290,8 +297,8 @@ detects interruption through the `interrupt()` hook and join path, marks progres
 and finalizes **before** command cleanup — without changing `$ interrupt` controller mechanics.
 `processing(TerminalCommandInvocation)` returns the truthful `ProcessingResult<Boolean>` outcome
 (clean completion `data=true`; interruption, task failure and invalid input report `data=false`),
-and `fetchInteractiveInput()` deliberately keeps the default `true` so the adapter occupies the
-interactive-input slot exactly like pre-rework commands did.
+and `fetchInteractiveInput()` explicitly returns `true` so the adapter occupies the
+interactive-input slot (the interface default is `false` since the 2.0.0 BC break).
 
 ```java
 TerminalModule terminal = ModuleManager.getTerminal();
@@ -334,7 +341,8 @@ never fails bootstrap, and `$ interrupt` cannot target it because the terminal s
 - Pre-terminal frames are best-effort transient; writes that bypass `System.out`/`System.err`
   entirely (for example direct file-descriptor output) are not coordinated with the footer.
 - Simple/non-interactive mode emits no live frames; only the final `ProcessingResult` line is visible.
-- Terminal width is sampled once; resize during a session is unsupported.
+- Terminal width is sampled at install; resizes are picked up only through the on-demand
+  `refreshTerminalWidth()` re-probe — there is no automatic SIGWINCH handling.
 - Live frames bypass the normal file log files by design; when terminal session capture is enabled
   they are mirrored into `terminal-session.log` (see [File logging](../logging/FileLogging.md)). The final bar
   line always reaches standard output directly and the normal file logs in plain-text form.

@@ -232,6 +232,13 @@ Notes:
   not exceptions; check the boolean/result.
 - `storeModule(Class, null)` removes the typed entry — the internal removal
   path used by facade setters; it refuses fixed-root types.
+- Consumer registry-store self-registration is collision-surfaced:
+  `registerConsumerRegistryStore` is the void convenience wrapper; use
+  `tryRegisterConsumerRegistryStore` when the outcome matters. A *different*
+  store instance already occupying the same registry id loses the race — the
+  registered store wins, the collision is logged at `SECURITY` level, and the
+  caller's store is not registered (the check+register pair runs under the
+  store's own monitor, so concurrent first-uses cannot double-register).
 - `APP_VERSION` is a facade-level volatile static (`"not-set"` default), set by
   `CoreStarterModule` from `CoreBootstrapModule`'s `appVersion`; the library
   version itself comes from `CoreVersion` reading `core-version.properties`
@@ -251,4 +258,4 @@ Notes:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22

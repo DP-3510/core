@@ -28,7 +28,7 @@ support `$ exe-stats`.
 
 | Accessor | SPI type | Module |
 |----------|----------|--------|
-| `getExecutionWorkerPool()` (deprecated — prefer `LxExecutionManagerInt`) | `WorkerPoolInt` | `ExecutionWorkerPoolModule` |
+| `getModule(WorkerPoolInt.class)` | `WorkerPoolInt` | `ExecutionWorkerPoolModule` |
 | `getExecutionScheduler()` | `ExecutionSchedulerInt` | `ExecutionSchedulerModule` |
 | `getExecutionCycleController()` | `CycleControllerInt` | `CycleControllerModule` |
 | `getExecutionResolver()` | `ConfigurationResolverInt` | `ExecutionProfileResolverModule` |

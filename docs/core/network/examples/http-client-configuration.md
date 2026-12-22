@@ -12,7 +12,7 @@ env vars and shows the consumer call path. Contract:
 | Client | `BUILD_*` default | TLS material | Fallback flag default |
 |--------|-------------------|--------------|-----------------------|
 | `DEFAULT_HTTP_CLIENT` | `true` | JVM-default truststore, pinned TLS version, HTTPS endpoint identification | `true` |
-| `CUSTOM_HTTP_CLIENT` | `false` | `TRUST_STORE_*` truststore + optional mTLS `KEY_STORE_*` via `SSLContext(SSL_CONTEXT_NAME)`; requires `SSL_ENABLED`, `TRUST_STORE_PWD` in the secret store, and `KEY_STORE_PWD` when `mTLS_ENABLED` | `true` |
+| `CUSTOM_HTTP_CLIENT` | `false` | `TRUST_STORE_*` truststore + optional mTLS `KEY_STORE_*` via `SSLContext(NETWORK_MODULE_SSL_CONTEXT_NAME)`; requires `NETWORK_MODULE_SSL_ENABLED`, `NETWORK_MODULE_TRUST_STORE_PWD` in the secret store, and `NETWORK_MODULE_KEY_STORE_PWD` when `NETWORK_MODULE_MTLS_ENABLED` | `true` |
 | `TRUST_EVERY_ONE_HTTP_CLIENT` | `false` | trust-all `X509TrustManager`, **hostname verification off** — logs `SECURITY` "must never be used in production" | `false` |
 
 Client selection per send: `CUSTOM → DEFAULT → TRUST_EVERY_ONE → null`
@@ -22,7 +22,7 @@ validation before any send.
 ## Configuration
 
 Per-client families share the same shape — `CONNECTION_TIME_OUT_MS` (default
-`5000`), `TLS_VERSION` (default `TLSv1.3`, only `TLSv1.2`/`TLSv1.3` accepted),
+`5000`), `NETWORK_MODULE_TLS_VERSION` (default `TLSv1.3`, only `TLSv1.2`/`TLSv1.3` accepted),
 `BUILD_*` flag, and `*_HTTP_CLIENT_FALLBACK_ENABLED` (consumed by
 `NetworkSecretsLoaderModule`'s Vault fetch chain, not the builders):
 

@@ -52,7 +52,7 @@ every step failure sets `CoreLifecycleStatus` to `FAILED` and returns an
    units are skipped and bootstrap returns success with "Full bootstrap is
    disabled."
 8. `buildAdditionalModules` (`vault-module`, `network-module`, `clients-module`).
-9. SSL guard: `SSL_ENABLED` requires a registered `LxSecretStoreInt`.
+9. SSL guard: `NETWORK_MODULE_SSL_ENABLED` requires a registered `LxSecretStoreInt`.
 10. `loadEnvSecrets()` → build `DEFAULT_HTTP_CLIENT` → build
     `TRUST_EVERY_ONE_HTTP_CLIENT` → conditional early `CUSTOM_HTTP_CLIENT`
     (when `BUILD_CUSTOM_HTTP_CLIENT`, SSL on, and store passwords already

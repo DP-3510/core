@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**152 variables**, each parsed from the runtime `LxEnvironmentInt` (two exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — and `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time; see their pages)
+**165 variables**, each parsed from the runtime `LxEnvironmentInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -66,6 +66,7 @@ Cross-module build controls parsed once per `buildBasicModules` /
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `CORE_DEFAULT_PRESET_FALLBACK` | boolean | `false` | On a failed module build in the core groups, falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged, original ERROR kept); no module exclusions — a `MAIN_MODULE` fallback yields `CORE_AUTO_START=false` degraded bootstrap. | [page](variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
+| `MODULE_BUILDING_IS_CUSTOM` | boolean | `true` | Module-level switch for `ModuleBuildingModule` (the module carrying the preset-fallback flag): `false` rebuilds it against an empty environment — pure defaults, i.e. `CORE_DEFAULT_PRESET_FALLBACK=false`. | [page](variables/modules/MODULE_BUILDING_IS_CUSTOM.md) |
 
 ## Debugging module — `DebuggingModuleBuilder` (Phase 1)
 
@@ -262,6 +263,21 @@ execution guide.
 | `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | boolean | `false` | Opt-in bounded permit-acquisition wait; `false` keeps the historical unbounded wait (still bounded in practice by queue capacity, pool ceiling and workload ceiling). | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
 | `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | long | `30000` | Upper bound (ms) on one permit-acquisition wait; meaningful only when `PERMIT_WAIT_ENABLED=true`. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
+### Batch distributor hand-off (build-time module fields)
+
+Two `EXECUTION_MODULE_*` variables are `ExecutionModule` fields like every
+sibling: `ExecutionModuleBuilder` parses them once at module build (an
+invalid value fails the build) and `BatchDistributionStrategyModule`
+resolves the latched module per run via `ModuleManager.getExecutionModule()`
+— an `$ env-edit` takes effect only after a `$ rb-modules` rebuild; an absent
+module falls back to the documented defaults. Overflow policy:
+block-with-timeout, then fail-fast `offerBatch`.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` | int | `1024` | Capacity of the bounded batch hand-off queue (`< 1` fails the build). | [page](variables/execution/EXECUTION_MODULE_BATCH_QUEUE_CAPACITY.md) |
+| `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` | long | `30000` | Max ms `offerBatch` waits on a full queue; `<= 0` blocks until space frees. | [page](variables/execution/EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS.md) |
+
 ## Security module — `SecurityModuleBuilder` (Phase 1)
 
 Process-wide settings for the core token infrastructure (`SecurityModule`).
@@ -304,13 +320,17 @@ the latched module lazily at every use.
 Process-wide tuning for the interactive terminal line editor and the
 command-line engine (`TerminalConfigurationsModule`): history and completion
 bounds, escape-sequence grace, chain/parser caps, approval attempts, the
-per-segment completion timeout, and the bounded command-tracker map. All
+per-segment completion timeout, the bounded command-tracker map, and the
+process-wide dispatch concurrency cap. All
 variables are optional and parsed all-or-nothing; an absent
 `TerminalConfigurationsModule` reproduces the documented defaults exactly.
 Consumers (`TerminalInputStreamModule`, `TerminalCompletionProviderModule`,
 `TerminalCommandLineParserModule`, `TerminalApprovalControllerModule`,
-`TerminalChainExecutorModule`, `TerminalCommandControllerModule`) resolve the
-latched module lazily at every use; `$ term-stats` prints every effective
+`TerminalChainExecutorModule`, `TerminalCommandControllerModule`,
+`TerminalConcurrencyGateModule`) resolve the
+latched module lazily at every use — the gate additionally re-reads
+`TERMINAL_MAX_CONCURRENT_COMMANDS` live per dispatch so an `$ env-edit`
+applies without a rebuild; `$ term-stats` prints every effective
 `TERMINAL_*` value and `$ rb-modules` rebuilds the module at runtime.
 
 | Variable | Type | Default | Effect | Details |
@@ -324,47 +344,48 @@ latched module lazily at every use; `$ term-stats` prints every effective
 | `TERMINAL_APPROVAL_MAX_ATTEMPTS` | int | `3` | Max malformed/unrecognized approval answers before the invocation is declined. Must be `>= 1`. | [page](variables/terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md) |
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | int | `300000` | Per-segment `awaitCommandCompletion` timeout (ms); a timed-out segment fails `&&` gating. Must be `>= 1`. | [page](variables/terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | int | `64` | Bound on the invocationId→command-thread tracking maps. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
+| `TERMINAL_MAX_CONCURRENT_COMMANDS` | int | `32` | Process-wide cap on in-flight command + `&&`-chain threads (`TerminalConcurrencyGateModule` permit gate, fail-fast on saturation). Tenth `TerminalConfigurationsModule` knob (`>= 1`, all-or-nothing); the gate also live-resolves the same env name per dispatch so `$ env-edit` applies without rebuild — invalid values degrade to `32` + WARNING on that path only. | [page](variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
 
 ## Network module — `NetworkModuleBuilder` (Phase 2)
 
 Server port, SSL/TLS, and keystore/truststore wiring for Tomcat
-(`SslSetterModule`) and the mTLS HTTP client. `TLS_VERSION` must be
-`TLSv1.2` or `TLSv1.3`. When `SSL_ENABLED=false` the store variables are
-ignored (`"not-set"`); when `true`, `KEY_STORE_PATH`, `KEY_STORE_TYPE`,
-`TRUST_STORE_PATH`, `TRUST_STORE_TYPE`, and `KEY_STORE_ALIAS` are all
+(`SslSetterModule`) and the mTLS HTTP client. `NETWORK_MODULE_TLS_VERSION` must be
+`TLSv1.2` or `TLSv1.3`. When `NETWORK_MODULE_SSL_ENABLED=false` the store variables are
+ignored (`"not-set"`); when `true`, `NETWORK_MODULE_KEY_STORE_PATH`, `NETWORK_MODULE_KEY_STORE_TYPE`,
+`NETWORK_MODULE_TRUST_STORE_PATH`, `NETWORK_MODULE_TRUST_STORE_TYPE`, and `NETWORK_MODULE_KEY_STORE_ALIAS` are all
 required (types default to `PKCS12` but are parsed unconditionally).
 
-> **Case-sensitive name:** `mTLS_ENABLED` is the only lowercase-leading
+> **Case-sensitive name:** `NETWORK_MODULE_MTLS_ENABLED` is the only lowercase-leading
 > variable in the whole surface — copy it exactly.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `NETWORK_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom variable consumed by `NetworkModuleBuilder` (including `MAIN_MODULE_APP_PORT`) and builds `NetworkModule` with pure defaults (plain HTTP, default port). | [page](variables/network/NETWORK_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_APP_PORT` | port | `8080` | TCP port the embedded Tomcat server listens on (applied by `SslSetterModule`). | [page](variables/main/MAIN_MODULE_APP_PORT.md) |
-| `SSL_ENABLED` | boolean | `false` | Master switch for TLS: Tomcat SSL, the mTLS client build, and both secret loaders skip themselves when `false`. | [page](variables/network/SSL_ENABLED.md) |
-| `SSL_CONTEXT_NAME` | string | `TLS` | Name passed to `SSLContext.getInstance(...)` by the custom mTLS client builder. | [page](variables/network/SSL_CONTEXT_NAME.md) |
-| `TLS_VERSION` | string | `TLSv1.3` | TLS protocol for Tomcat (`setEnabledProtocols`) and the custom mTLS client. | [page](variables/network/TLS_VERSION.md) |
-| `mTLS_ENABLED` | boolean | `false` | Marks the app mutual-TLS capable; selects client-certificate key managers and server-side client-cert requirement. | [page](variables/network/mTLS_ENABLED.md) |
-| `KEY_STORE_PATH` | string | none (`"not-set"`) | Keystore path for Tomcat and the mTLS client; required when `SSL_ENABLED=true`. | [page](variables/network/KEY_STORE_PATH.md) |
-| `KEY_STORE_TYPE` | string | `PKCS12` | Keystore type for `KeyStore.getInstance(...)`. | [page](variables/network/KEY_STORE_TYPE.md) |
-| `TRUST_STORE_PATH` | string | none (`"not-set"`) | Truststore path for Tomcat and the mTLS client; required when `SSL_ENABLED=true`. | [page](variables/network/TRUST_STORE_PATH.md) |
-| `TRUST_STORE_TYPE` | string | `PKCS12` | Truststore type for `KeyStore.getInstance(...)`. | [page](variables/network/TRUST_STORE_TYPE.md) |
-| `KEY_STORE_ALIAS` | string | none (`"not-set"`) | Keystore entry alias applied by `SslSetterModule` (`ssl.setKeyAlias`); required when `SSL_ENABLED=true`. | [page](variables/network/KEY_STORE_ALIAS.md) |
+| `NETWORK_MODULE_SSL_ENABLED` | boolean | `false` | Master switch for TLS: Tomcat SSL, the mTLS client build, and both secret loaders skip themselves when `false`. | [page](variables/network/NETWORK_MODULE_SSL_ENABLED.md) |
+| `NETWORK_MODULE_SSL_CONTEXT_NAME` | string | `TLS` | Name passed to `SSLContext.getInstance(...)` by the custom mTLS client builder. | [page](variables/network/NETWORK_MODULE_SSL_CONTEXT_NAME.md) |
+| `NETWORK_MODULE_TLS_VERSION` | string | `TLSv1.3` | TLS protocol for Tomcat (`setEnabledProtocols`) and the custom mTLS client. | [page](variables/network/NETWORK_MODULE_TLS_VERSION.md) |
+| `NETWORK_MODULE_MTLS_ENABLED` | boolean | `false` | Marks the app mutual-TLS capable; selects client-certificate key managers and server-side client-cert requirement. | [page](variables/network/NETWORK_MODULE_MTLS_ENABLED.md) |
+| `NETWORK_MODULE_KEY_STORE_PATH` | string | none (`"not-set"`) | Keystore path for Tomcat and the mTLS client; required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_PATH.md) |
+| `NETWORK_MODULE_KEY_STORE_TYPE` | string | `PKCS12` | Keystore type for `KeyStore.getInstance(...)`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_TYPE.md) |
+| `NETWORK_MODULE_TRUST_STORE_PATH` | string | none (`"not-set"`) | Truststore path for Tomcat and the mTLS client; required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_TRUST_STORE_PATH.md) |
+| `NETWORK_MODULE_TRUST_STORE_TYPE` | string | `PKCS12` | Truststore type for `KeyStore.getInstance(...)`. | [page](variables/network/NETWORK_MODULE_TRUST_STORE_TYPE.md) |
+| `NETWORK_MODULE_KEY_STORE_ALIAS` | string | none (`"not-set"`) | Keystore entry alias applied by `SslSetterModule` (`ssl.setKeyAlias`); required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_ALIAS.md) |
 
 ## Vault module — `VaultModuleBuilder` (Phase 2)
 
-`VAULT_PROTOCOL` must be `http` or `https` (case-insensitive, stored
-lowercased); `VAULT_HOST` is required only when `VAULT_USE=true` (otherwise the
-module carries `"not-set"`). `VAULT_PROTOCOL`/`VAULT_HOST`/`VAULT_PORT` combine
+`VAULT_MODULE_PROTOCOL` must be `http` or `https` (case-insensitive, stored
+lowercased); `VAULT_MODULE_HOST` is required only when `VAULT_MODULE_USE=true` (otherwise the
+module carries `"not-set"`). `VAULT_MODULE_PROTOCOL`/`VAULT_MODULE_HOST`/`VAULT_MODULE_PORT` combine
 into `VAULT_ADDR` consumed by `VaultServerAdapterModule`.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
-| `VAULT_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `VAULT_*` variable and builds `VaultModule` with pure defaults (`VAULT_USE=false`). | [page](variables/vault/VAULT_MODULE_IS_CUSTOM.md) |
-| `VAULT_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of env secret vars. | [page](variables/vault/VAULT_USE.md) |
-| `VAULT_PROTOCOL` | string | `https` | Vault address protocol; `http` or `https` only. | [page](variables/vault/VAULT_PROTOCOL.md) |
-| `VAULT_HOST` | string | none — required when `VAULT_USE=true` | Vault server host. | [page](variables/vault/VAULT_HOST.md) |
-| `VAULT_PORT` | port | `8200` | Vault server port. | [page](variables/vault/VAULT_PORT.md) |
+| `VAULT_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `VAULT_MODULE_*` variable and builds `VaultModule` with pure defaults (`VAULT_MODULE_USE=false`). | [page](variables/vault/VAULT_MODULE_IS_CUSTOM.md) |
+| `VAULT_MODULE_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of env secret vars. | [page](variables/vault/VAULT_MODULE_USE.md) |
+| `VAULT_MODULE_PROTOCOL` | string | `https` | Vault address protocol; `http` or `https` only. | [page](variables/vault/VAULT_MODULE_PROTOCOL.md) |
+| `VAULT_MODULE_HOST` | string | none — required when `VAULT_MODULE_USE=true` | Vault server host. | [page](variables/vault/VAULT_MODULE_HOST.md) |
+| `VAULT_MODULE_PORT` | port | `8200` | Vault server port. | [page](variables/vault/VAULT_MODULE_PORT.md) |
 
 ## HTTP clients — `ClientsModuleBuilder` (Phase 2)
 
@@ -379,15 +400,15 @@ must be `> 0` and `<= 2147483647`; `HTTP_BODY_READER_WAIT_MILLIS` must be
 is a comma-separated allowlist of `NetworkRequestStage` tags (empty = every
 classified stage retryable).
 
-Per-client `BUILD_*`/`CONNECTION_TIME_OUT`/`TLS_VERSION` variables apply only
+Per-client `BUILD_*`/`CONNECTION_TIME_OUT`/`NETWORK_MODULE_TLS_VERSION` variables apply only
 when that client is enabled.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `CLIENTS_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom client, retry, response-budget, and body-reader variable and builds `ClientsModule` with pure defaults. | [page](variables/clients/CLIENTS_MODULE_IS_CUSTOM.md) |
-| `BUILD_CUSTOM_HTTP_CLIENT` | boolean | `false` | Builds the custom mTLS `HttpClient` (requires `SSL_ENABLED=true`, truststore, `TRUST_STORE_PWD`). | [page](variables/clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
+| `BUILD_CUSTOM_HTTP_CLIENT` | boolean | `false` | Builds the custom mTLS `HttpClient` (requires `NETWORK_MODULE_SSL_ENABLED=true`, truststore, `NETWORK_MODULE_TRUST_STORE_PWD`). | [page](variables/clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
 | `CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the custom mTLS client; must be `> 0`. | [page](variables/clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
-| `CUSTOM_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the custom mTLS client's `SSLParameters` (SSLContext name comes from `SSL_CONTEXT_NAME`); HTTPS endpoint identification is always set. | [page](variables/clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
+| `CUSTOM_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the custom mTLS client's `SSLParameters` (SSLContext name comes from `NETWORK_MODULE_SSL_CONTEXT_NAME`); HTTPS endpoint identification is always set. | [page](variables/clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
 | `BUILD_DEFAULT_HTTP_CLIENT` | boolean | `true` | Builds the plain JDK `HttpClient` (no TLS settings). | [page](variables/clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
 | `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the default client; must be `> 0`. | [page](variables/clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `DEFAULT_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the default client's `SSLParameters`; HTTPS endpoint identification is always set. | [page](variables/clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
@@ -422,19 +443,19 @@ values above.
 Secret variables never have defaults and are parsed as `char[]` into
 `SecretManagerModule`. Conditional requirements:
 
-- `KEY_STORE_PWD` / `TRUST_STORE_PWD`: required when `SSL_ENABLED=true` **and**
-  `VAULT_USE=false` (skipped entirely when SSL is off or Vault is on).
-- `NTW_VAULT_SECRET_PATH` / `NTW_VAULT_SECRET_TOKEN`: required when
-  `VAULT_USE=true` **and** `SSL_ENABLED=true`; consumed by
+- `NETWORK_MODULE_KEY_STORE_PWD` / `NETWORK_MODULE_TRUST_STORE_PWD`: required when `NETWORK_MODULE_SSL_ENABLED=true` **and**
+  `VAULT_MODULE_USE=false` (skipped entirely when SSL is off or Vault is on).
+- `VAULT_MODULE_SECRET_PATH` / `VAULT_MODULE_SECRET_TOKEN`: required when
+  `VAULT_MODULE_USE=true` **and** `NETWORK_MODULE_SSL_ENABLED=true`; consumed by
   `NetworkSecretsLoaderModule`/`VaultServerAdapterModule` as the Vault
   coordinates and token.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
-| `KEY_STORE_PWD` | secret (`char[]`) | none | Keystore password for Tomcat and the mTLS client. | [page](variables/secrets/KEY_STORE_PWD.md) |
-| `TRUST_STORE_PWD` | secret (`char[]`) | none | Truststore password for Tomcat and the mTLS client. | [page](variables/secrets/TRUST_STORE_PWD.md) |
-| `NTW_VAULT_SECRET_PATH` | secret (`char[]`) | none | Vault path of the network secrets (e.g. `secret/data/apps/my-app`). | [page](variables/secrets/NTW_VAULT_SECRET_PATH.md) |
-| `NTW_VAULT_SECRET_TOKEN` | secret (`char[]`) | none | Vault token sent as `X-Vault-Token`; removed from the secret store after a successful load. | [page](variables/secrets/NTW_VAULT_SECRET_TOKEN.md) |
+| `NETWORK_MODULE_KEY_STORE_PWD` | secret (`char[]`) | none | Keystore password for Tomcat and the mTLS client. | [page](variables/secrets/NETWORK_MODULE_KEY_STORE_PWD.md) |
+| `NETWORK_MODULE_TRUST_STORE_PWD` | secret (`char[]`) | none | Truststore password for Tomcat and the mTLS client. | [page](variables/secrets/NETWORK_MODULE_TRUST_STORE_PWD.md) |
+| `VAULT_MODULE_SECRET_PATH` | secret (`char[]`) | none | Vault path of the network secrets (e.g. `secret/data/apps/my-app`). | [page](variables/secrets/VAULT_MODULE_SECRET_PATH.md) |
+| `VAULT_MODULE_SECRET_TOKEN` | secret (`char[]`) | none | Vault token sent as `X-Vault-Token`; removed from the secret store after a successful load. | [page](variables/secrets/VAULT_MODULE_SECRET_TOKEN.md) |
 
 ## Non-environment configuration surface
 
@@ -483,7 +504,7 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (152 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (165 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 

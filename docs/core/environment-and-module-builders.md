@@ -53,7 +53,7 @@ public class VaultModuleBuilder implements LxBuildableInt<VaultModule> {
 
     private VaultModule tryToBuild() {
         ProcessingResult<Boolean> vaultUseResult =
-            environment.parseBoolean("VAULT_USE", false);
+            environment.parseBoolean("VAULT_MODULE_USE", false);
         // ... one ProcessingResult<...> variable per env var ...
 
         if (!vaultUseResult.getSuccess() || ... )
@@ -87,7 +87,7 @@ Rules the pattern encodes:
   fails the build.
 - All remaining parses happen first into `...Result` variables; **one** combined
   `getSuccess()` check decides — no partial builds.
-- Conditional requirements (e.g. `VAULT_HOST` only when `VAULT_USE`) are
+- Conditional requirements (e.g. `VAULT_MODULE_HOST` only when `VAULT_MODULE_USE`) are
   validated after the combined check and return `null` on failure.
 - `build()` is the only public entry; `tryToBuild()` is private and returns the
   POJO or `null` — `null` always maps to an `ERROR` result.
@@ -171,7 +171,7 @@ LxEnvironmentInt env = ModuleManager.getEnvironment();
 ProcessingResult<Boolean> autoStart = env.parseBoolean("MAIN_MODULE_CORE_AUTO_START", false);
 
 // or override one key immutably, then parse from the derived environment
-LxEnvironmentInt overridden = env.with("VAULT_USE", "true");
+LxEnvironmentInt overridden = env.with("VAULT_MODULE_USE", "true");
 ```
 
 For a full module build, go through `ModuleBuilderControllerModule` (see
@@ -189,15 +189,15 @@ Representative knobs per module — full per-var pages under
 | `MainModule` | `MAIN_MODULE_CORE_AUTO_START` (`false`), `MAIN_MODULE_APP_NAME` (`"not-set"`), `MAIN_MODULE_IS_APP_ACTIVE` (`false`) |
 | `DebuggingModule` | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` (`0`), `*_OUT_PUT` per `LogStatus` (INFO `false`, rest `true`) |
 | `FileLoggingModule` | `FILE_LOGGING_ENABLED` (`false`), `FILE_LOGGING_BASE_DIRECTORY` (`"not-set"`), `FILE_LOGGING_MODE` (`ALL_IN_ONE`), `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` (`core.log`), `FILE_LOGGING_TERMINAL_CAPTURE` (`true`), `FILE_LOGGING_TASK_LOGS_ENABLED` (`true`), per-status `FILE_LOGGING_*_OUT_PUT` |
-| `NetworkModule` | `MAIN_MODULE_APP_PORT` (`8080`), `SSL_ENABLED` (`false`), `SSL_CONTEXT_NAME` (`TLS`), `TLS_VERSION` (`TLSv1.3`), `mTLS_ENABLED` (`false`), `KEY_STORE_TYPE`/`TRUST_STORE_TYPE` (`PKCS12`), paths/alias required when SSL on |
-| `VaultModule` | `VAULT_USE` (`false`), `VAULT_PROTOCOL` (`https`), `VAULT_PORT` (`8200`), `VAULT_HOST` (required when use) |
+| `NetworkModule` | `MAIN_MODULE_APP_PORT` (`8080`), `NETWORK_MODULE_SSL_ENABLED` (`false`), `NETWORK_MODULE_SSL_CONTEXT_NAME` (`TLS`), `NETWORK_MODULE_TLS_VERSION` (`TLSv1.3`), `NETWORK_MODULE_MTLS_ENABLED` (`false`), `NETWORK_MODULE_KEY_STORE_TYPE`/`NETWORK_MODULE_TRUST_STORE_TYPE` (`PKCS12`), paths/alias required when SSL on |
+| `VaultModule` | `VAULT_MODULE_USE` (`false`), `VAULT_MODULE_PROTOCOL` (`https`), `VAULT_MODULE_PORT` (`8200`), `VAULT_MODULE_HOST` (required when use) |
 | `ClientsModule` | see [http-clients.md](http-clients.md) |
 | `PerformanceModule` | `PERFORMANCE_MODULE_STATS_LOG_ENABLED` (`true`), `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` (`60000`) |
 | `PerformanceTuningModule` | 35 `PERF_*` vars — e.g. `PERF_HEAP_WARNING_PERCENT` (`75`), `PERF_HEAP_CRITICAL_PERCENT` (`90`), `PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS` (`5000`), `PERF_GC_MONITOR_ENABLED` (`true`), `PERF_ADAPTIVE_ENABLED` (`false`) |
-| `ExecutionModule` | 15 `EXECUTION_MODULE_*` vars — e.g. `EXECUTION_MODULE_ENABLED` (`true`), `EXECUTION_MODULE_MAX_CONCURRENCY` (`availableProcessors`), `EXECUTION_MODULE_MAX_WORKLOADS` (`8`), `EXECUTION_MODULE_QUEUE_CAPACITY` (`1024`), `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` (`5000`), `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` (`0`), `EXECUTION_MODULE_FAILURE_POLICY` (`FAIL_FAST`) |
+| `ExecutionModule` | 18 `EXECUTION_MODULE_*` vars — e.g. `EXECUTION_MODULE_ENABLED` (`true`), `EXECUTION_MODULE_MAX_CONCURRENCY` (`availableProcessors`), `EXECUTION_MODULE_MAX_WORKLOADS` (`8`), `EXECUTION_MODULE_QUEUE_CAPACITY` (`1024`), `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` (`5000`), `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` (`0`), `EXECUTION_MODULE_FAILURE_POLICY` (`FAIL_FAST`) |
 | `SecurityModule` | `SECURITY_TOKEN_SECRET_LENGTH_CHARS` (`32`, `>= 16`), `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` (`16`, `>= 1`) |
 | `ProgressModule` | 8 `TERMINAL_PROGRESS_*` vars — e.g. `TERMINAL_PROGRESS_DEFAULT_WIDTH` (`240`), `TERMINAL_PROGRESS_MIN_LINE_WIDTH` (`71`), `TERMINAL_PROGRESS_MAX_LINE_WIDTH` (`360`), `TERMINAL_PROGRESS_BLINK_PERIOD_MS` (`500`), `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` (`8`) |
-| `TerminalConfigurationsModule` | 9 `TERMINAL_*` vars (since `2.0.0-beta-01`) — `TERMINAL_HISTORY_MAX_SIZE` (`100`), `TERMINAL_COMPLETION_MAX_ROWS` (`8`), `TERMINAL_COMPLETION_MAX_CANDIDATES` (`64`), `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` (`100`), `TERMINAL_MAX_CHAIN_SEGMENTS` (`16`), `TERMINAL_MAX_SEGMENT_TOKENS` (`64`), `TERMINAL_APPROVAL_MAX_ATTEMPTS` (`3`), `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` (`300000`), `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` (`64`) — all-or-nothing env parse, `>= 1` validation |
+| `TerminalConfigurationsModule` | 10 `TERMINAL_*` vars (since `2.0.0-beta-01`) — `TERMINAL_HISTORY_MAX_SIZE` (`100`), `TERMINAL_COMPLETION_MAX_ROWS` (`8`), `TERMINAL_COMPLETION_MAX_CANDIDATES` (`64`), `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` (`100`), `TERMINAL_MAX_CHAIN_SEGMENTS` (`16`), `TERMINAL_MAX_SEGMENT_TOKENS` (`64`), `TERMINAL_APPROVAL_MAX_ATTEMPTS` (`3`), `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` (`300000`), `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` (`64`), `TERMINAL_MAX_CONCURRENT_COMMANDS` (`32`) — all-or-nothing env parse, `>= 1` validation; the concurrency cap's live consumer (`TerminalConcurrencyGateModule`) re-resolves the same env name per dispatch |
 
 ## Behavior notes
 

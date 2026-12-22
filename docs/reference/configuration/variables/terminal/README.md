@@ -4,7 +4,11 @@ One file per environment variable consumed by `TerminalConfigurationsModuleBuild
 — process-wide tuning for the interactive terminal line editor and the
 command-line engine: history and completion bounds, escape-sequence grace,
 chain/parser caps, approval attempts, per-segment timeout, and the bounded
-command-tracker map. All variables are optional; an absent
+command-tracker map — plus `TERMINAL_MAX_CONCURRENT_COMMANDS`, the tenth module
+knob: the dispatch concurrency cap owned by `TerminalConcurrencyGateModule`,
+which live-resolves the same env name per dispatch so an `$ env-edit` applies
+without a rebuild. All module variables are
+optional; an absent
 `TerminalConfigurationsModule` (bare/test bootstrap) reproduces the
 hardcoded defaults exactly.
 
@@ -31,14 +35,23 @@ still honor the same fallback values.
 | `TERMINAL_APPROVAL_MAX_ATTEMPTS` | `3` | [TERMINAL_APPROVAL_MAX_ATTEMPTS.md](TERMINAL_APPROVAL_MAX_ATTEMPTS.md) |
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | `300000` | [TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md](TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | `64` | [TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md](TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
+| `TERMINAL_MAX_CONCURRENT_COMMANDS` | `32` | [TERMINAL_MAX_CONCURRENT_COMMANDS.md](TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
 
-Validation gates: every variable must be `>= 1`. The nine values are parsed
-all-or-nothing — any invalid non-empty value fails the terminal-configurations
-module build, which fails the Phase-1 bootstrap.
+Validation gates: every module variable must be `>= 1`. The ten
+`TerminalConfigurationsModule` values — including
+`TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
+non-empty value fails the terminal-configurations module build, which fails
+the Phase-1 bootstrap. The concurrency cap has one extra consumer-side nuance:
+`TerminalConcurrencyGateModule` re-reads the same env name live on every
+dispatch acquire, so an `$ env-edit` reaches the gate immediately (without
+`$ rb-modules`) and an invalid value degrades to the default `32` with a
+`WARNING` on that path only — the module field itself still holds the
+build-time value.
 
-`$ term-stats` prints every effective `TERMINAL_*` value (these nine plus the
-`TERMINAL_PROGRESS_*` set); `$ rb-modules` rebuilds the module so edits take
-effect at runtime.
+`$ term-stats` prints every effective `TERMINAL_*` value (the ten module knobs,
+the `TERMINAL_PROGRESS_*` set, and the live concurrency cap plus the in-flight
+count); `$ rb-modules` rebuilds the module so module-knob edits take effect at
+runtime.
 
 **Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
 basic module.

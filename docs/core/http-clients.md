@@ -22,13 +22,13 @@ pages under [reference/configuration/variables/clients/](../reference/configurat
 | Client | Builder | TLS material | Build default (`BUILD_*`) |
 |--------|---------|--------------|---------------------------|
 | `DEFAULT_HTTP_CLIENT` | `DefaultHttpClientBuilder` | JVM-default truststore; `SSLParameters` pins `DEFAULT_HTTP_CLIENT_TLS_VERSION` and sets endpoint identification `HTTPS` | `true` |
-| `CUSTOM_HTTP_CLIENT` | `CustomHttpClientBuilder` | `TRUST_STORE_PATH`/`TRUST_STORE_TYPE` truststore + optional mTLS key managers (`KEY_STORE_*`) via `SSLContext(SSL_CONTEXT_NAME)`; `HTTP_2` version; endpoint identification `HTTPS` | `false` |
+| `CUSTOM_HTTP_CLIENT` | `CustomHttpClientBuilder` | `NETWORK_MODULE_TRUST_STORE_PATH`/`NETWORK_MODULE_TRUST_STORE_TYPE` truststore + optional mTLS key managers (`KEY_STORE_*`) via `SSLContext(NETWORK_MODULE_SSL_CONTEXT_NAME)`; `HTTP_2` version; endpoint identification `HTTPS` | `false` |
 | `TRUST_EVERY_ONE_HTTP_CLIENT` | `TrustEveryOneHttpClientBuilder` | trust-all `X509TrustManager` **and** always-true OkHttp `HostnameVerifier` via `TrustEveryOneHttpClientImpl` (an OkHttp-backed `java.net.http.HttpClient` adapter) — chain **and** hostname/SAN verification OFF | `false` |
 
 `CustomHttpClientBuilder` prerequisites (any failure → `WARNING` error result,
 client stays `null`): `CLIENTS_MODULE` + `NETWORK_MODULE` built,
-`BUILD_CUSTOM_HTTP_CLIENT`, `SSL_ENABLED`, `LxSecretStoreInt` registered,
-`TRUST_STORE_PWD` present, and `KEY_STORE_PWD` present when `mTLS_ENABLED`.
+`BUILD_CUSTOM_HTTP_CLIENT`, `NETWORK_MODULE_SSL_ENABLED`, `LxSecretStoreInt` registered,
+`NETWORK_MODULE_TRUST_STORE_PWD` present, and `NETWORK_MODULE_KEY_STORE_PWD` present when `NETWORK_MODULE_MTLS_ENABLED`.
 Keystore passwords are `char[]` fetched via `secretManager.get` and zeroed in
 `finally`. `TrustEveryOneHttpClientBuilder` logs its success at
 `LogStatus.SECURITY` with an explicit "must never be used in production"
@@ -97,7 +97,7 @@ HttpClient custom    = ModuleManager.getCustomHttpClient();   // null unless bui
 
 `CoreStarterModule` builds `DEFAULT` and `TRUST_EVERY_ONE` right after
 `loadEnvSecrets`, may build `CUSTOM` **early** when `BUILD_CUSTOM_HTTP_CLIENT`
-+ SSL + `TRUST_STORE_PWD` (+ `KEY_STORE_PWD` under mTLS) are already in the
++ SSL + `NETWORK_MODULE_TRUST_STORE_PWD` (+ `NETWORK_MODULE_KEY_STORE_PWD` under mTLS) are already in the
 store — so Vault itself can be fetched through the custom client — then runs
 `loadRemoteSecrets` (which consumes the client fallback chain), and finally
 `buildHttpClientsWithResult()` builds whatever is enabled and not yet built.
@@ -126,8 +126,8 @@ store — so Vault itself can be fetched through the custom client — then runs
   and redirects are never followed (JDK `Redirect.NEVER` parity). Its use is
   always logged at `SECURITY` level by consumers
   (e.g. `NetworkSecretsLoaderModule` logs when Vault secrets arrive through it).
-- `SSL_CONTEXT_NAME` default is `"TLS"` (from `NetworkModuleBuilder`),
-  `KEY_STORE_TYPE`/`TRUST_STORE_TYPE` default `"PKCS12"`.
+- `NETWORK_MODULE_SSL_CONTEXT_NAME` default is `"TLS"` (from `NetworkModuleBuilder`),
+  `NETWORK_MODULE_KEY_STORE_TYPE`/`NETWORK_MODULE_TRUST_STORE_TYPE` default `"PKCS12"`.
 
 ## Diagrams
 
@@ -138,7 +138,7 @@ Build and selection wiring (verified against `ModuleBuilderControllerModule` and
 flowchart TD
     A["buildAdditionalModules registers builders for vault-module, network-module, clients-module"] --> B["buildDefaultHttpClient when BUILD_DEFAULT_HTTP_CLIENT (default true)"]
     B --> C["buildTrustEveryOneHttpClient when BUILD_TRUST_EVERY_ONE_HTTP_CLIENT + TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE (both default false)"]
-    C --> D["early CUSTOM attempt: BUILD_CUSTOM_HTTP_CLIENT + SSL_ENABLED + TRUST_STORE_PWD present (+ KEY_STORE_PWD when mTLS_ENABLED)"]
+    C --> D["early CUSTOM attempt: BUILD_CUSTOM_HTTP_CLIENT + NETWORK_MODULE_SSL_ENABLED + TRUST_STORE_PWD secret present (+ KEY_STORE_PWD when NETWORK_MODULE_MTLS_ENABLED)"]
     D --> E["loadRemoteSecrets consumes CUSTOM to DEFAULT to TRUST_EVERY_ONE fallback chain"]
     E --> F["buildHttpClientsWithResult builds every enabled client not yet built; CUSTOM needs full prerequisites"]
     F --> G["initNetworkClient registers the network-request-sender fixed root"]

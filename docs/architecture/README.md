@@ -107,7 +107,7 @@ flowchart TD
     H --> I{"MAIN_MODULE.CORE_AUTO_START?"}
     I -- "false (default)" --> J["registryBootstrap.completeBootstrap + skipFullBootstrapUnits + success return"]
     I -- "true" --> K["buildAdditionalModules: vault, network, clients"]
-    K --> L["SSL guard: SSL_ENABLED requires LxSecretStoreInt"]
+    K --> L["SSL guard: NETWORK_MODULE_SSL_ENABLED requires LxSecretStoreInt"]
     L --> M["loadEnvSecrets"]
     M --> N["build DEFAULT_HTTP_CLIENT, then TRUST_EVERY_ONE when enabled"]
     N --> O["early CUSTOM_HTTP_CLIENT attempt when configured + secrets already present"]
@@ -159,7 +159,7 @@ flowchart TD
 3. Load environment-provided network secrets (`DataLoadControllerModule.loadEnvSecrets`).
 4. Build the default secure HTTP client, then the trust-all client only when explicitly enabled.
 5. Attempt an early custom-client build when it is configured, SSL is enabled, and its already
-   available secrets are sufficient (`TRUST_STORE_PWD`, plus `KEY_STORE_PWD` when `mTLS_ENABLED=true`).
+   available secrets are sufficient (`NETWORK_MODULE_TRUST_STORE_PWD`, plus `NETWORK_MODULE_KEY_STORE_PWD` when `NETWORK_MODULE_MTLS_ENABLED=true`).
    This early attempt lets Vault use the custom client; the final client build remains authoritative.
 6. Load remote Vault network secrets (`loadRemoteSecrets`).
 7. Build all configured HTTP clients (`buildHttpClientsWithResult`).
@@ -290,7 +290,7 @@ while commands run. `TerminalCommandControllerModule` starts each command on its
 input-consuming command before parsing, and supports cooperative interruption through `$ interrupt`.
 Commands implement `LxCommandInt` — `processing(TerminalCommandInvocation) →
 ProcessingResult<Boolean>` whose boolean data gates `&&` successors; interactive-slot eligibility
-is declared by `fetchInteractiveInput()` (default `true`; the removed
+is declared by `fetchInteractiveInput()` (default `false` since the 2.0.0 BC break — interactive commands opt in with `true`; the removed
 `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` markers folded into it and the
 `interrupt()` hook), and `TerminalProgressCommandAdapter` adapts progress-aware commands onto the
 same contract.

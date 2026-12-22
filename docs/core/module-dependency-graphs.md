@@ -121,7 +121,7 @@ flowchart LR
         GAA["getAppActivity()"]
         GPM["getPerformanceMonitor()"]
         GEM["getExecutionManager()"]
-        GEX["getExecutionWorkerPool (deprecated)/Scheduler/<br/>CycleController/Resolver/Metrics/<br/>CancellationToken()"]
+        GEX["getExecutionScheduler/<br/>CycleController/Resolver/Metrics/<br/>CancellationToken()"]
         GT["Terminal.initTerminal(daemonThread)"]
     end
 
@@ -301,7 +301,7 @@ consumer store (`secrets/SecretManagerModule.java:36,324`).
 ```mermaid
 flowchart TB
     subgraph starter["CoreStarterModule (core/CoreStarterModule.java)"]
-        SSLG["SSL guard: SSL_ENABLED requires LxSecretStoreInt (:178-187)"]
+        SSLG["SSL guard: NETWORK_MODULE_SSL_ENABLED requires LxSecretStoreInt (:178-187)"]
         ENV["loadEnvSecrets() (:189-197)"]
         REM["loadRemoteSecrets() (:234-241)"]
         CLI["buildDefault/TrustEveryOne/(conditional Custom)HttpClient (:199-232)"]
@@ -311,7 +311,7 @@ flowchart TB
 
     subgraph loaders["loaders/ — LxExecutableInt one-shots"]
         NEL["NetworkSecretsEnvLoaderModule<br/>reads LxSecretStoreInt + NetworkModule (:31-32)<br/>+ VaultModule (:74)"]
-        VEL["VaultSecretsEnvLoaderModule<br/>reads LxSecretStoreInt (:30)<br/>gates on VaultModule.VAULT_USE + NetworkModule.SSL_ENABLED (:50-53)"]
+        VEL["VaultSecretsEnvLoaderModule<br/>reads LxSecretStoreInt (:30)<br/>gates on VaultModule.VAULT_MODULE_USE + NetworkModule.NETWORK_MODULE_SSL_ENABLED (:50-53)"]
         NRL["NetworkSecretsLoaderModule<br/>loaders/remote/secrets/NetworkSecretsLoaderModule.java"]
     end
 
@@ -326,7 +326,7 @@ flowchart TB
 
     subgraph stores2["config + store modules"]
         NTM["NetworkModule (SSL/mTLS knobs)"]
-        VTM["VaultModule (VAULT_USE, paths)"]
+        VTM["VaultModule (VAULT_MODULE_USE, paths)"]
         CLM["ClientsModule (BUILD_* + fallback flags)"]
         SCM["SecretManagerModule = LxSecretStoreInt<br/>char[] secret store"]
     end

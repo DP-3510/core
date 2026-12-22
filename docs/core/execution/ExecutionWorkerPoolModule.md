@@ -1,9 +1,10 @@
 # ExecutionWorkerPoolModule
 
 `io.github.dp3510.core.execution.ExecutionWorkerPoolModule` — bounded worker pool for task runs.
-Implements the `WorkerPoolInt` SPI (`execution/spi/`). `ModuleManager.getExecutionWorkerPool()`
-is deprecated (dangerous-use internal wiring surface — prefer
-`LxExecutionManagerInt`); `initWorkerPool()` remains the engine wiring path.
+Implements the `WorkerPoolInt` SPI (`execution/spi/`). `ModuleManager.getExecutionWorkerPool()` was removed in 2.0.0 (dangerous-use
+internal wiring surface); consumers reach the pool through
+`ModuleManager.getModule(WorkerPoolInt.class)` or `LxExecutionManagerInt`,
+and `initWorkerPool()` remains the engine wiring path.
 
 ## Contract highlights
 

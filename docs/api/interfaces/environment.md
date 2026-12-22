@@ -49,11 +49,11 @@ Obtain via `ModuleManager.getEnvironment()`; the env builders under
 LxEnvironmentInt environment = ModuleManager.getEnvironment();
 
 ProcessingResult<Boolean> vaultUseResult =
-    environment.parseBoolean("VAULT_USE", false);
+    environment.parseBoolean("VAULT_MODULE_USE", false);
 ProcessingResult<Integer> vaultPortResult =
-    environment.parsePort("VAULT_PORT", DEFAULT_VAULT_PORT);
+    environment.parsePort("VAULT_MODULE_PORT", DEFAULT_VAULT_PORT);
 ProcessingResult<String> vaultHostResult =
-    environment.parseString("VAULT_HOST");   // no default -> error when unset
+    environment.parseString("VAULT_MODULE_HOST");   // no default -> error when unset
 ```
 
 ## `LxSecretStoreInt`

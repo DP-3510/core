@@ -5,8 +5,8 @@ is documented in its own file below. These files are the boot contracts an appli
 
 Since `1.4.5`, variables are **optional by default**. Invalid non-empty values fail the affected
 builder; missing values use documented defaults. Feature-specific variables are required only when
-their feature is enabled. For example, keystore values are not required when `SSL_ENABLED=false`,
-and Vault connection values are not required when `VAULT_USE=false`.
+their feature is enabled. For example, keystore values are not required when `NETWORK_MODULE_SSL_ENABLED=false`,
+and Vault connection values are not required when `VAULT_MODULE_USE=false`.
 
 > There is **no `APP_VERSION` environment variable**. The application version is set in code:
 > `new CoreStarterModule("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")`. Core's own version is
@@ -39,7 +39,10 @@ $ env-edit
 
 The command asks for an existing variable name, prints the current value, and
 then asks for the new value. Secret-like names such as passwords, tokens, keys, and credentials are
-redacted in the current-value output. Missing variables are not created by the command; it reports that
+redacted in the current-value output — the `Output.isSensitiveName` heuristic matches
+names containing password/pwd/token/secret/credential/private-key/api-key/access-key, so
+name secret variables with one of those keywords to keep them redacted in `$ env`,
+`$ env-var`, and `*-stats` output. Missing variables are not created by the command; it reports that
 the variable does not exist.
 
 Core configuration builders and secret loaders consume the runtime environment by default. Use
@@ -73,6 +76,7 @@ builds the core module groups — not tied to a single `*ModuleBuilder`.
 | Variable | Default | File |
 |----------|---------|------|
 | `CORE_DEFAULT_PRESET_FALLBACK` | `false` | [modules/CORE_DEFAULT_PRESET_FALLBACK.md](modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
+| `MODULE_BUILDING_IS_CUSTOM` | `true` | [modules/MODULE_BUILDING_IS_CUSTOM.md](modules/MODULE_BUILDING_IS_CUSTOM.md) |
 
 **Loaded in:** Phase 1 and Phase 2 — parsed once per `buildBasicModules` /
 `buildAdditionalModules` group call.
@@ -301,8 +305,24 @@ defaults. Feature guide: [../execution/](../execution/).
 | `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | `false` | [execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md](execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
 | `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | `30000` | [execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md](execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
+### Batch distributor hand-off (build-time module fields)
+
+Two `EXECUTION_MODULE_*` variables are `ExecutionModule` fields like every
+sibling: `ExecutionModuleBuilder` parses them once at module build and
+`BatchDistributionStrategyModule.createBatchDistributor()` resolves the
+latched module per run via `ModuleManager.getExecutionModule()` — an
+`$ env-edit` takes effect only after a `$ rb-modules` rebuild; an absent
+module falls back to the documented defaults.
+
+| Variable | Default | File |
+|----------|---------|------|
+| `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` | `1024` | [execution/EXECUTION_MODULE_BATCH_QUEUE_CAPACITY.md](execution/EXECUTION_MODULE_BATCH_QUEUE_CAPACITY.md) |
+| `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` | `30000` | [execution/EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS.md](execution/EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS.md) |
+
 Validation gates are documented per variable; invalid non-empty values fail the
-`ExecutionModuleBuilder`. Directory-level index: [execution/README.md](execution/README.md).
+`ExecutionModuleBuilder` (the batch capacity knob rejects `< 1`; the offer
+timeout accepts any long). Directory-level
+index: [execution/README.md](execution/README.md).
 
 **Loaded in:** Phase 1 (always)
 
@@ -362,7 +382,11 @@ Validation gates: every variable must be `>= 1`;
 Controls the interactive terminal line editor and the command-line engine
 (`TerminalConfigurationsModule`): history and completion bounds,
 escape-sequence grace, chain/parser caps, approval attempts, the per-segment
-completion timeout, and the bounded command-tracker map. All variables are
+completion timeout, and the bounded command-tracker map — plus
+`TERMINAL_MAX_CONCURRENT_COMMANDS`, the tenth module knob: the dispatch
+concurrency cap whose live consumer (`TerminalConcurrencyGateModule`)
+re-resolves the same env name per dispatch so an `$ env-edit` applies without
+a rebuild. All module variables are
 optional; an absent `TerminalConfigurationsModule` reproduces the documented
 defaults exactly. Directory index: [terminal/README.md](terminal/README.md).
 
@@ -377,14 +401,20 @@ defaults exactly. Directory index: [terminal/README.md](terminal/README.md).
 | `TERMINAL_APPROVAL_MAX_ATTEMPTS` | `3` | [terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md](terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md) |
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | `300000` | [terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md](terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | `64` | [terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md](terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
+| `TERMINAL_MAX_CONCURRENT_COMMANDS` | `32` | [terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md](terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
 
-Validation gates: every variable must be `>= 1`; the nine values are parsed
-all-or-nothing — any invalid non-empty value fails the module build, which
-fails the Phase-1 bootstrap.
+Validation gates: every module variable must be `>= 1`; the ten
+`TerminalConfigurationsModule` values — including
+`TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
+non-empty value fails the module build, which fails the Phase-1 bootstrap.
+The gate's live per-dispatch env read of the same name is a consumer-side
+nuance only: an `$ env-edit` reaches it immediately and an invalid value
+degrades to `32` with a `WARNING` on that path.
 
-`$ term-stats` prints every effective `TERMINAL_*` value (these nine plus the
-`TERMINAL_PROGRESS_*` set); `$ rb-modules` rebuilds the module so edits take
-effect at runtime.
+`$ term-stats` prints every effective `TERMINAL_*` value (the ten module knobs,
+the `TERMINAL_PROGRESS_*` set, and the live concurrency cap plus in-flight
+count); `$ rb-modules` rebuilds the module so module-knob edits take effect at
+runtime.
 
 **Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
 basic module.
@@ -399,18 +429,18 @@ Controls server port, SSL/TLS, and keystore/truststore paths.
 |----------|---------|---------|
 | `NETWORK_MODULE_IS_CUSTOM` | `true` | [network/NETWORK_MODULE_IS_CUSTOM.md](network/NETWORK_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_APP_PORT` | `8080` | [main/MAIN_MODULE_APP_PORT.md](main/MAIN_MODULE_APP_PORT.md) |
-| `SSL_ENABLED` | `false` | [network/SSL_ENABLED.md](network/SSL_ENABLED.md) |
-| `SSL_CONTEXT_NAME` | `TLS` | [network/SSL_CONTEXT_NAME.md](network/SSL_CONTEXT_NAME.md) |
-| `TLS_VERSION` | `TLSv1.3` | [network/TLS_VERSION.md](network/TLS_VERSION.md) |
-| `mTLS_ENABLED` | `false` | [network/mTLS_ENABLED.md](network/mTLS_ENABLED.md) |
-| `KEY_STORE_PATH` | `not-set` | [network/KEY_STORE_PATH.md](network/KEY_STORE_PATH.md) |
-| `KEY_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/KEY_STORE_TYPE.md](network/KEY_STORE_TYPE.md) |
-| `TRUST_STORE_PATH` | `not-set` | [network/TRUST_STORE_PATH.md](network/TRUST_STORE_PATH.md) |
-| `TRUST_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/TRUST_STORE_TYPE.md](network/TRUST_STORE_TYPE.md) |
-| `KEY_STORE_ALIAS` | `not-set` | [network/KEY_STORE_ALIAS.md](network/KEY_STORE_ALIAS.md) |
+| `NETWORK_MODULE_SSL_ENABLED` | `false` | [network/NETWORK_MODULE_SSL_ENABLED.md](network/NETWORK_MODULE_SSL_ENABLED.md) |
+| `NETWORK_MODULE_SSL_CONTEXT_NAME` | `TLS` | [network/NETWORK_MODULE_SSL_CONTEXT_NAME.md](network/NETWORK_MODULE_SSL_CONTEXT_NAME.md) |
+| `NETWORK_MODULE_TLS_VERSION` | `TLSv1.3` | [network/NETWORK_MODULE_TLS_VERSION.md](network/NETWORK_MODULE_TLS_VERSION.md) |
+| `NETWORK_MODULE_MTLS_ENABLED` | `false` | [network/NETWORK_MODULE_MTLS_ENABLED.md](network/NETWORK_MODULE_MTLS_ENABLED.md) |
+| `NETWORK_MODULE_KEY_STORE_PATH` | `not-set` | [network/NETWORK_MODULE_KEY_STORE_PATH.md](network/NETWORK_MODULE_KEY_STORE_PATH.md) |
+| `NETWORK_MODULE_KEY_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/NETWORK_MODULE_KEY_STORE_TYPE.md](network/NETWORK_MODULE_KEY_STORE_TYPE.md) |
+| `NETWORK_MODULE_TRUST_STORE_PATH` | `not-set` | [network/NETWORK_MODULE_TRUST_STORE_PATH.md](network/NETWORK_MODULE_TRUST_STORE_PATH.md) |
+| `NETWORK_MODULE_TRUST_STORE_TYPE` | `PKCS12` when SSL is enabled | [network/NETWORK_MODULE_TRUST_STORE_TYPE.md](network/NETWORK_MODULE_TRUST_STORE_TYPE.md) |
+| `NETWORK_MODULE_KEY_STORE_ALIAS` | `not-set` | [network/NETWORK_MODULE_KEY_STORE_ALIAS.md](network/NETWORK_MODULE_KEY_STORE_ALIAS.md) |
 
-The third column links to the detailed contract. Store paths and `KEY_STORE_ALIAS` are required only
-when `SSL_ENABLED=true`; store types are optional then and default to `PKCS12`.
+The third column links to the detailed contract. Store paths and `NETWORK_MODULE_KEY_STORE_ALIAS` are required only
+when `NETWORK_MODULE_SSL_ENABLED=true`; store types are optional then and default to `PKCS12`.
 
 **Loaded in:** Phase 2 (when `MAIN_MODULE_CORE_AUTO_START=true`)
 
@@ -423,12 +453,12 @@ Controls whether secrets are fetched from HashiCorp Vault and where it lives.
 | Variable | Default | File |
 |----------|---------|------|
 | `VAULT_MODULE_IS_CUSTOM` | `true` | [vault/VAULT_MODULE_IS_CUSTOM.md](vault/VAULT_MODULE_IS_CUSTOM.md) |
-| `VAULT_USE` | `false` | [vault/VAULT_USE.md](vault/VAULT_USE.md) |
-| `VAULT_PROTOCOL` | `https` | [vault/VAULT_PROTOCOL.md](vault/VAULT_PROTOCOL.md) |
-| `VAULT_HOST` | no independent default; required when `VAULT_USE=true` | [vault/VAULT_HOST.md](vault/VAULT_HOST.md) |
-| `VAULT_PORT` | `8200` | [vault/VAULT_PORT.md](vault/VAULT_PORT.md) |
+| `VAULT_MODULE_USE` | `false` | [vault/VAULT_MODULE_USE.md](vault/VAULT_MODULE_USE.md) |
+| `VAULT_MODULE_PROTOCOL` | `https` | [vault/VAULT_MODULE_PROTOCOL.md](vault/VAULT_MODULE_PROTOCOL.md) |
+| `VAULT_MODULE_HOST` | no independent default; required when `VAULT_MODULE_USE=true` | [vault/VAULT_MODULE_HOST.md](vault/VAULT_MODULE_HOST.md) |
+| `VAULT_MODULE_PORT` | `8200` | [vault/VAULT_MODULE_PORT.md](vault/VAULT_MODULE_PORT.md) |
 
-`VAULT_HOST` is required only when `VAULT_USE=true`; protocol and port have independent defaults.
+`VAULT_MODULE_HOST` is required only when `VAULT_MODULE_USE=true`; protocol and port have independent defaults.
 
 **Loaded in:** Phase 2 (when `MAIN_MODULE_CORE_AUTO_START=true`)
 
@@ -480,10 +510,10 @@ Secrets are never given defaults. They are required only for the active secret-l
 
 | Variable | Required when | File |
 |----------|---------------|------|
-| `KEY_STORE_PWD` | `SSL_ENABLED=true` and `VAULT_USE=false` | [secrets/KEY_STORE_PWD.md](secrets/KEY_STORE_PWD.md) |
-| `TRUST_STORE_PWD` | `SSL_ENABLED=true` and `VAULT_USE=false` | [secrets/TRUST_STORE_PWD.md](secrets/TRUST_STORE_PWD.md) |
-| `NTW_VAULT_SECRET_PATH` | `SSL_ENABLED=true` and `VAULT_USE=true` | [secrets/NTW_VAULT_SECRET_PATH.md](secrets/NTW_VAULT_SECRET_PATH.md) |
-| `NTW_VAULT_SECRET_TOKEN` | `SSL_ENABLED=true` and `VAULT_USE=true` | [secrets/NTW_VAULT_SECRET_TOKEN.md](secrets/NTW_VAULT_SECRET_TOKEN.md) |
+| `NETWORK_MODULE_KEY_STORE_PWD` | `NETWORK_MODULE_SSL_ENABLED=true` and `VAULT_MODULE_USE=false` | [secrets/NETWORK_MODULE_KEY_STORE_PWD.md](secrets/NETWORK_MODULE_KEY_STORE_PWD.md) |
+| `NETWORK_MODULE_TRUST_STORE_PWD` | `NETWORK_MODULE_SSL_ENABLED=true` and `VAULT_MODULE_USE=false` | [secrets/NETWORK_MODULE_TRUST_STORE_PWD.md](secrets/NETWORK_MODULE_TRUST_STORE_PWD.md) |
+| `VAULT_MODULE_SECRET_PATH` | `NETWORK_MODULE_SSL_ENABLED=true` and `VAULT_MODULE_USE=true` | [secrets/VAULT_MODULE_SECRET_PATH.md](secrets/VAULT_MODULE_SECRET_PATH.md) |
+| `VAULT_MODULE_SECRET_TOKEN` | `NETWORK_MODULE_SSL_ENABLED=true` and `VAULT_MODULE_USE=true` | [secrets/VAULT_MODULE_SECRET_TOKEN.md](secrets/VAULT_MODULE_SECRET_TOKEN.md) |
 
 **Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
 remote loader and removed from memory after successful loading.

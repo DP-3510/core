@@ -23,9 +23,9 @@ Optional.
 ## Purpose
 
 Controls whether `VaultModuleBuilder` parses the module's custom environment
-variables (`VAULT_USE`, `VAULT_PROTOCOL`, `VAULT_HOST`, `VAULT_PORT`). When
+variables (`VAULT_MODULE_USE`, `VAULT_MODULE_PROTOCOL`, `VAULT_MODULE_HOST`, `VAULT_MODULE_PORT`). When
 set to `false`, every custom variable is ignored and the module is built
-with pure defaults — Vault disabled (`VAULT_USE=false`), exactly as if none
+with pure defaults — Vault disabled (`VAULT_MODULE_USE=false`), exactly as if none
 of them were set. An invalid non-empty value fails the module build.
 
 ## Example
@@ -46,5 +46,5 @@ Not stored — consumed only at build time; the built `VaultModule` carries the 
 
 ## Related variables
 
-- [VAULT_USE.md](VAULT_USE.md) — Vault master switch
+- [VAULT_MODULE_USE.md](VAULT_MODULE_USE.md) — Vault master switch
 - [../README.md](../README.md) — environment variables index

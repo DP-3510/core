@@ -260,9 +260,9 @@ String asset = ModuleManager.getScanner().nextLine();
 ```
 
 Only one input-consuming command can be active at a time — eligibility is declared by
-`LxCommandInt.fetchInteractiveInput()` (default `true`, preserving pre-rework semantics: a plain
-command occupies the single interactive-input slot). Commands that never read input SHOULD override
-it to `false` for concurrency; all built-in non-interactive commands do. The removed
+`LxCommandInt.fetchInteractiveInput()` (default `false` since the 2.0.0 BC break: only commands
+that explicitly opt in with `true` occupy the single interactive-input slot). Commands that never
+read input inherit the safe default; interactive commands MUST override it to `true`. The removed
 `LxNonInteractiveCommandInt` marker maps to `fetchInteractiveInput()==false`, and
 `LxInterruptibleCommandInt` folded into the standard cooperative `interrupt()` hook on
 `LxCommandInt`.

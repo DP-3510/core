@@ -143,8 +143,8 @@ MAIN_MODULE_CORE_AUTO_START=true
 MAIN_MODULE_IS_APP_ACTIVE=false
 MAIN_MODULE_APP_NAME=my-app
 MAIN_MODULE_APP_PORT=8080
-SSL_ENABLED=false
-VAULT_USE=false
+NETWORK_MODULE_SSL_ENABLED=false
+VAULT_MODULE_USE=false
 BUILD_DEFAULT_HTTP_CLIENT=true
 HTTP_REQUESTS_TIME_OUT_MS=30000
 ```
@@ -154,40 +154,40 @@ HTTP_REQUESTS_TIME_OUT_MS=30000
 ```bash
 MAIN_MODULE_CORE_AUTO_START=true
 MAIN_MODULE_APP_PORT=8443
-SSL_ENABLED=true
-SSL_CONTEXT_NAME=TLS
-TLS_VERSION=TLSv1.3
-mTLS_ENABLED=false
-KEY_STORE_PATH=./certs/service-keystore.p12
-KEY_STORE_TYPE=PKCS12
-KEY_STORE_ALIAS=service
-KEY_STORE_PWD=...
-TRUST_STORE_PATH=./certs/service-truststore.p12
-TRUST_STORE_TYPE=PKCS12
-TRUST_STORE_PWD=...
+NETWORK_MODULE_SSL_ENABLED=true
+NETWORK_MODULE_SSL_CONTEXT_NAME=TLS
+NETWORK_MODULE_TLS_VERSION=TLSv1.3
+NETWORK_MODULE_MTLS_ENABLED=false
+NETWORK_MODULE_KEY_STORE_PATH=./certs/service-keystore.p12
+NETWORK_MODULE_KEY_STORE_TYPE=PKCS12
+NETWORK_MODULE_KEY_STORE_ALIAS=service
+NETWORK_MODULE_KEY_STORE_PWD=...
+NETWORK_MODULE_TRUST_STORE_PATH=./certs/service-truststore.p12
+NETWORK_MODULE_TRUST_STORE_TYPE=PKCS12
+NETWORK_MODULE_TRUST_STORE_PWD=...
 BUILD_CUSTOM_HTTP_CLIENT=true
 ```
 
-With `mTLS_ENABLED=false`, `CustomHttpClientBuilder` uses the truststore for one-way TLS and does not
-install client-certificate key managers. `KEY_STORE_PWD` is still shown here because environment
+With `NETWORK_MODULE_MTLS_ENABLED=false`, `CustomHttpClientBuilder` uses the truststore for one-way TLS and does not
+install client-certificate key managers. `NETWORK_MODULE_KEY_STORE_PWD` is still shown here because environment
 network-secret loading and server-side SSL wiring have separate requirements.
 
 ### Vault-backed HTTPS/mTLS custom client
 
 ```bash
 MAIN_MODULE_CORE_AUTO_START=true
-SSL_ENABLED=true
-mTLS_ENABLED=true
+NETWORK_MODULE_SSL_ENABLED=true
+NETWORK_MODULE_MTLS_ENABLED=true
 BUILD_CUSTOM_HTTP_CLIENT=true
-VAULT_USE=true
-VAULT_PROTOCOL=https
-VAULT_HOST=vault.example.invalid
-VAULT_PORT=8200
-NTW_VAULT_SECRET_PATH=secret/data/service/network
-NTW_VAULT_SECRET_TOKEN=...
+VAULT_MODULE_USE=true
+VAULT_MODULE_PROTOCOL=https
+VAULT_MODULE_HOST=vault.example.invalid
+VAULT_MODULE_PORT=8200
+VAULT_MODULE_SECRET_PATH=secret/data/service/network
+VAULT_MODULE_SECRET_TOKEN=...
 ```
 
-The Vault payload must contain `KEY_STORE_PWD` and `TRUST_STORE_PWD`. With `mTLS_ENABLED=true`, the
+The Vault payload must contain `NETWORK_MODULE_KEY_STORE_PWD` and `NETWORK_MODULE_TRUST_STORE_PWD`. With `NETWORK_MODULE_MTLS_ENABLED=true`, the
 custom client uses the truststore for server verification and the keystore for client-certificate
 authentication. Prefer configuring trust for the Vault certificate. The trust-all client is only an
 explicit final fallback.
@@ -229,7 +229,7 @@ Command names are normalized to bare lowercase kebab keys `[a-z0-9][a-z0-9-]*`; 
 `$` is accepted as a cosmetic sigil and stripped at registration and at parse time.
 Commands implement `LxCommandInt`
 (`processing(TerminalCommandInvocation) → ProcessingResult<Boolean>`; `fetchInteractiveInput()`
-declares whether the command may read stdin — override to `false` for non-interactive commands —
+declares whether the command may read stdin — default `false`; interactive commands override to `true` —
 and `interrupt()` is the cooperative-cancellation hook). Use `replaceCommand` to override
 built-ins and `removeCommand` to disable commands. The terminal thread is a daemon by default;
 use `ModuleManager.initTerminal(false)` when it must be non-daemon (keep the JVM alive).

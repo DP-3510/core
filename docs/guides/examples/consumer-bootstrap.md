@@ -229,8 +229,9 @@ if (built.getSuccess())
 
 Commands are modules placed on the terminal after it exists. They implement
 `LxCommandInt` — `processing(TerminalCommandInvocation) → ProcessingResult<Boolean>` — and
-override `fetchInteractiveInput()` to `false` when they never read stdin so they can run
-alongside an active interactive command (the former `LxNonInteractiveCommandInt` marker);
+keep `fetchInteractiveInput()` at its `false` default when they never read stdin so they can run
+alongside an active interactive command (interactive commands override it to `true`; the former
+`LxNonInteractiveCommandInt` marker);
 `$ help` itself can be replaced with `terminal.replaceCommand`:
 
 ```java

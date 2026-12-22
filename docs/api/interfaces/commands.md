@@ -16,7 +16,7 @@ public interface LxCommandInt extends LxExecutableInt {
 
     public default ProcessingResult<Boolean> interrupt();
 
-    public default boolean fetchInteractiveInput();   // default true
+    public default boolean fetchInteractiveInput();   // default false since 2.0.0
 
     // execute() / execute(invocation) adapt processing(invocation)
     // for non-terminal LxExecutableInt callers
@@ -34,9 +34,10 @@ the body in try/catch by convention and report failures through `ProcessingResul
   (`TerminalCommandArgSpec`, incl. `sensitive` values that are masked as `***` in approval
   rendering, `--change-args` echoes, `--help` examples and session capture) and examples —
   it feeds `$ help`, `--help`/`--opt`, approval rendering and `Tab` completion.
-- `fetchInteractiveInput()` (default `true`) declares whether the command may occupy the single
-  interactive-input slot and read stdin via the controller's input stream. Commands that never
-  read input SHOULD override to `false` for concurrency.
+- `fetchInteractiveInput()` (default `false` since the 2.0.0 BC break) declares whether the
+  command may occupy the single interactive-input slot and read stdin via the controller's
+  input stream. Interactive commands MUST override to `true`; commands that never read input
+  inherit the safe default.
 - `interrupt()` is the cooperative interrupt hook invoked by the controller after `$ interrupt`
   interrupts the command thread; the default is a no-op success.
 - The inherited `execute()`/`execute(invocation)` adapt the contract to `LxExecutableInt` for
@@ -50,8 +51,8 @@ with registered meta-flag tokens.
 
 **Removed marker interfaces:** `LxNonInteractiveCommandInt` and
 `LxInterruptibleCommandInt` no longer exist. Non-interactive behavior is
-`fetchInteractiveInput() == false` (consumer commands migrating from the old marker MUST
-override it to `false` — the interface default is `true` for backward compatibility); the
+`fetchInteractiveInput() == false` — which is now also the interface default, so former
+marker implementors need no override; interactive commands MUST opt in with `true`); the
 interruptible contract folded into `LxCommandInt.interrupt()` plus standard
 `Thread.interrupt()` cooperation.
 

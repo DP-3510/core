@@ -114,7 +114,7 @@ Everything an application can customize on boot:
 | Contract | How |
 |----------|-----|
 | Main / debugging / file-logging / performance / performance-tuning / execution / root-protection / security / progress / network / vault / clients / terminal configuration | environment variables, one per value — [arguments/](arguments/) |
-| Network secrets (`KEY_STORE_PWD`, `TRUST_STORE_PWD`) | environment variables or Vault — [arguments/secrets/](arguments/secrets/) |
+| Network secrets (`NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) | environment variables or Vault — [arguments/secrets/](arguments/secrets/) |
 | Vault path & token for remote secret loading | environment variables — [arguments/secrets/](arguments/secrets/) |
 | Application version | `CoreBootstrapModule.builder().appVersion("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")` |
 | Business activity flag | `$ start` / `$ stop` terminal commands or `MAIN_MODULE_IS_APP_ACTIVE` on boot |

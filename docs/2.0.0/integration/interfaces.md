@@ -46,7 +46,7 @@ public interface LxCommandInt extends LxExecutableInt {
     public default TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.empty(getClass().getSimpleName());
     }
-    public default boolean fetchInteractiveInput() { return true; }
+    public default boolean fetchInteractiveInput() { return false; } // default false since 2.0.0; interactive commands override to true
     // default: no-op success ProcessingResult<Boolean>
     public default ProcessingResult<Boolean> interrupt() { /* default success */ }
 
