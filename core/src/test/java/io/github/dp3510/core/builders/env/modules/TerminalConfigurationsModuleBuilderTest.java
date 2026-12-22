@@ -11,13 +11,13 @@ import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // hermetic coverage of TerminalConfigurationsModuleBuilder (config-01,
-// plan/terminal-rework §5): all-or-nothing env parsing of the 9 TERMINAL_*
+// plan/terminal-rework §5): all-or-nothing env parsing of the 10 TERMINAL_*
 // knobs, >= 1 validation per knob, safe defaults when vars are absent,
 // and the buildDefaultPreset path. The $ rb-modules reload-path
 // verification lives in test-03's TerminalConfigurationsReloadTest.
 public class TerminalConfigurationsModuleBuilderTest {
 
-    // CONSTANTS — the 9 knobs in ctor order with their defaults
+    // CONSTANTS — the 10 knobs in ctor order with their defaults
     private static final String[] KNOB_NAMES = {
         "TERMINAL_HISTORY_MAX_SIZE",
         "TERMINAL_COMPLETION_MAX_ROWS",
@@ -27,11 +27,12 @@ public class TerminalConfigurationsModuleBuilderTest {
         "TERMINAL_MAX_SEGMENT_TOKENS",
         "TERMINAL_APPROVAL_MAX_ATTEMPTS",
         "TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS",
-        "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES"
+        "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES",
+        "TERMINAL_MAX_CONCURRENT_COMMANDS"
     };
 
     private static final int[] KNOB_DEFAULTS = {
-        100, 8, 64, 100, 16, 64, 3, 300000, 64
+        100, 8, 64, 100, 16, 64, 3, 300000, 64, 32
     };
 
     // CONSTRUCTORS
@@ -73,6 +74,7 @@ public class TerminalConfigurationsModuleBuilderTest {
             case 6: assertEquals(expected, module.TERMINAL_APPROVAL_MAX_ATTEMPTS); break;
             case 7: assertEquals(expected, module.TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS); break;
             case 8: assertEquals(expected, module.TERMINAL_COMMAND_TRACKER_MAX_ENTRIES); break;
+            case 9: assertEquals(expected, module.TERMINAL_MAX_CONCURRENT_COMMANDS); break;
             default: fail("Unknown knob index [" + index + "].");
         }
     }
@@ -102,12 +104,13 @@ public class TerminalConfigurationsModuleBuilderTest {
             "TERMINAL_MAX_SEGMENT_TOKENS", "128",
             "TERMINAL_APPROVAL_MAX_ATTEMPTS", "5",
             "TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", "60000",
-            "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "256");
+            "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "256",
+            "TERMINAL_MAX_CONCURRENT_COMMANDS", "48");
 
         ProcessingResult<TerminalConfigurationsModule> result = build(values);
 
         assertTrue(result.getSuccess());
-        int[] expected = { 42, 5, 32, 250, 8, 128, 5, 60000, 256 };
+        int[] expected = { 42, 5, 32, 250, 8, 128, 5, 60000, 256, 48 };
 
         for (int i = 0; i < KNOB_NAMES.length; i++)
             assertKnob(result.getData(), i, expected[i]);
@@ -137,7 +140,8 @@ public class TerminalConfigurationsModuleBuilderTest {
                 "TERMINAL_MAX_SEGMENT_TOKENS", "1",
                 "TERMINAL_APPROVAL_MAX_ATTEMPTS", "1",
                 "TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", "1",
-                "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "1"));
+                "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "1",
+                "TERMINAL_MAX_CONCURRENT_COMMANDS", "1"));
 
         assertTrue(result.getSuccess());
         for (int i = 0; i < KNOB_NAMES.length; i++)

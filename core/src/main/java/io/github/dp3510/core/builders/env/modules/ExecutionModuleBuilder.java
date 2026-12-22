@@ -36,7 +36,8 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
         long executionModuleCancellationAbandonTimeoutMs,
         int executionModuleFailurePolicyOrdinal,
         long executionModuleMetricsLogIntervalMs,
-        long executionModulePermitWaitMillis
+        long executionModulePermitWaitMillis,
+        int executionModuleBatchQueueCapacity
     ) {
         if (executionModuleMaxConcurrency < 1) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_MAX_CONCURRENCY] must be greater than or equal to [1].");
@@ -85,6 +86,11 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             return false;
         }
 
+        if (executionModuleBatchQueueCapacity < 1) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_BATCH_QUEUE_CAPACITY] must be greater than or equal to [1].");
+            return false;
+        }
+
         return true;
     }
 
@@ -130,6 +136,12 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
         ProcessingResult<Boolean> executionModulePermitWaitEnabledResult = environment.parseBoolean("EXECUTION_MODULE_PERMIT_WAIT_ENABLED", false);
         ProcessingResult<Long> executionModulePermitWaitMillisResult = environment.parseLong("EXECUTION_MODULE_PERMIT_WAIT_MILLIS", 30000);
 
+        // batch-distributor bounds (audit H3): the offer timeout accepts
+        // any long — values <= 0 mean "block until queue space frees"
+        // (still queue-bounded), mirroring the distributor contract
+        ProcessingResult<Integer> executionModuleBatchQueueCapacityResult = environment.parseInt("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", 1024);
+        ProcessingResult<Long> executionModuleBatchOfferTimeoutMsResult = environment.parseLong("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", 30000);
+
         if (!executionModuleEnabledResult.getSuccess() ||
             !executionModuleMaxConcurrencyResult.getSuccess() ||
             !executionModuleMaxWorkloadsResult.getSuccess() ||
@@ -145,7 +157,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             !executionModuleMetricsEnabledResult.getSuccess() ||
             !executionModuleMetricsLogIntervalMsResult.getSuccess() ||
             !executionModulePermitWaitEnabledResult.getSuccess() ||
-            !executionModulePermitWaitMillisResult.getSuccess()
+            !executionModulePermitWaitMillisResult.getSuccess() ||
+            !executionModuleBatchQueueCapacityResult.getSuccess() ||
+            !executionModuleBatchOfferTimeoutMsResult.getSuccess()
         )
             return null;
 
@@ -160,7 +174,8 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModuleCancellationAbandonTimeoutMsResult.getData(),
             executionModuleFailurePolicyOrdinal,
             executionModuleMetricsLogIntervalMsResult.getData(),
-            executionModulePermitWaitMillisResult.getData()
+            executionModulePermitWaitMillisResult.getData(),
+            executionModuleBatchQueueCapacityResult.getData()
         ))
             return null;
 
@@ -180,7 +195,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModuleMetricsEnabledResult.getData(),
             executionModuleMetricsLogIntervalMsResult.getData(),
             executionModulePermitWaitEnabledResult.getData(),
-            executionModulePermitWaitMillisResult.getData()
+            executionModulePermitWaitMillisResult.getData(),
+            executionModuleBatchQueueCapacityResult.getData(),
+            executionModuleBatchOfferTimeoutMsResult.getData()
         );
     }
 

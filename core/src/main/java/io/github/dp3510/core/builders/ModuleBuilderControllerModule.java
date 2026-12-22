@@ -48,6 +48,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     public static final String SECURITY_MODULE_KEY = "security-module";
     public static final String PROGRESS_MODULE_KEY = "progress-module";
     public static final String TERMINAL_CONFIGURATIONS_MODULE_KEY = "terminal-configurations-module";
+    public static final String MODULE_BUILDING_MODULE_KEY = "module-building-module";
 
     public static final String DEFAULT_HTTP_CLIENT_KEY = "default-http-client";
     public static final String CUSTOM_HTTP_CLIENT_KEY = "custom-http-client";
@@ -106,7 +107,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
             if (!registrationResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot build basic modules because the module builders were not registered.");
 
-            boolean defaultPresetFallbackEnabled = parseDefaultPresetFallbackEnabled(environment);
+            boolean defaultPresetFallbackEnabled = ensureModuleBuildingModule(environment);
 
             return buildRegisteredModules(BASIC_MODULE_KEYS, "basic", defaultPresetFallbackEnabled);
         }
@@ -128,7 +129,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
             if (!registrationResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot build additional modules because the module builders were not registered.");
 
-            boolean defaultPresetFallbackEnabled = parseDefaultPresetFallbackEnabled(environment);
+            boolean defaultPresetFallbackEnabled = ensureModuleBuildingModule(environment);
 
             return buildRegisteredModules(ADDITIONAL_MODULE_KEYS, "additional", defaultPresetFallbackEnabled);
         }
@@ -423,21 +424,29 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         }
     }
 
-    private boolean parseDefaultPresetFallbackEnabled(
+    // CORE_DEFAULT_PRESET_FALLBACK is parsed ONCE per build pass by
+    // ModuleBuildingModuleBuilder into the ModuleBuildingModule config
+    // module (audit B6a) — the module is rebuilt on every call so an
+    // env-edit + rb-modules cycle picks up the new value, and the effective
+    // value stays visible to stats commands through ModuleManager. A failed
+    // build degrades to the safe default (fallback disabled) with an error
+    // log instead of failing the whole module group
+    private boolean ensureModuleBuildingModule(
         LxEnvironmentInt environment
     ) {
         try {
-            if (environment == null)
+            ProcessingResult<ModuleBuildingModule> buildResult = new ModuleBuildingModuleBuilder(environment).build();
+
+            if (buildResult == null || !buildResult.getSuccess() || buildResult.getData() == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Failed to build the MODULE_BUILDING_MODULE module; the default preset fallback stays disabled.");
                 return false;
+            }
 
-            ProcessingResult<Boolean> fallbackEnabledResult = environment.parseBoolean("CORE_DEFAULT_PRESET_FALLBACK", false);
-
-            return fallbackEnabledResult != null &&
-                fallbackEnabledResult.getSuccess() &&
-                Boolean.TRUE.equals(fallbackEnabledResult.getData());
+            placeModuleByType(buildResult.getData());
+            return buildResult.getData().CORE_DEFAULT_PRESET_FALLBACK;
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing the [CORE_DEFAULT_PRESET_FALLBACK] variable.", e);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building the module-building configuration module.", e);
             return false;
         }
     }

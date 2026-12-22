@@ -71,12 +71,12 @@ public class NetworkModuleBuilder implements LxBuildableInt<NetworkModule> {
             return new NetworkModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
 
         ProcessingResult<Integer> appPortResult = environment.parsePort("MAIN_MODULE_APP_PORT", DEFAULT_APP_PORT);
-        ProcessingResult<Boolean> sslEnabledResult = environment.parseBoolean("SSL_ENABLED", false);
+        ProcessingResult<Boolean> sslEnabledResult = environment.parseBoolean("NETWORK_MODULE_SSL_ENABLED", false);
 
-        ProcessingResult<String> sslContextNameResult = environment.parseString("SSL_CONTEXT_NAME", DEFAULT_SSL_CONTEXT_NAME);
+        ProcessingResult<String> sslContextNameResult = environment.parseString("NETWORK_MODULE_SSL_CONTEXT_NAME", DEFAULT_SSL_CONTEXT_NAME);
 
-        ProcessingResult<String> tlsVersionResult = environment.parseString("TLS_VERSION", DEFAULT_TLS_VERSION);
-        ProcessingResult<Boolean> mtlsEnabledResult = environment.parseBoolean("mTLS_ENABLED", false);
+        ProcessingResult<String> tlsVersionResult = environment.parseString("NETWORK_MODULE_TLS_VERSION", DEFAULT_TLS_VERSION);
+        ProcessingResult<Boolean> mtlsEnabledResult = environment.parseBoolean("NETWORK_MODULE_MTLS_ENABLED", false);
 
         if (!appPortResult.getSuccess() ||
             !sslEnabledResult.getSuccess() ||
@@ -87,7 +87,7 @@ public class NetworkModuleBuilder implements LxBuildableInt<NetworkModule> {
             return null;
 
         if (!isSupportedTlsVersion(tlsVersionResult.getData())) {
-            ProcessingResult.error(LogStatus.ERROR, "Variable [TLS_VERSION] must be [TLSv1.2] or [TLSv1.3].");
+            ProcessingResult.error(LogStatus.ERROR, "Variable [NETWORK_MODULE_TLS_VERSION] must be [TLSv1.2] or [TLSv1.3].");
             return null;
         }
 
@@ -100,13 +100,13 @@ public class NetworkModuleBuilder implements LxBuildableInt<NetworkModule> {
             );
         }
 
-        ProcessingResult<String> keyStorePathResult = environment.parseString("KEY_STORE_PATH");
-        ProcessingResult<String> keyStoreTypeResult = environment.parseString("KEY_STORE_TYPE", "PKCS12");
+        ProcessingResult<String> keyStorePathResult = environment.parseString("NETWORK_MODULE_KEY_STORE_PATH");
+        ProcessingResult<String> keyStoreTypeResult = environment.parseString("NETWORK_MODULE_KEY_STORE_TYPE", "PKCS12");
 
-        ProcessingResult<String> trustStorePathResult = environment.parseString("TRUST_STORE_PATH");
-        ProcessingResult<String> trustStoreTypeResult = environment.parseString("TRUST_STORE_TYPE", "PKCS12");
+        ProcessingResult<String> trustStorePathResult = environment.parseString("NETWORK_MODULE_TRUST_STORE_PATH");
+        ProcessingResult<String> trustStoreTypeResult = environment.parseString("NETWORK_MODULE_TRUST_STORE_TYPE", "PKCS12");
 
-        ProcessingResult<String> keyStoreAliasResult = environment.parseString("KEY_STORE_ALIAS");
+        ProcessingResult<String> keyStoreAliasResult = environment.parseString("NETWORK_MODULE_KEY_STORE_ALIAS");
 
         if (keyStorePathResult.getSuccess() &&
             keyStoreTypeResult.getSuccess() &&

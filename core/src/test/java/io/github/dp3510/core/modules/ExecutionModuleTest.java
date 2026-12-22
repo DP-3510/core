@@ -28,6 +28,8 @@ public class ExecutionModuleTest {
         assertEquals(60000L, module.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
         assertFalse(module.EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
         assertEquals(30000L, module.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
+        assertEquals(1024, module.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
+        assertEquals(30000L, module.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
     }
 
     @Test
@@ -153,6 +155,38 @@ public class ExecutionModuleTest {
         assertTrue(module.ARE_SET);
         assertTrue(module.EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
         assertEquals(1500L, module.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
+        // pre-knob signatures default the batch-distributor bounds
+        assertEquals(1024, module.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
+        assertEquals(30000L, module.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
+    }
+
+    @Test
+    public void testFullestConstructorAcceptsBatchDistributorBounds() {
+
+        ExecutionModule module = new ExecutionModule(
+            true,
+            4,
+            8,
+            4,
+            -1L,
+            1024,
+            5000L,
+            ExecutionFailurePolicy.FAIL_FAST.ordinal(),
+
+            true,
+            0L,
+            250L,
+            true,
+            60000L,
+            false,
+            30000L,
+            64,
+            0L
+        );
+
+        assertTrue(module.ARE_SET);
+        assertEquals(64, module.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
+        assertEquals(0L, module.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
     }
 
     @Test

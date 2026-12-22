@@ -53,6 +53,12 @@ jobs:
           cache: maven
 
       - name: Build and test
+        # JAPICMP_BASELINE_REQUIRED=1 (audit B4): the japicmp baseline must
+        # resolve and build — an empty current-jar diff is never acceptable
+        # on CI. The baseline defaults to HEAD~1 until the first stable tag
+        # exists; afterwards pin JAPICMP_BASELINE_REF to the last release tag.
+        env:
+          JAPICMP_BASELINE_REQUIRED: '1'
         run: mvn -B -ntp -f core/pom.xml clean verify
 
       - name: Upload coverage report

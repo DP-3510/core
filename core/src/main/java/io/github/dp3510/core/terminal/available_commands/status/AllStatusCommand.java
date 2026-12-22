@@ -37,6 +37,10 @@ public class AllStatusCommand implements LxCommandInt {
             new PerfStatsCommand().printStatsSection();
             allSucceeded &= isSuccessful(new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY));
             allSucceeded &= isSuccessful(new ExecutionStatusCommand().processing(TerminalCommandInvocation.EMPTY));
+            allSucceeded &= isSuccessful(new TerminalStatsCommand().processing(TerminalCommandInvocation.EMPTY));
+            allSucceeded &= isSuccessful(new SecurityStatsCommand().processing(TerminalCommandInvocation.EMPTY));
+            allSucceeded &= isSuccessful(new RootProtectionStatsCommand().processing(TerminalCommandInvocation.EMPTY));
+            allSucceeded &= isSuccessful(new FileLoggingStatsCommand().processing(TerminalCommandInvocation.EMPTY));
 
             if (!allSucceeded)
                 return ProcessingResult.error(LogStatus.ERROR, "One or more status sections failed.");
@@ -60,7 +64,7 @@ public class AllStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs all modules.",
-            "Prints every status section by delegating to the per-section status commands (main, runtime, debugging, network, vault, clients, secrets, additional modules, performance, execution stats and execution status).",
+            "Prints every status section by delegating to the per-section status commands (main, runtime, debugging, network, vault, clients, secrets, additional modules, performance, execution stats and execution status, terminal, security, root protection and file logging).",
             null,
             null,
             null

@@ -32,11 +32,15 @@ public class VaultSecretsEnvLoaderModule implements LxExecutableInt {
         if (secretsManager == null)
             return ProcessingResult.error(LogStatus.ERROR, "Cannot load Vault secret coordinates because the seeded module [LxSecretStoreInt] is not registered.");
 
-        ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("NTW_VAULT_SECRET_PATH");
-        ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("NTW_VAULT_SECRET_TOKEN");
+        // the ENV names are VAULT_MODULE_-prefixed (2.0.0 env-var namespace
+        // cleanup); the SECRET_STORE keys stay NTW_VAULT_SECRET_* — they are
+        // internal identifiers consumed by the remote secrets loader, not
+        // environment variables
+        ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("VAULT_MODULE_SECRET_PATH");
+        ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("VAULT_MODULE_SECRET_TOKEN");
 
         if (!vaultNtwSecretPathResult.getSuccess() || !vaultNtwSecretTokenResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Failed to load NTW_VAULT_SECRETS.");
+            return ProcessingResult.error(LogStatus.ERROR, "Failed to load VAULT_MODULE_SECRETS.");
 
         secretsManager.put("NTW_VAULT_SECRET_PATH", vaultNtwSecretPathResult.getData());
         secretsManager.put("NTW_VAULT_SECRET_TOKEN", vaultNtwSecretTokenResult.getData());

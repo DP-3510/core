@@ -186,8 +186,8 @@ public class DataLoadControllerModuleTest {
         ModuleManager.setVaultModule(new VaultModule(true, "http", "vault.test", 8200));
 
         Map<String, String> values = new HashMap<>();
-        values.put("NTW_VAULT_SECRET_PATH", "secret/data/test");
-        values.put("NTW_VAULT_SECRET_TOKEN", "token");
+        values.put("VAULT_MODULE_SECRET_PATH", "secret/data/test");
+        values.put("VAULT_MODULE_SECRET_TOKEN", "token");
         ModuleManager.setEnvironment(EnvironmentModule.of(values));
 
         // with VAULT_USE the env-secrets loader skips by design, so the

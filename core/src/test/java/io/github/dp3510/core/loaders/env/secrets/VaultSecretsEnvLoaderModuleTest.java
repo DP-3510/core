@@ -161,9 +161,9 @@ public class VaultSecretsEnvLoaderModuleTest {
     ) {
         Map<String, String> values = new HashMap<>();
         if (secretPath != null)
-            values.put("NTW_VAULT_SECRET_PATH", secretPath);
+            values.put("VAULT_MODULE_SECRET_PATH", secretPath);
         if (secretToken != null)
-            values.put("NTW_VAULT_SECRET_TOKEN", secretToken);
+            values.put("VAULT_MODULE_SECRET_TOKEN", secretToken);
 
         return values;
     }

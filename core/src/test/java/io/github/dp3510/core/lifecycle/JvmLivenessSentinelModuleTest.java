@@ -21,6 +21,8 @@ import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.builders.env.modules.MainModuleBuilder;
+import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -675,7 +677,15 @@ public class JvmLivenessSentinelModuleTest {
     private static void installEnvironment(
         Map<String, String> values
     ) {
-        ModuleManager.setEnvironment(EnvironmentModule.of(values));
+        EnvironmentModule environment = EnvironmentModule.of(values);
+        ModuleManager.setEnvironment(environment);
+        // survivable-mode flags are build-time MainModule configuration
+        // (audit B6a) — mirror the bootstrap path so shutdown-time reads
+        // see the same values; an unparsable flag fails the build and
+        // leaves the module absent, matching the "flag off" fallback
+        ProcessingResult<MainModule> built = new MainModuleBuilder(environment).build();
+        if (built.getSuccess() && built.getData() != null)
+            ModuleManager.setMainModule(built.getData());
     }
 
     // minimal bootstrap env: CORE_AUTO_START=false returns right after

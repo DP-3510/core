@@ -58,6 +58,12 @@
              property-overridable, e.g. -Djmh.measurement.iterations=3. -->
         <jmh.version>1.37</jmh.version>
         <jmh.warmup.iterations>3</jmh.warmup.iterations>
+        <!-- audit B4: japicmp stays advisory on dev branches; the release
+             profile flips the binary/source-incompatible breaks on so a
+             stable tag can never ship an undetected API break. Override per
+             invocation with -Djapicmp.breakBuildOnBinaryIncompatibleModifications=true -->
+        <japicmp.breakBuildOnBinaryIncompatibleModifications>false</japicmp.breakBuildOnBinaryIncompatibleModifications>
+        <japicmp.breakBuildOnSourceIncompatibleModifications>false</japicmp.breakBuildOnSourceIncompatibleModifications>
         <jmh.measurement.iterations>5</jmh.measurement.iterations>
         <jmh.warmup.time>2s</jmh.warmup.time>
         <jmh.measurement.time>3s</jmh.measurement.time>
@@ -322,10 +328,14 @@
                     <parameter>
                         <onlyModified>true</onlyModified>
                     </parameter>
-                    <!-- Advisory check (D17): report API changes, never fail the build. -->
+                    <!-- Advisory check on dev branches (D17/B4): report API
+                         changes without failing the build. The release
+                         profile overrides the two *Incompatible* flags to
+                         true so binary/source-incompatible drift fails
+                         `mvn verify -Prelease`. -->
                     <breakBuildOnModifications>false</breakBuildOnModifications>
-                    <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
-                    <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
+                    <breakBuildOnBinaryIncompatibleModifications>${japicmp.breakBuildOnBinaryIncompatibleModifications}</breakBuildOnBinaryIncompatibleModifications>
+                    <breakBuildOnSourceIncompatibleModifications>${japicmp.breakBuildOnSourceIncompatibleModifications}</breakBuildOnSourceIncompatibleModifications>
                     <breakBuildBasedOnSemanticVersioning>false</breakBuildBasedOnSemanticVersioning>
                     <breakBuildBasedOnSemanticVersioningForMajorVersionZero>false</breakBuildBasedOnSemanticVersioningForMajorVersionZero>
                     <outputDirectory>${project.build.directory}/japicmp</outputDirectory>
@@ -396,6 +406,13 @@
     <profiles>
         <profile>
             <id>release</id>
+            <properties>
+                <!-- audit B4: the release line fails on any binary- or
+                     source-incompatible API change versus the japicmp
+                     baseline (last release tag — see RELEASING.md) -->
+                <japicmp.breakBuildOnBinaryIncompatibleModifications>true</japicmp.breakBuildOnBinaryIncompatibleModifications>
+                <japicmp.breakBuildOnSourceIncompatibleModifications>true</japicmp.breakBuildOnSourceIncompatibleModifications>
+            </properties>
             <build>
                 <plugins>
                     <plugin>

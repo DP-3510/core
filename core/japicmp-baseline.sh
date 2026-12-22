@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Builds the baseline jar used by japicmp-maven-plugin for the advisory
-# API-compatibility report during `mvn verify`.
+# Builds the baseline jar used by japicmp-maven-plugin for the API
+# compatibility report during `mvn verify`.
 #
-# No release or git tag exists yet for this project, so the baseline is the
-# jar built from the previous commit (${JAPICMP_BASELINE_REF}, default HEAD~1).
+# Baseline ref: ${JAPICMP_BASELINE_REF}, default HEAD~1 (previous commit).
+# Once release tags exist, pin the baseline to the last published tag —
+# for the first stable release the previous line's tag is the baseline
+# (see RELEASING.md / docs/guides/migration.md):
+#   JAPICMP_BASELINE_REF=v1.5.0 JAPICMP_BASELINE_REQUIRED=1 mvn verify
 #
-# The baseline is produced in a detached git worktree so the main checkout is
-# never touched. Advisory contract: this script NEVER fails the build. On any
-# failure it copies the just-built jar as the baseline, which yields an empty
-# (but still generated) compatibility report, and prints a loud warning.
-#
-# Once release tags exist, override the baseline ref via the environment:
-#   JAPICMP_BASELINE_REF=v2.0.0-beta-01 mvn verify
-#
-# Strict mode for release branches: set JAPICMP_BASELINE_REQUIRED=1 to fail the
-# build instead of silently falling back to an empty (current-jar) report:
-#   JAPICMP_BASELINE_REQUIRED=1 JAPICMP_BASELINE_REF=v2.0.0-beta-01 mvn verify
+# The baseline is produced in a detached git worktree so the main checkout
+# is never touched. STRICT CONTRACT (audit B4): this script FAILS the build
+# when the baseline cannot be produced — the old current-jar fallback
+# yielded a guaranteed-empty diff that looked like a clean compatibility
+# report. JAPICMP_BASELINE_REQUIRED=1 is accepted for explicitness (CI
+# sets it) but is now the only mode; there is no advisory fallback. To run
+# a build without the baseline check, skip the exec goal:
+#   mvn verify -Dexec.skip=true
 set -uo pipefail
 
 # Guard: this script can also be invoked inside the baseline worktree's own
@@ -31,28 +31,19 @@ cd "${MODULE_DIR}"
 REF="${JAPICMP_BASELINE_REF:-HEAD~1}"
 OUT_DIR="${MODULE_DIR}/target/japicmp-baseline"
 BASELINE_JAR="${OUT_DIR}/core-baseline.jar"
-CURRENT_JAR="$(ls "${MODULE_DIR}"/target/core-*.jar 2>/dev/null | grep -v -e '-sources\.jar' -e '-javadoc\.jar' -e '-tests\.jar' | head -n 1)"
 
 mkdir -p "${OUT_DIR}"
 
-fallback_to_current() {
-    if [ "${JAPICMP_BASELINE_REQUIRED:-0}" = "1" ]; then
-        echo "japicmp-baseline: ERROR - baseline build failed and JAPICMP_BASELINE_REQUIRED=1; failing the build instead of producing an empty compatibility report."
-        exit 1
-    fi
-    echo "japicmp-baseline: WARNING - baseline build failed; copying the current jar as baseline so the compatibility report still runs (empty diff)."
-    if [ -n "${CURRENT_JAR}" ] && [ -f "${CURRENT_JAR}" ]; then
-        cp "${CURRENT_JAR}" "${BASELINE_JAR}"
-    else
-        echo "japicmp-baseline: WARNING - current jar not found either; japicmp will fail on the missing baseline file."
-    fi
-    exit 0
+fail() {
+    echo "japicmp-baseline: ERROR - $1"
+    echo "japicmp-baseline: the compatibility baseline could not be produced; refusing to emit an empty (current-jar) diff. Set JAPICMP_BASELINE_REF to a valid ref or skip the check with -Dexec.skip=true."
+    exit 1
 }
 
-# resolve the requested ref; fall back to HEAD (committed state) when absent
+# resolve the requested ref; an unresolvable ref is a hard failure —
+# silently degrading to HEAD would hide a misconfigured baseline
 if ! git -C "${REPO_ROOT}" rev-parse --verify --quiet "${REF}^{commit}" > /dev/null 2>&1; then
-    echo "japicmp-baseline: ref [${REF}] not found; falling back to HEAD."
-    REF="HEAD"
+    fail "baseline ref [${REF}] not found."
 fi
 
 WORKTREE="$(mktemp -d "${OUT_DIR}/worktree.XXXXXX")"
@@ -63,20 +54,17 @@ cleanup() {
 trap cleanup EXIT
 
 if ! git -C "${REPO_ROOT}" worktree add --detach "${WORKTREE}" "${REF}" > /dev/null 2>&1; then
-    echo "japicmp-baseline: failed to create git worktree for [${REF}]."
-    fallback_to_current
+    fail "failed to create git worktree for [${REF}]."
 fi
 
 echo "japicmp-baseline: building baseline jar for [${REF}] (detached worktree, tests skipped) ..."
 if ! (cd "${WORKTREE}/core" && JAPICMP_BASELINE_BUILD=1 mvn -B -ntp package -Dmaven.test.skip=true -Djacoco.skip=true); then
-    echo "japicmp-baseline: baseline Maven build failed."
-    fallback_to_current
+    fail "baseline Maven build failed for [${REF}]."
 fi
 
 BASELINE_BUILT="$(ls "${WORKTREE}/core/target"/core-*.jar 2>/dev/null | grep -v -e '-sources\.jar' -e '-javadoc\.jar' | head -n 1)"
 if [ -z "${BASELINE_BUILT}" ] || [ ! -f "${BASELINE_BUILT}" ]; then
-    echo "japicmp-baseline: baseline jar was not produced by the Maven build."
-    fallback_to_current
+    fail "baseline jar was not produced by the Maven build for [${REF}]."
 fi
 
 cp "${BASELINE_BUILT}" "${BASELINE_JAR}"

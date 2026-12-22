@@ -14,6 +14,7 @@ import io.github.dp3510.core.execution.spi.WorkerPoolInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
@@ -26,7 +27,11 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // ModuleManager.getModule lookup (never the lazy getter — a stats command
 // must not construct the engine just to print). Degrades to MISSING/NONE
 // rows when the registry or the worker pool is absent, so it renders
-// correctly before the first workload ever ran
+// correctly before the first workload ever ran. The "Execution
+// configuration" section prints the effective batch-distributor bounds
+// latched on the registered ExecutionModule (build-time knobs — an env
+// edit takes effect on the next $ rb-modules rebuild); an absent module
+// prints the same defaults the distributor itself would fall back to
 public class ExecutionStatsCommand implements LxCommandInt {
 
     // VARIABLES
@@ -53,7 +58,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs execution metrics stats.",
-            "Prints a point-in-time snapshot of the execution metrics registry: engine-wide deduplicated totals plus the per-scope metrics series table. Degrades to MISSING/NONE rows when the engine was never assembled.",
+            "Prints a point-in-time snapshot of the execution metrics registry: engine-wide deduplicated totals, the effective EXECUTION_MODULE_BATCH_* configuration bounds, plus the per-scope metrics series table. Degrades to MISSING/NONE rows when the engine was never assembled.",
             null,
             null,
             null
@@ -63,6 +68,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
     public void printStatsSection() {
         try {
             printExecutionSection();
+            printExecutionConfigurationSection();
             printMetricsSeriesTable();
         }
         catch (Exception e) {
@@ -85,6 +91,45 @@ public class ExecutionStatsCommand implements LxCommandInt {
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution stats section.", e);
+        }
+    }
+
+    // "Execution configuration" section: the effective batch-distributor
+    // bounds latched on the registered ExecutionModule at build time.
+    // Absent module or failed lookup falls back to a fresh default
+    // instance — the same absent-module-defaults contract
+    // BatchDistributionStrategyModule.resolveExecutionModule() uses, so
+    // the printed values always match what the next distributor would
+    // actually get
+    private void printExecutionConfigurationSection() {
+        try {
+            LinkedHashMap<String, Object> configurationRows = new LinkedHashMap<>();
+
+            ExecutionModule executionModule = resolveExecutionModule();
+
+            configurationRows.put("EXECUTION_MODULE_ARE_SET", executionModule.ARE_SET);
+            configurationRows.put("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", executionModule.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
+            configurationRows.put("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", executionModule.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
+
+            Output.printSection("Execution configuration", configurationRows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution configuration section.", e);
+        }
+    }
+
+    private static ExecutionModule resolveExecutionModule() {
+        try {
+            ExecutionModule registered = ModuleManager.getExecutionModule();
+
+            if (registered != null)
+                return registered;
+
+            return new ExecutionModule();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the execution module for stats; using defaults.", e);
+            return new ExecutionModule();
         }
     }
 

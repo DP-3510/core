@@ -122,17 +122,39 @@ public class ModuleManager {
     // is not open, the store carries the root flag, or the store id is
     // already registered; the check+register pair runs under the store's
     // own monitor so concurrent first-uses cannot double-register (a lost
-    // race degrades to the manager's rejection log, never to a wrong store)
+    // race degrades to the manager's rejection log, never to a wrong store).
+    //
+    // COLLISION CONTRACT (audit L1/S6): the void signature is kept for BC —
+    // callers that need the outcome must use tryRegisterConsumerRegistryStore,
+    // which returns a ProcessingResult. A DIFFERENT store instance already
+    // occupying the same registry id loses the race: the registered store
+    // wins, the collision is logged at SECURITY level, and the caller's
+    // store is NOT registered. Consumers fetching shared modules should
+    // prefer the typed requireAdditionalModule(key, Class) accessor over
+    // the raw-Object getAdditionalModules(key) cast.
     public static void registerConsumerRegistryStore(
+        LxRegistryInt registryStore
+    ) {
+        tryRegisterConsumerRegistryStore(registryStore);
+    }
+
+    // result-returning variant of registerConsumerRegistryStore: SUCCESS
+    // when the store is registered or already present (idempotent re-use of
+    // the same instance), FAILURE with a SECURITY log on a foreign-instance
+    // id collision; null/root stores and a closed bootstrap window report
+    // success-without-registration semantics via a WARNING-free skip — they
+    // return success because there is nothing to register, matching the
+    // historical no-op contract
+    public static ProcessingResult<Boolean> tryRegisterConsumerRegistryStore(
         LxRegistryInt registryStore
     ) {
         try {
             if (registryStore == null || registryStore.isRoot())
-                return;
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store registration was skipped.", true);
 
             LxRegistryManagerInt registryManager = getRegistryManager();
             if (registryManager == null)
-                return;
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store registration was skipped because the registry bootstrap manager is not open.", true);
 
             synchronized (registryStore) {
                 LxRegistryInt existingStore = registryManager.getRegistry(registryStore.getRegistryId());
@@ -145,16 +167,17 @@ public class ModuleManager {
                     // SECURITY instead of silently dropping the caller's
                     // store (the void signature is kept for BC)
                     if (existingStore != registryStore)
-                        ProcessingResult.error(LogStatus.SECURITY, "Registry id [" + registryStore.getRegistryId() + "] collision: a different registry store instance is already registered.");
+                        return ProcessingResult.error(LogStatus.SECURITY, "Registry id [" + registryStore.getRegistryId() + "] collision: a different registry store instance is already registered.");
 
-                    return;
+                    return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store is already registered.", true);
                 }
 
                 registryManager.registerRegistry(registryStore);
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store was registered.", true);
             }
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the consumer registry store.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the consumer registry store.", e);
         }
     }
 
@@ -920,22 +943,6 @@ public class ModuleManager {
         return getModule(LxExecutionManagerInt.class);
     }
 
-    // DANGEROUS USE — deprecated internal wiring surface (audit F43):
-    // the raw WorkerPoolInt lets callers bypass workload validation,
-    // submit arbitrary tasks or shutdown the whole pool. Consumers must
-    // go through the execution manager SPI instead
-    // (ModuleManager.getExecutionManager() -> LxExecutionManagerInt);
-    // this accessor stays only for the engine's own wiring and
-    // backward compatibility — do not call it from new code
-    @Deprecated
-    public static WorkerPoolInt getExecutionWorkerPool() {
-        WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
-        if (workerPool == null)
-            initWorkerPool();
-
-        return getModule(WorkerPoolInt.class);
-    }
-
     public static ExecutionSchedulerInt getExecutionScheduler() {
         ExecutionSchedulerInt executionScheduler = getModule(ExecutionSchedulerInt.class);
         if (executionScheduler == null)
@@ -986,8 +993,8 @@ public class ModuleManager {
         if (getModule(ExecutionSchedulerInt.class) != null)
             return;
 
-        // get-or-init through the non-deprecated wiring path — the public
-        // getExecutionWorkerPool() accessor is deprecated for consumers
+        // get-or-init the worker pool through the module registry directly —
+        // consumers must go through LxExecutionManagerInt, never the raw pool
         initWorkerPool();
         WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
 
@@ -1141,13 +1148,26 @@ public class ModuleManager {
             if (getModule(TerminalModule.class) != null)
                 return;
 
+            // construction and the registration event run OUTSIDE
+            // synchronized(ModuleManager.class) — same discipline as
+            // initExecutionManager above: the monitor guards only the
+            // check-and-store pair so module construction and event
+            // emission (which can log) never execute inside the class
+            // monitor. A racing loser simply discards its unused instance;
+            // TerminalModule construction starts no threads, so the
+            // discarded instance has no side effects to leak.
+            TerminalModule terminal = new TerminalModule(daemonThread);
+            boolean wasInitialized = false;
+
             synchronized (ModuleManager.class) {
                 if (getModule(TerminalModule.class) == null) {
-                    emitModuleEvent(true, LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_KEY, null);
-                    TerminalModule terminal = new TerminalModule(daemonThread);
                     registry().storeFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY, terminal);
+                    wasInitialized = true;
                 }
             }
+
+            if (wasInitialized)
+                emitModuleEvent(true, LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_KEY, null);
         }
 
     // Tools

@@ -7,6 +7,7 @@ import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ProgressModule;
 import io.github.dp3510.core.modules.TerminalConfigurationsModule;
+import io.github.dp3510.core.terminal.engine.TerminalConcurrencyGateModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
@@ -22,8 +23,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // section reports the module as INACTIVE so the operator can tell
 // env-resolved values from hardcoded defaults. This command never
 // reads interactive input, so it explicitly overrides
-// fetchInteractiveInput() to false (the LxCommandInt default is true
-// for backward compatibility — see contract-01).
+// fetchInteractiveInput() to false (explicit for clarity — the
+// LxCommandInt default is false since 2.0.0).
 public class TerminalStatsCommand implements LxCommandInt {
 
     // CONSTRUCTORS
@@ -91,6 +92,14 @@ public class TerminalStatsCommand implements LxCommandInt {
             rows.put("TERMINAL_APPROVAL_MAX_ATTEMPTS", terminalConfigurationsModule.TERMINAL_APPROVAL_MAX_ATTEMPTS);
             rows.put("TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", terminalConfigurationsModule.TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS);
             rows.put("TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", terminalConfigurationsModule.TERMINAL_COMMAND_TRACKER_MAX_ENTRIES);
+            // conc-M5/S1: the concurrency cap is resolved live from the
+            // environment (terminal-local gate pending formal
+            // TerminalConfigurationsModule wiring) — print the EFFECTIVE
+            // value plus the live in-flight count
+            rows.put("TERMINAL_MAX_CONCURRENT_COMMANDS",
+                TerminalConcurrencyGateModule.resolveMaxConcurrentCommands());
+            rows.put("TERMINAL_CONCURRENT_COMMANDS_IN_FLIGHT",
+                TerminalConcurrencyGateModule.fetchInFlightCommandCount());
 
             Output.printSection("Terminal configuration", rows);
         }

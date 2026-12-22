@@ -37,6 +37,7 @@ import io.github.dp3510.core.terminal.available_commands.status.AllSecretsStatus
 import io.github.dp3510.core.terminal.available_commands.status.AllStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.ClientsStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.DebuggingStatusCommand;
+import io.github.dp3510.core.terminal.available_commands.status.FileLoggingStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.ExecutionStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.ExecutionStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.LogsAuditCommand;
@@ -44,6 +45,8 @@ import io.github.dp3510.core.terminal.available_commands.status.LogSessionsComma
 import io.github.dp3510.core.terminal.available_commands.status.MainStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.NetworkStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.PerfStatsCommand;
+import io.github.dp3510.core.terminal.available_commands.status.RootProtectionStatsCommand;
+import io.github.dp3510.core.terminal.available_commands.status.SecurityStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.RuntimeStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.VaultStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.TerminalStatsCommand;
@@ -108,8 +111,9 @@ public class CommandSetterModuleTest {
 
         assertNotNull(result);
         assertTrue(result.getSuccess());
-        // 28 built-ins + config-01's "$ term-stats" = 29 registrations
-        assertEquals(29, terminal.placedCommands.size());
+        // 28 built-ins + config-01's "$ term-stats" + the sec-wave
+        // stats commands ($ tok-stats/$ root-stats/$ filelog-stats) = 32
+        assertEquals(32, terminal.placedCommands.size());
 
         // main
         assertCommandPlaced(terminal, "$ help", HelpCommand.class);
@@ -161,6 +165,11 @@ public class CommandSetterModuleTest {
         // status — terminal configuration (config-01's 29th registration)
         assertCommandPlaced(terminal, "$ term-stats", TerminalStatsCommand.class);
 
+        // status — security/root-protection/file-logging (sec wave)
+        assertCommandPlaced(terminal, "$ tok-stats", SecurityStatsCommand.class);
+        assertCommandPlaced(terminal, "$ root-stats", RootProtectionStatsCommand.class);
+        assertCommandPlaced(terminal, "$ filelog-stats", FileLoggingStatsCommand.class);
+
         // modules & secrets management
         assertCommandPlaced(terminal, "$ env", EnvListCommand.class);
         assertCommandPlaced(terminal, "$ env-var", EnvVarInspectCommand.class);
@@ -177,12 +186,13 @@ public class CommandSetterModuleTest {
 
         new CommandSetterModule().setBuildInCommands(terminal);
 
-        assertEquals(29, terminal.placedCommands.size());
+        assertEquals(32, terminal.placedCommands.size());
 
         // every built-in must declare docs metadata and an explicit
-        // fetchInteractiveInput() flag (the LxCommandInt default is true
-        // for backward compatibility — a missing override would silently
-        // occupy the single interactive-input slot)
+        // fetchInteractiveInput() flag (the LxCommandInt default is false
+        // since 2.0.0 — interactive commands must opt in explicitly, and
+        // a missing override would silently keep a picker command off the
+        // interactive-input slot)
         for (Map.Entry<String, LxCommandInt> entry : terminal.placedCommands.entrySet()) {
             LxCommandInt command = entry.getValue();
             String commandName = entry.getKey();

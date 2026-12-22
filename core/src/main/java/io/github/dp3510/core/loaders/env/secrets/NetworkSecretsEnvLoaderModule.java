@@ -44,8 +44,12 @@ public class NetworkSecretsEnvLoaderModule implements LxExecutableInt {
 
         boolean allSecretsWereLoaded = true;
 
+        // the ENV names are NETWORK_MODULE_-prefixed (2.0.0 env-var namespace
+        // cleanup); the SECRET_STORE keys stay KEY_STORE_PWD/TRUST_STORE_PWD —
+        // they are internal identifiers shared with the Vault loader and the
+        // SSL setters, not environment variables
         if (!secretsManager.exist("KEY_STORE_PWD")) {
-            ProcessingResult<char[]> keyStorePwdResult = environment.parseCharArray("KEY_STORE_PWD");
+            ProcessingResult<char[]> keyStorePwdResult = environment.parseCharArray("NETWORK_MODULE_KEY_STORE_PWD");
 
             if (keyStorePwdResult.getSuccess())
                 secretsManager.put("KEY_STORE_PWD", keyStorePwdResult.getData());
@@ -54,7 +58,7 @@ public class NetworkSecretsEnvLoaderModule implements LxExecutableInt {
         }
 
         if (!secretsManager.exist("TRUST_STORE_PWD")) {
-            ProcessingResult<char[]> trustStorePwdResult = environment.parseCharArray("TRUST_STORE_PWD");
+            ProcessingResult<char[]> trustStorePwdResult = environment.parseCharArray("NETWORK_MODULE_TRUST_STORE_PWD");
 
             if (trustStorePwdResult.getSuccess())
                 secretsManager.put("TRUST_STORE_PWD", trustStorePwdResult.getData());

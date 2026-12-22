@@ -157,8 +157,13 @@ public class CoreStarterModule {
             // CORE_AUTO_START early return — so BOTH bootstrap paths
             // (CoreBootstrapModule and the L1 direct CoreStarterModule
             // path) and both auto-start modes are covered
-            boolean failsafeModeEnabled = isJvmLivenessFlagEnabled(currentEnvironment, "MAIN_MODULE_FAILSAFE_MODE");
-            boolean neverTerminateModeEnabled = isJvmLivenessFlagEnabled(currentEnvironment, "MAIN_MODULE_NEVER_TERMINATE_MODE");
+            // survivable-mode flags are build-time configuration on
+            // MainModule (parsed once by MainModuleBuilder, audit B6a) —
+            // an absent module or unparsable flag falls back to off,
+            // the same contract the shutdown suppression layer applies
+            MainModule livenessMainModule = ModuleManager.getMainModule();
+            boolean failsafeModeEnabled = livenessMainModule != null && livenessMainModule.FAILSAFE_MODE;
+            boolean neverTerminateModeEnabled = livenessMainModule != null && livenessMainModule.NEVER_TERMINATE_MODE;
 
             if (failsafeModeEnabled || neverTerminateModeEnabled)
                 JvmLivenessSentinelModule.ensureSentinelEngaged();
@@ -324,34 +329,6 @@ public class CoreStarterModule {
                 bootstrapProgressModule.completeFailed();
 
             return emitBootstrapResult(false, LogStatus.EXCEPTION, "Exception while starting core.", null, e, "core-bootstrap");
-        }
-    }
-
-    // survivable-mode flags for the JVM liveness sentinel are read from
-    // the effective bootstrap environment at install time through
-    // parseBoolean(name, false) — an unset, null or unparsable flag falls
-    // back to the default (off), the same contract the shutdown
-    // suppression layer applies in isShutdownModeFlagEnabled
-    private boolean isJvmLivenessFlagEnabled(
-        LxEnvironmentInt environment,
-        String flagName
-    ) {
-        try {
-            if (environment == null)
-                return false;
-
-            ProcessingResult<Boolean> flagResult = environment.parseBoolean(flagName, false);
-
-            if (flagResult == null ||
-                !flagResult.getSuccess() ||
-                flagResult.getData() == null)
-                return false;
-
-            return flagResult.getData();
-        }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the JVM liveness flag [" + flagName + "].", e);
-            return false;
         }
     }
 

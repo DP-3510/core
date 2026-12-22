@@ -58,12 +58,12 @@ public class CoreStarterBootstrapErrorTest {
         assertLifecycleNotFailed("the catch (Exception) block that writes FAILED must never run on the Error path");
     }
 
-    // LATE LEG — the same Error raised on TLS_VERSION, which is only read
+    // LATE LEG — the same Error raised on NETWORK_MODULE_TLS_VERSION, which is only read
     // while building the additional modules (mat-07 pins that step deep
     // into the sequence); the Error still escapes processing() unchanged
     @Test
     public void testEnvironmentErrorDuringAdditionalModulesEscapesProcessing() {
-        FaultingEnvironment environment = new FaultingEnvironment(baseValues(true), "TLS_VERSION");
+        FaultingEnvironment environment = new FaultingEnvironment(baseValues(true), "NETWORK_MODULE_TLS_VERSION");
 
         StackOverflowError thrown = null;
         try {
@@ -80,12 +80,12 @@ public class CoreStarterBootstrapErrorTest {
 
     // CONTROL — the identical environment with no fault key returns a
     // normal failed ProcessingResult, proving the harness itself reaches
-    // the builders (an invalid TLS_VERSION fails inside "building
+    // the builders (an invalid NETWORK_MODULE_TLS_VERSION fails inside "building
     // additional modules" per the mat-07 characterization)
     @Test
     public void testSameEnvironmentWithoutFaultReturnsErrorResult() {
         Map<String, String> values = baseValues(true);
-        values.put("TLS_VERSION", "TLSv1.0");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.0");
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "mat09d-bootstrap-control",
@@ -105,12 +105,12 @@ public class CoreStarterBootstrapErrorTest {
         values.put("MAIN_MODULE_CORE_AUTO_START", String.valueOf(autoStart));
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "mat09d-bootstrap-error-test");
-        values.put("SSL_ENABLED", "false");
-        values.put("VAULT_USE", "false");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "false");
+        values.put("VAULT_MODULE_USE", "false");
         values.put("BUILD_DEFAULT_HTTP_CLIENT", "false");
         values.put("BUILD_CUSTOM_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
-        values.put("TLS_VERSION", "TLSv1.3");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.3");
         return values;
     }
 

@@ -32,6 +32,8 @@ public class ExecutionModuleBuilderTest {
         assertEquals(60000L, result.getData().EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
         assertFalse(result.getData().EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
         assertEquals(30000L, result.getData().EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
+        assertEquals(1024, result.getData().EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
+        assertEquals(30000L, result.getData().EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
         assertTrue(result.getData().ARE_SET);
     }
 
@@ -53,6 +55,8 @@ public class ExecutionModuleBuilderTest {
         values.put("EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS", "0");
         values.put("EXECUTION_MODULE_PERMIT_WAIT_ENABLED", "true");
         values.put("EXECUTION_MODULE_PERMIT_WAIT_MILLIS", "1500");
+        values.put("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", "64");
+        values.put("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", "0");
 
         ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -72,6 +76,8 @@ public class ExecutionModuleBuilderTest {
         assertEquals(0L, result.getData().EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS);
         assertTrue(result.getData().EXECUTION_MODULE_PERMIT_WAIT_ENABLED);
         assertEquals(1500L, result.getData().EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
+        assertEquals(64, result.getData().EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
+        assertEquals(0L, result.getData().EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
         assertTrue(result.getData().ARE_SET);
     }
 
@@ -160,6 +166,26 @@ public class ExecutionModuleBuilderTest {
     public void testNegativePermitWaitMillisFails() {
         HashMap<String, String> values = new HashMap<>();
         values.put("EXECUTION_MODULE_PERMIT_WAIT_MILLIS", "-1");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testZeroBatchQueueCapacityFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", "0");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testUnparsableBatchOfferTimeoutFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", "abc");
 
         ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
 

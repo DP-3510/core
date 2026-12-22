@@ -121,11 +121,12 @@ public class TerminalConfigurationsReloadTest {
         values.put("TERMINAL_APPROVAL_MAX_ATTEMPTS", "5");
         values.put("TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", "45000");
         values.put("TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "33");
+        values.put("TERMINAL_MAX_CONCURRENT_COMMANDS", "17");
 
         return values;
     }
 
-    private void assertAllNineKnobs(
+    private void assertAllTerminalKnobs(
         TerminalConfigurationsModule module,
         int historyMaxSize,
         int completionMaxRows,
@@ -135,7 +136,8 @@ public class TerminalConfigurationsReloadTest {
         int maxSegmentTokens,
         int approvalMaxAttempts,
         int chainSegmentTimeoutMs,
-        int commandTrackerMaxEntries
+        int commandTrackerMaxEntries,
+        int maxConcurrentCommands
     ) {
         assertEquals(historyMaxSize, module.TERMINAL_HISTORY_MAX_SIZE);
         assertEquals(completionMaxRows, module.TERMINAL_COMPLETION_MAX_ROWS);
@@ -146,6 +148,7 @@ public class TerminalConfigurationsReloadTest {
         assertEquals(approvalMaxAttempts, module.TERMINAL_APPROVAL_MAX_ATTEMPTS);
         assertEquals(chainSegmentTimeoutMs, module.TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS);
         assertEquals(commandTrackerMaxEntries, module.TERMINAL_COMMAND_TRACKER_MAX_ENTRIES);
+        assertEquals(maxConcurrentCommands, module.TERMINAL_MAX_CONCURRENT_COMMANDS);
     }
 
     private void assertStatsRowContains(
@@ -167,7 +170,7 @@ public class TerminalConfigurationsReloadTest {
 
     // TESTS
     @Test
-    public void testRbModulesRebuildResolvesAllNineTerminalKnobsFromEnvironment() {
+    public void testRbModulesRebuildResolvesAllTerminalKnobsFromEnvironment() {
         ModuleManager.setEnvironment(EnvironmentModule.of(fetchEnvironmentWithAllTerminalKnobs()));
 
         ProcessingResult<Boolean> result = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
@@ -179,7 +182,7 @@ public class TerminalConfigurationsReloadTest {
         TerminalConfigurationsModule module = ModuleManager.getModule(TerminalConfigurationsModule.class);
         assertNotNull(module);
         assertTrue(module.ARE_SET);
-        assertAllNineKnobs(module, 137, 11, 321, 77, 9, 128, 5, 45000, 33);
+        assertAllTerminalKnobs(module, 137, 11, 321, 77, 9, 128, 5, 45000, 33, 17);
     }
 
     @Test
@@ -193,7 +196,7 @@ public class TerminalConfigurationsReloadTest {
 
         TerminalConfigurationsModule module = ModuleManager.getModule(TerminalConfigurationsModule.class);
         assertNotNull(module);
-        assertAllNineKnobs(module, 100, 8, 64, 100, 16, 64, 3, 300000, 64);
+        assertAllTerminalKnobs(module, 100, 8, 64, 100, 16, 64, 3, 300000, 64, 32);
     }
 
     @Test
@@ -205,7 +208,7 @@ public class TerminalConfigurationsReloadTest {
 
         TerminalConfigurationsModule firstModule = ModuleManager.getModule(TerminalConfigurationsModule.class);
         assertNotNull(firstModule);
-        assertAllNineKnobs(firstModule, 137, 11, 321, 77, 9, 128, 5, 45000, 33);
+        assertAllTerminalKnobs(firstModule, 137, 11, 321, 77, 9, 128, 5, 45000, 33, 17);
 
         // the reload path: env values change, "$ rb-modules" rebuilds, the
         // latched module must reflect the NEW effective values
@@ -219,7 +222,7 @@ public class TerminalConfigurationsReloadTest {
 
         TerminalConfigurationsModule secondModule = ModuleManager.getModule(TerminalConfigurationsModule.class);
         assertNotNull(secondModule);
-        assertAllNineKnobs(secondModule, 250, 11, 321, 77, 9, 128, 7, 45000, 33);
+        assertAllTerminalKnobs(secondModule, 250, 11, 321, 77, 9, 128, 7, 45000, 33, 17);
     }
 
     @Test
@@ -236,7 +239,7 @@ public class TerminalConfigurationsReloadTest {
 
         TerminalConfigurationsModule module = ModuleManager.getModule(TerminalConfigurationsModule.class);
         assertNotNull(module);
-        assertAllNineKnobs(module, 42, 8, 64, 100, 16, 64, 3, 300000, 64);
+        assertAllTerminalKnobs(module, 42, 8, 64, 100, 16, 64, 3, 300000, 64, 32);
     }
 
     @Test
@@ -301,6 +304,9 @@ public class TerminalConfigurationsReloadTest {
         assertStatsRowContains(output, "TERMINAL_APPROVAL_MAX_ATTEMPTS", "5");
         assertStatsRowContains(output, "TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", "45000");
         assertStatsRowContains(output, "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "33");
+        // the concurrency cap prints the gate's LIVE env resolution —
+        // same env name/default as the module field, so both agree (17)
+        assertStatsRowContains(output, "TERMINAL_MAX_CONCURRENT_COMMANDS", "17");
     }
 
     @Test
@@ -335,5 +341,8 @@ public class TerminalConfigurationsReloadTest {
         assertStatsRowContains(output, "TERMINAL_APPROVAL_MAX_ATTEMPTS", "3");
         assertStatsRowContains(output, "TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", "300000");
         assertStatsRowContains(output, "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "64");
+        // module absent -> the gate still resolves the env knob live;
+        // with the knob unset the effective value is the default 32
+        assertStatsRowContains(output, "TERMINAL_MAX_CONCURRENT_COMMANDS", "32");
     }
 }

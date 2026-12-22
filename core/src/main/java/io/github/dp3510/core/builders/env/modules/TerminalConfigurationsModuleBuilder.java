@@ -36,7 +36,8 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
         int maxSegmentTokens,
         int approvalMaxAttempts,
         int chainSegmentTimeoutMs,
-        int commandTrackerMaxEntries
+        int commandTrackerMaxEntries,
+        int maxConcurrentCommands
     ) {
         if (historyMaxSize < 1) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [TERMINAL_HISTORY_MAX_SIZE] must be greater than or equal to [1].");
@@ -83,6 +84,11 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             return false;
         }
 
+        if (maxConcurrentCommands < 1) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [TERMINAL_MAX_CONCURRENT_COMMANDS] must be greater than or equal to [1].");
+            return false;
+        }
+
         return true;
     }
 
@@ -98,6 +104,10 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
         ProcessingResult<Integer> approvalMaxAttemptsResult = environment.parseInt("TERMINAL_APPROVAL_MAX_ATTEMPTS", 3);
         ProcessingResult<Integer> chainSegmentTimeoutMsResult = environment.parseInt("TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", 300000);
         ProcessingResult<Integer> commandTrackerMaxEntriesResult = environment.parseInt("TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", 64);
+        // conc-M5/S1 cap — same env name, default (32) and >= 1 rule as
+        // the live resolver in TerminalConcurrencyGateModule, so the
+        // latched module value and the gate's effective value agree
+        ProcessingResult<Integer> maxConcurrentCommandsResult = environment.parseInt("TERMINAL_MAX_CONCURRENT_COMMANDS", 32);
 
         if (!historyMaxSizeResult.getSuccess() ||
             !completionMaxRowsResult.getSuccess() ||
@@ -107,7 +117,8 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             !maxSegmentTokensResult.getSuccess() ||
             !approvalMaxAttemptsResult.getSuccess() ||
             !chainSegmentTimeoutMsResult.getSuccess() ||
-            !commandTrackerMaxEntriesResult.getSuccess()
+            !commandTrackerMaxEntriesResult.getSuccess() ||
+            !maxConcurrentCommandsResult.getSuccess()
         )
             return null;
 
@@ -120,7 +131,8 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             maxSegmentTokensResult.getData(),
             approvalMaxAttemptsResult.getData(),
             chainSegmentTimeoutMsResult.getData(),
-            commandTrackerMaxEntriesResult.getData()
+            commandTrackerMaxEntriesResult.getData(),
+            maxConcurrentCommandsResult.getData()
         ))
             return null;
 
@@ -133,7 +145,8 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             maxSegmentTokensResult.getData(),
             approvalMaxAttemptsResult.getData(),
             chainSegmentTimeoutMsResult.getData(),
-            commandTrackerMaxEntriesResult.getData()
+            commandTrackerMaxEntriesResult.getData(),
+            maxConcurrentCommandsResult.getData()
         );
     }
 

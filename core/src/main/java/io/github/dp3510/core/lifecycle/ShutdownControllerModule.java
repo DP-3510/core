@@ -2,13 +2,13 @@ package io.github.dp3510.core.lifecycle;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
 import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
 import io.github.dp3510.core.tools.debugging.CoreOperationKind;
@@ -201,7 +201,12 @@ public class ShutdownControllerModule implements LxStoppableInt {
     ) {
         try {
             String suppressedByFlag = null;
-            boolean neverTerminateMode = isShutdownModeFlagEnabled("MAIN_MODULE_NEVER_TERMINATE_MODE");
+            // survivable-mode flags are build-time configuration on
+            // MainModule (parsed once by MainModuleBuilder, audit B6a) —
+            // an absent module reads as off, matching the previous
+            // unset/unparsable env fallback
+            MainModule mainModule = ModuleManager.getMainModule();
+            boolean neverTerminateMode = mainModule != null && mainModule.NEVER_TERMINATE_MODE;
 
             // MAIN_MODULE_NEVER_TERMINATE_MODE suppresses every
             // failure-status shutdown for the app lifetime; it is
@@ -216,7 +221,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
             // terminal or no normal terminal session was ever
             // established; once a normal TerminalModule.start() session
             // exists the failsafe is permanently inert for the session
-            else if (isShutdownModeFlagEnabled("MAIN_MODULE_FAILSAFE_MODE") &&
+            else if (mainModule != null && mainModule.FAILSAFE_MODE &&
                 (ModuleManager.isKeepAliveTerminalEngaged() || !ModuleManager.isNormalTerminalSessionEstablished()))
                 suppressedByFlag = "MAIN_MODULE_FAILSAFE_MODE=true";
 
@@ -252,35 +257,6 @@ public class ShutdownControllerModule implements LxStoppableInt {
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while evaluating the shutdown suppression mode.", e);
             return null;
-        }
-    }
-
-    // env flags are read at CALL TIME through ModuleManager.getEnvironment()
-    // (null-guarded — the module is seeded by default but a registry reset
-    // may leave it absent); an unset or unparsable flag falls back to the
-    // default (off), matching the failsafe-mode parse contract in
-    // CoreBootstrapModule
-    private static boolean isShutdownModeFlagEnabled(
-        String flagName
-    ) {
-        try {
-            LxEnvironmentInt environment = ModuleManager.getEnvironment();
-
-            if (environment == null)
-                return false;
-
-            ProcessingResult<Boolean> flagResult = environment.parseBoolean(flagName, false);
-
-            if (flagResult == null ||
-                !flagResult.getSuccess() ||
-                flagResult.getData() == null)
-                return false;
-
-            return flagResult.getData();
-        }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the shutdown mode flag [" + flagName + "].", e);
-            return false;
         }
     }
 

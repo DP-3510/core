@@ -45,8 +45,8 @@ public class CoreStarterSeededModulesTest {
         values.put("MAIN_MODULE_CORE_AUTO_START", String.valueOf(autoStart));
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "ki-03-seeded-modules-test");
-        values.put("SSL_ENABLED", "false");
-        values.put("VAULT_USE", "false");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "false");
+        values.put("VAULT_MODULE_USE", "false");
         values.put("BUILD_DEFAULT_HTTP_CLIENT", "false");
         values.put("BUILD_CUSTOM_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
@@ -57,12 +57,12 @@ public class CoreStarterSeededModulesTest {
         boolean autoStart
     ) {
         Map<String, String> values = baseValues(autoStart);
-        values.put("SSL_ENABLED", "true");
-        values.put("KEY_STORE_PATH", "ki03-keystore.p12");
-        values.put("TRUST_STORE_PATH", "ki03-truststore.p12");
-        values.put("KEY_STORE_ALIAS", "ki03-alias");
-        values.put("KEY_STORE_PWD", "ki03-pwd");
-        values.put("TRUST_STORE_PWD", "ki03-pwd");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "true");
+        values.put("NETWORK_MODULE_KEY_STORE_PATH", "ki03-keystore.p12");
+        values.put("NETWORK_MODULE_TRUST_STORE_PATH", "ki03-truststore.p12");
+        values.put("NETWORK_MODULE_KEY_STORE_ALIAS", "ki03-alias");
+        values.put("NETWORK_MODULE_KEY_STORE_PWD", "ki03-pwd");
+        values.put("NETWORK_MODULE_TRUST_STORE_PWD", "ki03-pwd");
         return values;
     }
 
@@ -141,7 +141,7 @@ public class CoreStarterSeededModulesTest {
     @Test
     public void testLateBootstrapFailureLeavesFailedStateAndOpenRegistryWindow() {
         Map<String, String> values = baseValues(true);
-        values.put("TLS_VERSION", "TLSv1.0");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.0");
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "mat07-late-bootstrap-failure",

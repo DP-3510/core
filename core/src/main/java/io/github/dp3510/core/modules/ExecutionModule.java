@@ -27,6 +27,13 @@ public final class ExecutionModule implements LxConfigurableInt {
     public final long EXECUTION_MODULE_SHUTDOWN_DRAIN_MS;              // drain budget on shutdown, default 5000
     public final int EXECUTION_MODULE_FAILURE_POLICY;                  // ordinal of ExecutionFailurePolicy, default FAIL_FAST
 
+    // BATCH DISTRIBUTOR BOUNDS — residency bound of the BATCH_DISTRIBUTION
+    // per-run hand-off queue (audit H3): the queue capacity is a hard
+    // ceiling; the offer timeout is pure behavior (<= 0 blocks the
+    // producer until a worker frees space — still queue-bounded)
+    public final int EXECUTION_MODULE_BATCH_QUEUE_CAPACITY;          // batch-distributor queue bound, default 1024
+    public final long EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS;       // batch offer block-with-timeout bound, <=0 = block until space frees, default 30000
+
     // BEHAVIOR TOGGLES
     public final boolean EXECUTION_MODULE_CANCELLATION_ENABLED;        // global kill-switch for local cancel, default true
     public final long EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS; // opt-in abandon deadline for unresponsive cancels, 0 = disabled, default 0
@@ -47,6 +54,8 @@ public final class ExecutionModule implements LxConfigurableInt {
         this.EXECUTION_MODULE_QUEUE_CAPACITY = 1024;
         this.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS = 5000;
         this.EXECUTION_MODULE_FAILURE_POLICY = ExecutionFailurePolicy.FAIL_FAST.ordinal();
+        this.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY = 1024;
+        this.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS = 30000L;
 
         this.EXECUTION_MODULE_CANCELLATION_ENABLED = true;
         this.EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS = 0;
@@ -146,6 +155,50 @@ public final class ExecutionModule implements LxConfigurableInt {
         boolean EXECUTION_MODULE_PERMIT_WAIT_ENABLED,
         long EXECUTION_MODULE_PERMIT_WAIT_MILLIS
     ) {
+        this(
+            EXECUTION_MODULE_ENABLED,
+            EXECUTION_MODULE_MAX_CONCURRENCY,
+            EXECUTION_MODULE_MAX_WORKLOADS,
+            EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD,
+            EXECUTION_MODULE_MAX_CYCLES,
+            EXECUTION_MODULE_QUEUE_CAPACITY,
+            EXECUTION_MODULE_SHUTDOWN_DRAIN_MS,
+            EXECUTION_MODULE_FAILURE_POLICY,
+
+            EXECUTION_MODULE_CANCELLATION_ENABLED,
+            EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS,
+            EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS,
+            EXECUTION_MODULE_METRICS_ENABLED,
+            EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS,
+            EXECUTION_MODULE_PERMIT_WAIT_ENABLED,
+            EXECUTION_MODULE_PERMIT_WAIT_MILLIS,
+            1024,
+            30000L
+        );
+    }
+
+    // fullest ctor — the two batch-distributor bounds were appended last
+    // so every pre-existing signature keeps compiling unchanged (BC)
+    public ExecutionModule(
+        boolean EXECUTION_MODULE_ENABLED,
+        int EXECUTION_MODULE_MAX_CONCURRENCY,
+        int EXECUTION_MODULE_MAX_WORKLOADS,
+        int EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD,
+        long EXECUTION_MODULE_MAX_CYCLES,
+        int EXECUTION_MODULE_QUEUE_CAPACITY,
+        long EXECUTION_MODULE_SHUTDOWN_DRAIN_MS,
+        int EXECUTION_MODULE_FAILURE_POLICY,
+
+        boolean EXECUTION_MODULE_CANCELLATION_ENABLED,
+        long EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS,
+        long EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS,
+        boolean EXECUTION_MODULE_METRICS_ENABLED,
+        long EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS,
+        boolean EXECUTION_MODULE_PERMIT_WAIT_ENABLED,
+        long EXECUTION_MODULE_PERMIT_WAIT_MILLIS,
+        int EXECUTION_MODULE_BATCH_QUEUE_CAPACITY,
+        long EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS
+    ) {
         this.EXECUTION_MODULE_ENABLED = EXECUTION_MODULE_ENABLED;
         this.EXECUTION_MODULE_MAX_CONCURRENCY = EXECUTION_MODULE_MAX_CONCURRENCY;
         this.EXECUTION_MODULE_MAX_WORKLOADS = EXECUTION_MODULE_MAX_WORKLOADS;
@@ -162,6 +215,8 @@ public final class ExecutionModule implements LxConfigurableInt {
         this.EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS = EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS;
         this.EXECUTION_MODULE_PERMIT_WAIT_ENABLED = EXECUTION_MODULE_PERMIT_WAIT_ENABLED;
         this.EXECUTION_MODULE_PERMIT_WAIT_MILLIS = EXECUTION_MODULE_PERMIT_WAIT_MILLIS;
+        this.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY = EXECUTION_MODULE_BATCH_QUEUE_CAPACITY;
+        this.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS = EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS;
 
         this.ARE_SET = true;
     }

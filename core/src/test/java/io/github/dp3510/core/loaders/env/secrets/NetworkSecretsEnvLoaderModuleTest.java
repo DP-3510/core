@@ -173,9 +173,9 @@ public class NetworkSecretsEnvLoaderModuleTest {
     ) {
         Map<String, String> values = new HashMap<>();
         if (keyStorePwd != null)
-            values.put("KEY_STORE_PWD", keyStorePwd);
+            values.put("NETWORK_MODULE_KEY_STORE_PWD", keyStorePwd);
         if (trustStorePwd != null)
-            values.put("TRUST_STORE_PWD", trustStorePwd);
+            values.put("NETWORK_MODULE_TRUST_STORE_PWD", trustStorePwd);
 
         return values;
     }

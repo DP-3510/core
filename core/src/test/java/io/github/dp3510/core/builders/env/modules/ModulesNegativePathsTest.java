@@ -122,7 +122,7 @@ public class ModulesNegativePathsTest {
     public void testNetworkModuleRejectsUnsupportedTlsVersion() {
 
         HashMap<String, String> values = new HashMap<>();
-        values.put("TLS_VERSION", "TLSv1.1");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.1");
 
         ProcessingResult<NetworkModule> result = new NetworkModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -133,7 +133,7 @@ public class ModulesNegativePathsTest {
     public void testNetworkModuleRejectsSslEnabledWithoutKeystore() {
 
         HashMap<String, String> values = new HashMap<>();
-        values.put("SSL_ENABLED", "true");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "true");
 
         ProcessingResult<NetworkModule> result = new NetworkModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -144,7 +144,7 @@ public class ModulesNegativePathsTest {
     public void testVaultModuleRejectsUnparsablePort() {
 
         HashMap<String, String> values = new HashMap<>();
-        values.put("VAULT_PORT", "not-a-port");
+        values.put("VAULT_MODULE_PORT", "not-a-port");
 
         ProcessingResult<VaultModule> result = new VaultModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -155,7 +155,7 @@ public class ModulesNegativePathsTest {
     public void testVaultModuleRejectsUnsupportedProtocol() {
 
         HashMap<String, String> values = new HashMap<>();
-        values.put("VAULT_PROTOCOL", "ftp");
+        values.put("VAULT_MODULE_PROTOCOL", "ftp");
 
         ProcessingResult<VaultModule> result = new VaultModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -166,7 +166,7 @@ public class ModulesNegativePathsTest {
     public void testVaultModuleRejectsEnabledWithoutHost() {
 
         HashMap<String, String> values = new HashMap<>();
-        values.put("VAULT_USE", "true");
+        values.put("VAULT_MODULE_USE", "true");
 
         ProcessingResult<VaultModule> result = new VaultModuleBuilder(EnvironmentModule.of(values)).build();
 
