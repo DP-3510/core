@@ -2,15 +2,38 @@ package io.github.dp3510.core.terminal.tools;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.commands.LxInterruptibleCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressTaskInt;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 
-public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt {
+/**
+ * Terminal progress command adapter (engine-04b / ruling R6): migrated
+ * from the deleted {@code LxInterruptibleCommandInt} + void
+ * {@code processing()} to {@link LxCommandInt} —
+ * {@link #processing(TerminalCommandInvocation)} returns the truthful
+ * {@link ProcessingResult}{@code <Boolean>} ({@code data=true} only on
+ * clean task completion; interruption and task failure report error
+ * results so {@code &&} chain gating sees them), and the former
+ * {@code interrupt()} hook is now the {@link LxCommandInt#interrupt()}
+ * override invoked unconditionally by the command controller.
+ *
+ * <p>{@link #fetchInteractiveInput()} keeps the DEFAULT {@code true}:
+ * the adapter occupies the single interactive-input slot exactly like
+ * its pre-rework self (it never read the removed
+ * {@code LxNonInteractiveCommandInt} marker), which is also what keeps
+ * it reachable through {@code $ interrupt} —
+ * {@code interruptActiveCommand} only targets slot-holding commands.
+ * The adapter's own {@code processingStarted} guard still rejects
+ * overlapping executions.
+ *
+ * @since 1.5.0
+ */
+public class TerminalProgressCommandAdapter implements LxCommandInt {
 
     // VARIABLES
     private final Object TASK_LOCK;
@@ -104,11 +127,15 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
 
     // IMPL
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
+        String progressName = this.PROGRESS_NAME;
         try {
             if (!validateInputArgs()) {
                 ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Wrong input args for terminal progress command [" + progressName + "].", false);
             }
 
             boolean alreadyRunning = false;
@@ -120,12 +147,18 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
             }
 
             if (alreadyRunning) {
-                ProcessingResult.error(LogStatus.WARNING, "Terminal progress command [" + this.PROGRESS_NAME + "] is already running.");
-                return;
+                ProcessingResult.error(LogStatus.WARNING, "Terminal progress command [" + progressName + "] is already running.");
+                return ProcessingResult.error(LogStatus.WARNING,
+                    "Terminal progress command [" + progressName + "] is already running.", false);
             }
 
             LxProgressSessionInt progressToUse = null;
             boolean joinWasInterrupted = false;
+            // snapshots of the volatile run flags taken inside the
+            // finalizer BEFORE they are reset — they decide the
+            // truthful ProcessingResult returned below
+            boolean interruptedOutcome = false;
+            boolean failedOutcome = false;
 
             try {
                 ProcessingResult<LxProgressSessionInt> progressStartResult;
@@ -136,7 +169,8 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
 
                 if (!progressStartResult.getSuccess() || progressStartResult.getData() == null) {
                     ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to start terminal progress.");
-                    return;
+                    return ProcessingResult.error(LogStatus.ERROR,
+                        "Cannot proceed, failed to start terminal progress [" + progressName + "].", false);
                 }
 
                 progressToUse = progressStartResult.getData();
@@ -213,7 +247,20 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
 
                     boolean finalizeAsInterrupted = this.interruptionRequested || joinWasInterrupted || (latestState != null && latestState.getInterrupted());
                     finalizeProgress(progressToUse, finalizeAsInterrupted, this.taskFailed);
+
+                    interruptedOutcome = finalizeAsInterrupted;
                 }
+                else {
+                    // no session was ever started — interruption flags
+                    // still decide the truthful outcome below
+                    interruptedOutcome = this.interruptionRequested || joinWasInterrupted;
+                }
+
+                // snapshot BEFORE the per-run reset below so the
+                // returned ProcessingResult reports the truthful
+                // outcome (interrupted ⇒ &&-failure, task failure ⇒
+                // &&-failure, clean completion ⇒ data=true)
+                failedOutcome = this.taskFailed;
 
                 // per-run state is reset so the same adapter can run repeated commands,
                 // while a concurrent overlapping execution is still rejected above
@@ -226,9 +273,21 @@ public class TerminalProgressCommandAdapter implements LxInterruptibleCommandInt
 
             if (joinWasInterrupted)
                 Thread.currentThread().interrupt();
+
+            if (interruptedOutcome)
+                return ProcessingResult.error(LogStatus.WARNING,
+                    "Terminal progress command [" + progressName + "] was interrupted.", false);
+
+            if (failedOutcome)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Terminal progress command [" + progressName + "] task failed.", false);
+
+            return ProcessingResult.success(LogStatus.INFO,
+                "Terminal progress command [" + progressName + "] completed.", true);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal progress command adapter.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while processing terminal progress command adapter [" + progressName + "].", e);
         }
     }
 

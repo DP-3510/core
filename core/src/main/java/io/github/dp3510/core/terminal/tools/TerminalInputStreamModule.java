@@ -5,16 +5,27 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalCompletionProviderInt;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCompletionCandidate;
+import io.github.dp3510.core.terminal.invocation.TerminalCompletionResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class TerminalInputStreamModule extends InputStream {
 
     // VARIABLES
-    private static final int HISTORY_MAX_SIZE = 100;
+    private static final int DEFAULT_HISTORY_MAX_SIZE = 100;
+    private static final int DEFAULT_COMPLETION_MAX_ROWS = 8;
+    private static final int DEFAULT_ESCAPE_SEQUENCE_TIMEOUT_MS = 100;
+    private static final long ESCAPE_POLL_SLICE_MILLIS = 10;
+    private static final String ANSI_DIM = "\u001B[2m";
 
     private final ConsoleControllerModule CONSOLE_CONTROLLER;
     private final InterruptibleInputStreamModule INPUT_STREAM;
@@ -37,6 +48,37 @@ public class TerminalInputStreamModule extends InputStream {
     private boolean cursorAtLineStart;
     private boolean skipNextLineFeed;
     private int pushedBackByte;
+
+    // `\` line continuation (line-editor.md §2.4): BUFFER always holds the
+    // LOGICAL line; a trailing backslash at Enter commits the fragment
+    // for scrollback echo and defers the submit. committedEchoLength is
+    // the BUFFER offset up to which fragments were already echoed —
+    // echo bookkeeping only, the logical line is always correct. All
+    // fields are only touched under the CONSOLE_CONTROLLER monitor
+    private boolean continuationActive;
+    private int committedEchoLength;
+
+    // TAB completion (line-editor.md §2.2-2.3): the provider is wired by
+    // TerminalModule.start() via setCompletionProvider; null keeps TAB a
+    // no-op so test/simple constructions stay unchanged. All fields are
+    // only touched under the CONSOLE_CONTROLLER monitor
+    private LxTerminalCompletionProviderInt completionProvider;
+    private List<TerminalCompletionCandidate> completionCandidates;
+    private String completionTokenPrefix;
+    private boolean completionListVisible;
+    private int completionRowsDrawn;
+
+    // history suppression seams (line-editor.md §2.5 / terminal-loop
+    // §1.5, ruling C3-B3 — editor-04 sole owner): the
+    // interactiveInputActive supplier is wired by TerminalModule.start()
+    // (interactive-command AND approval-prompt answers are command
+    // ANSWERS, not commands — they must never enter history) and the
+    // historySuppressed flag is toggled by the approval controller's
+    // HistorySuppressionInt seam for the duration of each prompt; both
+    // are read only inside submitLine under the CONSOLE_CONTROLLER
+    // monitor, so plain fields suffice
+    private BooleanSupplier interactiveInputActive;
+    private boolean historySuppressed;
 
     // CONSTRUCTORS
     public TerminalInputStreamModule(
@@ -63,6 +105,18 @@ public class TerminalInputStreamModule extends InputStream {
         this.cursorAtLineStart = true;
         this.skipNextLineFeed = false;
         this.pushedBackByte = -1;
+
+        this.continuationActive = false;
+        this.committedEchoLength = 0;
+
+        this.completionProvider = null;
+        this.completionCandidates = Collections.emptyList();
+        this.completionTokenPrefix = "";
+        this.completionListVisible = false;
+        this.completionRowsDrawn = 0;
+
+        this.interactiveInputActive = null;
+        this.historySuppressed = false;
     }
 
     // READ
@@ -130,7 +184,8 @@ public class TerminalInputStreamModule extends InputStream {
 
     public boolean fetchFooterBlockDrawn() {
         synchronized (CONSOLE_CONTROLLER) {
-            return this.inputLineDrawn || this.progressRowsDrawn > 0 || this.metricsLineDrawn;
+            return this.inputLineDrawn || this.progressRowsDrawn > 0
+                || this.metricsLineDrawn || this.completionRowsDrawn > 0;
         }
     }
 
@@ -206,6 +261,40 @@ public class TerminalInputStreamModule extends InputStream {
     TerminalFooterBlock fetchFooterBlock() {
         synchronized (CONSOLE_CONTROLLER) {
             return this.footerBlock;
+        }
+    }
+
+    // TAB-completion seam (line-editor.md §2.1): wired by
+    // TerminalModule.start() with a registry-backed provider; null keeps
+    // TAB a no-op so test/simple constructions stay unchanged
+    public void setCompletionProvider(
+        LxTerminalCompletionProviderInt completionProvider
+    ) {
+        synchronized (CONSOLE_CONTROLLER) {
+            this.completionProvider = completionProvider;
+        }
+    }
+
+    // history suppression seam (line-editor.md §2.5a): wired once by
+    // TerminalModule.start(); null keeps every submitted line storable
+    // so test/simple constructions stay unchanged
+    public void setInteractiveInputActiveSupplier(
+        BooleanSupplier interactiveInputActive
+    ) {
+        synchronized (CONSOLE_CONTROLLER) {
+            this.interactiveInputActive = interactiveInputActive;
+        }
+    }
+
+    // history suppression seam (line-editor.md §2.5b): toggled by the
+    // approval controller's HistorySuppressionInt for the duration of
+    // each approval prompt so `y`/`n`/`--change-args …` replies are
+    // never stored in line history
+    public void setHistorySuppressed(
+        boolean historySuppressed
+    ) {
+        synchronized (CONSOLE_CONTROLLER) {
+            this.historySuppressed = historySuppressed;
         }
     }
 
@@ -309,8 +398,19 @@ public class TerminalInputStreamModule extends InputStream {
                 if (inputByte == '\n' || inputByte == '\r') {
                     if (inputByte == '\r')
                         this.skipNextLineFeed = true;
-                    submitLine();
-                    lineSubmitted = true;
+
+                    if (isContinuationPending()) {
+                        // a trailing backslash defers the submit: the
+                        // fragment is echoed for scrollback and the
+                        // logical line keeps accumulating in BUFFER —
+                        // the Scanner still sees ONE submitted line
+                        // (line-editor.md §2.4)
+                        commitContinuationFragment();
+                    }
+                    else {
+                        submitLine();
+                        lineSubmitted = true;
+                    }
                 }
                 else if (inputByte == 27) {
                     lineSubmitted = processEscapeSequence();
@@ -330,6 +430,9 @@ public class TerminalInputStreamModule extends InputStream {
                 else if (inputByte == 8 || inputByte == 127) {
                     backspace();
                 }
+                else if (inputByte == 9) {
+                    handleTabCompletion();
+                }
                 else if (inputByte >= 32 && inputByte < 127) {
                     insertChars(String.valueOf((char) inputByte));
                 }
@@ -348,18 +451,36 @@ public class TerminalInputStreamModule extends InputStream {
         return lineSubmitted;
     }
 
+    // escape-sequence parsing (line-editor.md §2.7): every follow-up
+    // byte goes through waitForInputByte — a bounded poll on
+    // available() — instead of a bare available() gate, so a sequence
+    // split across separate pump deliveries (slow terminal, split
+    // paste) still parses. A follower byte that does not continue the
+    // sequence is pushed back through pushedBackByte and reprocessed as
+    // a normal key; a sequence whose bytes never arrive inside the
+    // grace window degrades to the old no-op (lone ESC documented
+    // no-op). All of this runs under the CONSOLE_CONTROLLER monitor —
+    // the hold is bounded by TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS so a
+    // lone ESC stalls footer redraws for at most the timeout
     private boolean processEscapeSequence() throws IOException {
-        if (INPUT_STREAM.available() < 1)
+        if (!waitForInputByte())
             return false;
 
         int secondByte = INPUT_STREAM.read();
-        if (secondByte != '[')
+        if (secondByte == -1)
             return false;
 
-        if (INPUT_STREAM.available() < 1)
+        if (secondByte != '[') {
+            this.pushedBackByte = secondByte;
+            return false;
+        }
+
+        if (!waitForInputByte())
             return false;
 
         int thirdByte = INPUT_STREAM.read();
+        if (thirdByte == -1)
+            return false;
 
         // arrow up
         if (thirdByte == 'A') { loadHistoryEntry(-1); return false; }
@@ -382,11 +503,20 @@ public class TerminalInputStreamModule extends InputStream {
         return false;
     }
 
+    // parameter tails are digits and semicolons (ESC[<n>~ forms):
+    // '~' terminates the sequence; the first byte outside [0-9;] is
+    // pushed back so it is reprocessed as a normal key instead of
+    // being swallowed; a grace-window timeout ends the tail quietly
     private void skipSequenceTail() throws IOException {
-        while (INPUT_STREAM.available() > 0) {
+        while (waitForInputByte()) {
             int tailByte = INPUT_STREAM.read();
-            if (tailByte == '~')
+            if (tailByte == -1 || tailByte == '~')
                 return;
+
+            if (tailByte != ';' && (tailByte < '0' || tailByte > '9')) {
+                this.pushedBackByte = tailByte;
+                return;
+            }
         }
     }
 
@@ -396,8 +526,14 @@ public class TerminalInputStreamModule extends InputStream {
         ByteArrayOutputStream charBytesCollector = new ByteArrayOutputStream();
         charBytesCollector.write(leadByte);
 
-        while (INPUT_STREAM.available() > 0) {
+        // continuation bytes are 10xxxxxx; the first byte that does not
+        // match is pushed back for reprocessing, and a grace-window
+        // timeout simply ends the (possibly truncated) character
+        while (waitForInputByte()) {
             int nextByte = INPUT_STREAM.read();
+
+            if (nextByte == -1)
+                break;
 
             if ((nextByte & 0xC0) != 0x80) {
                 this.pushedBackByte = nextByte;
@@ -410,16 +546,60 @@ public class TerminalInputStreamModule extends InputStream {
         return new String(charBytesCollector.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    // bounded grace probe (line-editor.md §2.7 decision revision):
+    // the fast path is a single available() check; when the pump ring
+    // is momentarily empty the probe repeats in ~10 ms slices until
+    // TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS elapses. NEVER blocks
+    // unboundedly — InterruptibleInputStreamModule has no timed-read
+    // API and a true blocking read inside the CONSOLE_CONTROLLER
+    // monitor would freeze footer redraws until the next keystroke
+    // (risk R-editor-2). Returns false on timeout/interrupt so callers
+    // degrade to the documented no-op paths
+    private boolean waitForInputByte() throws IOException {
+        if (INPUT_STREAM.available() > 0)
+            return true;
+
+        long deadlineNanos = System.nanoTime()
+            + resolveEscapeSequenceTimeoutMs() * 1_000_000L;
+
+        while (System.nanoTime() < deadlineNanos) {
+            long remainingMillis =
+                (deadlineNanos - System.nanoTime()) / 1_000_000L;
+            if (remainingMillis < 1)
+                break;
+
+            try {
+                Thread.sleep(Math.min(ESCAPE_POLL_SLICE_MILLIS, remainingMillis));
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+
+            if (INPUT_STREAM.available() > 0)
+                return true;
+        }
+
+        return false;
+    }
+
     private void insertChars(
         String chars
     ) {
         if (chars == null || chars.isEmpty())
             return;
 
+        clearCompletionList();
+
         BUFFER.insert(this.cursorPosition, chars);
         this.cursorPosition = this.cursorPosition + chars.length();
+        clampCommittedEchoLength();
 
-        if (this.inputLineDrawn && this.cursorPosition == BUFFER.length())
+        // the fast path is only safe while no completion rows are drawn:
+        // a visible candidate list must be erased through the full
+        // drawInputLine geometry or stale rows would survive the insert
+        if (this.inputLineDrawn && this.cursorPosition == BUFFER.length()
+            && this.completionRowsDrawn == 0)
             CONSOLE_CONTROLLER.writeRawString(chars);
         else
             drawInputLine();
@@ -429,8 +609,11 @@ public class TerminalInputStreamModule extends InputStream {
         if (this.cursorPosition < 1)
             return;
 
+        clearCompletionList();
+
         BUFFER.deleteCharAt(this.cursorPosition - 1);
         this.cursorPosition = this.cursorPosition - 1;
+        clampCommittedEchoLength();
 
         drawInputLine();
     }
@@ -439,21 +622,33 @@ public class TerminalInputStreamModule extends InputStream {
         if (this.cursorPosition >= BUFFER.length())
             return;
 
+        clearCompletionList();
+
         BUFFER.deleteCharAt(this.cursorPosition);
+        clampCommittedEchoLength();
 
         drawInputLine();
     }
 
     private void clearLine() {
+        clearCompletionList();
+
         BUFFER.setLength(0);
         this.cursorPosition = 0;
+        // a cleared buffer starts a fresh logical line — any pending
+        // continuation state is discarded with it
+        this.continuationActive = false;
+        this.committedEchoLength = 0;
 
         drawInputLine();
     }
 
     private void clearLineBeforeCursor() {
+        clearCompletionList();
+
         BUFFER.delete(0, this.cursorPosition);
         this.cursorPosition = 0;
+        clampCommittedEchoLength();
 
         drawInputLine();
     }
@@ -463,7 +658,7 @@ public class TerminalInputStreamModule extends InputStream {
             return;
 
         this.cursorPosition = this.cursorPosition - 1;
-        positionCursor();
+        positionCursorRespectingCompletion();
     }
 
     private void moveCursorRight() {
@@ -471,17 +666,17 @@ public class TerminalInputStreamModule extends InputStream {
             return;
 
         this.cursorPosition = this.cursorPosition + 1;
-        positionCursor();
+        positionCursorRespectingCompletion();
     }
 
     private void moveCursorHome() {
         this.cursorPosition = 0;
-        positionCursor();
+        positionCursorRespectingCompletion();
     }
 
     private void moveCursorEnd() {
         this.cursorPosition = BUFFER.length();
-        positionCursor();
+        positionCursorRespectingCompletion();
     }
 
     private void loadHistoryEntry(
@@ -489,6 +684,8 @@ public class TerminalInputStreamModule extends InputStream {
     ) {
         if (HISTORY.isEmpty())
             return;
+
+        clearCompletionList();
 
         if (this.historyPosition == -1)
             this.historyPosition = HISTORY.size();
@@ -509,7 +706,109 @@ public class TerminalInputStreamModule extends InputStream {
             this.cursorPosition = BUFFER.length();
         }
 
+        // history recall replaces the whole buffer — a recalled entry
+        // is a fresh logical line, never a continuation fragment
+        this.continuationActive = false;
+        this.committedEchoLength = 0;
+
         drawInputLine();
+    }
+
+    // echo bookkeeping is cosmetic-only (scrollback is immutable
+    // anyway); the LOGICAL line is always correct because BUFFER is the
+    // single source of truth — mutations can only shrink it, so the
+    // committed-echo offset is clamped to the new length
+    private void clampCommittedEchoLength() {
+        if (this.committedEchoLength > BUFFER.length())
+            this.committedEchoLength = BUFFER.length();
+    }
+
+    // continuation triggers ONLY when the backslash is the LAST char of
+    // BUFFER — trailing whitespace after `\` makes it a literal, and a
+    // mid-line `\` is an ordinary character (line-editor.md §2.4)
+    private boolean isContinuationPending() {
+        return BUFFER.length() > 0
+            && BUFFER.charAt(BUFFER.length() - 1) == '\\';
+    }
+
+    // commits the current BUFFER fragment for scrollback echo WITHOUT
+    // submitting: the trailing `\` is removed (bash `\<newline>`
+    // deletion semantics — `a\`+`b` joins to `ab`), the prompt+fragment
+    // is echoed as one physical line, and the editor keeps reading into
+    // the same logical line. Composes erase + echo + redraw into one
+    // batched write like submitLine does
+    private void commitContinuationFragment() {
+        // the fragment INCLUDING the trailing backslash is echoed; it
+        // is computed before the backslash is removed
+        String fragment = BUFFER.substring(
+            Math.min(this.committedEchoLength, BUFFER.length()));
+        boolean wasPromptDrawn = this.promptDrawn;
+
+        StringBuilder fragmentOutput = new StringBuilder();
+        if (this.inputLineDrawn || hasDrawnFooterRowUnsafe()) {
+            appendEraseSequenceUnsafe(fragmentOutput);
+            markFooterRowsErasedUnsafe();
+        }
+
+        // the first fragment echoes under the input prompt; later
+        // fragments echo under the continuation prompt (PS2 parity)
+        if (wasPromptDrawn) {
+            String echoPrompt = this.continuationActive
+                ? CONSOLE_CONTROLLER.fetchContinuationPrompt()
+                : CONSOLE_CONTROLLER.fetchInputPrompt();
+            fragmentOutput.append(echoPrompt);
+        }
+        fragmentOutput.append(fragment).append("\n");
+
+        BUFFER.deleteCharAt(BUFFER.length() - 1);
+        padContinuationOperatorSeparation();
+        // the cursor may have sat past the removed backslash (it is
+        // deleted at BUFFER end, not at the cursor) — clamp it back
+        // inside the shrunken logical line
+        if (this.cursorPosition > BUFFER.length())
+            this.cursorPosition = BUFFER.length();
+
+        this.committedEchoLength = BUFFER.length();
+        this.continuationActive = true;
+        this.historyPosition = -1;
+        clearCompletionList();
+
+        // lineActive/promptDrawn stay true so the next
+        // appendPromptAndBufferUnsafe re-renders prompt+accumulated
+        // BUFFER under the continuation prompt
+        appendRedrawSequenceUnsafe(fragmentOutput);
+        writeRawSequenceUnsafe(fragmentOutput);
+    }
+
+    // orchestrator ruling (editor-03 review B1): the engine's chain
+    // grammar is whitespace-separated — `&&` glued to the next fragment
+    // (`ping &&\`+`deploy` → `ping &&deploy`) would never chain-split.
+    // When the accumulated logical line ends in a bare `&&`/`&&*`
+    // operator token, pad ONE space so the next fragment cannot glue
+    // onto it; every other trailing token (incl. lone `&`, `\`-escaped
+    // forms and already-separated `&& \`) stays literal per grammar.
+    // The pad is part of BUFFER (the logical line) but not of the echo —
+    // committedEchoLength is assigned after this runs
+    private void padContinuationOperatorSeparation() {
+        int length = BUFFER.length();
+        if (length < 1 || Character.isWhitespace(BUFFER.charAt(length - 1)))
+            return;
+
+        int tokenStart = length;
+        while (tokenStart > 0
+            && !Character.isWhitespace(BUFFER.charAt(tokenStart - 1)))
+            tokenStart--;
+
+        String lastToken = BUFFER.substring(tokenStart);
+        if (!"&&".equals(lastToken) && !"&&*".equals(lastToken))
+            return;
+
+        // a cursor sitting at the buffer end follows the appended space
+        // so the next fragment cannot glue onto the operator either
+        boolean cursorAtEnd = this.cursorPosition >= length;
+        BUFFER.append(' ');
+        if (cursorAtEnd)
+            this.cursorPosition = BUFFER.length();
     }
 
     private void submitLine() {
@@ -523,18 +822,43 @@ public class TerminalInputStreamModule extends InputStream {
             markFooterRowsErasedUnsafe();
         }
 
-        if (wasPromptDrawn)
-            submittedLineOutput.append(CONSOLE_CONTROLLER.fetchInputPrompt());
-        submittedLineOutput.append(line).append("\n");
+        if (this.continuationActive) {
+            // earlier fragments were already echoed at each continuation
+            // commit; only the final fragment is echoed here, under the
+            // continuation prompt (line-editor.md §2.4)
+            if (wasPromptDrawn)
+                submittedLineOutput.append(CONSOLE_CONTROLLER.fetchContinuationPrompt());
+            submittedLineOutput.append(
+                line.substring(Math.min(this.committedEchoLength, line.length())))
+                .append("\n");
+        }
+        else {
+            if (wasPromptDrawn)
+                submittedLineOutput.append(CONSOLE_CONTROLLER.fetchInputPrompt());
+            submittedLineOutput.append(line).append("\n");
+        }
 
-        // history
-        if (line.trim().startsWith("$") && (HISTORY.isEmpty() || !HISTORY.get(HISTORY.size() - 1).equals(line))) {
+        // history (line-editor.md §2.5 / terminal-loop §1.5): EVERY
+        // non-empty logical line is stored AS TYPED — bare commands,
+        // `$`-prefixed aliases and `&&`/`&&*` chains alike (the
+        // `$`-prefix rule is dropped; the registry accepts bare names)
+        // — except lines submitted while an interactive command holds
+        // the input slot or an approval prompt is active (those are
+        // command ANSWERS, not commands) and consecutive duplicates
+        if (shouldStoreHistoryEntry(line)) {
             HISTORY.add(line);
 
-            if (HISTORY.size() > HISTORY_MAX_SIZE)
+            // the cap resolves lazily per mutation through
+            // TerminalConfigurationsModule — an absent module (or an
+            // out-of-range value) reproduces the old default exactly
+            int historyMaxSize = resolveHistoryMaxSize();
+            while (HISTORY.size() > historyMaxSize)
                 HISTORY.remove(0);
         }
         this.historyPosition = -1;
+        clearCompletionList();
+        this.continuationActive = false;
+        this.committedEchoLength = 0;
 
         // pending line
         this.pendingLine = (line + "\n").getBytes(StandardCharsets.UTF_8);
@@ -569,7 +893,8 @@ public class TerminalInputStreamModule extends InputStream {
     }
 
     private boolean hasDrawnFooterRowUnsafe() {
-        return this.progressRowsDrawn > 0 || this.metricsLineDrawn;
+        return this.progressRowsDrawn > 0 || this.metricsLineDrawn
+            || this.completionRowsDrawn > 0;
     }
 
     private void eraseFooterUnsafe() {
@@ -586,11 +911,14 @@ public class TerminalInputStreamModule extends InputStream {
     private void appendEraseSequenceUnsafe(
         StringBuilder eraseSequence
     ) {
-        // metrics and progress rows sit above the input row
+        // metrics, progress and transient completion rows sit above the
+        // input row (ordering: metrics -> progress -> completion ->
+        // input, line-editor.md §2.3)
         int drawnFooterRowCount = 0;
         if (this.metricsLineDrawn)
             drawnFooterRowCount++;
         drawnFooterRowCount = drawnFooterRowCount + this.progressRowsDrawn;
+        drawnFooterRowCount = drawnFooterRowCount + this.completionRowsDrawn;
 
         int rowsAboveCursor = 0;
         if (this.inputLineDrawn) {
@@ -613,6 +941,7 @@ public class TerminalInputStreamModule extends InputStream {
         this.inputLineDrawn = false;
         this.progressRowsDrawn = 0;
         this.metricsLineDrawn = false;
+        this.completionRowsDrawn = 0;
         this.cursorAtLineStart = true;
     }
 
@@ -646,6 +975,10 @@ public class TerminalInputStreamModule extends InputStream {
         }
 
         appendProgressRowsUnsafe(redrawSequence);
+
+        // transient TAB-completion rows sit directly above the input row
+        // so they read as belonging to the prompt (line-editor.md §2.3)
+        appendCompletionRowsUnsafe(redrawSequence);
 
         if (this.lineActive) {
             if (hasDrawnFooterRowUnsafe())
@@ -699,7 +1032,7 @@ public class TerminalInputStreamModule extends InputStream {
         StringBuilder redrawSequence
     ) {
         if (this.promptDrawn)
-            redrawSequence.append(CONSOLE_CONTROLLER.fetchInputPrompt());
+            redrawSequence.append(fetchActivePromptUnsafe());
 
         redrawSequence.append(BUFFER);
 
@@ -710,6 +1043,346 @@ public class TerminalInputStreamModule extends InputStream {
         // cursor is already at the end of drawn buffer, only editing position needs a move
         if (this.cursorPosition < BUFFER.length())
             redrawSequence.append(buildCursorMoveSequenceUnsafe());
+    }
+
+    // TAB COMPLETION (line-editor.md §2.2): runs inside the
+    // CONSOLE_CONTROLLER monitor like every other key; the token being
+    // completed is the text between the last whitespace boundary and the
+    // cursor — text after the cursor is preserved untouched
+    private void handleTabCompletion() {
+        if (!this.lineActive)
+            return;
+
+        LxTerminalCompletionProviderInt provider = this.completionProvider;
+        if (provider == null) {
+            clearCompletionList();
+            return;
+        }
+
+        int tokenStart = this.cursorPosition;
+        while (tokenStart > 0
+            && !Character.isWhitespace(BUFFER.charAt(tokenStart - 1)))
+            tokenStart--;
+
+        String currentToken = BUFFER.substring(tokenStart, this.cursorPosition);
+        String linePrefix = BUFFER.substring(0, this.cursorPosition);
+
+        ProcessingResult<TerminalCompletionResult> candidatesResult = null;
+        try {
+            candidatesResult = provider.fetchCandidates(linePrefix, this.cursorPosition);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while fetching terminal completion candidates.", e);
+        }
+
+        List<TerminalCompletionCandidate> candidates = new ArrayList<>();
+        if (candidatesResult != null
+            && Boolean.TRUE.equals(candidatesResult.getSuccess())
+            && candidatesResult.getData() != null
+            && candidatesResult.getData().fetchCandidates() != null) {
+            for (TerminalCompletionCandidate candidate
+                : candidatesResult.getData().fetchCandidates()) {
+                // defensive prefix filter: the built-in provider already
+                // matches, but custom providers may return unfiltered
+                // sets; a single leading '$' sigil and letter case are
+                // ignored (the parser normalizes both)
+                if (candidate != null
+                    && matchesCompletionPrefix(candidate.fetchInsertText(), currentToken))
+                    candidates.add(candidate);
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            // empty candidates clear an already-visible list — stale
+            // candidates are worse than none (line-editor.md §2.2.6)
+            boolean listWasVisible = this.completionListVisible
+                || this.completionRowsDrawn > 0;
+            clearCompletionList();
+            if (listWasVisible)
+                drawInputLine();
+            return;
+        }
+
+        // unique/extension case: the longest common prefix of the
+        // insert texts is longer than the typed token — replace the
+        // token with that prefix
+        String commonPrefix = fetchLongestCommonPrefix(candidates);
+        String matchToken = stripCompletionSigil(currentToken);
+        if (commonPrefix.length() > matchToken.length()) {
+            BUFFER.replace(tokenStart, this.cursorPosition, commonPrefix);
+            this.cursorPosition = tokenStart + commonPrefix.length();
+            clampCommittedEchoLength();
+            clearCompletionList();
+            drawInputLine();
+            return;
+        }
+
+        // exact-single case: one candidate already fully typed — only
+        // the declared trailing space remains to insert
+        if (candidates.size() == 1) {
+            TerminalCompletionCandidate onlyCandidate = candidates.get(0);
+            String insertText = onlyCandidate.fetchInsertText();
+
+            if (insertText.equals(currentToken) || insertText.equals(matchToken)) {
+                clearCompletionList();
+                if (onlyCandidate.fetchAppendSpace()) {
+                    BUFFER.insert(this.cursorPosition, " ");
+                    this.cursorPosition = this.cursorPosition + 1;
+                    clampCommittedEchoLength();
+                    drawInputLine();
+                }
+                else if (this.completionRowsDrawn > 0) {
+                    drawInputLine();
+                }
+                return;
+            }
+        }
+
+        // ambiguous case: multiple candidates with no common-prefix
+        // extension — show the candidate rows; a repeated TAB on an
+        // unchanged buffer re-renders them (no-op refresh)
+        this.completionCandidates = Collections.unmodifiableList(candidates);
+        this.completionTokenPrefix = currentToken;
+        this.completionListVisible = true;
+        drawInputLine();
+    }
+
+    // clearing the completion state never touches completionRowsDrawn —
+    // the drawn-row count is geometry owned by the erase/redraw batch and
+    // is reset only by markFooterRowsErasedUnsafe
+    private void clearCompletionList() {
+        this.completionListVisible = false;
+        this.completionCandidates = Collections.emptyList();
+        this.completionTokenPrefix = "";
+    }
+
+    // cursor moves keep the cheap reposition path while no completion
+    // rows are visible; a visible list is stale under a new cursor
+    // position, so it is cleared through a full repaint instead
+    private void positionCursorRespectingCompletion() {
+        if (this.completionListVisible || this.completionRowsDrawn > 0) {
+            clearCompletionList();
+            drawInputLine();
+        }
+        else {
+            positionCursor();
+        }
+    }
+
+    // candidate rows are composed by the SAME erase/redraw batch as
+    // metrics/progress/input — ordering metrics -> progress ->
+    // completion -> input; completionRowsDrawn is (re)assigned on every
+    // redraw so stale counts cannot survive
+    private void appendCompletionRowsUnsafe(
+        StringBuilder redrawSequence
+    ) {
+        this.completionRowsDrawn = 0;
+
+        if (!this.completionListVisible
+            || this.completionCandidates == null
+            || this.completionCandidates.isEmpty())
+            return;
+
+        int maxRows = resolveCompletionMaxRows();
+        int rowWidth = Math.max(1, CONSOLE_CONTROLLER.fetchTerminalWidth() - 1);
+
+        boolean lineBreakNeeded = this.metricsLineDrawn
+            || this.progressRowsDrawn > 0;
+
+        int shownCount = Math.min(this.completionCandidates.size(), maxRows);
+        int rowsDrawn = 0;
+
+        for (int i = 0; i < shownCount; i++) {
+            if (lineBreakNeeded)
+                redrawSequence.append("\n");
+
+            redrawSequence.append(
+                buildCompletionRowUnsafe(this.completionCandidates.get(i), rowWidth));
+
+            lineBreakNeeded = true;
+            rowsDrawn++;
+        }
+
+        int hiddenCount = this.completionCandidates.size() - shownCount;
+        if (hiddenCount > 0) {
+            if (lineBreakNeeded)
+                redrawSequence.append("\n");
+
+            redrawSequence.append(AnsiText.truncate(
+                "… +" + hiddenCount + " more", rowWidth, '…'));
+
+            rowsDrawn++;
+        }
+
+        this.completionRowsDrawn = rowsDrawn;
+        this.cursorAtLineStart = false;
+    }
+
+    // one candidate row: insert text as the left column plus an optional
+    // dim right-column description; ANSI-aware truncate keeps the row
+    // inside the terminal width
+    private String buildCompletionRowUnsafe(
+        TerminalCompletionCandidate candidate,
+        int rowWidth
+    ) {
+        String insertText = candidate.fetchInsertText() == null
+            ? "" : candidate.fetchInsertText();
+        String displayText = candidate.fetchDisplayText();
+
+        String rowText = insertText;
+        if (displayText != null && !displayText.isEmpty())
+            rowText = insertText + "  " + ANSI_DIM + displayText + AnsiText.RESET;
+
+        return AnsiText.truncate(rowText, rowWidth, '…');
+    }
+
+    private static String fetchLongestCommonPrefix(
+        List<TerminalCompletionCandidate> candidates
+    ) {
+        if (candidates == null || candidates.isEmpty())
+            return "";
+
+        String prefix = candidates.get(0).fetchInsertText();
+        if (prefix == null)
+            prefix = "";
+
+        for (int i = 1; i < candidates.size() && !prefix.isEmpty(); i++) {
+            String insertText = candidates.get(i).fetchInsertText();
+            if (insertText == null)
+                insertText = "";
+
+            int commonLength = 0;
+            int maxLength = Math.min(prefix.length(), insertText.length());
+            while (commonLength < maxLength
+                && prefix.charAt(commonLength) == insertText.charAt(commonLength))
+                commonLength++;
+
+            prefix = prefix.substring(0, commonLength);
+        }
+
+        return prefix;
+    }
+
+    private static boolean matchesCompletionPrefix(
+        String insertText,
+        String currentToken
+    ) {
+        if (insertText == null)
+            return false;
+
+        String matchToken = stripCompletionSigil(currentToken);
+        if (matchToken.isEmpty())
+            return true;
+
+        return insertText.regionMatches(
+            true, 0, matchToken, 0, matchToken.length());
+    }
+
+    private static String stripCompletionSigil(
+        String token
+    ) {
+        if (token != null && token.startsWith("$"))
+            return token.substring(1);
+
+        return token == null ? "" : token;
+    }
+
+    // history admission rule (terminal-loop §1.5 contract): a submitted
+    // line is stored iff its trim() is non-empty AND neither suppression
+    // flag is set AND it is not a consecutive duplicate. Called only
+    // from submitLine under the CONSOLE_CONTROLLER monitor. A throwing
+    // supplier fails SUPPRESS — interactive answers can carry secrets
+    // (password prompts), so an unverifiable slot state must never let
+    // an answer reach history
+    private boolean shouldStoreHistoryEntry(
+        String line
+    ) {
+        if (line == null || line.trim().isEmpty())
+            return false;
+
+        if (this.historySuppressed)
+            return false;
+
+        BooleanSupplier supplier = this.interactiveInputActive;
+        if (supplier != null) {
+            boolean interactiveActive;
+            try {
+                interactiveActive = supplier.getAsBoolean();
+            }
+            catch (Exception e) {
+                ProcessingResult.error(LogStatus.EXCEPTION,
+                    "Exception while resolving the interactive-input state; suppressing history storage.", e);
+                return false;
+            }
+
+            if (interactiveActive)
+                return false;
+        }
+
+        return HISTORY.isEmpty()
+            || !HISTORY.get(HISTORY.size() - 1).equals(line);
+    }
+
+    // config knob (absent-module default per line-editor.md §3 — same
+    // lazy resolution pattern as resolveCompletionMaxRows below and
+    // TerminalProgressModule.resolveBlinkPeriodMillis())
+    private static int resolveHistoryMaxSize(
+    ) {
+        try {
+            TerminalConfigurationsModule configurations =
+                ModuleManager.getModule(TerminalConfigurationsModule.class);
+
+            if (configurations != null
+                && configurations.TERMINAL_HISTORY_MAX_SIZE > 0)
+                return configurations.TERMINAL_HISTORY_MAX_SIZE;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving TERMINAL_HISTORY_MAX_SIZE.", e);
+        }
+
+        return DEFAULT_HISTORY_MAX_SIZE;
+    }
+
+    // config knob (absent-module default per line-editor.md §3 — same
+    // lazy resolution pattern as TerminalProgressModule/engine parsers)
+    private static int resolveCompletionMaxRows(
+    ) {
+        try {
+            TerminalConfigurationsModule configurations =
+                ModuleManager.getModule(TerminalConfigurationsModule.class);
+
+            if (configurations != null
+                && configurations.TERMINAL_COMPLETION_MAX_ROWS > 0)
+                return configurations.TERMINAL_COMPLETION_MAX_ROWS;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving TERMINAL_COMPLETION_MAX_ROWS.", e);
+        }
+
+        return DEFAULT_COMPLETION_MAX_ROWS;
+    }
+
+    // config knob (absent-module default per line-editor.md §3 — same
+    // lazy resolution pattern as resolveHistoryMaxSize above)
+    private static int resolveEscapeSequenceTimeoutMs(
+    ) {
+        try {
+            TerminalConfigurationsModule configurations =
+                ModuleManager.getModule(TerminalConfigurationsModule.class);
+
+            if (configurations != null
+                && configurations.TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS > 0)
+                return configurations.TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS.", e);
+        }
+
+        return DEFAULT_ESCAPE_SEQUENCE_TIMEOUT_MS;
     }
 
     private void positionCursor() {
@@ -754,9 +1427,18 @@ public class TerminalInputStreamModule extends InputStream {
         return fetchPromptLength() + BUFFER.length();
     }
 
+    // while a continuation is active the live input row renders the
+    // continuation prompt (PS2 parity) so scrollback echoes and the
+    // drawn prompt always agree
+    private String fetchActivePromptUnsafe() {
+        return this.continuationActive
+            ? CONSOLE_CONTROLLER.fetchContinuationPrompt()
+            : CONSOLE_CONTROLLER.fetchInputPrompt();
+    }
+
     private int fetchPromptLength() {
         if (this.promptDrawn)
-            return CONSOLE_CONTROLLER.fetchInputPrompt().length();
+            return fetchActivePromptUnsafe().length();
         return 0;
     }
 }

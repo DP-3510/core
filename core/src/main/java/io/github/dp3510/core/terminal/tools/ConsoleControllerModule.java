@@ -19,6 +19,11 @@ public class ConsoleControllerModule {
     // VARIABLES
     private static final String INPUT_PROMPT = "> ";
 
+    // PS2 parity with INPUT_PROMPT (line-editor.md §2.4 / assumption
+    // A-editor-3): same glyph by default, exposed as a separate method
+    // so the continuation echo and the live input row can be told apart
+    private static final String CONTINUATION_PROMPT = "> ";
+
     // the live footer lease is shared by all console controller instances because
     // the underlying console is process-wide; only the owning session may render
     // or commit the footer, and the lease is held until the final commit finishes
@@ -100,6 +105,7 @@ public class ConsoleControllerModule {
     // GETTERS
     public TerminalInputStreamModule fetchTerminalInputStream() { return this.TERMINAL_INPUT_STREAM; }
     public String fetchInputPrompt() { return INPUT_PROMPT; }
+    public String fetchContinuationPrompt() { return CONTINUATION_PROMPT; }
     public int fetchTerminalWidth() { return this.terminalWidth; }
     public boolean fetchWaitingForCommand() { return this.waitingForCommand; }
     public boolean fetchConsoleStreamsInstalled() { return this.consoleStreamsInstalled; }

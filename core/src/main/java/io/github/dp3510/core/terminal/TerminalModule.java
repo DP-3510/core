@@ -1,20 +1,43 @@
 package io.github.dp3510.core.terminal;
 // java
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxTerminalMetaFlagInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.setters.CommandSetterModule;
+import io.github.dp3510.core.terminal.engine.TerminalApprovalControllerModule;
+import io.github.dp3510.core.terminal.engine.TerminalApprovalControllerModule.ApprovalAnswerCaptureInt;
+import io.github.dp3510.core.terminal.engine.TerminalApprovalControllerModule.ApprovalAnswerInputInt;
+import io.github.dp3510.core.terminal.engine.TerminalApprovalControllerModule.HistorySuppressionInt;
+import io.github.dp3510.core.terminal.engine.TerminalApprovalControllerModule.SegmentApproval;
+import io.github.dp3510.core.terminal.engine.TerminalChainExecutorModule;
+import io.github.dp3510.core.terminal.engine.TerminalCommandLineParserModule;
+import io.github.dp3510.core.terminal.engine.metaflags.ChangeArgsMetaFlagModule;
+import io.github.dp3510.core.terminal.engine.metaflags.HelpMetaFlagModule;
+import io.github.dp3510.core.terminal.engine.metaflags.YesApprovalMetaFlagModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandChain;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandSegment;
+import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagContext;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.InterruptibleInputStreamModule;
+import io.github.dp3510.core.terminal.tools.TerminalCompletionProviderModule;
 import io.github.dp3510.core.terminal.tools.TerminalInputStreamModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -32,8 +55,44 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private static final String COMMAND_STORE_ID = "core-terminal-command-registry";
     private static final String OWNER_TERMINAL_COMMANDS = "terminal-module";
 
+    // canonical registry names are bare lowercase kebab-case
+    // ([a-z0-9][a-z0-9-]*) — the "$" input alias is stripped by
+    // normalizeCommandName before this pattern is applied
+    // (command-contract.md §1.1)
+    private static final Pattern COMMAND_NAME_PATTERN =
+        Pattern.compile("[a-z0-9][a-z0-9-]*");
+
+    private static final String CAPTURE_KIND_COMMAND = "command";
+    private static final String CAPTURE_KIND_COMMAND_ANSWER = "command-answer";
+    private static final String CAPTURE_KIND_INVALID = "invalid";
+    // "approval-answer" lines are captured by the approval controller
+    // itself through its ApprovalAnswerCaptureInt seam — the controller
+    // passes the already-MASKED answer line, so secrets in change-args
+    // answers never reach the session file (engine §4.3 / C2r2-2)
+    private static final String CAPTURE_KIND_APPROVAL_ANSWER = "approval-answer";
+
+    // engine line-output seam: approval prompts, --help bodies and other
+    // flag-rendered text are interactive stream output — same convention
+    // as the loop's own messages (ur-12 stream-level-only)
+    private static final TerminalMetaFlagContext.LineOutputInt SYSTEM_LINE_OUTPUT =
+        new TerminalMetaFlagContext.LineOutputInt() {
+            @Override
+            public void writeLine(
+                String line
+            ) {
+                System.out.println(line);
+            }
+        };
+
     private final RegistryModule COMMAND_REGISTRY;
     private final LxCommandControllerInt COMMAND_CONTROLLER;
+    private final TerminalCommandLineParserModule COMMAND_LINE_PARSER;
+    private final TerminalApprovalControllerModule APPROVAL_CONTROLLER;
+    private final TerminalChainExecutorModule CHAIN_EXECUTOR;
+    // meta-flag registry (command-contract §1.6): CopyOnWriteArrayList —
+    // registration is rare, reads happen per parsed segment on the
+    // terminal thread while consumers may register from any thread
+    private final List<LxTerminalMetaFlagInt> META_FLAGS;
     // volatile: the keep-alive helper may flip the flag in place between
     // sessions (ensureNonDaemon), and start() reads it while holding the
     // module monitor — the volatile guarantees the upgrade is visible to
@@ -48,6 +107,14 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private volatile Thread terminalThread;
     private volatile Scanner terminalScanner;
     private InputStream terminalInputStream;
+
+    // loop-level `\`-continuation accumulator (terminal-loop.md §1.2
+    // ruling 5 / simple-mode parity): accessed ONLY on the terminal
+    // thread inside processTerminalInput — plain field, no
+    // synchronization needed; reset at the top of every processing()
+    // session so a stop mid-continuation cannot leak fragments into the
+    // next session
+    private String pendingContinuationLine;
 
     // CONSTRUCTORS
     // the terminal thread is a daemon by default: an interactive input loop
@@ -73,12 +140,68 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         COMMAND_REGISTRY = new RegistryModule(COMMAND_STORE_ID, false);
         COMMAND_CONTROLLER = commandController == null ? new TerminalCommandControllerModule(daemonThread) : commandController;
         this.daemonThread = daemonThread;
+        this.META_FLAGS = new CopyOnWriteArrayList<>();
 
         consoleController = null;
         terminalEnabled = false;
         terminalThread = null;
         terminalScanner = null;
         terminalInputStream = null;
+        pendingContinuationLine = null;
+
+        // command-line engine wiring (terminal-loop.md §2): the parser,
+        // approval controller and chain executor all resolve THIS module
+        // as their terminal facade so command/docs/meta-flag lookups see
+        // the live registry — injected explicitly so hermetic tests that
+        // never register the module in ModuleManager behave identically
+        this.COMMAND_LINE_PARSER = new TerminalCommandLineParserModule(
+            this, null, SYSTEM_LINE_OUTPUT);
+        this.APPROVAL_CONTROLLER = new TerminalApprovalControllerModule(
+            this,
+            SYSTEM_LINE_OUTPUT,
+            new ApprovalAnswerInputInt() {
+                @Override
+                public String fetchNextAnswerLine() {
+                    return fetchApprovalAnswerLine();
+                }
+            },
+            new ApprovalAnswerCaptureInt() {
+                @Override
+                public void captureApprovalAnswer(
+                    String maskedAnswerLine
+                ) {
+                    recordSessionInput(maskedAnswerLine,
+                        CAPTURE_KIND_APPROVAL_ANSWER);
+                }
+            },
+            // historySuppression seam (line-editor.md §2.5b /
+            // terminal-loop §1.5 mechanism b — editor-04 sole owner per
+            // ruling C3-B3): forwards the approval controller's
+            // setHistorySuppressed calls to the live line editor. The
+            // editor only exists after start(), so the session stream
+            // is resolved lazily at call time — a simple-mode stream
+            // (InterruptibleInputStreamModule, no editor/history) or a
+            // not-yet-started session makes the call a no-op
+            new HistorySuppressionInt() {
+                @Override
+                public void setHistorySuppressed(
+                    boolean suppressed
+                ) {
+                    InputStream stream = terminalInputStream;
+                    if (stream instanceof TerminalInputStreamModule)
+                        ((TerminalInputStreamModule) stream)
+                            .setHistorySuppressed(suppressed);
+                }
+            });
+        this.CHAIN_EXECUTOR = new TerminalChainExecutorModule(
+            COMMAND_CONTROLLER, this, null, daemonThread);
+
+        // the three core meta flags (engine-02 implementations);
+        // loop-01 is the SOLE registration site (engine §3) — upper
+        // layers register their own via placeMetaFlag
+        placeMetaFlag(new YesApprovalMetaFlagModule());
+        placeMetaFlag(new HelpMetaFlagModule());
+        placeMetaFlag(new ChangeArgsMetaFlagModule());
 
         new CommandSetterModule().setBuildInCommands(this);
     }
@@ -91,13 +214,34 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
     public LxCommandControllerInt fetchCommandController() { return this.COMMAND_CONTROLLER; }
 
+    /**
+     * @return the command-line parser used by the input loop — exposed
+     *         for tests/diagnostics; stateless apart from the
+     *         last-parse outcome list (single-terminal-thread use)
+     */
+    public TerminalCommandLineParserModule fetchCommandLineParser() { return this.COMMAND_LINE_PARSER; }
+
+    /**
+     * @return the approval controller — exposes
+     *         {@code isApprovalActive()} which editor-04's history
+     *         suppression supplier reads at runtime (C4r3-F2)
+     */
+    public TerminalApprovalControllerModule fetchApprovalController() { return this.APPROVAL_CONTROLLER; }
+
+    /**
+     * @return the chain executor dispatching parsed command chains
+     */
+    public TerminalChainExecutorModule fetchChainExecutor() { return this.CHAIN_EXECUTOR; }
+
     // ur-07: the universal-registry store backing the command registry; a
     // NON-ROOT consumer-owned registry that self-registers with the
     // registry-of-registries on the first command mutation. DANGEROUS-USE
     // CONTRACT (ur-16 hardening note): direct register/replace/remove calls
-    // bypass the exists-guards and normalization this module applies —
+    // bypass the exists-guards, kebab-name validation and `$`-alias
+    // normalization this module applies — and the meta-flag registry
+    // shares the same normalization rules for its token matching —
     // test/bootstrap inspection only; production code must go through the
-    // LxCommandControllerInt methods
+    // LxTerminalInt/LxCommandControllerInt methods
     public RegistryModule getRegistryStore() { return this.COMMAND_REGISTRY; }
 
     void setConsoleController(
@@ -135,14 +279,40 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     }
 
     @Override
+    public List<String> fetchCommandNames() {
+        try {
+            Set<String> registeredKeys = this.COMMAND_REGISTRY.getRegisteredKeys();
+
+            List<String> names = new ArrayList<>(registeredKeys.size());
+            for (String key : registeredKeys) {
+                String normalized = normalizeCommandName(key);
+                if (normalized != null && !normalized.isEmpty())
+                    names.add(normalized);
+            }
+
+            Collections.sort(names);
+
+            return Collections.unmodifiableList(names);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while fetching terminal command names.", e);
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
     public ProcessingResult<Boolean> placeCommand(
         String commandName,
         LxCommandInt implementation
     ) {
         try {
             String normalizedCommandName = normalizeCommandName(commandName);
-            if (normalizedCommandName == null || implementation == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Invalid input arguments.");
+            if (normalizedCommandName == null || implementation == null
+                || !isValidCommandName(normalizedCommandName))
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Invalid terminal command name [" + commandName
+                        + "]; expected kebab-case [a-z0-9][a-z0-9-]* not colliding with a meta flag.");
 
             ModuleManager.registerConsumerRegistryStore(this.COMMAND_REGISTRY);
 
@@ -166,8 +336,11 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     ) {
         try {
             String normalizedCommandName = normalizeCommandName(commandName);
-            if (normalizedCommandName == null || implementation == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Invalid input arguments.");
+            if (normalizedCommandName == null || implementation == null
+                || !isValidCommandName(normalizedCommandName))
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Invalid terminal command name [" + commandName
+                        + "]; expected kebab-case [a-z0-9][a-z0-9-]* not colliding with a meta flag.");
 
             ModuleManager.registerConsumerRegistryStore(this.COMMAND_REGISTRY);
 
@@ -211,22 +384,95 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
     @Override
     public ProcessingResult<Boolean> invokeCommand(
-        String commandName
+        TerminalCommandInvocation invocation
     ) {
         try {
-            if (!validateInputArgs(commandName))
-                return ProcessingResult.error(LogStatus.ERROR, "Invalid input arguments.");
+            if (invocation == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [invocation] is null.");
 
-            String normalizedCommandName = normalizeCommandName(commandName);
+            String commandName = invocation.fetchCommandName();
 
-            LxCommandInt command = fetchCommand(normalizedCommandName);
+            LxCommandInt command = fetchCommand(commandName);
             if (command == null)
-                return ProcessingResult.error(LogStatus.WARNING, "The terminal command [" + normalizedCommandName + "] does not exist.");
+                return ProcessingResult.error(LogStatus.WARNING, "The terminal command [" + commandName + "] does not exist.");
 
-            return COMMAND_CONTROLLER.startCommand(normalizedCommandName, command);
+            // TRUSTED PROGRAMMATIC BYPASS (terminal-loop.md §1.4 note):
+            // invokeCommand dispatches the invocation AS GIVEN — it never
+            // parses a command line and never runs the approval flow;
+            // approval gates only typed input routed through
+            // processTerminalInput. Callers are code, not user keystrokes.
+            return COMMAND_CONTROLLER.startCommand(invocation, command);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while invoking terminal command [" + commandName + "].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while invoking terminal command.", e);
+        }
+    }
+
+    @Override
+    public ProcessingResult<Boolean> placeMetaFlag(
+        LxTerminalMetaFlagInt metaFlag
+    ) {
+        try {
+            if (metaFlag == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Terminal meta flag must not be null.");
+
+            List<String> tokens = metaFlag.fetchMetaFlagTokens();
+            if (tokens == null || tokens.isEmpty())
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Terminal meta flag [" + describeMetaFlag(metaFlag) + "] declares no tokens.");
+
+            // keep-existing-token semantics (same family as placeCommand):
+            // an existing flag declaring any of the same tokens wins and
+            // success is still reported
+            for (LxTerminalMetaFlagInt existing : this.META_FLAGS) {
+                if (existing == null)
+                    continue;
+
+                List<String> existingTokens = existing.fetchMetaFlagTokens();
+                if (existingTokens == null)
+                    continue;
+
+                for (String token : tokens) {
+                    if (token != null && existingTokens.contains(token))
+                        return ProcessingResult.success(LogStatus.MESSAGE,
+                            "Terminal meta flag token [" + token + "] is already registered; keeping the existing flag.", true);
+                }
+            }
+
+            this.META_FLAGS.add(metaFlag);
+
+            return ProcessingResult.success(LogStatus.MESSAGE,
+                "The terminal meta flag [" + describeMetaFlag(metaFlag) + "] was placed.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while placing terminal meta flag.", e);
+        }
+    }
+
+    @Override
+    public List<LxTerminalMetaFlagInt> fetchMetaFlags() {
+        try {
+            return Collections.unmodifiableList(new ArrayList<>(this.META_FLAGS));
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while fetching terminal meta flags.", e);
+            return Collections.emptyList();
+        }
+    }
+
+    private static String describeMetaFlag(
+        LxTerminalMetaFlagInt metaFlag
+    ) {
+        try {
+            if (metaFlag == null)
+                return "<null>";
+
+            String syntax = metaFlag.fetchMetaFlagSyntax();
+            return syntax != null ? syntax : metaFlag.getClass().getSimpleName();
+        }
+        catch (Exception e) {
+            return metaFlag != null ? metaFlag.getClass().getSimpleName() : "<null>";
         }
     }
 
@@ -270,7 +516,34 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             // the console input stream is reopened for the session, while a plain
             // stream is wrapped into a poll-based interruptible one
             if (inputStream instanceof TerminalInputStreamModule) {
-                ((TerminalInputStreamModule) inputStream).reopen();
+                TerminalInputStreamModule terminalInputStreamModule =
+                    (TerminalInputStreamModule) inputStream;
+                terminalInputStreamModule.reopen();
+                // TAB-completion seam (line-editor.md §2.1): the provider
+                // resolves candidates against THIS module's live command
+                // and meta-flag registries; streams wrapped into
+                // InterruptibleInputStreamModule (simple mode) get no
+                // editor and therefore no completion
+                terminalInputStreamModule.setCompletionProvider(
+                    new TerminalCompletionProviderModule(this));
+                // history suppression supplier (line-editor.md §2.5a /
+                // terminal-loop §1.5, ruling C3-B3 — editor-04 sole
+                // owner): lines submitted while an interactive command
+                // holds the input slot are command ANSWERS, not
+                // commands, and must never enter line history; the
+                // approval-active flag is read at RUNTIME through the
+                // controller (no compile dep on engine-03, C4r3-F2) so
+                // approval-prompt answers (`y`/`n`/`--change-args …`)
+                // are suppressed even where the HistorySuppressionInt
+                // seam cannot reach the editor
+                terminalInputStreamModule.setInteractiveInputActiveSupplier(
+                    new BooleanSupplier() {
+                        @Override
+                        public boolean getAsBoolean() {
+                            return COMMAND_CONTROLLER.hasActiveInputCommand()
+                                || APPROVAL_CONTROLLER.isApprovalActive();
+                        }
+                    });
             }
             else {
                 inputStream = new InterruptibleInputStreamModule(inputStream);
@@ -385,6 +658,10 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
     // TOOLS
     private void processing() {
+        // session-confined state reset: a `\`-continuation accumulated in
+        // a previous session must never join the first line of this one
+        this.pendingContinuationLine = null;
+
         try {
             Thread.sleep(500);
         }
@@ -433,6 +710,35 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         }
     }
 
+    /**
+     * Routes ONE submitted physical line (terminal-loop.md §1.4 explicit
+     * order — the interactive guard runs BEFORE any parse/validation so
+     * prompt answers can never be eaten as {@code invalid} or hijack
+     * dispatch, critic C1r2-N1):
+     *
+     * <ol>
+     *   <li>trailing-{@code \} continuation accumulation — fragments are
+     *       captured verbatim as {@code "command"} and buffered; only a
+     *       non-continued line produces the logical line</li>
+     *   <li>INTERACTIVE GUARD — {@code hasActiveInputCommand()} and the
+     *       joined line is NOT {@code $}-prefixed →
+     *       {@code writeCommandInput} + {@code "command-answer"} capture,
+     *       exactly today's behavior (ruling R4 conservative)</li>
+     *   <li>empty → {@code "Input is empty."}</li>
+     *   <li>{@link TerminalCommandLineParserModule#parse} → chain;
+     *       parse failure → {@code "invalid"} capture + error message</li>
+     *   <li>command path requires a non-empty chain whose FIRST segment
+     *       resolves via {@link #fetchCommand} — else
+     *       {@code "invalid"} capture + unroutable message</li>
+     *   <li>command-kind lines are captured as
+     *       {@link TerminalCommandChain#maskedLine()} — sensitive arg
+     *       values in ANY segment are already masked (rulings R2 +
+     *       C2r2-2)</li>
+     *   <li>approvals collected up-front on this thread, then
+     *       {@link TerminalChainExecutorModule#execute} on its own
+     *       daemon thread — the input loop never blocks on commands</li>
+     * </ol>
+     */
     private void processTerminalInput(
         String input
     ) {
@@ -440,41 +746,217 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             if (input == null)
                 return;
 
-            String trimmedInput = input.trim();
-            boolean activeInputCommand = COMMAND_CONTROLLER.hasActiveInputCommand();
-
-            // every submitted line is mirrored into the terminal session capture file:
-            // $-commands, interactive-command answers and invalid input are all user input
-            String inputKind = null;
-            if (trimmedInput.startsWith("$"))
-                inputKind = "command";
-            else if (activeInputCommand)
-                inputKind = "command-answer";
-            else
-                inputKind = "invalid";
-
-            FileLoggingControllerModule fileLoggingController = ModuleManager.getFileLoggingControllerModule();
-            if (fileLoggingController != null)
-                fileLoggingController.recordTerminalSessionInput(input, inputKind);
-
-            if (trimmedInput.startsWith("$")) {
-                invokeCommand(trimmedInput);
+            // 0) continuation accumulation FIRST (fragments are physical
+            //    lines, not logical commands — the interactive guard
+            //    below still runs on the JOINED line, ruling 5)
+            if (isContinuationFragment(input)) {
+                appendContinuationFragment(input);
+                // fragments are captured verbatim as "command": they are
+                // partial lines and cannot contain resolved sensitive
+                // arg values yet — the JOINED line is what gets masked
+                // on dispatch (accepted edge, terminal-loop §1.4)
+                recordSessionInput(input, CAPTURE_KIND_COMMAND);
                 return;
             }
 
-            if (activeInputCommand) {
-                COMMAND_CONTROLLER.writeCommandInput(input);
+            String logicalLine = resolveLogicalLine(input);
+            String trimmedLogicalLine = logicalLine.trim();
+            boolean dollarPrefixed = trimmedLogicalLine.startsWith("$");
+
+            // 1) INTERACTIVE GUARD — BEFORE parse/validation/dispatch:
+            //    an interactive command's answers are routed verbatim and
+            //    are never parsed, never rejected as invalid and never
+            //    hijack dispatch (C1r2-N1). "$"-prefixed lines bypass the
+            //    guard — the escape hatch preserving "$ interrupt" while
+            //    an interactive command runs (ruling R4)
+            if (COMMAND_CONTROLLER.hasActiveInputCommand() && !dollarPrefixed) {
+                recordSessionInput(logicalLine, CAPTURE_KIND_COMMAND_ANSWER);
+                COMMAND_CONTROLLER.writeCommandInput(logicalLine);
                 return;
             }
 
-            // invalid-input feedback is interactive stream output, not a log event (ur-12 stream-level-only)
-            if (trimmedInput.isEmpty())
+            // 2) empty input keeps the legacy message
+            if (trimmedLogicalLine.isEmpty()) {
+                recordSessionInput(logicalLine, CAPTURE_KIND_INVALID);
                 System.out.println("Input is empty.");
-            else
-                System.out.println("Input must start with [$] to invoke a terminal command.");
+                return;
+            }
+
+            // 3) parse via the engine — pure call, failures are ERROR
+            //    results rendered as "invalid" session input
+            ProcessingResult<TerminalCommandChain> parseResult =
+                this.COMMAND_LINE_PARSER.parse(logicalLine);
+
+            TerminalCommandChain chain = parseResult != null
+                && Boolean.TRUE.equals(parseResult.getSuccess())
+                ? parseResult.getData()
+                : null;
+
+            if (chain == null) {
+                recordSessionInput(logicalLine, CAPTURE_KIND_INVALID);
+                String parseMessage = parseResult != null
+                    ? parseResult.getMessage() : null;
+                System.out.println(parseMessage != null && !parseMessage.isEmpty()
+                    ? parseMessage
+                    : "Input must start with a command name.");
+                return;
+            }
+
+            List<TerminalCommandSegment> segments = chain.fetchSegments();
+            TerminalCommandInvocation firstInvocation =
+                segments != null && !segments.isEmpty()
+                    && segments.get(0) != null
+                    ? segments.get(0).fetchInvocation()
+                    : null;
+
+            // 4) command path: non-empty chain AND the FIRST segment
+            //    resolves to a registered command — anything else is
+            //    unroutable input (terminal-loop §1.4 step 4/5)
+            if (firstInvocation == null
+                || fetchCommand(firstInvocation.fetchCommandName()) == null) {
+                recordSessionInput(logicalLine, CAPTURE_KIND_INVALID);
+                if (segments == null || segments.isEmpty())
+                    System.out.println("Input is empty.");
+                else
+                    System.out.println("Input must start with a registered command name.");
+                return;
+            }
+
+            // command-kind capture is the MASKED logical line — the raw
+            // typed line is never persisted for command input (R2)
+            recordSessionInput(chain.maskedLine(), CAPTURE_KIND_COMMAND);
+
+            // 5) approvals are collected up-front, in segment order, on
+            //    THIS thread (spec §5 — never holds COMMAND_LOCK); the
+            //    parser's per-segment meta outcomes steer SHOW_HELP /
+            //    REJECT segments to SKIPPED without prompting
+            ProcessingResult<List<SegmentApproval>> approvalsResult =
+                this.APPROVAL_CONTROLLER.approveChain(chain,
+                    this.COMMAND_LINE_PARSER.fetchLastSegmentOutcomes());
+
+            List<SegmentApproval> approvals = approvalsResult != null
+                && Boolean.TRUE.equals(approvalsResult.getSuccess())
+                ? approvalsResult.getData()
+                : null;
+
+            if (approvals != null) {
+                this.CHAIN_EXECUTOR.execute(chain, approvals);
+            }
+            else {
+                // approval collection failed outright — degrade to the
+                // executor's no-prompt trigger-rule path (R1 without
+                // prompting): it can only UNDER-dispatch (bare and
+                // -y-approved invocations), never an unapproved
+                // arg-bearing one; the controller already logged why
+                this.CHAIN_EXECUTOR.execute(chain);
+            }
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing terminal input.", e);
+        }
+    }
+
+    // CONTINUATION (terminal-loop.md §1.2 ruling 5 — simple-mode parity;
+    // a no-op in raw mode where the editor defers the submit itself)
+    private static boolean isContinuationFragment(
+        String line
+    ) {
+        int end = line.length();
+        while (end > 0 && Character.isWhitespace(line.charAt(end - 1)))
+            end--;
+
+        return end > 0 && line.charAt(end - 1) == '\\';
+    }
+
+    private void appendContinuationFragment(
+        String fragment
+    ) {
+        this.pendingContinuationLine = this.pendingContinuationLine == null
+            ? fragment
+            : this.pendingContinuationLine + " " + fragment;
+    }
+
+    private String resolveLogicalLine(
+        String finalFragment
+    ) {
+        if (this.pendingContinuationLine == null)
+            return finalFragment;
+
+        String logicalLine = this.pendingContinuationLine + " " + finalFragment;
+        this.pendingContinuationLine = null;
+        return logicalLine;
+    }
+
+    // SESSION CAPTURE — every submitted line is mirrored exactly once
+    // per route; kind strings are free-form ("command" /
+    // "command-answer" / "invalid" / "approval-answer" via the approval
+    // controller's own seam)
+    private void recordSessionInput(
+        String line,
+        String kind
+    ) {
+        try {
+            FileLoggingControllerModule fileLoggingController =
+                ModuleManager.getFileLoggingControllerModule();
+            if (fileLoggingController != null)
+                fileLoggingController.recordTerminalSessionInput(line, kind);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while recording terminal session input [" + kind + "].", e);
+        }
+    }
+
+    // APPROVAL ANSWER SOURCE — approval prompts run synchronously on the
+    // terminal thread inside processTerminalInput, so answers are simply
+    // the NEXT logical lines off the same scanner boundary (identical in
+    // raw and simple mode, engine §4.3); null = closed input → decline
+    private String fetchApprovalAnswerLine(
+    ) {
+        try {
+            Scanner scanner = terminalScanner;
+            if (scanner == null)
+                return null;
+
+            if (!scanner.hasNextLine())
+                return null;
+
+            return scanner.nextLine();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while reading the terminal approval answer.", e);
+            return null;
+        }
+    }
+
+    // REGISTRATION VALIDATION (command-contract.md §1.1): canonical
+    // names must be kebab-case and must not collide with a registered
+    // meta-flag token — placeCommand/replaceCommand reject violations;
+    // lookups of invalid names simply miss the registry
+    private boolean isValidCommandName(
+        String normalizedCommandName
+    ) {
+        try {
+            if (normalizedCommandName == null
+                || !COMMAND_NAME_PATTERN.matcher(normalizedCommandName).matches())
+                return false;
+
+            for (LxTerminalMetaFlagInt metaFlag : fetchMetaFlags()) {
+                if (metaFlag == null)
+                    continue;
+
+                List<String> tokens = metaFlag.fetchMetaFlagTokens();
+                if (tokens != null && tokens.contains(normalizedCommandName))
+                    return false;
+            }
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while validating terminal command name.", e);
+            return false;
         }
     }
 
@@ -487,6 +969,16 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         String normalized = commandName.trim().toLowerCase(Locale.ROOT);
         if (normalized.isEmpty())
             return null;
+
+        // ONE leading "$" (and any whitespace after it) is a cosmetic
+        // legacy alias — canonical registry keys are the bare kebab name
+        // (command-contract.md §1.1): "$ help", "$help", " help " and
+        // "HELP" all resolve to "help"
+        if (normalized.startsWith("$")) {
+            normalized = normalized.substring(1).trim();
+            if (normalized.isEmpty())
+                return null;
+        }
 
         return normalized;
     }
