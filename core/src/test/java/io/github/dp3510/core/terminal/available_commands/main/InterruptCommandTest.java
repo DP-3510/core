@@ -3,6 +3,8 @@ package io.github.dp3510.core.terminal.available_commands.main;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 // mvn
@@ -12,8 +14,10 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxTerminalMetaFlagInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -61,7 +65,7 @@ public class InterruptCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new InterruptCommand(null).processing();
+                new InterruptCommand(null).processing(TerminalCommandInvocation.EMPTY);
             }
         }, true);
 
@@ -74,7 +78,7 @@ public class InterruptCommandTest {
         RecordingTerminal terminal = new RecordingTerminal();
         terminal.interruptResult = ProcessingResult.success(LogStatus.MESSAGE, "Interrupt requested.", true);
 
-        new InterruptCommand(terminal).processing();
+        new InterruptCommand(terminal).processing(TerminalCommandInvocation.EMPTY);
 
         assertEquals(1, terminal.interruptCalls);
     }
@@ -86,7 +90,7 @@ public class InterruptCommandTest {
 
         // the command catches Exception around the delegate call — the
         // failure is logged as an error result, never propagated
-        new InterruptCommand(terminal).processing();
+        new InterruptCommand(terminal).processing(TerminalCommandInvocation.EMPTY);
 
         assertEquals(1, terminal.interruptCalls);
     }
@@ -97,8 +101,8 @@ public class InterruptCommandTest {
 
         // no interactive command is active: interruptActiveCommand reports
         // a WARNING result which the command ignores; repeated calls stay safe
-        new InterruptCommand(terminal).processing();
-        new InterruptCommand(terminal).processing();
+        new InterruptCommand(terminal).processing(TerminalCommandInvocation.EMPTY);
+        new InterruptCommand(terminal).processing(TerminalCommandInvocation.EMPTY);
 
         assertFalse(terminal.hasActiveInputCommand());
     }
@@ -111,7 +115,9 @@ public class InterruptCommandTest {
 
         terminal.placeCommand("$ interrupt-dedicated-target", new LxCommandInt() {
             @Override
-            public void processing() {
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
                 commandStarted.countDown();
                 try {
                     Thread.sleep(10000);
@@ -120,17 +126,39 @@ public class InterruptCommandTest {
                     Thread.currentThread().interrupt();
                     commandInterrupted.countDown();
                 }
+
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+                    "The dedicated target finished.", true);
             }
+
+            // default fetchInteractiveInput() == true keeps this command
+            // on the interactive-input slot the interrupt targets
         });
 
-        assertTrue(terminal.invokeCommand("$ interrupt-dedicated-target").getSuccess());
+        assertTrue(terminal.invokeCommand(new TerminalCommandInvocation(
+            "test-invocation-interrupt-target",
+            "interrupt-dedicated-target",
+            null,
+            true,
+            "$ interrupt-dedicated-target")).getSuccess());
         assertTrue(commandStarted.await(2, TimeUnit.SECONDS));
 
         // direct synchronous dispatch of the command under test
-        new InterruptCommand(terminal).processing();
+        new InterruptCommand(terminal).processing(TerminalCommandInvocation.EMPTY);
 
         assertTrue(commandInterrupted.await(2, TimeUnit.SECONDS));
         assertTrue(terminal.fetchCommandController().waitForActiveCommand(2000));
+    }
+
+    @Test
+    public void testCommandContractDeclaresMainDocs() {
+        InterruptCommand command = new InterruptCommand(null);
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("interrupts active terminal command processing.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Main", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
     }
 
     // INTERNAL TYPES
@@ -145,6 +173,11 @@ public class InterruptCommandTest {
             String commandName
         ) {
             return null;
+        }
+
+        @Override
+        public List<String> fetchCommandNames() {
+            return Collections.emptyList();
         }
 
         @Override
@@ -172,9 +205,21 @@ public class InterruptCommandTest {
 
         @Override
         public ProcessingResult<Boolean> invokeCommand(
-            String commandName
+            TerminalCommandInvocation invocation
         ) {
             return ProcessingResult.success(LogStatus.INFO, "Command invoked.", true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> placeMetaFlag(
+            LxTerminalMetaFlagInt metaFlag
+        ) {
+            return ProcessingResult.success(LogStatus.INFO, "Meta flag placed.", true);
+        }
+
+        @Override
+        public List<LxTerminalMetaFlagInt> fetchMetaFlags() {
+            return Collections.emptyList();
         }
 
         @Override

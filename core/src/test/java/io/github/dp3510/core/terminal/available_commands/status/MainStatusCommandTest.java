@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class MainStatusCommandTest {
 
@@ -43,6 +44,17 @@ public class MainStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        MainStatusCommand command = new MainStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs main modules.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testMainStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -55,7 +67,7 @@ public class MainStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new MainStatusCommand().processing();
+                new MainStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -73,7 +85,7 @@ public class MainStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new MainStatusCommand().processing();
+                new MainStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

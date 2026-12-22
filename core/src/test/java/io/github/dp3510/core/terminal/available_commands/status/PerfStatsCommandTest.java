@@ -37,6 +37,7 @@ import io.github.dp3510.core.modules.perf.models.MemoryPressureState;
 import io.github.dp3510.core.modules.perf.models.MemorySample;
 import io.github.dp3510.core.modules.perf.models.PerfSample;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -115,6 +116,17 @@ public class PerfStatsCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        PerfStatsCommand command = new PerfStatsCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("toggles the live performance metrics row.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testPrintStatsSectionRunsWithoutExceptionAndPrintsMetrics() {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
@@ -140,7 +152,7 @@ public class PerfStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new PerfStatsCommand().processing();
+                new PerfStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -160,7 +172,7 @@ public class PerfStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new PerfStatsCommand().processing();
+                new PerfStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -186,14 +198,14 @@ public class PerfStatsCommandTest {
         ModuleManager.setPerformanceMonitor(null);
 
         // first invocation enables the live metrics row
-        new PerfStatsCommand().processing();
+        new PerfStatsCommand().processing(TerminalCommandInvocation.EMPTY);
 
         LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
         assertNotNull(performanceMonitor);
         assertTrue(performanceMonitor.isActive());
 
         // second invocation disables it again
-        new PerfStatsCommand().processing();
+        new PerfStatsCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertFalse(performanceMonitor.isActive());
         assertFalse(consoleController.fetchMetricsLineActive());

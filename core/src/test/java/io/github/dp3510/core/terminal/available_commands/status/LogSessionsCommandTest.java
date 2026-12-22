@@ -2,6 +2,9 @@ package io.github.dp3510.core.terminal.available_commands.status;
 // java
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.audit.LogAuditSessionInfo;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -122,7 +125,9 @@ public class LogSessionsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                LogSessionsCommandTest.this.command.processing();
+                ProcessingResult<Boolean> result = LogSessionsCommandTest.this.command.processing(TerminalCommandInvocation.EMPTY);
+                assertTrue(result.getSuccess());
+                assertEquals(Boolean.TRUE, result.getData());
             }
         });
 
@@ -142,7 +147,9 @@ public class LogSessionsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                LogSessionsCommandTest.this.command.processing();
+                ProcessingResult<Boolean> result = LogSessionsCommandTest.this.command.processing(TerminalCommandInvocation.EMPTY);
+                assertTrue(result.getSuccess());
+                assertEquals(Boolean.TRUE, result.getData());
             }
         });
 
@@ -154,6 +161,23 @@ public class LogSessionsCommandTest {
         ModuleManager.setFileLoggingModule(new FileLoggingModule());
 
         // must abort through the error result instead of throwing
-        this.command.processing();
+        ProcessingResult<Boolean> result = this.command.processing(TerminalCommandInvocation.EMPTY);
+        assertFalse(result.getSuccess());
+        assertEquals(Boolean.FALSE, result.getData());
+    }
+
+    // CONTRACT
+    @Test
+    public void testContractDeclaresNonInteractiveSlotAndStatusDocs() {
+        // log-sessions never reads stdin: the interactive flag is an
+        // explicit false (the LxCommandInt default is true — no reliance
+        // on defaults, critic round-3 C4r2-N1)
+        assertFalse(this.command.fetchInteractiveInput());
+
+        TerminalCommandDocs docs = this.command.fetchCommandDocs();
+        assertNotNull(docs);
+        assertEquals("Status", docs.fetchGroup());
+        assertEquals("lists auditable root log-session directories.", docs.fetchShortDescription());
+        assertTrue(docs.fetchArgs().isEmpty());
     }
 }

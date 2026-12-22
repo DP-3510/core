@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class AllSecretsStatusCommandTest {
 
@@ -52,6 +53,17 @@ public class AllSecretsStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        AllSecretsStatusCommand command = new AllSecretsStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs secrets status.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testSecretsStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -69,7 +81,7 @@ public class AllSecretsStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new AllSecretsStatusCommand().processing();
+                new AllSecretsStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -87,7 +99,7 @@ public class AllSecretsStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new AllSecretsStatusCommand().processing();
+                new AllSecretsStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

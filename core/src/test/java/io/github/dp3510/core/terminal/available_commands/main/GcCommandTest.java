@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class GcCommandTest {
 
@@ -45,7 +46,7 @@ public class GcCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new GcCommand().processing();
+                new GcCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -55,5 +56,16 @@ public class GcCommandTest {
         assertTrue(output.contains("HEAP_FREED"));
         assertTrue(output.contains("GC_COLLECTION_COUNT"));
         assertTrue(output.contains("Garbage collection invoked"));
+    }
+
+    @Test
+    public void testCommandContractDeclaresMainDocs() {
+        GcCommand command = new GcCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("invokes the garbage collector and reports freed heap.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Main", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
     }
 }

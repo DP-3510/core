@@ -376,7 +376,7 @@ public class ModulesIsCustomFlagTest {
         ProcessingResult<ProgressModule> result = new ProgressModuleBuilder(EnvironmentModule.of(values)).build();
 
         assertTrue(result.getSuccess());
-        assertEquals(80, result.getData().TERMINAL_PROGRESS_DEFAULT_WIDTH);
+        assertEquals(240, result.getData().TERMINAL_PROGRESS_DEFAULT_WIDTH);
         assertEquals(8, result.getData().TERMINAL_PROGRESS_MAX_VISIBLE_ROWS);
     }
 

@@ -26,6 +26,7 @@ import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class ExecutionStatsCommandTest {
@@ -113,6 +114,17 @@ public class ExecutionStatsCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        ExecutionStatsCommand command = new ExecutionStatsCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs execution metrics stats.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testExecutionCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -129,7 +141,7 @@ public class ExecutionStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ExecutionStatsCommand().processing();
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -158,7 +170,7 @@ public class ExecutionStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ExecutionStatsCommand().processing();
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

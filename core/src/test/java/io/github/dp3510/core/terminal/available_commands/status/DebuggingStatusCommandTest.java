@@ -15,6 +15,7 @@ import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 
 public class DebuggingStatusCommandTest {
@@ -50,6 +51,17 @@ public class DebuggingStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        DebuggingStatusCommand command = new DebuggingStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs debugging modules.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testDebuggingStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -62,7 +74,7 @@ public class DebuggingStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new DebuggingStatusCommand().processing();
+                new DebuggingStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -81,7 +93,7 @@ public class DebuggingStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new DebuggingStatusCommand().processing();
+                new DebuggingStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -98,7 +110,7 @@ public class DebuggingStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new DebuggingStatusCommand().processing();
+                new DebuggingStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -113,7 +125,7 @@ public class DebuggingStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new DebuggingStatusCommand().processing();
+                new DebuggingStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

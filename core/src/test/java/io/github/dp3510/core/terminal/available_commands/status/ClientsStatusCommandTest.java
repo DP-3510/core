@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class ClientsStatusCommandTest {
 
@@ -43,6 +44,17 @@ public class ClientsStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        ClientsStatusCommand command = new ClientsStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs clients modules.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testClientsStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -59,7 +71,7 @@ public class ClientsStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClientsStatusCommand().processing();
+                new ClientsStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -85,7 +97,7 @@ public class ClientsStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClientsStatusCommand().processing();
+                new ClientsStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

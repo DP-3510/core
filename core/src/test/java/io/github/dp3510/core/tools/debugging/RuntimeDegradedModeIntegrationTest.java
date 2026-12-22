@@ -65,6 +65,7 @@ import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // mat-09e — integration-level OOM legs through the ki-10 degraded-mode
@@ -326,8 +327,17 @@ public class RuntimeDegradedModeIntegrationTest {
         try {
             terminal.placeCommand("$ mat09e-oom-survive", new LxCommandInt() {
                 @Override
-                public void processing() {
+                public ProcessingResult<Boolean> processing(
+                    TerminalCommandInvocation invocation
+                ) {
                     commandRan.countDown();
+                    return ProcessingResult.success(LogStatus.INFO,
+                        "Test command finished.", true);
+                }
+
+                @Override
+                public boolean fetchInteractiveInput() {
+                    return false;
                 }
             });
 

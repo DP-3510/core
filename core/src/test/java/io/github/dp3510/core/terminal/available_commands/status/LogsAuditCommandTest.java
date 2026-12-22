@@ -14,6 +14,8 @@ import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -42,6 +44,8 @@ public class LogsAuditCommandTest {
 
     private final LogsAuditCommand command = new LogsAuditCommand();
     private final LxProgressControllerInt originalProgressController = ModuleManager.getTerminalProgressController();
+    private final FileLoggingModule originalFileLoggingModule = ModuleManager.getFileLoggingModule();
+    private final Scanner originalScanner = ModuleManager.getScanner();
 
     @AfterEach
     public void restoreRuntimeState() {
@@ -49,6 +53,9 @@ public class LogsAuditCommandTest {
             ModuleManager.setTerminalProgressController(this.originalProgressController);
         else
             TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
+
+        ModuleManager.setFileLoggingModule(this.originalFileLoggingModule);
+        ModuleManager.setScanner(this.originalScanner);
     }
 
     @Test
@@ -365,6 +372,41 @@ public class LogsAuditCommandTest {
         assertTrue(result.getSuccess());
         assertEquals(1, fakeSession.getCompleteFailedCount());
         assertEquals(0, fakeSession.getCompleteCount());
+    }
+
+    // PROCESSING (new LxCommandInt contract)
+    @Test
+    public void testProcessingReturnsWarningFalseOnUserDecline() throws Exception {
+        // two app-session candidates force the interactive picker; 'cancel'
+        // declines the selection and must surface as WARNING + data=false
+        // (user-decline gates the && chain off)
+        Path olderAppSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.15-100000"));
+        Files.createDirectories(olderAppSession.resolve("2026.01.15-01"));
+        Path newerAppSession = Files.createDirectories(this.tempDir.resolve("app-2026.01.16-100000"));
+        Files.createDirectories(newerAppSession.resolve("2026.01.16-01"));
+
+        ModuleManager.setFileLoggingModule(fetchFileLoggingModule());
+        ModuleManager.setScanner(new Scanner(new ByteArrayInputStream("cancel\n".getBytes(StandardCharsets.UTF_8))));
+
+        ProcessingResult<Boolean> result = this.command.processing(TerminalCommandInvocation.EMPTY);
+
+        assertTrue(result.getSuccess());
+        assertEquals(LogStatus.WARNING, result.getLogStatus());
+        assertEquals(Boolean.FALSE, result.getData());
+    }
+
+    // CONTRACT
+    @Test
+    public void testContractDeclaresInteractiveSlotAndStatusDocs() {
+        // log-audit reads stdin through ModuleManager.getScanner() pickers:
+        // the interactive flag is an explicit true (declared, not default)
+        assertTrue(this.command.fetchInteractiveInput());
+
+        TerminalCommandDocs docs = this.command.fetchCommandDocs();
+        assertNotNull(docs);
+        assertEquals("Status", docs.fetchGroup());
+        assertEquals("interactively picks a log session and audits its log files.", docs.fetchShortDescription());
+        assertTrue(docs.fetchArgs().isEmpty());
     }
 
     // SUPPORT

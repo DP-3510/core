@@ -18,6 +18,7 @@ import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.lifecycle.ShutdownControllerModule;
 import io.github.dp3510.core.lifecycle.ShutdownHandler;
 import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 
 public class TerminateCommandTest {
@@ -69,7 +70,7 @@ public class TerminateCommandTest {
         RecordingShutdownHandler handler = new RecordingShutdownHandler();
         ShutdownControllerModule.setShutdownHandler(handler);
 
-        new TerminateCommand().processing();
+        new TerminateCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertEquals(1, handler.shutdownCalls);
         assertEquals(0, handler.receivedStatus);
@@ -82,8 +83,8 @@ public class TerminateCommandTest {
         RecordingShutdownHandler handler = new RecordingShutdownHandler();
         ShutdownControllerModule.setShutdownHandler(handler);
 
-        new TerminateCommand().processing();
-        new TerminateCommand().processing();
+        new TerminateCommand().processing(TerminalCommandInvocation.EMPTY);
+        new TerminateCommand().processing(TerminalCommandInvocation.EMPTY);
 
         // the completed-result latch returns the stored result: the
         // shutdown steps — including the JVM-exit handler — run exactly once
@@ -109,9 +110,20 @@ public class TerminateCommandTest {
         assertDoesNotThrow(new org.junit.jupiter.api.function.Executable() {
             @Override
             public void execute() {
-                new TerminateCommand().processing();
+                new TerminateCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
+    }
+
+    @Test
+    public void testCommandContractDeclaresMainDocs() {
+        TerminateCommand command = new TerminateCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("stops application.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Main", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
     }
 
     // INTERNAL TYPES

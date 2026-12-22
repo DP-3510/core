@@ -1,6 +1,9 @@
 package io.github.dp3510.core.setters;
 // java
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
@@ -12,6 +15,7 @@ import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxTerminalMetaFlagInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.available_commands.main.ClearCommand;
@@ -42,6 +46,9 @@ import io.github.dp3510.core.terminal.available_commands.status.NetworkStatusCom
 import io.github.dp3510.core.terminal.available_commands.status.PerfStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.RuntimeStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.VaultStatusCommand;
+import io.github.dp3510.core.terminal.available_commands.status.TerminalStatsCommand;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -101,7 +108,8 @@ public class CommandSetterModuleTest {
 
         assertNotNull(result);
         assertTrue(result.getSuccess());
-        assertEquals(28, terminal.placedCommands.size());
+        // 28 built-ins + config-01's "$ term-stats" = 29 registrations
+        assertEquals(29, terminal.placedCommands.size());
 
         // main
         assertCommandPlaced(terminal, "$ help", HelpCommand.class);
@@ -150,6 +158,9 @@ public class CommandSetterModuleTest {
         assertCommandPlaced(terminal, "$ exe-stats", ExecutionStatsCommand.class);
         assertCommandPlaced(terminal, "$ exe-status", ExecutionStatusCommand.class);
 
+        // status — terminal configuration (config-01's 29th registration)
+        assertCommandPlaced(terminal, "$ term-stats", TerminalStatsCommand.class);
+
         // modules & secrets management
         assertCommandPlaced(terminal, "$ env", EnvListCommand.class);
         assertCommandPlaced(terminal, "$ env-var", EnvVarInspectCommand.class);
@@ -158,6 +169,44 @@ public class CommandSetterModuleTest {
         assertCommandPlaced(terminal, "$ rb-modules", BuildModulesCommand.class);
         assertCommandPlaced(terminal, "$ ld-ntw-sec", LoadNetworkSecretsCommand.class);
         assertCommandPlaced(terminal, "$ rm-sec", RemoveSecretsCommand.class);
+    }
+
+    @Test
+    public void testSetBuildInCommandsDeclaresDocsAndInteractiveFlags() {
+        RecordingTerminal terminal = new RecordingTerminal();
+
+        new CommandSetterModule().setBuildInCommands(terminal);
+
+        assertEquals(29, terminal.placedCommands.size());
+
+        // every built-in must declare docs metadata and an explicit
+        // fetchInteractiveInput() flag (the LxCommandInt default is true
+        // for backward compatibility — a missing override would silently
+        // occupy the single interactive-input slot)
+        for (Map.Entry<String, LxCommandInt> entry : terminal.placedCommands.entrySet()) {
+            LxCommandInt command = entry.getValue();
+            String commandName = entry.getKey();
+
+            TerminalCommandDocs docs = command.fetchCommandDocs();
+            assertNotNull(docs, "Command [" + commandName + "] returned null docs.");
+            assertNotNull(docs.fetchGroup(), "Command [" + commandName + "] docs have a null group.");
+            assertNotNull(docs.fetchShortDescription(), "Command [" + commandName + "] docs have a null short description.");
+
+            // interactive input survives ONLY for the three hybrid
+            // pickers: log-audit, env-var, env-edit (builtin-commands.md §3)
+            boolean expectedInteractive =
+                command instanceof LogsAuditCommand
+                || command instanceof EnvVarInspectCommand
+                || command instanceof EditEnvironmentVariableCommand;
+
+            assertEquals(expectedInteractive, command.fetchInteractiveInput(),
+                "Command [" + commandName + "] has an unexpected fetchInteractiveInput() flag.");
+        }
+
+        // config-01's term-stats is explicitly non-interactive
+        LxCommandInt termStats = terminal.fetchPlacedCommand("$ term-stats");
+        assertNotNull(termStats);
+        assertFalse(termStats.fetchInteractiveInput());
     }
 
     @Test
@@ -172,7 +221,7 @@ public class CommandSetterModuleTest {
         // the placed InterruptCommand must hold the terminal it was bound to:
         // invoking processing() must reach interruptActiveCommand on THIS
         // terminal instance, not on a globally resolved one
-        interruptCommand.processing();
+        interruptCommand.processing(TerminalCommandInvocation.EMPTY);
 
         assertEquals(1, terminal.interruptCalls);
     }
@@ -207,8 +256,11 @@ public class CommandSetterModuleTest {
 
         LxCommandInt sentinelCommand = new LxCommandInt() {
             @Override
-            public void processing() {
-
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+                    "The sentinel command ran.", true);
             }
         };
 
@@ -241,6 +293,11 @@ public class CommandSetterModuleTest {
         }
 
         @Override
+        public List<String> fetchCommandNames() {
+            return Collections.emptyList();
+        }
+
+        @Override
         public ProcessingResult<Boolean> placeCommand(
             String commandName,
             LxCommandInt implementation
@@ -266,9 +323,21 @@ public class CommandSetterModuleTest {
 
         @Override
         public ProcessingResult<Boolean> invokeCommand(
-            String commandName
+            TerminalCommandInvocation invocation
         ) {
             return ProcessingResult.success(LogStatus.INFO, "Command invoked.", true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> placeMetaFlag(
+            LxTerminalMetaFlagInt metaFlag
+        ) {
+            return ProcessingResult.success(LogStatus.INFO, "Meta flag placed.", true);
+        }
+
+        @Override
+        public List<LxTerminalMetaFlagInt> fetchMetaFlags() {
+            return Collections.emptyList();
         }
 
         @Override

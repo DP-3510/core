@@ -15,6 +15,7 @@ import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 
 public class ClearCommandTest {
@@ -61,7 +62,7 @@ public class ClearCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClearCommand().processing();
+                new ClearCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -78,7 +79,7 @@ public class ClearCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClearCommand().processing();
+                new ClearCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -102,7 +103,7 @@ public class ClearCommandTest {
         runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClearCommand().processing();
+                new ClearCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -124,12 +125,23 @@ public class ClearCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClearCommand().processing();
+                new ClearCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
         // the delegate failure is caught and logged; the ANSI fallback is
         // skipped because the exception aborts the try block
         assertFalse(output.contains(ANSI_CLEAR_SEQUENCE));
+    }
+
+    @Test
+    public void testCommandContractDeclaresMainDocs() {
+        ClearCommand command = new ClearCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("clears terminal.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Main", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
     }
 }

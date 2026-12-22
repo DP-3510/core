@@ -31,6 +31,7 @@ import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.security.TokenScopeModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -154,8 +155,16 @@ public class RegistryBootstrapModuleTest {
         TerminalModule terminal = new TerminalModule();
         terminal.placeCommand("$ ur-07-command", new LxCommandInt() {
             @Override
-            public void processing() {
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                return ProcessingResult.success(LogStatus.INFO,
+                    "Test command finished.", true);
+            }
 
+            @Override
+            public boolean fetchInteractiveInput() {
+                return false;
             }
         });
         RegistryModule commandStore = terminal.getRegistryStore();
@@ -177,16 +186,26 @@ public class RegistryBootstrapModuleTest {
         // SecretManagerModuleTest's credentialed store assertions
         assertFalse(secretStore.getEntry("ur-07-secret").getSuccess());
         assertEquals(LogStatus.SECURITY, secretStore.getEntry("ur-07-secret").getLogStatus());
-        assertEquals("terminal-module", commandStore.getEntry("$ ur-07-command").getData().getOwner());
-        assertEquals(RegistryEntryState.ACTIVE, commandStore.getEntry("$ ur-07-command").getData().getState());
+        // canonical registry keys are bare kebab names — the "$" input
+        // alias is stripped by normalizeCommandName at registration
+        assertEquals("terminal-module", commandStore.getEntry("ur-07-command").getData().getOwner());
+        assertEquals(RegistryEntryState.ACTIVE, commandStore.getEntry("ur-07-command").getData().getState());
 
         // self-registration is idempotent — repeated uses do not duplicate
         // or reject the already-registered store ids
         assertTrue(secretManager.put("ur-07-secret-2", "value".toCharArray()).getSuccess());
         terminal.placeCommand("$ ur-07-command-2", new LxCommandInt() {
             @Override
-            public void processing() {
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                return ProcessingResult.success(LogStatus.INFO,
+                    "Test command finished.", true);
+            }
 
+            @Override
+            public boolean fetchInteractiveInput() {
+                return false;
             }
         });
         assertEquals(6, registryManager.getRegistryIds().size(), "Only the root, the three module stores and the two consumer stores may be registered.");

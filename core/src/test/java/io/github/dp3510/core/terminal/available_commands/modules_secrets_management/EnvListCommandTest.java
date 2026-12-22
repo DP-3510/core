@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.EnvironmentModule;
 
 public class EnvListCommandTest {
@@ -69,7 +71,7 @@ public class EnvListCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new EnvListCommand().processing();
+                new EnvListCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -100,7 +102,7 @@ public class EnvListCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new EnvListCommand().processing();
+                new EnvListCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -109,5 +111,18 @@ public class EnvListCommandTest {
         assertTrue(output.contains("| VALUE"));
         assertTrue(output.contains("| LEN"));
         assertTrue(output.contains("| STATE"));
+    }
+
+    @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        EnvListCommand command = new EnvListCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+
+        TerminalCommandDocs docs = command.fetchCommandDocs();
+        assertNotNull(docs);
+        assertEquals("Modules & secrets management", docs.fetchGroup());
+        assertEquals("lists environment variables visible to core.", docs.fetchShortDescription());
+        assertTrue(docs.fetchArgs().isEmpty());
     }
 }

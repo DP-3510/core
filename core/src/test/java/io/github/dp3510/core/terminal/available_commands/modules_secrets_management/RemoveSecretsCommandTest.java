@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class RemoveSecretsCommandTest {
 
@@ -94,7 +96,7 @@ public class RemoveSecretsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new RemoveSecretsCommand().processing();
+                new RemoveSecretsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -113,12 +115,25 @@ public class RemoveSecretsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new RemoveSecretsCommand().processing();
+                new RemoveSecretsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
         assertFalse(output.contains("=== Remove secrets"));
         assertFalse(output.contains("Exception while processing"));
         assertTrue(output.contains("SECRET_MANAGER module is null"));
+    }
+
+    @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        RemoveSecretsCommand command = new RemoveSecretsCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+
+        TerminalCommandDocs docs = command.fetchCommandDocs();
+        assertNotNull(docs);
+        assertEquals("Modules & secrets management", docs.fetchGroup());
+        assertEquals("removes secrets from the secret manager.", docs.fetchShortDescription());
+        assertTrue(docs.fetchArgs().isEmpty());
     }
 }

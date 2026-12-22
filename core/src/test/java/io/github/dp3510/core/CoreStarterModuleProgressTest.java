@@ -117,10 +117,10 @@ public class CoreStarterModuleProgressTest {
             int percentEnd = plainText.indexOf('%', percentStart);
             String percent = plainText.substring(percentStart, percentEnd + 1).trim();
 
-            // the frontier-cell blink driver re-renders the live bar on a
-            // 500 ms tick without advancing steps, producing consecutive
-            // duplicate percent frames on slow runs; only step transitions
-            // belong to the expected sequence
+            // the shared blink clock re-renders the live bar on its 500 ms
+            // tick without advancing steps, producing consecutive duplicate
+            // percent frames on slow runs; only step transitions belong to
+            // the expected sequence
             if (!percentSequence.isEmpty() && percentSequence.get(percentSequence.size() - 1).equals(percent))
                 continue;
 

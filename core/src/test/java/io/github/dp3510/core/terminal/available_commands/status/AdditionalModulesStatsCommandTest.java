@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class AdditionalModulesStatsCommandTest {
 
@@ -42,6 +43,17 @@ public class AdditionalModulesStatsCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        AdditionalModulesStatsCommand command = new AdditionalModulesStatsCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("shows all keys in the additional modules map.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testModulesStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -54,7 +66,7 @@ public class AdditionalModulesStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new AdditionalModulesStatsCommand().processing();
+                new AdditionalModulesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -72,7 +84,7 @@ public class AdditionalModulesStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new AdditionalModulesStatsCommand().processing();
+                new AdditionalModulesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

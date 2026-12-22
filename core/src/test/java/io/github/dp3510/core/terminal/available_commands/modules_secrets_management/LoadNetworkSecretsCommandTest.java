@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
 
@@ -60,10 +62,25 @@ public class LoadNetworkSecretsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new LoadNetworkSecretsCommand().processing();
+                new LoadNetworkSecretsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
         assertTrue(output.contains("=== Network secret loading was invoked ==="));
+    }
+
+    @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        LoadNetworkSecretsCommand command = new LoadNetworkSecretsCommand();
+
+        // the interactive slot was a latent misclassification — ld-ntw-sec
+        // never reads stdin and must explicitly opt out
+        assertFalse(command.fetchInteractiveInput());
+
+        TerminalCommandDocs docs = command.fetchCommandDocs();
+        assertNotNull(docs);
+        assertEquals("Modules & secrets management", docs.fetchGroup());
+        assertEquals("loads network secrets from environment or Vault.", docs.fetchShortDescription());
+        assertTrue(docs.fetchArgs().isEmpty());
     }
 }

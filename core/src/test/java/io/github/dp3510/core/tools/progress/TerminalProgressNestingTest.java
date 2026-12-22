@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -37,6 +36,8 @@ import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureControllerMod
 public class TerminalProgressNestingTest {
 
     private static final String BLINK_THREAD_NAME_PREFIX = "terminal-progress-blink-";
+    private static final String BLINK_CLOCK_THREAD_NAME = "terminal-progress-blink-clock";
+    private static final String BLINK_PHASE_PROBE_SESSION_ID = "nesting-blink-phase-probe";
 
     @TempDir
     Path tempDir;
@@ -95,6 +96,81 @@ public class TerminalProgressNestingTest {
         }
     }
 
+    // blink-phase probe: subscribed to the shared clock AFTER the sessions
+    // under test, so its tick callback runs last inside the same clock tick —
+    // by then every session already re-rendered its row with the phase of
+    // THIS tick and the composite block carries the synced frontier cells
+    private static final class BlinkPhaseProbe implements TerminalProgressBlinkClockModule.BlinkSubscriber {
+
+        // VARIABLES
+        private final Object PROBE_LOCK;
+        private final ArrayList<String> OBSERVATIONS;
+        private final RecordingTerminalProgressBlockRenderer BLOCK_RENDERER;
+        private volatile boolean alive;
+
+        // CONSTRUCTORS
+        private BlinkPhaseProbe(
+            RecordingTerminalProgressBlockRenderer blockRenderer
+        ) {
+            this.PROBE_LOCK = new Object();
+            this.OBSERVATIONS = new ArrayList<>();
+            this.BLOCK_RENDERER = blockRenderer;
+            this.alive = true;
+        }
+
+        // GETTERS
+        ArrayList<String> fetchObservations() {
+            synchronized (this.PROBE_LOCK) {
+                return new ArrayList<>(this.OBSERVATIONS);
+            }
+        }
+
+        // WRITE
+        void setAlive(
+            boolean alive
+        ) {
+            this.alive = alive;
+        }
+
+        // IMPL
+        @Override
+        public void onBlinkTick(
+            boolean frontierCellFilled
+        ) {
+            // runs on the shared ticker thread after every session's tick
+            // callback for this tick, so the last composite block already
+            // carries this tick's phase on every row
+            TerminalFooterBlock lastBlock = this.BLOCK_RENDERER.fetchLastRenderedBlock();
+
+            if (lastBlock == null || lastBlock.getLines().size() < 2)
+                return;
+
+            String firstBarCells = extractBarCells(lastBlock.getLines().get(0).getPlainText());
+            String secondBarCells = extractBarCells(lastBlock.getLines().get(1).getPlainText());
+
+            synchronized (this.PROBE_LOCK) {
+                this.OBSERVATIONS.add(frontierCellFilled + "|" + firstBarCells + "|" + secondBarCells);
+            }
+        }
+
+        @Override
+        public boolean isBlinkSubscriberAlive() {
+            return this.alive;
+        }
+    }
+
+    private static String extractBarCells(
+        String plainText
+    ) {
+        int openBracket = plainText.indexOf('[');
+        int closeBracket = openBracket < 0 ? -1 : plainText.indexOf(']', openBracket);
+
+        if (openBracket < 0 || closeBracket < 0)
+            return "";
+
+        return plainText.substring(openBracket + 1, closeBracket);
+    }
+
     private TerminalProgressControllerModule buildNestedController(
         LxTerminalProgressBlockRendererInt backendRenderer
     ) {
@@ -131,6 +207,9 @@ public class TerminalProgressNestingTest {
         }
     }
 
+    // collects every live thread whose name carries the blink prefix; the
+    // shared ticker "terminal-progress-blink-clock" is included and the
+    // caller separates it from any stale per-session driver
     private ArrayList<Thread> fetchBlinkThreads() {
         ArrayList<Thread> blinkThreads = new ArrayList<>();
         Set<Thread> liveThreads = Thread.getAllStackTraces().keySet();
@@ -141,6 +220,74 @@ public class TerminalProgressNestingTest {
         }
 
         return blinkThreads;
+    }
+
+    private ArrayList<Thread> fetchBlinkClockThreads() {
+        ArrayList<Thread> clockThreads = new ArrayList<>();
+        ArrayList<Thread> blinkThreads = fetchBlinkThreads();
+
+        for (int i = 0; i < blinkThreads.size(); i++) {
+            if (BLINK_CLOCK_THREAD_NAME.equals(blinkThreads.get(i).getName()))
+                clockThreads.add(blinkThreads.get(i));
+        }
+
+        return clockThreads;
+    }
+
+    private ArrayList<Thread> fetchPerSessionBlinkThreads() {
+        ArrayList<Thread> perSessionBlinkThreads = new ArrayList<>();
+        ArrayList<Thread> blinkThreads = fetchBlinkThreads();
+
+        for (int i = 0; i < blinkThreads.size(); i++) {
+            if (!BLINK_CLOCK_THREAD_NAME.equals(blinkThreads.get(i).getName()))
+                perSessionBlinkThreads.add(blinkThreads.get(i));
+        }
+
+        return perSessionBlinkThreads;
+    }
+
+    private ArrayList<Thread> awaitBlinkClockThreads(
+        long timeoutMillis
+    ) {
+        long deadlineMillis = System.currentTimeMillis() + timeoutMillis;
+        ArrayList<Thread> clockThreads = fetchBlinkClockThreads();
+
+        while (clockThreads.isEmpty() && System.currentTimeMillis() < deadlineMillis) {
+            try {
+                Thread.sleep(50);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+
+            clockThreads = fetchBlinkClockThreads();
+        }
+
+        return clockThreads;
+    }
+
+    private boolean awaitRenderBlockCountAtLeast(
+        RecordingTerminalProgressBlockRenderer blockRenderer,
+        int minimumCount,
+        long timeoutMillis
+    ) {
+        long deadlineMillis = System.currentTimeMillis() + timeoutMillis;
+
+        while (System.currentTimeMillis() < deadlineMillis) {
+            if (blockRenderer.fetchRenderBlockInvocationCount() >= minimumCount)
+                return true;
+
+            try {
+                Thread.sleep(50);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return blockRenderer.fetchRenderBlockInvocationCount() >= minimumCount;
     }
 
     // TESTS
@@ -731,15 +878,9 @@ public class TerminalProgressNestingTest {
     }
 
     @Test
-    public void testBlinkThreadsExitWhenTheirSessionFinalizes() {
+    public void testNestedSessionsShareOneBlinkClockThreadAndStopBlinkingAfterFinalize() throws Exception {
         RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
         TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
-
-        // identity-based tracking: other test classes may leave their own
-        // blink threads alive in this shared JVM, so only the threads spawned
-        // by this test's sessions are observed
-        ArrayList<Thread> blinkThreadsBefore = fetchBlinkThreads();
-        Set<Thread> knownBlinkThreads = new HashSet<Thread>(blinkThreadsBefore);
 
         LxProgressSessionInt parentProgress = null;
         LxProgressSessionInt childProgress = null;
@@ -751,45 +892,89 @@ public class TerminalProgressNestingTest {
             assertNotNull(parentProgress);
             assertNotNull(childProgress);
 
-            ArrayList<Thread> blinkThreadsAfter = fetchBlinkThreads();
-            ArrayList<Thread> spawnedBlinkThreads = new ArrayList<>();
+            // both sessions subscribed to the shared clock during
+            // renderInitial; the lazily started ticker is the ONLY blink
+            // thread allowed to exist, and it is a daemon
+            ArrayList<Thread> clockThreads = awaitBlinkClockThreads(10000);
+            assertEquals(1, clockThreads.size(), "Exactly one shared blink clock ticker thread may exist.");
+            assertTrue(clockThreads.get(0).isDaemon());
+            assertTrue(clockThreads.get(0).isAlive());
 
-            for (int i = 0; i < blinkThreadsAfter.size(); i++) {
-                Thread blinkThread = blinkThreadsAfter.get(i);
-                if (!knownBlinkThreads.contains(blinkThread))
-                    spawnedBlinkThreads.add(blinkThread);
-            }
+            // the former per-session "terminal-progress-blink-<id>" drivers
+            // are gone for good: no thread may carry the blink prefix except
+            // the shared clock ticker itself
+            assertTrue(fetchPerSessionBlinkThreads().isEmpty(),
+                "Per-session blink driver threads must not exist; only the shared clock ticker is allowed.");
 
-            // one daemon blink driver per live session, started synchronously
-            // with the first frame render
-            assertEquals(2, spawnedBlinkThreads.size());
+            // live sessions report blink-subscriber liveness so the clock
+            // keeps dispatching ticks to them
+            assertTrue(((TerminalProgressModule) parentProgress).isBlinkSubscriberAlive());
+            assertTrue(((TerminalProgressModule) childProgress).isBlinkSubscriberAlive());
 
-            for (int i = 0; i < spawnedBlinkThreads.size(); i++) {
-                assertTrue(spawnedBlinkThreads.get(i).getName().startsWith(BLINK_THREAD_NAME_PREFIX));
-                assertTrue(spawnedBlinkThreads.get(i).isAlive());
-            }
+            // without any further updates the shared clock keeps re-rendering
+            // the composite block: each tick flips the frontier phase and
+            // both live rows repaint together
+            int renderCountBeforeBlink = blockRenderer.fetchRenderBlockInvocationCount();
+            assertTrue(awaitRenderBlockCountAtLeast(blockRenderer, renderCountBeforeBlink + 1, 10000),
+                "The shared blink clock must keep re-rendering live nested sessions.");
 
             assertTrue(childProgress.complete().getSuccess());
             assertTrue(parentProgress.complete().getSuccess());
 
-            // a blink thread observes its final state on the next tick, so the
-            // exit is polled with a bounded deadline instead of a fixed sleep
-            long deadlineNanos = System.nanoTime() + 10000000000L;
-            boolean allBlinkThreadsExited = false;
+            // finalized sessions are dead subscribers: they report not-alive
+            // and were unsubscribed, so no tick can reach them anymore
+            assertFalse(((TerminalProgressModule) parentProgress).isBlinkSubscriberAlive());
+            assertFalse(((TerminalProgressModule) childProgress).isBlinkSubscriberAlive());
 
-            while (System.nanoTime() < deadlineNanos) {
-                allBlinkThreadsExited = true;
+            // settle any in-flight tick, then prove the block stops
+            // repainting: with both sessions unsubscribed no blink render
+            // can reach the composite block anymore (two default 500 ms
+            // periods plus margin)
+            Thread.sleep(600);
+            int settledRenderCount = blockRenderer.fetchRenderBlockInvocationCount();
+            Thread.sleep(1300);
+            assertEquals(settledRenderCount, blockRenderer.fetchRenderBlockInvocationCount(),
+                "No blink-driven renders may reach the composite block after every session finalized.");
+        }
+        finally {
+            finalizeSessionSafely(childProgress);
+            finalizeSessionSafely(parentProgress);
+        }
+    }
 
-                for (int i = 0; i < spawnedBlinkThreads.size(); i++) {
-                    if (spawnedBlinkThreads.get(i).isAlive()) {
-                        allBlinkThreadsExited = false;
-                        break;
-                    }
-                }
+    @Test
+    public void testNestedSessionsFlipFrontierCellsInPhaseOnEverySharedTick() {
+        RecordingTerminalProgressBlockRenderer blockRenderer = new RecordingTerminalProgressBlockRenderer(80);
+        TerminalProgressControllerModule controller = buildNestedController(blockRenderer);
 
-                if (allBlinkThreadsExited)
-                    break;
+        TerminalProgressBlinkClockModule blinkClock = TerminalProgressBlinkClockModule.shared();
+        BlinkPhaseProbe phaseProbe = new BlinkPhaseProbe(blockRenderer);
 
+        LxProgressSessionInt parentProgress = null;
+        LxProgressSessionInt childProgress = null;
+
+        try {
+            parentProgress = controller.startProgress("sync-blink-parent").getData();
+            childProgress = controller.startProgress("sync-blink-child", null, parentProgress).getData();
+
+            assertNotNull(parentProgress);
+            assertNotNull(childProgress);
+
+            // identical percent on both sessions gives identical bar
+            // geometry, so only the shared frontier phase can differ between
+            // the two rows of one composite block
+            assertTrue(parentProgress.updatePercent(38).getSuccess());
+            assertTrue(childProgress.updatePercent(38).getSuccess());
+
+            // the probe subscribes AFTER both sessions, so inside every clock
+            // tick it observes the composite block after both sessions
+            // already re-rendered with this tick's phase
+            blinkClock.subscribe(BLINK_PHASE_PROBE_SESSION_ID, phaseProbe);
+
+            long deadlineMillis = System.currentTimeMillis() + 15000;
+            ArrayList<String> observations = phaseProbe.fetchObservations();
+
+            while (observations.size() < 2 && System.currentTimeMillis() < deadlineMillis) {
                 try {
                     Thread.sleep(50);
                 }
@@ -797,11 +982,50 @@ public class TerminalProgressNestingTest {
                     Thread.currentThread().interrupt();
                     break;
                 }
+
+                observations = phaseProbe.fetchObservations();
             }
 
-            assertTrue(allBlinkThreadsExited, "Blink threads are still alive after every session finalized.");
+            // at least two full ticks must have been observed through the
+            // probe; consecutive ticks always alternate the shared phase
+            assertTrue(observations.size() >= 2,
+                "The blink phase probe did not observe two shared clock ticks. Observations: [" + observations.size() + "]");
+
+            for (int i = 0; i < observations.size(); i++) {
+                String[] observationParts = observations.get(i).split("\\|");
+                assertEquals(3, observationParts.length, "Malformed blink phase observation: [" + observations.get(i) + "]");
+
+                boolean phaseOn = Boolean.parseBoolean(observationParts[0]);
+                String parentBarCells = observationParts[1];
+                String childBarCells = observationParts[2];
+
+                // both rows of the same composite block carry the SAME
+                // frontier cell: nested bars can never drift out of phase
+                assertEquals(parentBarCells, childBarCells,
+                    "Nested progress rows must share one blink phase per tick. Observation: [" + observations.get(i) + "]");
+
+                // 38% of the 10-cell bar fills 3 cells; the frontier cell adds
+                // one '#' exactly while the shared phase is on
+                int hashCount = 0;
+                for (int c = 0; c < parentBarCells.length(); c++) {
+                    if (parentBarCells.charAt(c) == '#')
+                        hashCount++;
+                }
+
+                assertEquals(phaseOn ? 4 : 3, hashCount,
+                    "The frontier cell must follow the shared tick phase. Observation: [" + observations.get(i) + "]");
+            }
+
+            // consecutive observations prove the phase really alternates tick
+            // over tick instead of being stuck on one value
+            String[] firstParts = observations.get(0).split("\\|");
+            String[] secondParts = observations.get(1).split("\\|");
+            assertNotEquals(firstParts[0], secondParts[0],
+                "The shared blink phase must alternate between consecutive ticks.");
         }
         finally {
+            phaseProbe.setAlive(false);
+            blinkClock.unsubscribe(BLINK_PHASE_PROBE_SESSION_ID);
             finalizeSessionSafely(childProgress);
             finalizeSessionSafely(parentProgress);
         }
