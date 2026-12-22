@@ -651,3 +651,18 @@
 - Stale-clear fix: APPROVED (review-stale-clear.md) — footerBlockVisible guard; jcstress outcome-4 race eliminated (204/204, 0 interesting).
 - FOLLOW-UP (low, pre-existing): unregisterSession/commitSessionFinal on already-finalized id re-arms teardownPending → possible duplicate commitFinal to scrollback. Narrow caller-bug precondition; logged for post-release hardening, not a release blocker.
 - W5 gates starting: mvn clean verify → -Pconcurrency-tests → check-docs.sh.
+
+## Release 2.0.0 (2026-12-23)
+
+- Version bump: `core/pom.xml`, `expl/consumer-maven/pom.xml` → `2.0.0` (non-SNAPSHOT);
+  `expl/downstream/maven-dependency.example.xml` + all docs/README/issue-template version
+  references swept `2.0.0-beta-01-SNAPSHOT` → `2.0.0` (~350 files, mechanical).
+- `CoreVersionTest.EXPECTED_CORE_VERSION` → `2.0.0`; `RELEASING.md` current-status and
+  version-decision sections updated (decision recorded: `2.0.0`, tag `v2.0.0`; Central
+  publication remains manual per RELEASING.md prerequisites).
+- `CHANGELOG.md`: section renamed `## [2.0.0] - 2026-12-23`; hardening-wave entries added
+  under Breaking/Added/Fixed/Security.
+- Gates: `mvn clean verify` BUILD SUCCESS — 1965 tests, 0 failures; japicmp report
+  generated; `check-docs.sh` OK (607 files).
+- Remaining manual step (out of repo scope): Maven Central publication per RELEASING.md
+  (GPG signing, Central Portal token, `mvn -Prelease clean deploy`).

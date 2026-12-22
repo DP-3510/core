@@ -6,12 +6,11 @@ not authorize adding release automation.
 
 ## Current status
 
-- The current artifact is `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`.
-- `2.0.0-beta-01-SNAPSHOT` is a development snapshot. It is not a Maven Central release version and is not
-  available as a published Maven Central release.
-- This initiative prepares metadata, documentation, build shape, and local validation guidance only.
-- No real Maven Central publication, credential use, GPG signing, upload, tag, or automated release
-  workflow is part of the current initiative.
+- The current artifact is `io.github.dp-3510:core:2.0.0` — the first stable non-SNAPSHOT release.
+- `2.0.0` is a release version, not a Maven Central publication: Central upload remains a manual
+  maintainer process gated on the prerequisites below.
+- This document does not publish anything, does not contain credentials, and does not authorize
+  adding release automation.
 
 ## Maintainer prerequisites
 
@@ -60,22 +59,16 @@ files.
 
 ## Release-time version decision
 
-Maven Central requires a non-SNAPSHOT version. This initiative does not make that decision and does
-not edit the POM version for release.
+The release version decision has been made: `2.0.0` (non-SNAPSHOT), tagged `v2.0.0`. Maven Central
+requires a non-SNAPSHOT version; the coordinated `2.0.0` development line shipped as the first
+stable release.
 
-If the current line is released without a further product/version decision, the expected first release
-follows the coordinated `2.0.0-beta-01-SNAPSHOT` development line — for example `2.0.0-beta-01` or a
-later `2.0.0` — after which development should move to a new snapshot according to the maintainer's
-version policy. That expectation is not a release promise.
-
-The decision must be explicit because the current development line contains breaking coordinate,
-package, and dependency migrations while using coordinated snapshot `2.0.0-beta-01-SNAPSHOT`. Strict
-semantic versioning treats incompatible API changes as major-version changes for published consumers.
-Keeping the release line at `2.0.x` can therefore be defended only as a pre-first-public-release/product
-decision, and even then it must not be described as compatibility with old `DP-3510-frameworks:core`
-or `core.*` consumers.
-If evidence later proves that old artifacts were publicly distributed, reconsider the major version
-and relocation metadata before release.
+The decision is defensible only as a pre-first-public-release/product decision: the development line
+contains breaking coordinate, package, and dependency migrations, and strict semantic versioning
+treats incompatible API changes as major-version changes for published consumers. Keeping the release
+line at `2.0.x` must not be described as compatibility with old `DP-3510-frameworks:core` or `core.*`
+consumers. If evidence later proves that old artifacts were publicly distributed, reconsider the
+major version and relocation metadata before publication.
 
 ## Local validation before release
 
@@ -99,9 +92,9 @@ authentication, namespace ownership, upload behavior, or portal validation.
 For the current snapshot shape, expected local artifacts include:
 
 ```bash
-test -f core/target/core-2.0.0-beta-01-SNAPSHOT.jar
-test -f core/target/core-2.0.0-beta-01-SNAPSHOT-sources.jar
-test -f core/target/core-2.0.0-beta-01-SNAPSHOT-javadoc.jar
+test -f core/target/core-2.0.0.jar
+test -f core/target/core-2.0.0-sources.jar
+test -f core/target/core-2.0.0-javadoc.jar
 ```
 
 Those artifact checks are a dry-run shape check only. Unsigned artifacts are not publishable release
@@ -111,22 +104,19 @@ artifacts.
 
 Only after explicit maintainer approval and completion of all prerequisites:
 
-1. Decide and set a non-SNAPSHOT release version in `core/pom.xml`.
-2. Update `CHANGELOG.md` with truthful release notes and the release date only when the release is
-   actually being made.
-3. Reconfirm the migration, relocation, semantic-versioning, namespace, and git-history publication
-   decisions.
-4. Run full local verification.
-5. Configure real maintainer-controlled GPG and Central Portal credentials outside the repository.
-6. Run a real signed build and deploy command such as:
+1. Reconfirm the migration, relocation, semantic-versioning, namespace, and git-history publication
+   decisions for `2.0.0`.
+2. Re-run full local verification on the release commit.
+3. Configure real maintainer-controlled GPG and Central Portal credentials outside the repository.
+4. Run a real signed build and deploy command such as:
 
    ```bash
    mvn -B -ntp -f core/pom.xml -Prelease clean deploy
    ```
 
-7. Because `autoPublish` is not configured in the current POM, review the uploaded deployment in the
+5. Because `autoPublish` is not configured in the current POM, review the uploaded deployment in the
    Central Portal and publish manually only after portal validation and maintainer review.
-8. Record the exact version, commit, date, and validation evidence in the maintainer's release notes
+6. Record the exact version, commit, date, and validation evidence in the maintainer's release notes
    or approved operational records.
 
 Do not run the real deploy command as a test. It is the publication boundary and uses real credentials.

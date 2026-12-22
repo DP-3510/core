@@ -3,11 +3,11 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
-## [2.0.0-beta-01] - Unreleased
+## [2.0.0] - 2026-12-23
 
 ### Breaking
 
-- Version bumped to `2.0.0-beta-01-SNAPSHOT`; the `1.5.x` line is superseded and no backward
+- Version bumped to `2.0.0`; the `1.5.x` line is superseded and no backward
   compatibility is provided.
 - The `configs` concept is renamed to `modules` end to end: the `io.github.dp3510.core.configs`
   package is now `io.github.dp3510.core.modules`, the seven `*Configurations` configuration objects
@@ -52,6 +52,10 @@ and the project uses semantic versioning once published.
   `interfaces.lifecycle`) moved; every importer must update its imports. No forwarding stubs
   are provided.
 - The `$ allsec-stats` alias was removed; `$ sec-stats` remains the secrets-status command.
+- `LxCommandInt.fetchInteractiveInput()` now defaults to `false` — commands that read
+  interactive input must opt in explicitly (BC break for downstream command authors).
+- `ModuleManager.getExecutionWorkerPool()` removed entirely; use
+  `getModule(WorkerPoolInt.class)` / `LxExecutionManagerInt`.
 
 ### Added
 
@@ -297,6 +301,22 @@ and the project uses semantic versioning once published.
   fresh keep-alive success per suppressed call. `TerminalModule.start()` now
   latches `NORMAL_TERMINAL_SESSION_ESTABLISHED` only for non-daemon sessions,
   so a daemon start can no longer close the failsafe suppression window early.
+- `--opt` terminal meta flag: `<command> --opt` prints a compact argument table
+  (name + description) as a short alternative to `--help`.
+- New env knobs: `TERMINAL_MAX_CONCURRENT_COMMANDS` (default 32, fail-fast permit
+  gate for command threads), `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` (1024) and
+  `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` (30000) bounding the workload batch
+  distributor (block-with-timeout then fail-fast), `MODULE_BUILDING_IS_CUSTOM`.
+- New stats commands `$ tok-stats`, `$ root-stats`, `$ filelog-stats`;
+  `$ exe-stats` gained an execution-configuration section; `$ all-stats` now
+  includes the terminal configuration section.
+- `ConsoleControllerModule.refreshTerminalWidth()` /
+  `TerminalInputStreamModule.refreshTerminalWidth()` for on-demand terminal
+  width re-probe; the footer hierarchy invariant (metrics → progress →
+  completion → input) is codified by byte-level tests.
+- Five new jcstress scenario classes covering the terminal command controller,
+  command input stream, progress display coalescing, metrics registry eviction,
+  and file-log sink close/overflow races.
 
 ### Changed
 
@@ -441,6 +461,25 @@ and the project uses semantic versioning once published.
   promises are unsupported, the returned `CookieManager` is not wired into the transport, and
   redirects are never followed (`Redirect.NEVER` parity). New compile dependency
   `com.squareup.okhttp3:okhttp-jvm:5.5.1`.
+- Terminal session capture can no longer persist secrets: every capture kind
+  (command, continuation, command-answer, invalid, approval-answer) passes
+  spec-aware masking plus `SecretScrubber`; parser error echoes are scrubbed;
+  approval answers get the same sensitive-flag masking as command lines.
+- Unbounded resident state eliminated: progress `FINALIZED_SESSION_IDS`,
+  workload batch queue, per-scope metric names, registry REMOVED tombstones,
+  cancellation-token checkpoint hooks, stream-failure queue, and continuation
+  line length are all bounded with declared overflow policies.
+- Lock discipline: consumer progress-renderer callbacks and `ProcessingResult`
+  construction moved out of `DISPLAY_LOCK`/`COMMAND_LOCK`/`INPUT_LOCK`;
+  file-log sink declares per-category overflow (CORE blocks, ROUTINE
+  drop-oldest) instead of blocking console output under `OUTPUT_LOCK`.
+- `FILE_LOGGING_ENABLED=true` with unset `FILE_LOGGING_BASE_DIRECTORY` now
+  fails with a clear error instead of creating a `not-set/` directory.
+- Stale `clearFooterBlock()` after teardown `commitFinal` eliminated
+  (`footerBlockVisible` guard in the progress display coalescer).
+- Command thread creation is capped by `TERMINAL_MAX_CONCURRENT_COMMANDS`;
+  slot claim, scanner install, and stream clear no longer run inside
+  `COMMAND_LOCK`.
 
 ### Security
 
@@ -501,6 +540,10 @@ and the project uses semantic versioning once published.
   Contract tests now pin the impl-only surface (`SecurityContractsTest`) and
   the verbatim-claim revocation semantics (`TokenManagerModuleValidationTest`).
   No behavior change — documentation and test coverage only.
+- Session-capture and approval-answer paths scrub/mask secret material before
+  persistence (invalid lines, continuation fragments, interactive answers);
+  comments document framework-forced String residuals (Spring `Ssl`, Vault
+  response bodies) and the trust-every-one TLS fallback risk.
 
 ## [1.5.1] - Unreleased
 
