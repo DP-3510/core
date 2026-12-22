@@ -55,6 +55,24 @@ public class ConsoleFooterCompositionTest {
         int fetchFlushCount() { return this.flushCount; }
     }
 
+    // queue-backed width-probe stub: returns the configured result for every
+    // refreshTerminalWidth() call so the re-probe is deterministic without a TTY
+    private static class StubTerminalWidthProbeModule extends TerminalWidthProbeModule {
+
+        private final ProcessingResult<Integer> RESULT;
+
+        StubTerminalWidthProbeModule(
+            ProcessingResult<Integer> result
+        ) {
+            this.RESULT = result;
+        }
+
+        @Override
+        public ProcessingResult<Integer> processing() {
+            return this.RESULT;
+        }
+    }
+
     @AfterEach
     public void releaseLeakedFooterLease() {
         // the footer lease is static, so every test must leave it free for the next one
@@ -992,5 +1010,85 @@ public class ConsoleFooterCompositionTest {
         finally {
             LogOutputModule.getInstance().resetSink();
         }
+    }
+
+    @Test
+    public void testRefreshTerminalWidthOnDemandUpdatesWidthAndRepaintsFooter() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        StubTerminalWidthProbeModule widthProbe = new StubTerminalWidthProbeModule(
+            ProcessingResult.success(120));
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(
+            originalOut,
+            new PrintStream(new ByteArrayOutputStream()),
+            new ByteArrayInputStream(new byte[0]),
+            80,
+            widthProbe
+        );
+
+        TerminalFooterLine footerLine = buildFooterLine(38);
+        assertTrue(consoleController.renderFooterLine(footerLine).getSuccess());
+
+        int outputLengthBeforeRefresh = outputCapture.toByteArray().length;
+
+        // the input-stream delegate reaches the same controller re-probe
+        ProcessingResult<Integer> refreshResult = consoleController.fetchTerminalInputStream().refreshTerminalWidth();
+
+        assertTrue(refreshResult.getSuccess());
+        assertEquals(120, refreshResult.getData());
+        assertEquals(120, consoleController.fetchTerminalWidth());
+
+        // the width change repainted the drawn footer: erase + redraw appended
+        String output = new String(outputCapture.toByteArray(), StandardCharsets.UTF_8);
+        String repaintSuffix = "\r" + "\u001B[" + "J" + footerLine.getColoredText();
+        assertTrue(output.length() > outputLengthBeforeRefresh);
+        assertTrue(output.endsWith(repaintSuffix));
+    }
+
+    @Test
+    public void testRefreshTerminalWidthFailureKeepsPreviousWidth() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        StubTerminalWidthProbeModule widthProbe = new StubTerminalWidthProbeModule(
+            ProcessingResult.error("stubbed probe failure."));
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(
+            originalOut,
+            new PrintStream(new ByteArrayOutputStream()),
+            new ByteArrayInputStream(new byte[0]),
+            80,
+            widthProbe
+        );
+
+        ProcessingResult<Integer> refreshResult = consoleController.refreshTerminalWidth();
+
+        assertFalse(refreshResult.getSuccess());
+        assertEquals(80, consoleController.fetchTerminalWidth());
+        assertEquals(0, outputCapture.toByteArray().length);
+    }
+
+    @Test
+    public void testRefreshTerminalWidthWithoutFooterChangeSkipsRepaint() {
+        ByteArrayOutputStream outputCapture = new ByteArrayOutputStream();
+        PrintStream originalOut = new PrintStream(outputCapture);
+
+        // the probe reports the SAME width: the field updates but no footer
+        // repaint is emitted because nothing was drawn
+        StubTerminalWidthProbeModule widthProbe = new StubTerminalWidthProbeModule(
+            ProcessingResult.success(80));
+        ConsoleControllerModule consoleController = new ConsoleControllerModule(
+            originalOut,
+            new PrintStream(new ByteArrayOutputStream()),
+            new ByteArrayInputStream(new byte[0]),
+            80,
+            widthProbe
+        );
+
+        ProcessingResult<Integer> refreshResult = consoleController.refreshTerminalWidth();
+
+        assertTrue(refreshResult.getSuccess());
+        assertEquals(80, consoleController.fetchTerminalWidth());
+        assertEquals(0, outputCapture.toByteArray().length);
     }
 }

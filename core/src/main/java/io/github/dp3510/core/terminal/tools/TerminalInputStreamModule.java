@@ -240,6 +240,13 @@ public class TerminalInputStreamModule extends InputStream {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while redrawing terminal footer.", caughtException);
     }
 
+    // on-demand terminal width re-probe (`stty size`) — delegates to the
+    // console controller; call after a detected resize or on a timer so
+    // erase geometry and footer validation track the new width
+    public ProcessingResult<Integer> refreshTerminalWidth() {
+        return CONSOLE_CONTROLLER.refreshTerminalWidth();
+    }
+
     public void markCursorAtLineStart(
         boolean cursorAtLineStart
     ) {
