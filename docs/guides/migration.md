@@ -459,7 +459,7 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 
 The interactive terminal was reworked end-to-end: a real command-line parser,
 `&&`/`&&*` chain operators, an approval gate, meta flags (`-y`, `--help`,
-`--change-args`), TAB completion, `\` line continuation, bounded history, and a
+`--opt`, `--change-args`), TAB completion, `\` line continuation, bounded history, and a
 shared progress blink clock. Every change below is breaking for consumers that
 implement `LxCommandInt`, call `invokeCommand`, or drive
 `LxCommandControllerInt` directly. Command-line reference:
@@ -524,7 +524,8 @@ stray args must declare them or expect rejections.
 
 - Meta flags are stripped from the segment BEFORE argument validation and never
   enter the argument map. Built-ins: `-y` (pre-approve), `--help` (print docs,
-  skip dispatch), `--change-args <pairs>` (patch args at the approval prompt).
+  skip dispatch), `--opt` (print a short argument summary, skip dispatch),
+  `--change-args <pairs>` (patch args at the approval prompt).
   Upper layers register their own via `LxTerminalInt.placeMetaFlag` /
   `fetchMetaFlags` against the `LxTerminalMetaFlagInt` contract.
 - `&&` runs the next segment only when the previous returned `data=true`;

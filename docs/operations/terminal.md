@@ -29,13 +29,14 @@ rejected with a parse error before dispatch.
 
 ### Meta flags
 
-Three meta flags are recognized on every command line, in any position of a segment
+Four meta flags are recognized on every command line, in any position of a segment
 (before the name, between arguments, or at the end):
 
 | Flag | Effect |
 | --- | --- |
 | `-y` | Pre-approves the segment — the approval prompt is skipped entirely. |
 | `--help` | Prints the command's full documentation inline and skips dispatch (and approval) for that segment. Only `--help` exists — there is no `-h`. |
+| `--opt` | Prints a short argument summary — the `=== <name> ===` header plus a two-column `Argument`/`Description` table (declared aliases folded into the argument cell as `name (aliases: -n) [required] [positional]`) with no long description, examples or notes — and skips dispatch (and approval) for that segment. Only `--opt` exists — there is no `-o`. |
 | `--change-args` | Patches supplied arguments before dispatch; consumes the following tokens as `--arg value` / `--arg=value` / `-a value` pairs (validated against the command's declared args) and never self-approves. |
 
 Two limitations to know:
@@ -47,8 +48,9 @@ Two limitations to know:
   with `-` cannot be passed on the command line; run the command bare and let its
   interactive prompt ask for the value instead.
 
-`cmd --help` suppresses argument-validation errors for that segment: `help --bogus`-style
-input still prints the documentation rather than a parse error.
+A SHOW_HELP meta flag (`--help`, `--opt`) suppresses argument-validation errors for
+that segment: `help --bogus`-style input still prints the documentation rather than a
+parse error.
 
 ## Command chains
 
@@ -108,8 +110,8 @@ supplied** on the command line:
   was given.
 - `-y` anywhere in the segment (`$ -y env-var MY_VAR`, `env-var MY_VAR -y`) skips the
   prompt for that segment.
-- A segment that resolves to `--help` or a rejected meta-flag outcome is never
-  prompted.
+- A segment that resolves to a SHOW_HELP meta flag (`--help`, `--opt`) or a rejected
+  meta-flag outcome is never prompted.
 - `--change-args` typed with **zero** supplied arguments is inert: no approval is
   triggered and nothing is patched.
 
@@ -247,8 +249,9 @@ and queued normally while a command executes.
   the single interactive input slot; `fetchCommandDocs()` declares the name, group,
   description, argument specs and examples used by `$ help`, `--help` and `Tab`
   completion.
-- `LxTerminalMetaFlagInt` — meta-flag contract (`-y`, `--help`, `--change-args` are
-  the built-ins; upper layers can register their own via `placeMetaFlag`).
+- `LxTerminalMetaFlagInt` — meta-flag contract (`-y`, `--help`, `--opt`,
+  `--change-args` are the built-ins; upper layers can register their own via
+  `placeMetaFlag`).
 - `LxCommandControllerInt` — replaceable command scheduling/controlling boundary.
 
 The former `LxNonInteractiveCommandInt` and `LxInterruptibleCommandInt` marker

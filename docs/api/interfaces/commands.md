@@ -33,7 +33,7 @@ the body in try/catch by convention and report failures through `ProcessingResul
 - `fetchCommandDocs()` declares the command's group, descriptions, argument specs
   (`TerminalCommandArgSpec`, incl. `sensitive` values that are masked as `***` in approval
   rendering, `--change-args` echoes, `--help` examples and session capture) and examples —
-  it feeds `$ help`, `--help`, approval rendering and `Tab` completion.
+  it feeds `$ help`, `--help`/`--opt`, approval rendering and `Tab` completion.
 - `fetchInteractiveInput()` (default `true`) declares whether the command may occupy the single
   interactive-input slot and read stdin via the controller's input stream. Commands that never
   read input SHOULD override to `false` for concurrency.
@@ -113,7 +113,7 @@ public interface LxTerminalMetaFlagInt {
 ```
 
 Meta-flag contract for tokens recognized on every command line (`-y`, `--help`,
-`--change-args` are the built-ins; upper layers can register their own via
+`--opt`, `--change-args` are the built-ins; upper layers can register their own via
 `LxTerminalInt.placeMetaFlag`). `apply` returns a `TerminalMetaFlagOutcome` of kind
 `CONTINUE` (optionally carrying a patched invocation copy), `SHOW_HELP` (carries rendered
 help text) or `REJECT`. See

@@ -35,7 +35,7 @@ under a free name (an existing registration is kept silently), `replaceCommand` 
 command (success is reported even when the name was not previously registered),
 `fetchCommandNames()` returns an immutable sorted snapshot of canonical names for registry-driven
 `help` and tab completion, `placeMetaFlag`/`fetchMetaFlags` manage the meta-flag registry
-(`-y`, `--help`, `--change-args` are the built-ins), and
+(`-y`, `--help`, `--opt`, `--change-args` are the built-ins), and
 `invokeCommand(TerminalCommandInvocation)` dispatches an immutable invocation snapshot — a
 trusted programmatic bypass that never parses a command line and never runs the approval flow.
 Obtain the concrete module via `ModuleManager.getTerminal()` (returns `TerminalModule`, which

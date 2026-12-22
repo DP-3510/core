@@ -275,7 +275,7 @@ owns the command registry: command names are normalized (whitespace/case plus ON
 leading `$`) to bare lowercase kebab keys `[a-z0-9][a-z0-9-]*` and stored in a
 concurrent map; `placeCommand`/`replaceCommand`/`removeCommand`/`fetchCommand`/`fetchCommandNames`
 expose dynamic registration, replacement, removal and snapshot listing, while
-`placeMetaFlag`/`fetchMetaFlags` manage the meta-flag registry (`-y`, `--help`, `--change-args`).
+`placeMetaFlag`/`fetchMetaFlags` manage the meta-flag registry (`-y`, `--help`, `--opt`, `--change-args`).
 `start()` is
 idempotent; `stop()` closes the interruptible session input stream so the blocked console read wakes
 and the terminal thread terminates deterministically; `stopAndWait(timeoutMs)` joins it within the

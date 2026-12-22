@@ -195,8 +195,9 @@ path). `$ ld-ntw-sec` and `$ rm-sec` manage the secret store — see
   `chain segment [i/n] <name> failed: command is not registered.` — see
   [Terminal usage](../terminal.md).
 - Lines may chain with `&&` (run next only on success) and `&&*` (run regardless);
-  `-y` auto-approves supplied arguments, `--help` prints command docs and
-  `--change-args` re-prompts argument approval. (The
+  `-y` auto-approves supplied arguments, `--help` prints command docs,
+  `--opt` prints a short argument summary and `--change-args` re-prompts
+  argument approval. (The
   `The terminal command [<name>] does not exist.` warning only appears on the
   programmatic `invokeCommand` path.)
 - Commands run on separate command threads; `$ interrupt` is cooperative —

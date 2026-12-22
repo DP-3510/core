@@ -375,7 +375,7 @@ flowchart TB
 
     subgraph tmInternals["TerminalModule internals"]
         TCC["TerminalCommandControllerModule<br/>ctor arg (:132,141)"]
-        ENG["command-line engine (ctor fields :157-204):<br/>TerminalCommandLineParserModule +<br/>TerminalApprovalControllerModule +<br/>TerminalChainExecutorModule;<br/>meta flags -y/--help/--change-args<br/>registered via placeMetaFlag (:202-204)"]
+        ENG["command-line engine (ctor fields :157-204):<br/>TerminalCommandLineParserModule +<br/>TerminalApprovalControllerModule +<br/>TerminalChainExecutorModule;<br/>meta flags -y/--help/--opt/--change-args<br/>registered via placeMetaFlag (:203-206)"]
         CSS["CommandSetterModule.setBuildInCommands(this)<br/>-> COMMAND_REGISTRY store"]
         CC["ConsoleControllerModule — lazy on start (:506-510)"]
         TIS["TerminalInputStreamModule / InterruptibleInputStreamModule (:519-549)<br/>+ TerminalCompletionProviderModule (:527-528)"]

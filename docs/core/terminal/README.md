@@ -67,8 +67,8 @@ Line editing: `Backspace`, `Delete`, arrows (cursor + history), `Home` / `End`, 
 `Tab` completion, UTF-8. History is capped by `TERMINAL_HISTORY_MAX_SIZE` (default 100) and stores
 each submitted logical line as typed — bare names, `$`-prefixed aliases and `&&`/`&&*` chains —
 skipping consecutive duplicates, interactive-command answers and approval answers. A trailing `\`
-continues the line across Enters; `&&`/`&&*` chain operators, `-y`/`--help`/`--change-args` meta
-flags, declared-argument binding and the approval prompt are covered in
+continues the line across Enters; `&&`/`&&*` chain operators, `-y`/`--help`/`--opt`/`--change-args`
+meta flags, declared-argument binding and the approval prompt are covered in
 [terminal usage](../../operations/terminal.md).
 
 Without a TTY (detached containers, CI, tests) the console stream controller is not installed and
@@ -156,7 +156,7 @@ identically, and matching is case-insensitive. Registered by `CommandSetterModul
 
 Terminal input routing: every submitted line is parsed by the command-line engine
 (`terminal/engine/`) — whitespace tokenization, declared-argument binding, `&&`/`&&*` chain
-operators and the `-y`/`--help`/`--change-args` meta flags — then dispatched through the chain
+operators and the `-y`/`--help`/`--opt`/`--change-args` meta flags — then dispatched through the chain
 executor onto dedicated command threads (the full contract is in
 [terminal usage](../../operations/terminal.md)).
 
