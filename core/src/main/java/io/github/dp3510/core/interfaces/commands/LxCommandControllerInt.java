@@ -4,18 +4,22 @@ import java.io.InputStream;
 // mvn
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 /**
  * Terminal command controller contract: dispatches
- * {@link LxCommandInt} instances onto dedicated command threads, tracks the
- * single active interactive command, and routes interactive input.
+ * {@link LxCommandInt} instances onto dedicated command threads, tracks
+ * per-dispatch completion for chain gating, tracks the single active
+ * interactive command, and routes interactive input.
  *
  * <p>Implemented by {@code TerminalCommandControllerModule}. Only one
- * interactive command may run at a time — starting a second interactive
- * command while one is active is rejected; {@link LxNonInteractiveCommandInt}
- * commands bypass this check. State reads and mutations are guarded by an
- * internal lock; {@link ProcessingResult}-producing calls are made outside
- * the monitor.
+ * interactive command may run at a time — "interactive" means
+ * {@link LxCommandInt#fetchInteractiveInput()} returns {@code true}
+ * (default {@code true}); starting a second interactive command while one
+ * is active is rejected, while commands with
+ * {@code fetchInteractiveInput()==false} may run concurrently. State
+ * reads and mutations are guarded by an internal lock;
+ * {@link ProcessingResult}-producing calls are made outside the monitor.
  *
  * @since 1.5.0
  */
@@ -28,27 +32,83 @@ public interface LxCommandControllerInt {
 
     /**
      * Starts {@code command} on a dedicated daemon-or-configured thread.
-     * Interactive commands are rejected while another interactive command
-     * is active; {@link LxNonInteractiveCommandInt} commands may run
-     * concurrently.
+     * The command name for thread naming and status reporting comes from
+     * {@code invocation.fetchCommandName()}. Interactive commands
+     * ({@link LxCommandInt#fetchInteractiveInput()} == {@code true}) are
+     * rejected while another interactive command is active; non-interactive
+     * commands may run concurrently.
      *
-     * @param commandName the terminal command name (used for thread naming
-     *        and status reporting)
+     * @param invocation the immutable invocation snapshot to dispatch;
+     *        must not be {@code null}
+     *        ({@link TerminalCommandInvocation#EMPTY} is the programmatic
+     *        path — its empty command name is used for thread naming and
+     *        the dispatch is not required to register in the
+     *        completion-tracking map)
      * @param command the command to run
      * @return {@code true} when the command thread was started; an error
      *         {@link ProcessingResult} on invalid arguments or when an
      *         interactive command is already active
      */
     public ProcessingResult<Boolean> startCommand(
-        String commandName,
+        TerminalCommandInvocation invocation,
         LxCommandInt command
     );
 
     /**
+     * Waits up to {@code timeoutMs} for the dispatch of {@code invocation}
+     * to finish. Keyed by {@code invocation.fetchInvocationId()} —
+     * UNIQUE per dispatch — so duplicate command names and concurrent
+     * chains never collide (NOT keyed by command name). Tracks ALL
+     * dispatched command threads (interactive and non-interactive) in a
+     * BOUNDED map invocationId→Thread (cap =
+     * {@code TERMINAL_COMMAND_TRACKER_MAX_ENTRIES}, default 64).
+     *
+     * <p>RETENTION LIFECYCLE (pinned): a completed entry is RETAINED until
+     * it is awaited — completion does NOT evict it; a completion racing
+     * ahead of its awaiter can never lose the outcome. Eviction happens
+     * ONLY when the cap is exceeded (oldest-inserted-first) or the entry
+     * is removed after a successful await; an entry evicted before being
+     * awaited reports timeout→{@code &&}-failure.
+     *
+     * <p>SINGLE-AWAITER: at most one await per invocationId consumes the
+     * retained entry; a second await on the same id returns immediately
+     * (already-consumed → treated as completed, or timeout if still
+     * running).
+     *
+     * <p>PROGRAMMATIC PATH: dispatches without a terminal line (e.g.
+     * {@code invokeCommand} callers, {@link TerminalCommandInvocation#EMPTY}
+     * with invocationId {@code "programmatic"}) never block —
+     * {@code awaitCommandCompletion} on a {@code "programmatic"}/untracked
+     * id returns {@code false} immediately rather than waiting, and
+     * programmatic dispatches are not required to register in the
+     * tracking map.
+     *
+     * <p>The dispatch-OUTCOME map (invocationId→{@link ProcessingResult}
+     * stored for {@code &&} gating) follows the SAME cap +
+     * retention/eviction rule: bounded by
+     * {@code TERMINAL_COMMAND_TRACKER_MAX_ENTRIES}, retained until
+     * consumed by the chain executor or cap-evicted.
+     *
+     * @param invocation the invocation whose dispatch to await; the key
+     *        is {@code invocation.fetchInvocationId()}
+     * @param timeoutMs maximum wait in milliseconds; values below 0 are
+     *        treated as 0
+     * @return {@code true} when the dispatch completed within the
+     *         timeout; {@code false} on timeout (caller maps to
+     *         {@code &&}-failure outcome), when called from the command
+     *         thread itself, on interrupt (flag restored), or for
+     *         {@code "programmatic"}/untracked ids (non-blocking)
+     */
+    public boolean awaitCommandCompletion(
+        TerminalCommandInvocation invocation,
+        long timeoutMs
+    );
+
+    /**
      * Interrupts the currently active interactive command: the command
-     * thread is interrupted and, when the command implements
-     * {@link LxInterruptibleCommandInt}, its {@code interrupt()} hook is
-     * invoked.
+     * thread is interrupted and its {@link LxCommandInt#interrupt()}
+     * hook is invoked unconditionally (the default is a no-op success —
+     * commands that need cooperative cleanup override it).
      *
      * @return {@code true} when the interrupt was requested; a WARNING
      *         {@link ProcessingResult} when no command is active, or an
@@ -71,8 +131,9 @@ public interface LxCommandControllerInt {
     );
 
     /**
-     * @return {@code true} when an interactive command thread exists and is
-     *         still alive
+     * @return {@code true} when an interactive command thread
+     *         ({@link LxCommandInt#fetchInteractiveInput()} ==
+     *         {@code true}) exists and is still alive
      */
     public boolean hasActiveInputCommand();
 
