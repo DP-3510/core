@@ -49,4 +49,4 @@ export MODULE_BUILDING_IS_CUSTOM=false   # force pure defaults
 
 `ModuleBuildingModule` (the `CORE_DEFAULT_PRESET_FALLBACK` flag it carries).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

@@ -58,4 +58,4 @@ processor error suppresses it, while router failures degrade to the stream-failu
 without propagating to the producer. Lock order is `OUTPUT_LOCK → ROUTES_LOCK` (the route table
 is the only nested acquisition; `ROUTES_LOCK` is a leaf).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

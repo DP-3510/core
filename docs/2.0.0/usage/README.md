@@ -1,6 +1,6 @@
 # Core usage guides
 
-These guides describe how to use core `2.0.0-beta-01-SNAPSHOT` in real applications.
+These guides describe how to use core `2.0.0` in real applications.
 
 | Guide | Purpose |
 |-------|---------|

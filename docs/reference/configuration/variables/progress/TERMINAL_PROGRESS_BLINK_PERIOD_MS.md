@@ -57,4 +57,4 @@ export TERMINAL_PROGRESS_BLINK_PERIOD_MS=250
 
 - [TERMINAL_PROGRESS_MAX_VISIBLE_ROWS.md](TERMINAL_PROGRESS_MAX_VISIBLE_ROWS.md) — composite footer block row cap
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

@@ -121,4 +121,4 @@ Per-variable reference pages live under
 [reference/configuration/variables/README.md](../../reference/configuration/variables/README.md)); this section explains how
 the variables interact, it does not repeat the per-var tables.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

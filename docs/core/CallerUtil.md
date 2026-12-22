@@ -16,4 +16,4 @@ fully.qualified.ClassName.methodName(FileName.java:123)
 `formatStackTraceElement(...)` formats a single frame in the same format and is used by exception
 diagnostics for exception origin locations.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

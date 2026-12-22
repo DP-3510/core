@@ -232,7 +232,7 @@ is declared by `fetchInteractiveInput()` (default `false` since the 2.0.0 BC bre
 `interrupt()` hook), and `TerminalProgressCommandAdapter` adapts progress-aware commands onto the
 same contract.
 
-Since `2.0.0-beta-01-SNAPSHOT` the console footer also carries an optional progress row: when a
+Since `2.0.0` the console footer also carries an optional progress row: when a
 `TerminalProgressControllerModule` session (fixed root `terminal-progress-controller`) is active,
 the progress line and the `> ` input row are composed into one footer block that is erased and
 redrawn atomically through `ConsoleControllerModule`. The position is a continuously recomposed

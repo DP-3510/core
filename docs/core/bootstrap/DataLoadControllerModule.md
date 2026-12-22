@@ -16,4 +16,4 @@ startup checks these results and stops on failure.
 After a successful Vault load, the temporary `NTW_VAULT_SECRET_PATH` and `NTW_VAULT_SECRET_TOKEN`
 entries are removed from `SecretManagerModule`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

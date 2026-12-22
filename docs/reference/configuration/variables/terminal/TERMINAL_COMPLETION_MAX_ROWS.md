@@ -63,4 +63,4 @@ export TERMINAL_COMPLETION_MAX_ROWS=12
 - [TERMINAL_COMPLETION_MAX_CANDIDATES.md](TERMINAL_COMPLETION_MAX_CANDIDATES.md) — provider-side candidate bound
 - [TERMINAL_HISTORY_MAX_SIZE.md](TERMINAL_HISTORY_MAX_SIZE.md) — line-editor history cap
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

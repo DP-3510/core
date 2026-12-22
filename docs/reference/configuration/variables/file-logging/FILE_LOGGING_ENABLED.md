@@ -58,4 +58,4 @@ export FILE_LOGGING_ENABLED=true
 - [FILE_LOGGING_BASE_DIRECTORY.md](FILE_LOGGING_BASE_DIRECTORY.md) — required when this variable is `true`
 - [FILE_LOGGING_MODE.md](FILE_LOGGING_MODE.md)
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

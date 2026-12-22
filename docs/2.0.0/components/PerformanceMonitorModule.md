@@ -1,7 +1,7 @@
 # Performance monitor
 
 `io.github.dp3510.core.tools.performance` — live btop-style JVM metrics rendered as a
-single-row terminal footer (since `2.0.0-beta-01-SNAPSHOT`).
+single-row terminal footer (since `2.0.0`).
 
 The package has three parts: `PerformanceMetrics` captures an immutable
 `java.lang.management` MXBean snapshot, `PerformanceLineBuilderModule` renders it as a

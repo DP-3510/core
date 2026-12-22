@@ -9,4 +9,4 @@ This page intentionally contains no rules of its own — read the guide directly
 so there is a single source of truth. Ecosystem-wide style rules for
 DP-3510 repositories are maintained outside this repository.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

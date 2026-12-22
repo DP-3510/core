@@ -1,7 +1,7 @@
 # Downstream integration expectations
 
 This note is the concrete integration contract for applications and upper framework layers consuming
-`io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`.
+`io.github.dp-3510:core:2.0.0`.
 
 Core is a Java 21 library JAR. It has no application `main` method, no standalone server process, no
 database ownership, and no core-owned deployment port. The consuming application owns its entry point,
@@ -22,7 +22,7 @@ Use this dependency in the consumer:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 

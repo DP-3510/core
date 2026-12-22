@@ -337,4 +337,4 @@ must not block — implementations set flags / cancel tokens. The execution
 manager subscribes internally: deactivation cancels every active workload's
 token. See [multi-task-and-cancellation.md](multi-task-and-cancellation.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

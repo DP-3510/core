@@ -137,4 +137,4 @@ Old name → new name → step id. Filled by the rename planner; this doc define
 |----------|----------|------|
 | `$ rb-config` | `$ rb-modules` | REN-04 |
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

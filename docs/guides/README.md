@@ -1,6 +1,6 @@
 # Core usage guides
 
-Task-oriented guides for consuming `io.github.dp-3510:core` `2.0.0-beta-01-SNAPSHOT` in real
+Task-oriented guides for consuming `io.github.dp-3510:core` `2.0.0` in real
 applications — from first bootstrap to execution workloads, terminal operation, logging, and
 performance tuning.
 
@@ -40,4 +40,4 @@ registration, and terminal commands.
 
 Read [Getting started](getting-started.md) first, then pick the guide that matches your task.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

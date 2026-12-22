@@ -183,7 +183,7 @@ and secret key metadata without exposing secret values. Output is grouped, inden
 === Main modules ===
 
 Core       : [Map size=2]
-  CORE_VERSION   : 2.0.0-beta-01-SNAPSHOT
+  CORE_VERSION   : 2.0.0
   MAIN_MODULE_CORE_AUTO_START: false
 
 Application: [Map size=3]

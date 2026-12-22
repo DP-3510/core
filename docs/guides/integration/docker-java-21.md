@@ -124,4 +124,4 @@ The environment variable names follow the core module naming model (`MAIN_MODULE
 `DEBUGGING_MODULE_*`, `PERFORMANCE_MODULE_*`, plus the already-prefixed domain variables). Package
 names do not affect Docker configuration. The application JAR must be built against the desired core
 version.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

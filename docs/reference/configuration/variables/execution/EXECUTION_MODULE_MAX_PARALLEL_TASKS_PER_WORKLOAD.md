@@ -49,4 +49,4 @@ export EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD=8
 - [EXECUTION_MODULE_MAX_CONCURRENCY.md](EXECUTION_MODULE_MAX_CONCURRENCY.md) — global worker ceiling
 - [core/execution/configuration.md](../../../../core/execution/configuration.md#composed-concurrency-ceiling) — the full formula
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

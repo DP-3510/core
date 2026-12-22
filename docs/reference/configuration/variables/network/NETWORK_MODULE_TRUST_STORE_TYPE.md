@@ -43,4 +43,4 @@ export NETWORK_MODULE_TRUST_STORE_TYPE=PKCS12
 
 `NetworkModule.NETWORK_MODULE_TRUST_STORE_TYPE`
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

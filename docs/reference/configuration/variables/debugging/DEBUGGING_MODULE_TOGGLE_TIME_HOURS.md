@@ -47,4 +47,4 @@ export DEBUGGING_MODULE_TOGGLE_TIME_HOURS=2
 
 - [DEBUGGING_MODULE_INFO_OUT_PUT.md](DEBUGGING_MODULE_INFO_OUT_PUT.md) and the other output toggles
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

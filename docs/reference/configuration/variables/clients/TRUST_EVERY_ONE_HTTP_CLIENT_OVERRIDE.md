@@ -64,4 +64,4 @@ export TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true
 - [BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md](BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) — first opt-in flag that enables the trust-everything client
 - [TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md](TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md) — opt-in inclusion of the client in the Vault fallback chain
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

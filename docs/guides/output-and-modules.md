@@ -34,4 +34,4 @@ MyContract module = ModuleManager.getModule(MyContract.class);
 ```
 
 Use `requireModule` when absence is a startup/configuration error. String-keyed additional modules remain available for dynamic legacy integration, but typed registration is the preferred new-code contract.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

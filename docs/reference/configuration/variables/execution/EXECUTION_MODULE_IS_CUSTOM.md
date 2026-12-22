@@ -50,4 +50,4 @@ Not stored — consumed only at build time; the built `ExecutionModule` carries 
 - [README.md](README.md) — execution module variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

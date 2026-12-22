@@ -518,4 +518,4 @@ Secrets are never given defaults. They are required only for the active secret-l
 **Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
 remote loader and removed from memory after successful loading.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

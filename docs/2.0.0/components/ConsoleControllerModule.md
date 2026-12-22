@@ -29,7 +29,7 @@ Every output chunk (a log line, command output) goes through `writeChunk(...)` u
 Output without a trailing newline is left as-is on screen; the next typed
 character first drops to a fresh line, so nothing is ever lost.
 
-Since `2.0.0-beta-01-SNAPSHOT` the gate also owns the interactive footer: up to two live rows — an
+Since `2.0.0` the gate also owns the interactive footer: up to two live rows — an
 optional performance metrics row and the progress row — are composed above the `> ` input row into one
 footer block that is erased and redrawn atomically with input, so neither row ever breaks typed input.
 The metrics row lives in its own slot (`metricsLineColoredText`/`metricsLineActive`) under an

@@ -137,4 +137,4 @@ per-module shed policy, and under true heap exhaustion even the bounded report p
 can fail. See [operations/known-issues.md](../../operations/known-issues.md#runtime-resilience) and
 [operations/platform-support.md](../../operations/platform-support.md#out-of-memory-behavior).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

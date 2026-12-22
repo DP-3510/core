@@ -157,4 +157,4 @@ MyContract contract = registry.get(MyContract.class);
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17 *(core-2.0 stage 1: RootProtectionMode enum + token-gated root privilege documented)*
+**Last verified:** 2.0.0 — 2026-12-17 *(core-2.0 stage 1: RootProtectionMode enum + token-gated root privilege documented)*

@@ -83,4 +83,4 @@ No engine internals are read.
   text, not the decision.
 - A missing memory engine logs WARNING once and evaluations skip.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

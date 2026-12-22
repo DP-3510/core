@@ -193,4 +193,4 @@ Per-workload requests that exceed global safety keys are **clamped, never
 honored upward** — e.g. `maxParallelTasks=64` against a composed ceiling of 8
 resolves to 8 and the clamp is logged.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

@@ -42,4 +42,4 @@ export VAULT_MODULE_SECRET_TOKEN=hvs.xxxxxxxxxxxx
 
 - [VAULT_MODULE_SECRET_PATH.md](VAULT_MODULE_SECRET_PATH.md)
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

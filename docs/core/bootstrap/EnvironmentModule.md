@@ -80,4 +80,4 @@ only when the value is missing or empty; invalid supplied values still fail vali
 core's explicit `ProcessingResult` error model while reducing repeated infrastructure code in upper
 layers.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

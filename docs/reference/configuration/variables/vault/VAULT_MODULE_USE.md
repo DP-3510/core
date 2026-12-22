@@ -50,4 +50,4 @@ export VAULT_MODULE_USE=true
 - [secrets/VAULT_MODULE_SECRET_PATH.md](../secrets/VAULT_MODULE_SECRET_PATH.md),
   [secrets/VAULT_MODULE_SECRET_TOKEN.md](../secrets/VAULT_MODULE_SECRET_TOKEN.md)
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

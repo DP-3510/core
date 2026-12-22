@@ -206,4 +206,4 @@ Progress is best-effort: when no `LxProgressControllerInt` is available (or it
 fails), the request proceeds silently — progress problems never fail a send.
 See [progress conventions](../output-and-progress-conventions.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

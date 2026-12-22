@@ -56,4 +56,4 @@ runtime.
 **Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
 basic module.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

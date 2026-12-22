@@ -18,4 +18,4 @@ trust-all client is therefore **not** an implicit fallback: it is tried only whe
 [reference/configuration/variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md](../reference/configuration/variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md)
 and [operations/known-issues.md](../operations/known-issues.md#trust-all-vault-fallback-is-dangerous).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -62,4 +62,4 @@ export ROOT_PROTECTION_MAX_ACTIVE_TOKENS=4
 
 - [ROOT_PROTECTION_MODE.md](ROOT_PROTECTION_MODE.md) — protection mode the cap applies under
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-17

@@ -19,4 +19,4 @@ the [result-statuses convention](../../reference/conventions/result-statuses.md)
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

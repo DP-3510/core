@@ -3,7 +3,7 @@
 `io.github.dp-3510:core` is a Java 21 library for JVM applications — the L0 layer under Spring
 apps and plain services. It ships as a library JAR, not a server or framework.
 
-Current artifact: `2.0.0-beta-01-SNAPSHOT` (not on Maven Central — `mvn install` locally first).
+Current artifact: `2.0.0` (not on Maven Central — `mvn install` locally first).
 
 ## What it gives you
 
@@ -67,7 +67,7 @@ mvn -B -ntp -f core/pom.xml clean install  # into local repo
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 

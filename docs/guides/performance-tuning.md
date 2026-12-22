@@ -63,4 +63,4 @@ snapshot, `PERFORMANCE_MODULE_*` stats-log vars) is a separate, display-only
 surface. Its contract is [core/performance/PerformanceMonitorModule.md](../core/performance/PerformanceMonitorModule.md);
 its two env vars live under [reference/configuration/variables/performance/](../reference/configuration/variables/performance/).
 The perf-module does not depend on it and vice versa.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

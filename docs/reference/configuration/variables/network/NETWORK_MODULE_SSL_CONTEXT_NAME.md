@@ -44,4 +44,4 @@ export NETWORK_MODULE_SSL_CONTEXT_NAME=TLS
 
 `NetworkModule.NETWORK_MODULE_SSL_CONTEXT_NAME`
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -1,6 +1,6 @@
 # Integration guide
 
-How to consume `io.github.dp-3510:core` version `2.0.0-beta-01-SNAPSHOT` from an application or upper
+How to consume `io.github.dp-3510:core` version `2.0.0` from an application or upper
 framework layer.
 
 Core is an infrastructure-first operational runtime, not a web framework or Spring Boot replacement.
@@ -24,7 +24,7 @@ Dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -33,7 +33,7 @@ their own Spring Boot dependency.
 
 ## 2. Compatibility and imports
 
-Core `2.0.0-beta-01-SNAPSHOT` uses the `io.github.dp3510.core` package root. Spring applications should
+Core `2.0.0` uses the `io.github.dp3510.core` package root. Spring applications should
 prefer compile-time import of the SSL customizer:
 
 ```java

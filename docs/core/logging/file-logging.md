@@ -61,4 +61,4 @@ without a restart. The exact rebuild ordering is in
   `FILE_LOGGING_TASK_LOGS_ENABLED` / `FILE_LOGGING_TASKS_DIRECTORY_NAME`
 - [audit.md](audit.md) — reviewing the produced files with `$ log-sessions` / `$ log-audit`
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

@@ -397,4 +397,4 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 - `ConsoleLogSinkModule` — existing console output as an explicit sink module;
 - `LogOutputModule` — synchronized fan-out boundary.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

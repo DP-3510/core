@@ -26,7 +26,7 @@ All forms run the two boot phases described in [architecture](../architecture/).
 checked. Failure updates the core lifecycle status to `FAILED`, logs a clear error, and stops startup
 instead of continuing with a partial core state.
 
-Since `2.0.0-beta-01-SNAPSHOT` bootstrap renders a `core-bootstrap` progress session through
+Since `2.0.0` bootstrap renders a `core-bootstrap` progress session through
 `CoreBootstrapProgressModule` (`io.github.dp3510.core.core`): a 14-unit step-mode bar covering the
 basic and full bootstrap milestones. When `MAIN_MODULE_CORE_AUTO_START=false`, the seven full-bootstrap units are
 recorded as skipped and completion still reaches 100%. The session always finalizes exactly once —

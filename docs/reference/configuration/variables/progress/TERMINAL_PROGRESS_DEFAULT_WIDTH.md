@@ -63,4 +63,4 @@ export TERMINAL_PROGRESS_DEFAULT_WIDTH=200
 - [TERMINAL_PROGRESS_MIN_WIDTH.md](TERMINAL_PROGRESS_MIN_WIDTH.md) — minimum console width for the interactive renderer
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) / [TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) — rendered progress-line width bounds
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

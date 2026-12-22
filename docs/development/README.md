@@ -15,4 +15,4 @@ The consumer-facing entry point remains
 contributors live in [AGENTS.md](../../AGENTS.md),
 [CONTRIBUTING.md](../../CONTRIBUTING.md), and [STYLE_GUIDE.md](../../STYLE_GUIDE.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

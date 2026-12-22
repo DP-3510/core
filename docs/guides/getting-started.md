@@ -1,6 +1,6 @@
 # Getting started with core from zero
 
-This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT` from an empty project to a running, configurable service.
+This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.0` from an empty project to a running, configurable service.
 
 ## 1. What core provides
 
@@ -33,7 +33,7 @@ A minimal Maven project needs Java 21 and the core dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -80,7 +80,7 @@ ModuleManager.initTerminal();
 ModuleManager.getTerminal().start();
 ```
 
-Since `2.0.0-beta-01-SNAPSHOT` bootstrap shows a `core-bootstrap` progress bar while it runs: a full-width
+Since `2.0.0` bootstrap shows a `core-bootstrap` progress bar while it runs: a full-width
 transient line on a real terminal before the terminal starts, and a single final colored bar printed
 directly to standard output in non-interactive output (the `ProcessingResult` message carries only the
 stats). See [core/terminal/TerminalProgress.md](../core/terminal/TerminalProgress.md).
@@ -299,4 +299,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

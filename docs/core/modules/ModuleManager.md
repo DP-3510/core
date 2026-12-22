@@ -134,4 +134,4 @@ ModuleManager.getAppVersion();          // "not-set" until set
 
 Displayed by `$ main-stats` and `$ rtm-stats`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

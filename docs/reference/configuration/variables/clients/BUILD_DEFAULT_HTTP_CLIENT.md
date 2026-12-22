@@ -41,4 +41,4 @@ export BUILD_DEFAULT_HTTP_CLIENT=true
 
 `ClientsModule.BUILD_DEFAULT_HTTP_CLIENT`
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

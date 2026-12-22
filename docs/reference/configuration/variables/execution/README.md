@@ -59,4 +59,4 @@ defaults. An `$ env-edit` takes effect only after a `$ rb-modules` rebuild.
 - [perf-module/README.md](../perf-module/README.md) — the `PERF_*` tuning surface the engine
   reads live ceilings from.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

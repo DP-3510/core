@@ -112,4 +112,4 @@ own audit outcome is tracked by step CNV-02 of the execution-management initiati
 audit (24 `MESSAGE` sites kept as milestones, the HTTP-retry message downgraded to `WARNING`) was
 taken before the execution and perf modules landed, so CNV-02 re-audits the current tree; every
 new module MUST classify its reporting call sites against the decision table above.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

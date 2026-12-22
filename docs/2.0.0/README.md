@@ -1,6 +1,6 @@
 # Core Framework Documentation
 
-Documentation for the **`io.github.dp-3510:core`** library, version `2.0.0-beta-01-SNAPSHOT`.
+Documentation for the **`io.github.dp-3510:core`** library, version `2.0.0`.
 
 Core is a Java 21 library for JVM applications. It reads configuration from environment variables,
 manages secrets directly from the environment or through HashiCorp Vault, builds HTTP clients with
@@ -8,13 +8,13 @@ optional mTLS, wires SSL into compatible Spring Boot embedded Tomcat application
 provides an interactive terminal that can run in its own console stream, and exposes runtime/module
 state for operational debugging. It is a library JAR, not a standalone application server.
 
-`2.0.0-beta-01-SNAPSHOT` is a development snapshot and is not available as a Maven Central release. This line
+`2.0.0` is a development snapshot and is not available as a Maven Central release. This line
 contains breaking coordinate, package, and dependency migrations relative to the historical
 `DP-3510-frameworks:core` and `core.*` line; read the [migration guide](migration.md) before consuming
 or upgrading it.
 
 This `docs/2.0.0` tree documents the current unreleased 2.0.0 line
-(`2.0.0-beta-01-SNAPSHOT`), renamed from the former `docs/1.5.0` tree. Feature-introduction
+(`2.0.0`), renamed from the former `docs/1.5.0` tree. Feature-introduction
 notes keep their original `1.x` "since" tags for history; see
 [migration.md](migration.md) for the breaking changes in this line.
 
@@ -125,9 +125,9 @@ Everything an application can customize on boot:
 
 ## Version
 
-`2.0.0-beta-01-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
+`2.0.0`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
 resource at runtime and `MainModule.CORE_VERSION` exposes it. A snapshot cannot be the Maven
 Central release version. Any future non-SNAPSHOT release requires the manual version, signing,
 namespace, migration, and portal-review decisions documented in [RELEASING.md](../../RELEASING.md).
-The use of `2.0.0-beta-01-SNAPSHOT` despite breaking migration is intentional but tense with strict
+The use of `2.0.0` despite breaking migration is intentional but tense with strict
 semantic-versioning expectations; see [migration.md](migration.md).

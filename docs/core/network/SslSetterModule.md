@@ -34,4 +34,4 @@ mistake.
 When `NetworkModule` is `null` (module not built) the customizer returns without
 touching the factory.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

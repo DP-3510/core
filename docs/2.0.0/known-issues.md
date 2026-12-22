@@ -92,7 +92,7 @@ The `terminal/engine/` parser and approval flow have a few documented quirks (fu
 
 ## Terminal progress limitations
 
-Since `2.0.0-beta-01-SNAPSHOT` core provides reusable terminal progress output. Its documented
+Since `2.0.0` core provides reusable terminal progress output. Its documented
 constraints:
 
 - sessions nest as a stack rendered as stacked strict rows in one footer block; only the display

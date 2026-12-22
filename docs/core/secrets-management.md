@@ -270,4 +270,4 @@ Any loader failure fails bootstrap — core never starts with half-loaded secret
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

@@ -49,4 +49,4 @@ export DEBUGGING_MODULE_INFO_OUT_PUT=true
 
 - [DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md](DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) — time shift applied to log stamps
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

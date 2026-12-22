@@ -28,4 +28,4 @@ Exception chain:
 The renderer is compact by design. It is intended to answer “what caused this failure?” immediately
 without flooding the terminal with a full repeated stack trace for every wrapper exception.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -48,4 +48,4 @@ Quick path: [guides/execution-quickstart.md](../../guides/execution-quickstart.m
 - Per-task log files — [logging/TaskLogging.md](../logging/TaskLogging.md) and
   [logging/per-task-logs.md](../logging/per-task-logs.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

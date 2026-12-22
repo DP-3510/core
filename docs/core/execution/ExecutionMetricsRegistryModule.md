@@ -21,4 +21,4 @@ Metrics persistence and the `tasks/*.perf.log` pair are documented in
 [observability.md](observability.md) and
 [performance/metrics-and-persistence.md](../performance/metrics-and-persistence.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

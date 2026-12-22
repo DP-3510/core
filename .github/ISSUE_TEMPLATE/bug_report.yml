@@ -17,7 +17,7 @@ body:
     attributes:
       label: Core version
       description: Maven version, commit SHA, or both.
-      placeholder: 2.0.0-beta-01-SNAPSHOT
+      placeholder: 2.0.0
     validations:
       required: true
   - type: input
@@ -41,7 +41,7 @@ body:
     attributes:
       label: Core coordinate and package line
       description: Identify the Maven coordinates and Java package root used by the application.
-      placeholder: io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT / io.github.dp3510.core
+      placeholder: io.github.dp-3510:core:2.0.0 / io.github.dp3510.core
     validations:
       required: true
   - type: dropdown

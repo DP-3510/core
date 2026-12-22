@@ -337,4 +337,4 @@ mode it prints a one-shot `Output.printSection` performance snapshot instead —
 The raw-mode console stream that protects typed input is platform-dependent; simple mode does not
 provide the same input redraw isolation. See [platform support](platform-support.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

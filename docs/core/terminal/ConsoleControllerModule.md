@@ -29,7 +29,7 @@ Every output chunk (a log line, command output) goes through `writeChunk(...)` u
 Output without a trailing newline is left as-is on screen; the next typed
 character first drops to a fresh line, so nothing is ever lost.
 
-Since `2.0.0-beta-01-SNAPSHOT` the gate also owns the interactive footer: a fixed-order live region
+Since `2.0.0` the gate also owns the interactive footer: a fixed-order live region
 anchored at the bottom of the screen, erased and redrawn atomically with input, so neither row ever
 breaks typed input. Top to bottom the region holds the optional performance metrics row, the progress
 rows (a `TerminalFooterBlock` renders N rows root→leaf; a single line is a one-row block), the
@@ -59,4 +59,4 @@ wedge the footer. See [Terminal progress](TerminalProgress.md).
   geometry stays correct. Also reachable as `TerminalInputStreamModule.refreshTerminalWidth()`;
 - `fetchTerminalInputStream()`, `fetchInputPrompt()`, `fetchTerminalWidth()`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

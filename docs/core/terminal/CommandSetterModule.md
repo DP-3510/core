@@ -21,4 +21,4 @@ The legacy `Command_Setter` spelling was removed in `2.0.0` — use `CommandSett
 Command names, scope codes, and the full registry of every `$` command are owned by
 [reference/conventions/command-naming.md](../../reference/conventions/command-naming.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

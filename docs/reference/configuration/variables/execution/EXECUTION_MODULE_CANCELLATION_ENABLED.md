@@ -51,4 +51,4 @@ export EXECUTION_MODULE_CANCELLATION_ENABLED=false
 
 - [core/execution/multi-task-and-cancellation.md](../../../../core/execution/multi-task-and-cancellation.md) — cancellation model
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

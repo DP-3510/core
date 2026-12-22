@@ -510,4 +510,4 @@ Not every knob is an env var. Verified against source:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

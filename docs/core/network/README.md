@@ -125,4 +125,4 @@ The full stage vocabulary, exception-to-stage mapping, message grammar, and
 retry/progress semantics are documented in
 [error-model.md](error-model.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

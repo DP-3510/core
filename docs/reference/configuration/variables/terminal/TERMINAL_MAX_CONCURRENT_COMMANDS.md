@@ -70,4 +70,4 @@ export TERMINAL_MAX_CONCURRENT_COMMANDS=64
 `TerminalConfigurationsModule.TERMINAL_MAX_CONCURRENT_COMMANDS` (build-time
 latch); the gate re-reads the same env var live per dispatch.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

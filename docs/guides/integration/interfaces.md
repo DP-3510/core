@@ -203,4 +203,4 @@ The exact startup order can differ by application, but lower layers must be init
 commands, adapters, and modules that depend on them.
 
 See [Lx modules and shared module registration](modules.md) for examples showing that modules can be any class type, not only interfaces.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

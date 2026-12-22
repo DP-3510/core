@@ -23,4 +23,4 @@ methods returning `ProcessingResult<ExecutionCancellationToken>`.
 Cancellation entry points, the `IS_APP_ACTIVE` propagation path, and drain behavior are documented
 in [multi-task-and-cancellation.md](multi-task-and-cancellation.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

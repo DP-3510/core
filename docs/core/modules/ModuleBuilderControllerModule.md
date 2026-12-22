@@ -34,4 +34,4 @@ empty environment); builders without an override — the HTTP client builders �
 interface default and simply keep the original failure. See
 [../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md](../../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

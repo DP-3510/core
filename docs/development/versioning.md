@@ -10,7 +10,7 @@ files win and this page must be corrected.
 
 | Tree | Meaning | Editable? |
 |------|---------|-----------|
-| Top-level `docs/{architecture,core,api,guides,operations,testing,reference,development}/` | **Evergreen** — describes the current development line (`2.0.0-beta-01-SNAPSHOT` today) | Yes — this is where documentation evolves |
+| Top-level `docs/{architecture,core,api,guides,operations,testing,reference,development}/` | **Evergreen** — describes the current development line (`2.0.0` today) | Yes — this is where documentation evolves |
 | `docs/<version>/` (currently only [2.0.0/](../2.0.0/)) | **Frozen snapshot** of a release line | No — not edited after freeze except link fixes |
 
 Evergreen pages carry a `**Last verified:** <version> — <YYYY-MM-DD>` footer.
@@ -71,4 +71,4 @@ migration completes and inbound links are repointed.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

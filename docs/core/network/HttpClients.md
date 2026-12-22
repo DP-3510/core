@@ -42,4 +42,4 @@ OkHttp-backed `java.net.http.HttpClient` adapter (`TrustEveryOneHttpClientImpl`)
 enforced it, so the previous trust-all build was never actually trust-all. The SEC-001 double
 opt-in and `SECURITY` logs are unchanged; the client must not be used in production.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

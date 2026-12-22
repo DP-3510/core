@@ -1,11 +1,11 @@
-# Migration guide — `1.5.x` → `2.0.0-beta-01-SNAPSHOT`
+# Migration guide — `1.5.x` → `2.0.0`
 
 This guide is the breaking-change reference for consumers upgrading core from the
-`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0-beta-01-SNAPSHOT`.
+`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0`.
 
 ## Status and scope
 
-- `2.0.0-beta-01-SNAPSHOT` is a development snapshot, not a Maven Central release. Build and install it
+- `2.0.0` is a development snapshot, not a Maven Central release. Build and install it
   locally during development; do not write consumer documentation that assumes it can already be
   downloaded from Maven Central.
 - **There is no backward compatibility.** Every rename, package move, signature change, and removed API
@@ -25,14 +25,14 @@ This guide is the breaking-change reference for consumers upgrading core from th
 | Line | Maven coordinate | Java package root | Consumer effect |
 | --- | --- | --- | --- |
 | `1.5.x` | `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Source/binary identity of the previous line; not compatible with `2.0.0`. |
-| `2.0.0` | `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, env-var and command updates, and recompilation. |
+| `2.0.0` | `io.github.dp-3510:core:2.0.0` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, env-var and command updates, and recompilation. |
 | Pre-`1.5.x` legacy | `DP-3510-frameworks:core` | `core.*` | Legacy source/binary identity; requires the Appendix A coordinate migration **and** this guide. |
 
 ## 1. Version and dependency changes
 
 | Area | `1.5.x` | `2.0.0` | Migration consequence |
 | --- | --- | --- | --- |
-| Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0-beta-01-SNAPSHOT` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
+| Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
 | Java | Java 21 (build enforces `[21,)`) | unchanged | Core bytecode still requires a Java 21-or-newer runtime. |
 | Spring Boot | Boot BOM `4.2.0` | unchanged | `SslSetterModule` is compiled against Boot 4 packages; Boot 3 consumers remain incompatible with this surface. |
 | Jackson | `tools.jackson.core:jackson-databind`, effective `3.3.1` via the imported `tools.jackson:jackson-bom:3.3.1` (listed before the Spring Boot BOM, so it wins) | unchanged | `ObjectMapper`/`JsonNode` coupling points are still Jackson 3 types, not Jackson 2. |
@@ -450,7 +450,7 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
    <dependency>
        <groupId>io.github.dp-3510</groupId>
        <artifactId>core</artifactId>
-       <version>2.0.0-beta-01-SNAPSHOT</version>
+       <version>2.0.0</version>
    </dependency>
    ```
 
@@ -707,7 +707,7 @@ customization. Remove old artifacts from the full dependency graph before recomp
 ### A.7 Semantic-versioning tension
 
 Strict semantic versioning treats incompatible API changes as major-version changes for published
-consumers. This repository uses `2.0.0-beta-01-SNAPSHOT` because the maintainer treats the line as
+consumers. This repository uses `2.0.0` because the maintainer treats the line as
 coordinated pre-first-public development. That choice is reasonable only if the old line was never
 meaningfully published to external consumers; the old-artifact distribution question is not fully
 proven here.
@@ -719,4 +719,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

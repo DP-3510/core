@@ -25,4 +25,4 @@ Sizing inputs: `EXECUTION_MODULE_MAX_CONCURRENCY` (global ceiling),
 `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` (per-workload fan-out), and the composed
 concurrency formula — see [configuration.md](configuration.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

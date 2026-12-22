@@ -41,4 +41,4 @@ Consumer contracts, lifecycle states, and cancellation semantics are documented 
 [](./) — start at
 [contracts.md](contracts.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

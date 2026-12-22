@@ -2,7 +2,7 @@
 
 `io.github.dp3510.core.tools.progress` and `io.github.dp3510.core.terminal.tools` — reusable
 terminal progress output for long-running bootstrap steps and terminal commands (since
-`2.0.0-beta-01-SNAPSHOT`), including nested session stacks rendered as stacked bars in a single
+`2.0.0`), including nested session stacks rendered as stacked bars in a single
 footer block.
 
 Core bootstrap uses this module to show its startup progress, and upper layers can reuse the same

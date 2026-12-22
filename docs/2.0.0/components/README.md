@@ -1,6 +1,6 @@
 # Components
 
-Class-by-class reference for core `2.0.0-beta-01-SNAPSHOT`.
+Class-by-class reference for core `2.0.0`.
 
 | Component | Package | Role |
 |-----------|---------|------|

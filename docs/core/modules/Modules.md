@@ -31,4 +31,4 @@ The thirteen `*_IS_CUSTOM` env flags are builder-level gates, not module fields:
 `MainModule.APP_VERSION` is not a configuration field — the application version lives in
 `ModuleManager.getAppVersion()`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

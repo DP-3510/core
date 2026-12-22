@@ -1,6 +1,6 @@
 # Conventions
 
-This directory indexes the binding conventions of core `2.0.0-beta-01-SNAPSHOT`.
+This directory indexes the binding conventions of core `2.0.0`.
 Each convention has exactly one canonical owner page — other pages link to it
 instead of restating the rules.
 

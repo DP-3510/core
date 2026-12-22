@@ -15,4 +15,4 @@ Per-variable contracts live in [reference/configuration/variables/execution/](..
 semantics (task > workload > `ExecutionDefaults` > global clamps) in
 [configuration.md](configuration.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

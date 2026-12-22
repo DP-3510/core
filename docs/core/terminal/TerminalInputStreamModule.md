@@ -47,4 +47,4 @@ instead of blocking forever. `close()` ends only the reading session — the sha
 stays open — wakes the pending `read()` so it returns `-1`, and `reopen()` re-arms the stream for
 the next terminal start. This is what lets `TerminalModule.stop()` end the read loop deterministically.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

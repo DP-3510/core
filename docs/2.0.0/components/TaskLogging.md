@@ -1,7 +1,7 @@
 # Task logging
 
 `io.github.dp3510.core.tools.debugging` — per-task log and performance-consumption files written
-inside the run's `tasks/` directory (since `2.0.0-beta-01-SNAPSHOT`). When the execution engine runs
+inside the run's `tasks/` directory (since `2.0.0`). When the execution engine runs
 a workload, every executed task gets a dedicated `<slug>.log` file plus a `<slug>.perf.log`
 performance record — one file pair per distinct task slug, appended across repeated runs of the same
 task inside one session.

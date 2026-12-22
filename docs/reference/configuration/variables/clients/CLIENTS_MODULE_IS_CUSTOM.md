@@ -52,4 +52,4 @@ Not stored — consumed only at build time; the built `ClientsModule` carries th
 - [README.md](README.md) — clients variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

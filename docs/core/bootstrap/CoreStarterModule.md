@@ -26,7 +26,7 @@ All forms run the two boot phases described in [architecture](../../architecture
 checked. Failure updates the core lifecycle status to `FAILED`, logs a clear error, and stops startup
 instead of continuing with a partial core state.
 
-Since `2.0.0-beta-01-SNAPSHOT` bootstrap renders a `core-bootstrap` progress session through
+Since `2.0.0` bootstrap renders a `core-bootstrap` progress session through
 `CoreBootstrapProgressModule` (`io.github.dp3510.core.core`): a 14-unit step-mode bar covering the
 basic and full bootstrap milestones. When `MAIN_MODULE_CORE_AUTO_START=false`, the seven full-bootstrap units are
 recorded as skipped and completion still reaches 100%. The session always finalizes exactly once —
@@ -66,4 +66,4 @@ enabled, and its already available secrets are sufficient: `NETWORK_MODULE_TRUST
 is the only configured client. When Vault itself supplies those passwords, construction is deferred to
 the final client build without failing startup at the early attempt.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

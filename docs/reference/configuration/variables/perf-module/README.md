@@ -95,4 +95,4 @@ is the directory-level map of the same files.
   `PERFORMANCE_MODULE_*` stats-log variables of the `tools/performance` monitor —
   a different module; see [README.md](../README.md) "Performance configuration".
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

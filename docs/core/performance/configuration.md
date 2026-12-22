@@ -124,4 +124,4 @@ Absent or empty env values fall back to the defaults above — the module is
 always usable, and engine modules degrade to `PerformanceTuningModule`
 defaults when no tuning module is registered.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

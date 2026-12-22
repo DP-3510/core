@@ -111,4 +111,4 @@ export CUSTOM_HTTP_CLIENT_TLS_VERSION=TLSv1.3
   `String` for Spring's `Ssl` setters — immutable `String` escapes remain;
   see [../../../operations/known-issues.md](../../../operations/known-issues.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -141,4 +141,4 @@ all registered in `setters/CommandSetterModule.java`.
   coordinate keys present; any loader failure fails bootstrap.
 - Vault auth/permission failures surface as `LogStatus.SECURITY`, not `ERROR`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

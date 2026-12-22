@@ -86,4 +86,4 @@ partial-results warning.
 - Audit counts `ERROR`/`EXCEPTION`/`SECURITY` lines flush immediately; other
   lines flush every 10 lines — a crash can lose at most the unflushed tail.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

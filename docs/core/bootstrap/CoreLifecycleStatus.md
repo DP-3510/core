@@ -22,4 +22,4 @@ CoreLifecycleStatus status = ModuleManager.getCoreLifecycleStatus();
 
 The status contains state, message, and creation time. `$ main-stats` includes the state and message.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

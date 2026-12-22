@@ -161,4 +161,4 @@ Display stays interactive-only and degrades gracefully:
   not the perf-module — see
   [reference/configuration/variables/performance/](../../reference/configuration/variables/performance/).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

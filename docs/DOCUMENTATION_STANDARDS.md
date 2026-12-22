@@ -32,7 +32,7 @@ defines the rules around it.
 Every page starts with an H1 title and ends with a footer line:
 
 ```markdown
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16
 ```
 
 - `Last verified` names the doc line the page was checked against plus the date.
@@ -76,4 +76,4 @@ Every page starts with an H1 title and ends with a footer line:
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-17

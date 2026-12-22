@@ -1,4 +1,4 @@
-# Platform support — `2.0.0-beta-01-SNAPSHOT`
+# Platform support — `2.0.0`
 
 Core is a Java 21 library for JVM applications. It is not a standalone application server and it does
 not provide a separately verified operating-system distribution. This page describes what is verified,

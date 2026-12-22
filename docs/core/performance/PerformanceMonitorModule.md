@@ -1,7 +1,7 @@
 # Performance monitor
 
 `io.github.dp3510.core.tools.performance` — live btop-style JVM metrics rendered as a
-single-row terminal footer (since `2.0.0-beta-01-SNAPSHOT`).
+single-row terminal footer (since `2.0.0`).
 
 The package has three parts: `PerformanceMetrics` captures an immutable
 `java.lang.management` MXBean snapshot, `PerformanceLineBuilderModule` renders it as a
@@ -133,4 +133,4 @@ a progress session is running. See [ConsoleControllerModule](../terminal/Console
   be `-1.0` (`n/a`) on JVMs that do not provide them.
 - The refresh thread is a daemon; it never keeps the JVM alive and stops with the console.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

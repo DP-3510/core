@@ -20,4 +20,4 @@ Data strategies (`LxDataStrategyInt` modules) are engaged here: data handles rea
 through `LxExecutionCycleInt.getData()`. See [ExecutionStrategies](ExecutionStrategies.md) and
 [batch-and-data-strategies.md](batch-and-data-strategies.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

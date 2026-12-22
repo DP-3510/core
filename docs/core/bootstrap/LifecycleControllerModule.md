@@ -16,4 +16,4 @@ Implements the `LifecycleControllerInt` SPI (`execution/spi/`).
 The state diagram and transition rules are documented in
 [execution/multi-task-and-cancellation.md](../execution/multi-task-and-cancellation.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -64,4 +64,4 @@ export EXECUTION_MODULE_BATCH_QUEUE_CAPACITY=4096
 
 `ExecutionModule.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY`
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-22

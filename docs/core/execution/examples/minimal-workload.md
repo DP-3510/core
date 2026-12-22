@@ -178,4 +178,4 @@ With no configuration anywhere, the resolved profile is: `maxCycles=1`,
 `cancellationEnabled=true`. See [configuration.md](../configuration.md) for the
 full defaults table.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16
