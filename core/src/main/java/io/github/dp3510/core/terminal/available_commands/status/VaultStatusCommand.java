@@ -3,16 +3,24 @@ package io.github.dp3510.core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.VaultModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class VaultStatusCommand implements LxNonInteractiveCommandInt {
+// "$ vlt-stats" — prints the "Vault modules" section. Pure arg-map stats
+// dump: no declared args, never reads stdin, so it explicitly overrides
+// fetchInteractiveInput() to false (the LxCommandInt default is true for
+// backward compatibility — see contract-01).
+public class VaultStatusCommand implements LxCommandInt {
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             VaultModule vaultModule = ModuleManager.getVaultModule();
 
@@ -20,7 +28,7 @@ public class VaultStatusCommand implements LxNonInteractiveCommandInt {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("VAULT_MODULE", Output.OutputStatus.MISSING);
                 Output.printSection("Vault modules", missingRows);
-                return;
+                return fetchPrintedResult();
             }
 
             LinkedHashMap<String, Object> usageRows = new LinkedHashMap<>();
@@ -42,9 +50,34 @@ public class VaultStatusCommand implements LxNonInteractiveCommandInt {
             outputRows.put("Connection", connectionRows);
 
             Output.printSection("Vault modules", outputRows);
+
+            return fetchPrintedResult();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [VaultStatusCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [VaultStatusCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // a stats dump must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "outputs vault modules.",
+            "Prints the \"Vault modules\" section: vault usage flag, connection parameters (protocol/host/port/addr) and module-integration status.",
+            null,
+            null,
+            null
+        );
+    }
+
+    private ProcessingResult<Boolean> fetchPrintedResult() {
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The vault modules stats were printed.", true);
     }
 }

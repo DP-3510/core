@@ -7,18 +7,26 @@ import java.util.LinkedHashSet;
 // own
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.CoreRuntimeStatus;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
+// "$ rtm-stats" — prints the "Core runtime status" section. Pure arg-map
+// stats dump: no declared args, never reads stdin, so it explicitly
+// overrides fetchInteractiveInput() to false (the LxCommandInt default is
+// true for backward compatibility — see contract-01).
+public class RuntimeStatusCommand implements LxCommandInt {
 
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             CoreRuntimeStatus status = CoreRuntimeStatus.capture();
 
@@ -61,10 +69,35 @@ public class RuntimeStatusCommand implements LxNonInteractiveCommandInt {
             outputRows.put("Secrets", secretRows);
 
             Output.printSection("Core runtime status", outputRows);
+
+            return fetchPrintedResult();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [RuntimeStatusCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [RuntimeStatusCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // a stats dump must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "outputs live core runtime status.",
+            "Prints the \"Core runtime status\" section: core/application state, module-integration status, module registry counts and secret counts.",
+            null,
+            null,
+            null
+        );
+    }
+
+    private ProcessingResult<Boolean> fetchPrintedResult() {
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The core runtime status was printed.", true);
     }
 
     private LinkedHashMap<String, Object> fetchModuleIntegrationRows(

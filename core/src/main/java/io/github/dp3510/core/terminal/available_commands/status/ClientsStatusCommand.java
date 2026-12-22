@@ -3,16 +3,24 @@ package io.github.dp3510.core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
+// "$ cli-stats" — prints the "Clients modules" section. Pure arg-map
+// stats dump: no declared args, never reads stdin, so it explicitly
+// overrides fetchInteractiveInput() to false (the LxCommandInt default is
+// true for backward compatibility — see contract-01).
+public class ClientsStatusCommand implements LxCommandInt {
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             ClientsModule clientsModule = ModuleManager.getClientsModule();
 
@@ -20,7 +28,7 @@ public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("CLIENTS_MODULE", Output.OutputStatus.MISSING);
                 Output.printSection("Clients modules", missingRows);
-                return;
+                return fetchPrintedResult();
             }
 
             LinkedHashMap<String, Object> customClientRows = new LinkedHashMap<>();
@@ -66,10 +74,35 @@ public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
             outputRows.put("Requests", requestRows);
 
             Output.printSection("Clients modules", outputRows);
+
+            return fetchPrintedResult();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [ClientsStatusCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [ClientsStatusCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // a stats dump must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "outputs clients modules.",
+            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags plus request timeouts.",
+            null,
+            null,
+            null
+        );
+    }
+
+    private ProcessingResult<Boolean> fetchPrintedResult() {
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The clients modules stats were printed.", true);
     }
 
     private Output.OutputStatus fetchClientStatus(

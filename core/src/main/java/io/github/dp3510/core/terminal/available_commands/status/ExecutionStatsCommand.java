@@ -12,8 +12,10 @@ import io.github.dp3510.core.execution.models.ExecutionMetricsSnapshot;
 import io.github.dp3510.core.execution.models.ExecutionTimerSnapshot;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -25,14 +27,37 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // must not construct the engine just to print). Degrades to MISSING/NONE
 // rows when the registry or the worker pool is absent, so it renders
 // correctly before the first workload ever ran
-public class ExecutionStatsCommand implements LxNonInteractiveCommandInt {
+public class ExecutionStatsCommand implements LxCommandInt {
 
     // VARIABLES
     private static final int MAX_SCOPE_TABLE_ROWS = 25;
 
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         printStatsSection();
+
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The execution stats were printed.", true);
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // a stats dump must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "outputs execution metrics stats.",
+            "Prints a point-in-time snapshot of the execution metrics registry: engine-wide deduplicated totals plus the per-scope metrics series table. Degrades to MISSING/NONE rows when the engine was never assembled.",
+            null,
+            null,
+            null
+        );
     }
 
     public void printStatsSection() {

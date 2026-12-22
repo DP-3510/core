@@ -30,6 +30,8 @@ import io.github.dp3510.core.tools.debugging.audit.LogAuditStatisticsModule;
 import io.github.dp3510.core.tools.debugging.audit.LogAuditTargetResolverModule;
 import io.github.dp3510.core.tools.debugging.audit.LogEntry;
 import io.github.dp3510.core.tools.debugging.audit.LogFileReaderModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 
 // interactive audit of one selected log session: lists the auditable
@@ -37,7 +39,12 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // operator pick one (auto-selects when there is a single candidate),
 // resolves the date-session inside it (live run wins, in-progress
 // date-session preferred, multiple archived date-sessions get a second
-// picker), then runs the audit pipeline with a per-file progress bar
+// picker), then runs the audit pipeline with a per-file progress bar.
+// Declares fetchInteractiveInput()=true explicitly: it reads stdin through
+// ModuleManager.getScanner() pickers inside processing(invocation), so it
+// occupies the single interactive-input slot (contract-01 default is
+// already true, but the flag is declared explicitly per the cmd-03 spec —
+// no reliance on defaults).
 public class LogsAuditCommand implements LxCommandInt {
 
     // VARIABLES
@@ -56,20 +63,20 @@ public class LogsAuditCommand implements LxCommandInt {
 
     // OTHER
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             FileLoggingControllerModule fileLoggingController = ModuleManager.getFileLoggingControllerModule();
             FileLoggingModule module = ModuleManager.getFileLoggingModule();
 
             if (module == null) {
-                ProcessingResult.error(LogStatus.ERROR, "The FILE_LOGGING_MODULE module is not registered.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "The FILE_LOGGING_MODULE module is not registered.", false);
             }
 
             String baseDirectoryName = module.FILE_LOGGING_BASE_DIRECTORY;
             if (baseDirectoryName == null || baseDirectoryName.isEmpty() || "not-set".equals(baseDirectoryName)) {
-                ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_BASE_DIRECTORY] is not set.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_BASE_DIRECTORY] is not set.", false);
             }
 
             Path baseDirectory = Paths.get(baseDirectoryName);
@@ -77,65 +84,84 @@ public class LogsAuditCommand implements LxCommandInt {
 
             ProcessingResult<List<LogAuditSessionInfo>> sessionsResult = targetResolver.listAuditableSessions(baseDirectory);
             if (!sessionsResult.getSuccess()) {
-                ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to list auditable log sessions.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to list auditable log sessions.", false);
             }
 
             List<LogAuditSessionInfo> sessions = sessionsResult.getData();
             if (sessions == null || sessions.isEmpty()) {
                 Output.printSection("Log sessions", "No auditable log sessions found in [" + baseDirectory + "].");
-                ProcessingResult.success(LogStatus.INFO, "Log audit skipped, no auditable log sessions found.", 0);
-                return;
+                return ProcessingResult.success(LogStatus.INFO, "Log audit skipped, no auditable log sessions found.", true);
             }
 
             Scanner scanner = ModuleManager.getScanner();
 
             ProcessingResult<LogAuditSessionInfo> sessionResult = selectLogSession(sessions, scanner);
             if (!sessionResult.getSuccess()) {
-                ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to select the log session.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to select the log session.", false);
             }
 
             LogAuditSessionInfo session = sessionResult.getData();
             if (session == null) {
-                ProcessingResult.success(LogStatus.INFO, "Log audit aborted by the user.", 0);
-                return;
+                // user-decline: WARNING status with data=false so the &&
+                // chain gate treats the segment as not-run
+                return ProcessingResult.success(LogStatus.WARNING, "Log audit aborted by the user.", false);
             }
 
             Output.printSection("Log audit", "Auditing session [" + session.getDisplayName() + "].");
 
             ProcessingResult<Path> dateSessionResult = selectDateSession(session.getAppSessionDir(), fileLoggingController, targetResolver, scanner);
             if (!dateSessionResult.getSuccess()) {
-                ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to resolve the log date-session directory.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to resolve the log date-session directory.", false);
             }
 
             Path dateSessionDir = dateSessionResult.getData();
             if (dateSessionDir == null) {
-                ProcessingResult.success(LogStatus.INFO, "Log audit aborted by the user.", 0);
-                return;
+                return ProcessingResult.success(LogStatus.WARNING, "Log audit aborted by the user.", false);
             }
 
             ProcessingResult<List<Path>> logFilesResult = targetResolver.selectLogFiles(dateSessionDir, module);
             if (!logFilesResult.getSuccess()) {
-                ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to select log files.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to select log files.", false);
             }
 
             List<Path> logFiles = logFilesResult.getData();
             if (logFiles == null || logFiles.isEmpty()) {
                 Output.printSection("Log audit — " + session.getDisplayName() + "/" + dateSessionDir.getFileName().toString(), "No log files to audit in [" + dateSessionDir + "] for mode [" + module.FILE_LOGGING_MODE + "].");
-                ProcessingResult.success(LogStatus.INFO, "Log audit skipped, no log files selected.", 0);
-                return;
+                return ProcessingResult.success(LogStatus.INFO, "Log audit skipped, no log files selected.", true);
             }
 
             ProcessingResult<Long> auditResult = auditLogFiles(logFiles, dateSessionDir, session.getDisplayName());
-            if (!auditResult.getSuccess())
-                ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, log audit failed.");
+            if (!auditResult.getSuccess()) {
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, log audit failed.", false);
+            }
+
+            // the audit already emitted its own result and printed the
+            // sections; the returned outcome only feeds the && chain gate
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Log audit completed successfully.", true);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [LogsAuditCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [LogsAuditCommand].", e, false);
         }
+    }
+
+    // this command reads stdin through ModuleManager.getScanner() pickers
+    // inside processing(invocation); declared explicitly (the interface
+    // default is true, but the flag must not rely on the default)
+    @Override
+    public boolean fetchInteractiveInput() {
+        return true;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "interactively picks a log session and audits its log files.",
+            "Interactively lists the auditable log sessions under the file logging base directory, lets the operator pick one (a single candidate is auto-selected), resolves the date-session inside it (live run wins, in-progress date-session preferred), then audits every selected log file and prints per-file and aggregate statistics. Declares no arguments; the interactive pickers are the interface.",
+            null,
+            null,
+            null
+        );
     }
 
     // SELECTION

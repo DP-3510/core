@@ -9,7 +9,7 @@ import java.util.Map;
 // own
 import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
 import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
@@ -22,56 +22,84 @@ import io.github.dp3510.core.modules.perf.models.MemorySample;
 import io.github.dp3510.core.modules.perf.models.PerfSample;
 import io.github.dp3510.core.modules.perf.models.WorkloadMetricSnapshot;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.performance.PerformanceMetrics;
 
-public class PerfStatsCommand implements LxNonInteractiveCommandInt {
+// "$ prf-stats" — with an interactive console installed it TOGGLES the
+// live performance metrics row (start/stop the performance monitor);
+// without one it prints the static performance stats sections via
+// printStatsSection(). Pure arg-map command: no declared args, never
+// reads stdin, so it explicitly overrides fetchInteractiveInput() to
+// false (the LxCommandInt default is true for backward compatibility —
+// see contract-01). AllStatusCommand calls printStatsSection() directly
+// so "$ all-stats" always prints instead of toggling.
+public class PerfStatsCommand implements LxCommandInt {
 
     // VARIABLES
     private static final int MAX_WORKLOAD_TABLE_ROWS = 25;
     private static final int MAX_DIRECTIVE_ROWS = 10;
 
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             if (!checkInteractiveConsoleInstalled()) {
                 printStatsSection();
-                return;
+                return fetchPrintedResult();
             }
 
             ModuleManager.initPerformanceMonitor();
             LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
 
-            if (performanceMonitor == null) {
-                ProcessingResult.error(LogStatus.ERROR, "Variable [performanceMonitor] is null.");
-                return;
-            }
+            if (performanceMonitor == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [performanceMonitor] is null.");
 
             if (!performanceMonitor.isActive()) {
                 ProcessingResult<Boolean> startResult = performanceMonitor.start();
-                if (!startResult.getSuccess()) {
-                    ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to start the performance monitor.");
-                    return;
-                }
+                if (!startResult.getSuccess())
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to start the performance monitor.");
 
-                ProcessingResult.success(LogStatus.MESSAGE, "Performance monitor was enabled.", true);
-                return;
+                return ProcessingResult.success(LogStatus.MESSAGE, "Performance monitor was enabled.", true);
             }
 
             ProcessingResult<Boolean> stopResult = performanceMonitor.stop();
-            if (!stopResult.getSuccess()) {
-                ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to stop the performance monitor.");
-                return;
-            }
+            if (!stopResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to stop the performance monitor.");
 
-            ProcessingResult.success(LogStatus.MESSAGE, "Performance monitor was disabled.", true);
+            return ProcessingResult.success(LogStatus.MESSAGE, "Performance monitor was disabled.", true);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [PerfStatsCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [PerfStatsCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // prf-stats only inspects console-stream state and must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "toggles the live performance metrics row.",
+            "With an interactive console installed, toggles the live performance metrics row (starts or stops the performance monitor). Without one, prints the static performance stats sections (memory, GC, threads, runtime, system, perf-module engines and the workload metrics table).",
+            null,
+            null,
+            null
+        );
+    }
+
+    private ProcessingResult<Boolean> fetchPrintedResult() {
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The performance stats were printed.", true);
     }
 
     public void printStatsSection() {

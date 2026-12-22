@@ -12,10 +12,12 @@ import java.util.List;
 // sdk
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.LogSessionDirectoryNaming;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -26,8 +28,12 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 
 // lists the auditable level-1 app-session directories under the file logging
 // base directory; the actual audit of one selected session lives in
-// LogsAuditCommand ($ log-audit)
-public class LogSessionsCommand implements LxNonInteractiveCommandInt {
+// LogsAuditCommand ($ log-audit). Pure arg-map command: no declared args,
+// never reads stdin, so it explicitly overrides fetchInteractiveInput() to
+// false (the LxCommandInt default is true for backward compatibility — see
+// contract-01). The printed table IS the command output, so the returned
+// result only feeds the && chain gate.
+public class LogSessionsCommand implements LxCommandInt {
 
     // CONSTRUCTORS
     public LogSessionsCommand(
@@ -38,19 +44,19 @@ public class LogSessionsCommand implements LxNonInteractiveCommandInt {
 
     // OTHER
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             FileLoggingModule module = ModuleManager.getFileLoggingModule();
 
             if (module == null) {
-                ProcessingResult.error(LogStatus.ERROR, "The FILE_LOGGING_MODULE module is not registered.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "The FILE_LOGGING_MODULE module is not registered.", false);
             }
 
             String baseDirectoryName = module.FILE_LOGGING_BASE_DIRECTORY;
             if (baseDirectoryName == null || baseDirectoryName.isEmpty() || "not-set".equals(baseDirectoryName)) {
-                ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_BASE_DIRECTORY] is not set.");
-                return;
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [FILE_LOGGING_BASE_DIRECTORY] is not set.", false);
             }
 
             Path baseDirectory = Paths.get(baseDirectoryName);
@@ -66,31 +72,48 @@ public class LogSessionsCommand implements LxNonInteractiveCommandInt {
                 ProcessingResult<List<LogAuditSessionInfo>> sessionsResult = targetResolver.listAuditableSessions(baseDirectory);
                 if (!sessionsResult.getSuccess()) {
                     scanFailed = true;
-                    ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to list auditable log sessions.");
-                    return;
+                    return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, failed to list auditable log sessions.", false);
                 }
 
                 List<LogAuditSessionInfo> sessions = sessionsResult.getData();
                 if (sessions == null || sessions.isEmpty()) {
                     Output.printSection("Log sessions", "No auditable log sessions found in [" + baseDirectory + "].");
-                    ProcessingResult.success(LogStatus.INFO, "No auditable log sessions found in [" + baseDirectory + "].", 0);
-                    return;
+                    return ProcessingResult.success(LogStatus.INFO, "No auditable log sessions found in [" + baseDirectory + "].", true);
                 }
 
                 Output.printTable("Log sessions", buildSessionHeaders(false), buildSessionRows(sessions, false));
-                ProcessingResult.success(LogStatus.INFO, "Auditable log sessions listed.", sessions.size());
+                return ProcessingResult.success(LogStatus.INFO, "Auditable log sessions listed.", true);
             }
             catch (Exception e) {
                 scanFailed = true;
-                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while listing auditable log sessions.", e);
+                return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while listing auditable log sessions.", e, false);
             }
             finally {
                 finalizeScanProgress(progress, scanFailed);
             }
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [LogSessionsCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [LogSessionsCommand].", e, false);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // log-sessions only prints a table and must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "lists auditable root log-session directories.",
+            "Scans the file logging base directory for auditable application log-session directories and prints them as a table; pick one with [$ log-audit] to audit it interactively.",
+            null,
+            null,
+            null
+        );
     }
 
     // TOOLS

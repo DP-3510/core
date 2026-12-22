@@ -4,31 +4,65 @@ import java.util.LinkedHashMap;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class StartCommand implements LxNonInteractiveCommandInt {
+// "$ start" — sets business activity of the application to true via the
+// app-activity module, falling back to a direct MAIN_MODULE flag write
+// (the app-activity watchdog propagates it). Arg-less and never reads
+// stdin, so it explicitly overrides fetchInteractiveInput() to false
+// (the LxCommandInt default is true for backward compatibility — see
+// contract-01). The printed "Business activity" section IS the command
+// output, so the returned result is a quiet success that only feeds the
+// && chain gate.
+public class StartCommand implements LxCommandInt {
+
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             boolean activated = requestActivation();
 
-            if (!activated) {
-                ProcessingResult.error(LogStatus.ERROR, "Cannot activate the application because the MAIN_MODULE module is not available.");
-                return;
-            }
+            if (!activated)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Cannot activate the application because the MAIN_MODULE module is not available.", false);
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("APPLICATION", Output.OutputStatus.ACTIVE);
             Output.printSection("Business activity", outputRows);
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+                "The application business activity was activated.", true);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [StartCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [StartCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // start is a pure arg-map command and must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Main",
+            "sets business activity of application to true.",
+            "Requests application activation through the app-activity module (falling back to a direct MAIN_MODULE flag write) and prints the \"Business activity\" section.",
+            null,
+            null,
+            null
+        );
     }
 
     private boolean requestActivation() {
