@@ -127,6 +127,9 @@ public class CommandSetterModule implements LxExecutableInt {
         // execution
         terminal.placeCommand("$ exe-stats", new ExecutionStatsCommand());
         terminal.placeCommand("$ exe-status", new ExecutionStatusCommand());
+
+        // terminal configuration (config-01)
+        terminal.placeCommand("$ term-stats", new TerminalStatsCommand());
     }
 
     private void setModulesAndSecretsManagementCommands(LxTerminalInt terminal) {

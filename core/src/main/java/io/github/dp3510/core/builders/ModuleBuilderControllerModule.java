@@ -47,6 +47,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     public static final String ROOT_PROTECTION_MODULE_KEY = "root-protection-module";
     public static final String SECURITY_MODULE_KEY = "security-module";
     public static final String PROGRESS_MODULE_KEY = "progress-module";
+    public static final String TERMINAL_CONFIGURATIONS_MODULE_KEY = "terminal-configurations-module";
 
     public static final String DEFAULT_HTTP_CLIENT_KEY = "default-http-client";
     public static final String CUSTOM_HTTP_CLIENT_KEY = "custom-http-client";
@@ -61,7 +62,8 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         EXECUTION_MODULE_KEY,
         ROOT_PROTECTION_MODULE_KEY,
         SECURITY_MODULE_KEY,
-        PROGRESS_MODULE_KEY
+        PROGRESS_MODULE_KEY,
+        TERMINAL_CONFIGURATIONS_MODULE_KEY
     );
 
     private static final List<String> ADDITIONAL_MODULE_KEYS = List.of(
@@ -356,6 +358,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         entries.add(new ModuleBuildEntry(ROOT_PROTECTION_MODULE_KEY, RootProtectionModule.class, new RootProtectionModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(SECURITY_MODULE_KEY, SecurityModule.class, new SecurityModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(PROGRESS_MODULE_KEY, ProgressModule.class, new ProgressModuleBuilder(environment)));
+        entries.add(new ModuleBuildEntry(TERMINAL_CONFIGURATIONS_MODULE_KEY, TerminalConfigurationsModule.class, new TerminalConfigurationsModuleBuilder(environment)));
 
         return entries;
     }
