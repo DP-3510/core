@@ -11,6 +11,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandArgSpec;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.EnvironmentInspectorTool;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -43,8 +44,9 @@ public class EnvVarInspectCommand implements LxCommandInt {
             if (variableName != null)
                 return inspectEnvironmentVariableByName(variableName);
 
-            // interactive prompts stay on System.out by design (ur-12 stream-level-only)
-            System.out.println("Environment variable inspector. Type [quit] to cancel.");
+            // interactive prompts are newline-terminated command-output
+            // lines through the console command-output channel (ur-12)
+            LogOutputModule.getInstance().printCommandOutput("Environment variable inspector. Type [quit] to cancel.\n");
 
             return inspectEnvironmentVariable(ModuleManager.getScanner());
         }
@@ -117,7 +119,7 @@ public class EnvVarInspectCommand implements LxCommandInt {
             String variableName = null;
 
             while (variableName == null) {
-                System.out.println("Enter the environment variable name:");
+                LogOutputModule.getInstance().printCommandOutput("Enter the environment variable name:\n");
 
                 ProcessingResult<String> variableNameInputResult = readInputLine(scanner);
                 if (!variableNameInputResult.getSuccess())
@@ -125,12 +127,12 @@ public class EnvVarInspectCommand implements LxCommandInt {
 
                 String variableNameInput = variableNameInputResult.getData().trim();
                 if (variableNameInput.equals("quit")) {
-                    System.out.println("Terminated.");
+                    LogOutputModule.getInstance().printCommandOutput("Terminated.\n");
                     return ProcessingResult.success(LogStatus.INFO, "Environment variable inspection was terminated by the user.", false);
                 }
 
                 if (variableNameInput.isEmpty()) {
-                    System.out.println("Environment variable name cannot be empty.");
+                    LogOutputModule.getInstance().printCommandOutput("Environment variable name cannot be empty.\n");
                     continue;
                 }
 

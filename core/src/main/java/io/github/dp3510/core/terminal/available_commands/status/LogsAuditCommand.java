@@ -30,6 +30,7 @@ import io.github.dp3510.core.tools.debugging.audit.LogAuditStatisticsModule;
 import io.github.dp3510.core.tools.debugging.audit.LogAuditTargetResolverModule;
 import io.github.dp3510.core.tools.debugging.audit.LogEntry;
 import io.github.dp3510.core.tools.debugging.audit.LogFileReaderModule;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
@@ -305,8 +306,9 @@ public class LogsAuditCommand implements LxCommandInt {
             }
 
             for (int attempt = 1; attempt <= MAX_SELECTION_ATTEMPTS; attempt++) {
-                // selection prompt stays on the stream (ur-12 stream-level-only)
-                System.out.print("Select " + selectionLabel + " [1-" + optionCount + "] or 'cancel': ");
+                // the selection prompt is a newline-terminated command-output
+                // line (ur-12): the user hits Enter on a fresh line
+                LogOutputModule.getInstance().printCommandOutput("Select " + selectionLabel + " [1-" + optionCount + "] or 'cancel': \n");
 
                 ProcessingResult<String> inputResult = readSelectionInput(scanner);
                 if (!inputResult.getSuccess())
@@ -320,7 +322,7 @@ public class LogsAuditCommand implements LxCommandInt {
                 if (selection >= 1 && selection <= optionCount)
                     return ProcessingResult.success(LogStatus.INFO, "Selection [" + selection + "] was accepted.", selection - 1);
 
-                System.out.println("Invalid selection [" + input + "]. Enter a number between 1 and " + optionCount + " or 'cancel'.");
+                LogOutputModule.getInstance().printCommandOutput("Invalid selection [" + input + "]. Enter a number between 1 and " + optionCount + " or 'cancel'.\n");
             }
 
             ProcessingResult.error(LogStatus.WARNING, "Selection was aborted after [" + MAX_SELECTION_ATTEMPTS + "] invalid attempts.");

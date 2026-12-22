@@ -6,6 +6,7 @@ import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.loaders.DataLoadControllerModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -38,8 +39,8 @@ public class LoadNetworkSecretsCommand implements LxCommandInt {
             ProcessingResult<Boolean> envSecretsResult = dataLoadController.loadEnvSecrets();
             ProcessingResult<Boolean> remoteSecretsResult = dataLoadController.loadRemoteSecrets();
 
-            // command banner stays on the stream (ur-12 stream-level-only)
-            System.out.println("\n=== Network secret loading was invoked ===\n");
+            // command banner goes through the console command-output channel (ur-12)
+            LogOutputModule.getInstance().printCommandOutput("\n=== Network secret loading was invoked ===\n\n");
 
             boolean secretsLoaded =
                 isSuccessfulLoad(envSecretsResult) &&

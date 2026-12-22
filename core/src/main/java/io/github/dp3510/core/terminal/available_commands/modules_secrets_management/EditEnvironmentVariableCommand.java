@@ -13,6 +13,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.EnvironmentInspectorTool;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.Output;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -45,8 +46,9 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
         TerminalCommandInvocation invocation
     ) {
         try {
-            // interactive prompts stay on System.out by design (ur-12 stream-level-only)
-            System.out.println("Environment variable editor. Type [quit] to cancel.");
+            // interactive prompts are newline-terminated command-output
+            // lines through the console command-output channel (ur-12)
+            LogOutputModule.getInstance().printCommandOutput("Environment variable editor. Type [quit] to cancel.\n");
 
             return editEnvironmentVariable(ModuleManager.getScanner(), invocation);
         }
@@ -83,15 +85,14 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
             }
 
             if (!ModuleManager.existEnvironmentVariable(variableName)) {
-                System.out.println("Environment variable [" + variableName + "] does not exist.");
+                LogOutputModule.getInstance().printCommandOutput("Environment variable [" + variableName + "] does not exist.\n");
                 return ProcessingResult.success(LogStatus.INFO,
                     "Environment variable [" + variableName + "] does not exist.", false);
             }
 
             String currentValue = ModuleManager.getEnvironment().get(variableName);
 
-            System.out.println("Current value:");
-            System.out.println(Output.format(variableName, currentValue));
+            LogOutputModule.getInstance().printCommandOutput("Current value:\n" + Output.format(variableName, currentValue) + "\n");
 
             // the supplied "value" arg is secret material: it is consumed
             // here and never logged, echoed or included in any message
@@ -102,7 +103,7 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
                     return ProcessingResult.error(LogStatus.ERROR,
                         "Cannot proceed because the new environment variable value could not be read.", false);
 
-                System.out.println("Enter the new environment variable value:");
+                LogOutputModule.getInstance().printCommandOutput("Enter the new environment variable value:\n");
 
                 ProcessingResult<String> newValueInputResult = readInputLine(scanner);
                 if (!newValueInputResult.getSuccess())
@@ -111,7 +112,7 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
 
                 newValue = newValueInputResult.getData();
                 if (newValue.trim().equals("quit")) {
-                    System.out.println("Terminated.");
+                    LogOutputModule.getInstance().printCommandOutput("Terminated.\n");
                     return ProcessingResult.success(LogStatus.INFO,
                         "Environment variable editing was terminated by the user.", false);
                 }
@@ -123,7 +124,7 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
                 return ProcessingResult.error(LogStatus.ERROR,
                     "Cannot proceed because environment variable [" + variableName + "] could not be updated.", false);
 
-            System.out.println("Environment variable [" + variableName + "] was updated. Use [$ rb-modules] to rebuild modules.");
+            LogOutputModule.getInstance().printCommandOutput("Environment variable [" + variableName + "] was updated. Use [$ rb-modules] to rebuild modules.\n");
 
             EnvironmentInspectorTool.printVariableDetail(variableName);
 
@@ -150,7 +151,7 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
                     "Cannot proceed because the environment variable name could not be read.");
 
             while (true) {
-                System.out.println("Enter the environment variable name:");
+                LogOutputModule.getInstance().printCommandOutput("Enter the environment variable name:\n");
 
                 ProcessingResult<String> variableNameInputResult = readInputLine(scanner);
                 if (!variableNameInputResult.getSuccess())
@@ -159,13 +160,13 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
 
                 String variableNameInput = variableNameInputResult.getData().trim();
                 if (variableNameInput.equals("quit")) {
-                    System.out.println("Terminated.");
+                    LogOutputModule.getInstance().printCommandOutput("Terminated.\n");
                     return ProcessingResult.success(LogStatus.INFO,
                         "Environment variable editing was terminated by the user.", null);
                 }
 
                 if (variableNameInput.isEmpty()) {
-                    System.out.println("Environment variable name cannot be empty.");
+                    LogOutputModule.getInstance().printCommandOutput("Environment variable name cannot be empty.\n");
                     continue;
                 }
 

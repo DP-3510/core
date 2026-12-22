@@ -8,12 +8,14 @@ import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // "$ clear" — clears the terminal through the console controller when
-// one is installed, else falls back to the raw ANSI clear sequence on
-// System.out (stream-level-only, ur-12). Arg-less and never reads
+// one is installed, else falls back to the raw ANSI clear sequence
+// through the console command-output channel (stream-level-only, ur-12).
+// Arg-less and never reads
 // stdin, so it explicitly overrides fetchInteractiveInput() to false
 // (the LxCommandInt default is true for backward compatibility — see
 // contract-01). The printed/streamed clear IS the command output, so
@@ -34,9 +36,13 @@ public class ClearCommand implements LxCommandInt {
                 return fetchClearedResult();
             }
 
-            // ANSI clear sequence is terminal control on the stream, not a log event (ur-12 stream-level-only)
-            System.out.print("\033[H\033[2J\033[3J");
-            System.out.flush();
+            // ANSI clear sequence is terminal control on the stream, not a
+            // log event (ur-12); printCommandOutput writes it straight to
+            // the console stream, and the flush is unnecessary —
+            // PrintStream charOut.flushBuffer() already pushes every
+            // print() to the underlying FileOutputStream whose own
+            // flush() is a no-op
+            LogOutputModule.getInstance().printCommandOutput("\033[H\033[2J\033[3J");
 
             return fetchClearedResult();
         }
