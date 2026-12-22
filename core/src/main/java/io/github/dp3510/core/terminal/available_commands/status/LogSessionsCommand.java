@@ -30,8 +30,8 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // base directory; the actual audit of one selected session lives in
 // LogsAuditCommand ($ log-audit). Pure arg-map command: no declared args,
 // never reads stdin, so it explicitly overrides fetchInteractiveInput() to
-// false (the LxCommandInt default is true for backward compatibility — see
-// contract-01). The printed table IS the command output, so the returned
+// false (the LxCommandInt default is false since 2.0.0).
+// The printed table IS the command output, so the returned
 // result only feeds the && chain gate.
 public class LogSessionsCommand implements LxCommandInt {
 

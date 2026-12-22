@@ -22,11 +22,12 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
  * {@code interrupt()} hook is now the {@link LxCommandInt#interrupt()}
  * override invoked unconditionally by the command controller.
  *
- * <p>{@link #fetchInteractiveInput()} keeps the DEFAULT {@code true}:
- * the adapter occupies the single interactive-input slot exactly like
- * its pre-rework self (it never read the removed
- * {@code LxNonInteractiveCommandInt} marker), which is also what keeps
- * it reachable through {@code $ interrupt} —
+ * <p>{@link #fetchInteractiveInput()} is overridden to {@code true}
+ * EXPLICITLY (the LxCommandInt default flipped to {@code false} in
+ * 2.0.0 — audit S4): the adapter occupies the single interactive-input
+ * slot exactly like its pre-rework self (it never read the removed
+ * {@code LxNonInteractiveCommandInt} marker and never reads stdin),
+ * which is also what keeps it reachable through {@code $ interrupt} —
  * {@code interruptActiveCommand} only targets slot-holding commands.
  * The adapter's own {@code processingStarted} guard still rejects
  * overlapping executions.
@@ -289,6 +290,14 @@ public class TerminalProgressCommandAdapter implements LxCommandInt {
             return ProcessingResult.error(LogStatus.EXCEPTION,
                 "Exception while processing terminal progress command adapter [" + progressName + "].", e);
         }
+    }
+
+    // occupies the single interactive-input slot WITHOUT reading stdin:
+    // required so interruptActiveCommand can target it via $ interrupt
+    // (explicit override — the LxCommandInt default is false since 2.0.0)
+    @Override
+    public boolean fetchInteractiveInput() {
+        return true;
     }
 
     @Override

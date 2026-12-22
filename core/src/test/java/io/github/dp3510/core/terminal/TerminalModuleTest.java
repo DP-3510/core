@@ -1021,6 +1021,101 @@ public class TerminalModuleTest {
         }
     }
 
+    @Test
+    public void testApprovalAnswerWithSpecUndeclaredSensitiveFlagIsMasked() throws Exception {
+        // SEC-B2 regression (review B2): a --change-args answer naming a
+        // sensitive flag that is NOT declared in the command's arg specs
+        // survives both spec masking and SecretScrubber (space-separated
+        // "--password value" is not a key=value shape) — the seam's
+        // sanitizeCaptureText flag-value layer must mask it before the
+        // approval-answer capture persists
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+
+        FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(fileLoggingModule);
+        assertTrue(fileLoggingController.start().getSuccess());
+        ModuleManager.setFileLoggingControllerModule(fileLoggingController);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final CountDownLatch commandStarted = new CountDownLatch(1);
+
+        // docs declare ONLY a non-sensitive arg — "password" is not a
+        // spec arg, so spec masking cannot cover it
+        TerminalCommandDocs docs = TerminalCommandDocs.of(
+            "Status",
+            "undeclared-flag approval test command",
+            null,
+            java.util.Collections.singletonList(
+                new TerminalCommandArgSpec("value", null, false, true, false, "optional value", null)
+            ),
+            null,
+            null
+        );
+
+        try {
+            terminal.placeCommand("undeclared-flag-command", commandWithDocs(docs, new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    commandStarted.countDown();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // arg-bearing command triggers the approval prompt; the
+            // first answer is a --change-args patch carrying a
+            // spec-undeclared sensitive flag (invalid patch → the
+            // controller re-prompts, then "n" declines)
+            terminalOutput.write("undeclared-flag-command supplied\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.write("--change-args --password s3cr3t-flag\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.write("n\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+            assertTrue(waitForSessionContent(sessionFile,
+                "[user-input:approval-answer]", 5000));
+            Thread.sleep(500);
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            fileLoggingController.close();
+        }
+
+        Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        // the spec-undeclared sensitive flag VALUE never reaches the
+        // session file — the flag-value sanitize layer masked it
+        assertFalse(content.contains("s3cr3t-flag"), content);
+        assertTrue(content.contains("--password ***"), content);
+    }
+
     // =====================================================================
     // SESSION CAPTURE (maskedLine / kinds)
     // =====================================================================
@@ -1210,6 +1305,223 @@ public class TerminalModuleTest {
         assertEquals(1, countOccurrences(content,
             "[user-input:command] masked-test-command --secret-value ***"));
         assertEquals(1, countOccurrences(content, "[user-input:invalid] && bogus"));
+    }
+
+    @Test
+    public void testUnroutableLineWithSecretShapeIsScrubbedBeforeCapture() throws Exception {
+        // SEC-A1: an unroutable/invalid line has no resolvable docs, so
+        // spec masking cannot help — the SecretScrubber fallback must
+        // redact recognizable key=value secrets before capture
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true, tempDir.toString(), FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log", false, true, true, true, true, true, true,
+            "terminal-session.log", "tasks", true
+        );
+
+        FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(fileLoggingModule);
+        assertTrue(fileLoggingController.start().getSuccess());
+        ModuleManager.setFileLoggingControllerModule(fileLoggingController);
+
+        TerminalModule terminal = new TerminalModule(true);
+
+        try {
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // unknown command carrying a secret-shaped argument
+            terminalOutput.write(
+                "no-such-command --api-key hunter2-secret\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            // a bare secret-shaped fragment (unparseable as a command)
+            terminalOutput.write(
+                "password=hunter3-lonely\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+            assertTrue(waitForSessionContent(sessionFile,
+                "[user-input:invalid]", 5000));
+            Thread.sleep(400);
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            fileLoggingController.close();
+        }
+
+        Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        // NEITHER secret shape ever reaches the session file
+        assertFalse(content.contains("hunter2-secret"), content);
+        assertFalse(content.contains("hunter3-lonely"), content);
+        // the scrubbed forms ARE captured (redaction marker present)
+        assertTrue(content.contains("<redacted>"), content);
+    }
+
+    @Test
+    public void testInteractiveAnswerWithSecretShapeIsScrubbedBeforeCapture() throws Exception {
+        // SEC-A3: an interactive command receives the RAW answer, but
+        // the session capture gets the SecretScrubber-scrubbed copy
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true, tempDir.toString(), FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log", false, true, true, true, true, true, true,
+            "terminal-session.log", "tasks", true
+        );
+
+        FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(fileLoggingModule);
+        assertTrue(fileLoggingController.start().getSuccess());
+        ModuleManager.setFileLoggingControllerModule(fileLoggingController);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final CountDownLatch commandStarted = new CountDownLatch(1);
+        final CountDownLatch commandFinished = new CountDownLatch(1);
+        final AtomicReference<String> rawAnswer = new AtomicReference<>();
+
+        terminal.placeCommand("secret-answer-command", interactiveCommand(new CommandBody() {
+            @Override
+            public void run(TerminalCommandInvocation invocation) {
+                commandStarted.countDown();
+                rawAnswer.set(ModuleManager.getScanner().nextLine());
+                commandFinished.countDown();
+            }
+        }));
+
+        try {
+            System.setIn(terminalInput);
+            terminal.start();
+
+            terminalOutput.write("secret-answer-command\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+            assertTrue(commandStarted.await(3, TimeUnit.SECONDS));
+
+            terminalOutput.write("api_key=s3cr3t-answer\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+            assertTrue(commandFinished.await(3, TimeUnit.SECONDS));
+
+            // the command itself still receives the RAW answer
+            assertEquals("api_key=s3cr3t-answer", rawAnswer.get());
+
+            Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+            assertTrue(waitForSessionContent(sessionFile,
+                "[user-input:command-answer]", 3000));
+            Thread.sleep(400);
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            fileLoggingController.close();
+        }
+
+        Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        // the command-answer capture is scrubbed — the raw secret never
+        // reaches terminal-session.log even though the command saw it
+        assertFalse(content.contains("s3cr3t-answer"), content);
+        assertTrue(content.contains("<redacted>"), content);
+    }
+
+    @Test
+    public void testContinuationFragmentsAreNeverCapturedRaw() throws Exception {
+        // SEC-A2: trailing-\ fragments buffer WITHOUT capture; only the
+        // JOINED logical line is captured once at its terminal route —
+        // masked for commands, scrubbed for invalid lines
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true, tempDir.toString(), FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log", false, true, true, true, true, true, true,
+            "terminal-session.log", "tasks", true
+        );
+
+        FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(fileLoggingModule);
+        assertTrue(fileLoggingController.start().getSuccess());
+        ModuleManager.setFileLoggingControllerModule(fileLoggingController);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final CountDownLatch ranOnce = new CountDownLatch(1);
+
+        TerminalCommandDocs docs = TerminalCommandDocs.of(
+            "Status",
+            "continuation capture test command",
+            null,
+            java.util.Collections.singletonList(
+                new TerminalCommandArgSpec("secret-value", null, false, false, true, "sensitive value", null)
+            ),
+            null,
+            null
+        );
+
+        try {
+            terminal.placeCommand("continuation-test-command", commandWithDocs(docs, new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    ranOnce.countDown();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // fragment 1 carries the sensitive arg and ends with "\"
+            terminalOutput.write(
+                "continuation-test-command --secret-value cont-secret \\\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+            // fragment 2 completes the logical line (-y approves)
+            terminalOutput.write("-y\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+            assertTrue(waitForSessionContent(sessionFile,
+                "[user-input:command] continuation-test-command --secret-value ***", 5000));
+            assertTrue(ranOnce.await(5, TimeUnit.SECONDS));
+            Thread.sleep(400);
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            fileLoggingController.close();
+        }
+
+        Path sessionFile = fileLoggingController.getRunDirectory().resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        // the joined line was captured ONCE, masked — no fragment ever
+        // reached the file and the secret value is absent
+        assertFalse(content.contains("cont-secret"), content);
+        assertEquals(1, countOccurrences(content,
+            "[user-input:command] continuation-test-command --secret-value ***"));
     }
 
     // =====================================================================
@@ -1553,9 +1865,9 @@ public class TerminalModuleTest {
         };
     }
 
-    // interactive command: occupies the interactive input slot (the
-    // default fetchInteractiveInput() == true) so prompt answers route
-    // through writeCommandInput
+    // interactive command: occupies the interactive input slot (explicit
+    // fetchInteractiveInput()=true opt-in — the LxCommandInt default is
+    // false since 2.0.0) so prompt answers route through writeCommandInput
     private static LxCommandInt interactiveCommand(
         final CommandBody body
     ) {
@@ -1574,6 +1886,11 @@ public class TerminalModuleTest {
 
                 return ProcessingResult.success(LogStatus.INFO,
                     "Interactive test command finished.", true);
+            }
+
+            @Override
+            public boolean fetchInteractiveInput() {
+                return true;
             }
         };
     }

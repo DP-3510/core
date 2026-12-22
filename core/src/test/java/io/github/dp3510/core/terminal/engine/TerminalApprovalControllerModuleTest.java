@@ -495,6 +495,48 @@ public class TerminalApprovalControllerModuleTest {
         assertFalse(captured.contains("s3cr3t-eq"), captured);
     }
 
+    @Test
+    public void testBareSecretInMalformedPatchIsScrubbedBeforeCapture() {
+        // SEC-B2: spec masking only covers --flag value / --flag=value
+        // forms — a bare "password=..." fragment inside a malformed
+        // --change-args answer is caught by the SecretScrubber fallback
+        EngineTestFixtures.QueueAnswerInput answers =
+            new EngineTestFixtures.QueueAnswerInput().answers(
+                "--change-args password=hunter2-secret", "y");
+        EngineTestFixtures.RecordingCapture capture =
+            new EngineTestFixtures.RecordingCapture();
+        TerminalApprovalControllerModule controller = controller(
+            argTerminal(), null, answers, capture, null);
+
+        controller.approveInvocation(argInvocation("deploy"));
+
+        String captured = capture.fetchLines().get(0);
+        assertFalse(captured.contains("hunter2-secret"), captured);
+        assertTrue(captured.contains("<redacted>"), captured);
+    }
+
+    @Test
+    public void testUnresolvableDocsStillScrubsCapturedAnswer() {
+        // SEC-B3: when the command docs cannot be resolved the spec-mask
+        // layer degrades to verbatim — the SecretScrubber fallback must
+        // still redact a recognizable key=value secret shape
+        EngineTestFixtures.QueueAnswerInput answers =
+            new EngineTestFixtures.QueueAnswerInput().answers(
+                "--change-args api_key=s3cr3t-bare", "y");
+        EngineTestFixtures.RecordingCapture capture =
+            new EngineTestFixtures.RecordingCapture();
+        TerminalApprovalControllerModule controller = controller(
+            new EngineTestFixtures.FakeTerminal()
+                .command("deploy", new EngineTestFixtures.FakeCommand()),
+            null, answers, capture, null);
+
+        controller.approveInvocation(argInvocation("deploy"));
+
+        String captured = capture.fetchLines().get(0);
+        assertFalse(captured.contains("s3cr3t-bare"), captured);
+        assertTrue(captured.contains("<redacted>"), captured);
+    }
+
     // TESTS — suppression contract (terminal-loop §1.5)
     @Test
     public void testApprovalActiveFlagAndHistorySuppressionLifecycle() {

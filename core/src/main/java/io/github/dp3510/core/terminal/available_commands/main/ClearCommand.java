@@ -17,8 +17,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // through the console command-output channel (stream-level-only, ur-12).
 // Arg-less and never reads
 // stdin, so it explicitly overrides fetchInteractiveInput() to false
-// (the LxCommandInt default is true for backward compatibility — see
-// contract-01). The printed/streamed clear IS the command output, so
+// (the LxCommandInt default is false since 2.0.0).
+// The printed/streamed clear IS the command output, so
 // the returned result is a quiet success that only feeds the && chain
 // gate.
 public class ClearCommand implements LxCommandInt {

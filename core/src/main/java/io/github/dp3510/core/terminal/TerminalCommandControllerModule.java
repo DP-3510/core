@@ -13,6 +13,7 @@ import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.engine.TerminalChainExecutorModule.ChainSegmentOutcomeInt;
+import io.github.dp3510.core.terminal.engine.TerminalConcurrencyGateModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.CommandInputStreamModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -59,11 +60,35 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  *
  * <p>Thread safety: the interactive slot is guarded by
  * {@code COMMAND_LOCK}; the tracking maps by {@code TRACKER_LOCK}.
- * {@link ProcessingResult}-producing calls and command callbacks
+ * {@link ProcessingResult}-producing calls, consumer callbacks
  * ({@code processing}, {@code interrupt}, {@code fetchInteractiveInput})
- * are NEVER invoked inside either monitor (T-0002 / protocol §3); the
- * only nesting is {@code COMMAND_LOCK → TRACKER_LOCK} during dispatch
- * registration, and no path acquires them in the opposite order.
+ * and registry/event-emitting calls ({@code ModuleManager.setScanner},
+ * {@link CommandInputStreamModule#clear()}) are NEVER invoked inside
+ * either monitor (T-0002 / protocol §3 / conc-M1); the only nesting is
+ * {@code COMMAND_LOCK → TRACKER_LOCK} during dispatch registration,
+ * and no path acquires them in the opposite order. The interactive
+ * slot claim happens inside {@code COMMAND_LOCK} but the command
+ * thread is STARTED outside it, after the input-stream clear and the
+ * fresh-Scanner install — {@code Thread.start()} provides the
+ * happens-before edge so the command's first
+ * {@code ModuleManager.getScanner()} can never observe the previous
+ * command's Scanner.
+ *
+ * <p><b>Concurrency cap (conc-M5 / S1):</b> every dispatch —
+ * interactive or not — must hold a
+ * {@link TerminalConcurrencyGateModule} permit
+ * ({@code TERMINAL_MAX_CONCURRENT_COMMANDS}, default 32, live env
+ * read) for the command thread's whole lifetime; saturation rejects
+ * the dispatch fail-fast with a clear error. Permits are released in
+ * {@link #executeCommand}'s {@code finally} and on every pre-start
+ * rejection/rollback path.
+ *
+ * <p><b>Slot semantics:</b> {@code activeInputCommandThread != null}
+ * means the interactive slot is CLAIMED — from the in-lock claim
+ * until {@link #executeCommand}'s finally clears it — covering the
+ * claim→clear→start window so a second interactive dispatch is
+ * rejected even before the first thread is alive, and typed lines in
+ * that window still route to the command input stream.
  *
  * @since 1.5.0
  */
@@ -127,7 +152,12 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
     @Override
     public boolean hasActiveInputCommand() {
         synchronized (COMMAND_LOCK) {
-            return this.activeInputCommandThread != null && this.activeInputCommandThread.isAlive();
+            // slot-CLAIMED semantics (see class javadoc): non-null from
+            // the in-lock claim until executeCommand's finally clears
+            // it — covers the claim→start window where the thread is
+            // not yet alive, so the interactive guard keeps routing
+            // typed lines to the command input stream
+            return this.activeInputCommandThread != null;
         }
     }
 
@@ -282,39 +312,60 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
                 ? resolveTrackerMaxEntries()
                 : DEFAULT_TRACKER_MAX_ENTRIES;
 
+            // conc-M5/S1: every spawned command thread must hold a
+            // concurrency-gate permit BEFORE any state is touched —
+            // fail-fast rejection, never a queued wait. Released in
+            // executeCommand's finally or on every pre-start exit below
+            if (!TerminalConcurrencyGateModule.tryAcquireCommandPermit())
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Cannot start the terminal command [" + commandName
+                        + "]: the terminal command concurrency limit ["
+                        + TerminalConcurrencyGateModule
+                            .resolveMaxConcurrentCommands()
+                        + "] (TERMINAL_MAX_CONCURRENT_COMMANDS) is saturated.");
+
+            Thread commandThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    executeCommand(invocationToExecute, commandToExecute, interactive);
+                }
+            });
+            commandThread.setName("terminal-command-" + normalizeThreadName(commandName));
+            commandThread.setDaemon(daemonThreads);
+
             boolean commandStartDenied = false;
             String conflictingCommandName = null;
             RuntimeException threadStartFailure = null;
+            boolean interactiveSlotClaimed = false;
+            // tracks permit ownership for the safety-net catch below —
+            // set false on every path that already released it so the
+            // net can never double-release
+            boolean permitHeld = true;
 
-            // COMMAND_LOCK covers the interactive-slot check-and-set and
-            // the command-thread start (check-then-act: hasActiveInputCommand
-            // alone cannot see an unstarted thread); TRACKER_LOCK is nested
-            // inside it ONLY for the bounded-map registration — the global
-            // lock order is COMMAND_LOCK → TRACKER_LOCK and no path takes
-            // them in reverse. No ProcessingResult is constructed inside
-            // either monitor (T-0002 lock-audit rule).
+            try {
+            // COMMAND_LOCK covers ONLY the interactive-slot
+            // check-and-claim and the bounded tracker registration —
+            // the claim is a pure field write so the slot is held
+            // atomically even though the thread starts later. TRACKER_LOCK
+            // is nested inside it ONLY for the bounded-map registration —
+            // the global lock order is COMMAND_LOCK → TRACKER_LOCK and no
+            // path takes them in reverse. No ProcessingResult, no
+            // registry mutation and no stream mutation is constructed or
+            // invoked inside either monitor (T-0002 / conc-M1).
             synchronized (COMMAND_LOCK) {
-                if (interactive && hasActiveInputCommand()) {
+                // slot-CLAIMED check (activeInputCommandThread != null):
+                // a claimed-but-not-yet-started thread already holds the
+                // slot, closing the claim→start race window
+                if (interactive && activeInputCommandThread != null) {
                     commandStartDenied = true;
                     conflictingCommandName = activeInputCommandName;
                 }
                 else {
-                    Thread commandThread = new Thread(new Runnable() {
-                        @Override
-                        public void run() {
-                            executeCommand(invocationToExecute, commandToExecute, interactive);
-                        }
-                    });
-                    commandThread.setName("terminal-command-" + normalizeThreadName(commandName));
-                    commandThread.setDaemon(daemonThreads);
-
                     if (interactive) {
-                        COMMAND_INPUT_STREAM.clear();
-                        ModuleManager.setScanner(new Scanner(COMMAND_INPUT_STREAM));
-
                         activeInputCommandThread = commandThread;
                         activeInputCommandName = commandName;
                         activeInputCommand = command;
+                        interactiveSlotClaimed = true;
                     }
 
                     if (tracked) {
@@ -323,37 +374,91 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
                                 trackerMaxEntries);
                         }
                     }
-
-                    try {
-                        commandThread.start();
-                    }
-                    catch (RuntimeException e) {
-                        // rollback: never leave a registered-but-dead
-                        // dispatch or a claimed interactive slot behind
-                        if (tracked) {
-                            synchronized (TRACKER_LOCK) {
-                                TRACKED_COMMANDS.remove(trackedId);
-                            }
-                        }
-
-                        if (interactive) {
-                            activeInputCommandThread = null;
-                            activeInputCommandName = null;
-                            activeInputCommand = null;
-                        }
-
-                        threadStartFailure = e;
-                    }
                 }
             }
 
-            if (commandStartDenied)
+            if (commandStartDenied) {
+                TerminalConcurrencyGateModule.releaseCommandPermit();
+                permitHeld = false;
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot start the terminal command [" + commandName + "] because the terminal command [" + conflictingCommandName + "] is already active. Use [$ interrupt] to interrupt it.");
+            }
+
+            // OUTSIDE COMMAND_LOCK (conc-M1): clear stale pending input
+            // and install the fresh command Scanner BEFORE the thread
+            // starts — Thread.start() is the happens-before edge, so the
+            // command's first ModuleManager.getScanner() can never
+            // observe the previous command's Scanner. These calls mutate
+            // the command-input stream and the module registry (event
+            // emission) and must never run under the interactive-slot
+            // monitor.
+            if (interactiveSlotClaimed) {
+                COMMAND_INPUT_STREAM.clear();
+                ModuleManager.setScanner(new Scanner(COMMAND_INPUT_STREAM));
+            }
+
+            try {
+                commandThread.start();
+                // permit ownership transferred to the command thread —
+                // executeCommand's finally releases it
+                permitHeld = false;
+            }
+            catch (RuntimeException e) {
+                // rollback: never leave a registered-but-dead
+                // dispatch, a claimed interactive slot or a leaked
+                // concurrency permit behind
+                if (tracked) {
+                    synchronized (TRACKER_LOCK) {
+                        TRACKED_COMMANDS.remove(trackedId);
+                    }
+                }
+
+                if (interactiveSlotClaimed) {
+                    synchronized (COMMAND_LOCK) {
+                        activeInputCommandThread = null;
+                        activeInputCommandName = null;
+                        activeInputCommand = null;
+                    }
+                }
+
+                TerminalConcurrencyGateModule.releaseCommandPermit();
+                permitHeld = false;
+                threadStartFailure = e;
+            }
 
             if (threadStartFailure != null)
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal command [" + commandName + "].", threadStartFailure);
 
             return ProcessingResult.success(LogStatus.INFO, "The terminal command [" + commandName + "] was started.", true);
+            }
+            catch (RuntimeException e) {
+                // safety net (conc-M5/S1): an unexpected failure AFTER
+                // the permit was acquired but before the command thread
+                // took ownership (e.g. ModuleManager.setScanner throwing)
+                // must not leak the permit, the tracker entry or the
+                // claimed interactive slot — roll back, then let the
+                // outer handler convert to an error result
+                if (tracked) {
+                    synchronized (TRACKER_LOCK) {
+                        TRACKED_COMMANDS.remove(trackedId);
+                    }
+                }
+
+                if (interactiveSlotClaimed) {
+                    synchronized (COMMAND_LOCK) {
+                        if (activeInputCommandThread == commandThread) {
+                            activeInputCommandThread = null;
+                            activeInputCommandName = null;
+                            activeInputCommand = null;
+                        }
+                    }
+                }
+
+                if (permitHeld) {
+                    TerminalConcurrencyGateModule.releaseCommandPermit();
+                    permitHeld = false;
+                }
+                throw e;
+            }
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting terminal command [" + commandName + "].", e);
@@ -463,6 +568,16 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
      * single-consumer lifecycle, a cap-evicted or never-recorded id
      * legitimately returns {@code null} (callers map it to FAILURE for
      * {@code &&} gating).
+     *
+     * <p><b>Known behavior (conc-L8):</b> the outcome map is bounded by
+     * {@code TERMINAL_COMMAND_TRACKER_MAX_ENTRIES}; under dispatch
+     * churn exceeding the cap, a COMPLETED dispatch's outcome can be
+     * evicted before the chain executor consumes it, so an
+     * {@code &&}-gated chain segment then reports FAILURE even though
+     * the command succeeded. This is documented, intentional
+     * fail-closed semantics (an unverifiable outcome must never gate
+     * OPEN) — raise the tracker cap if long chains under heavy
+     * concurrency need verified outcomes.
      */
     @Override
     public ProcessingResult<Boolean> fetchSegmentOutcome(
@@ -631,16 +746,27 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
             }
 
             if (interactiveCommand) {
+                // conc-M1: the input-stream clear runs OUTSIDE
+                // COMMAND_LOCK and BEFORE the slot claim is released —
+                // it is a pure in-memory queue reset (no I/O, no events),
+                // and ordering it before the claim release guarantees it
+                // can never wipe lines queued for the NEXT interactive
+                // command (which performs its own pre-start clear)
+                COMMAND_INPUT_STREAM.clear();
+
                 synchronized (COMMAND_LOCK) {
                     if (activeInputCommandThread == Thread.currentThread()) {
                         activeInputCommandThread = null;
                         activeInputCommandName = null;
                         activeInputCommand = null;
                     }
-
-                    COMMAND_INPUT_STREAM.clear();
                 }
             }
+
+            // conc-M5/S1: every started dispatch holds exactly one
+            // concurrency-gate permit — released here on EVERY exit
+            // path (success, error outcome, throwable)
+            TerminalConcurrencyGateModule.releaseCommandPermit();
         }
     }
 

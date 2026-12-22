@@ -206,24 +206,46 @@ public class TerminalChainExecutorModule {
                 return ProcessingResult.error(LogStatus.ERROR,
                     "Cannot execute an empty terminal command chain.");
 
-            final long chainId = this.CHAIN_SEQUENCE.incrementAndGet();
-            final String threadName = "terminal-command-chain-" + chainId;
+            // conc-M5/S1: every spawned chain thread must hold a
+            // concurrency-gate permit (TERMINAL_MAX_CONCURRENT_COMMANDS,
+            // shared with command threads) — fail-fast rejection, never
+            // a queued wait; released in runChainSafely's finally
+            if (!TerminalConcurrencyGateModule.tryAcquireCommandPermit())
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Cannot execute the terminal command chain: the"
+                        + " terminal command concurrency limit ["
+                        + TerminalConcurrencyGateModule
+                            .resolveMaxConcurrentCommands()
+                        + "] (TERMINAL_MAX_CONCURRENT_COMMANDS) is saturated.");
 
-            Thread chainThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    runChainSafely(chain, approvals, threadName);
-                }
-            });
-            chainThread.setName(threadName);
-            chainThread.setDaemon(this.daemonThreads);
+            // from here on the permit is owned by THIS call until the
+            // chain thread starts (then by the thread, released in
+            // runChainSafely's finally); ANY failure before
+            // chainThread.start() releases it here
+            try {
+                final long chainId = this.CHAIN_SEQUENCE.incrementAndGet();
+                final String threadName = "terminal-command-chain-" + chainId;
 
-            chainThread.start();
+                Thread chainThread = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        runChainSafely(chain, approvals, threadName);
+                    }
+                });
+                chainThread.setName(threadName);
+                chainThread.setDaemon(this.daemonThreads);
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
-                "Terminal command chain [" + threadName + "] started with "
-                    + segments.size() + " segment(s).",
-                true);
+                chainThread.start();
+
+                return ProcessingResult.success(LogStatus.MESSAGE,
+                    "Terminal command chain [" + threadName + "] started with "
+                        + segments.size() + " segment(s).",
+                    true);
+            }
+            catch (RuntimeException e) {
+                TerminalConcurrencyGateModule.releaseCommandPermit();
+                throw e;
+            }
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION,
@@ -244,6 +266,12 @@ public class TerminalChainExecutorModule {
             ProcessingResult.error(LogStatus.EXCEPTION,
                 "Throwable while executing terminal command chain ["
                     + threadName + "].", t);
+        }
+        finally {
+            // conc-M5/S1: the chain thread's concurrency-gate permit is
+            // released on EVERY exit path — the permit covers the
+            // chain thread's whole lifetime, not just dispatch
+            TerminalConcurrencyGateModule.releaseCommandPermit();
         }
     }
 

@@ -16,9 +16,9 @@ import io.github.dp3510.core.tools.performance.PerformanceMetrics;
 // "$ gc" — invokes the garbage collector and reports the freed heap as
 // a "Garbage collection" section plus a MESSAGE log line (both kept
 // from the pre-rework behavior). Arg-less and never reads stdin, so it
-// explicitly overrides fetchInteractiveInput() to false (the
-// LxCommandInt default is true for backward compatibility — see
-// contract-01). The returned ProcessingResult<Boolean> carries
+// explicitly overrides fetchInteractiveInput() to false (explicit
+// for clarity — the LxCommandInt default is false since 2.0.0).
+// The returned ProcessingResult<Boolean> carries
 // data=true on success so it gates the && chain truthfully.
 public class GcCommand implements LxCommandInt {
 

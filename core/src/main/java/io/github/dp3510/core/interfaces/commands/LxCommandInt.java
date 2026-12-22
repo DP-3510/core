@@ -30,12 +30,14 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
  * exception to an {@link LogStatus#EXCEPTION} error result.
  *
  * <p>Interactive-input eligibility is declared by
- * {@link #fetchInteractiveInput()} (default {@code true} — a plain
- * command occupies the single interactive-input slot, exactly like
- * pre-rework behavior). Commands that never read input SHOULD override
- * to {@code false} for concurrency; commands migrating from the removed
- * {@code LxNonInteractiveCommandInt} marker MUST override to
- * {@code false} to keep their bypass.
+ * {@link #fetchInteractiveInput()} (default {@code false} since 2.0.0 —
+ * a plain command does NOT occupy the single interactive-input slot;
+ * commands that read stdin MUST override to {@code true} explicitly).
+ * This is an intentional backward-incompatible change (audit API-M5):
+ * the old default-{@code true} let every downstream command that
+ * forgot the override silently occupy the single interactive slot.
+ * Commands migrating from the removed {@code LxNonInteractiveCommandInt}
+ * marker keep their bypass automatically under the new default.
  *
  * @since 1.5.0
  */
@@ -92,20 +94,20 @@ public interface LxCommandInt extends LxExecutableInt {
      * Replaces the removed {@code LxNonInteractiveCommandInt} marker —
      * INVERTED semantics handled by the default.
      *
-     * <p>DEFAULT IS {@code true} — preserves exact pre-rework semantics:
-     * a plain {@link LxCommandInt} occupies the interactive slot (only
-     * one interactive command may run at a time). Commands that never
-     * read input SHOULD override to {@code false} for concurrency;
-     * commands migrating from {@code LxNonInteractiveCommandInt} MUST
-     * override to {@code false} to keep their bypass — the old marker's
-     * absence meant "interactive", so only former
-     * {@code LxNonInteractiveCommandInt} implementers need the override.
+     * <p>DEFAULT IS {@code false} (changed from {@code true} in 2.0.0 —
+     * intentional BC break, audit API-M5/S4): a command that does not
+     * declare interactive input runs concurrently and never touches
+     * the single interactive-input slot. Commands that read stdin via
+     * the {@code LxCommandControllerInt.writeCommandInput}-fed scanner
+     * (or {@code ModuleManager.getScanner()}) MUST override to
+     * {@code true} explicitly — there is no longer a safe implicit
+     * default. Commands that never read input need no override.
      *
      * @return {@code true} when the command may read interactive input
      *         and occupies the single interactive slot
      */
     public default boolean fetchInteractiveInput() {
-        return true;
+        return false;
     }
 
     /**

@@ -25,6 +25,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagOutcome;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.security.SecretScrubber;
 
 /**
  * Terminal approval controller (command-line-engine.md §4): the
@@ -69,9 +70,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  * </ul>
  * A {@code null} answer (input stream closed) is a fail-safe decline.
  *
- * <p><b>Secret masking (ruling R2 + C2r3-F1/C4r3-F1):</b> argument
- * VALUES whose {@link TerminalCommandArgSpec#fetchSensitive()} is
- * {@code true} render as the fixed {@link #SENSITIVE_MASK_TOKEN} in the
+ * <p><b>Secret masking (ruling R2 + C2r3-F1/C4r3-F1 + SEC-B2/B3):</b>
+ * argument VALUES whose {@link TerminalCommandArgSpec#fetchSensitive()}
+ * is {@code true} render as the fixed {@link #SENSITIVE_MASK_TOKEN} in the
  * approval args table, and the same masking is applied INSIDE every
  * captured {@code "approval-answer"} line before it reaches
  * {@link ApprovalAnswerCaptureInt} — a {@code --change-args} patch
@@ -79,7 +80,13 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  * Masking keys off the declared spec (never name heuristics); when the
  * command's docs cannot be resolved no spec is known and values render
  * verbatim — the same degradation the parser applies to
- * {@code maskedSegment}.
+ * {@code maskedSegment}. As a second layer, EVERY captured answer line
+ * additionally passes through {@link SecretScrubber#scrub(String)}:
+ * spec masking only covers flag-prefixed {@code --name value}/
+ * {@code --name=value} forms, so a bare sensitive value inside a
+ * malformed {@code --change-args} answer (or an unresolvable-docs
+ * degradation) is still redacted when it carries a recognizable
+ * {@code key=value}/{@code key: value} secret shape (SEC-B2/B3).
  *
  * <p><b>Suppression contract (terminal-loop §1.5, C4r3-F2):</b> while a
  * prompt is active the controller (a) holds
@@ -373,9 +380,11 @@ public class TerminalApprovalControllerModule {
 
                 // EVERY answer is captured as "approval-answer" with
                 // sensitive --change-args values masked BEFORE capture
-                // (C2r3-F1/C4r3-F1)
-                captureApprovalAnswer(
-                    maskSensitiveValuesInAnswer(answer, docs));
+                // (C2r3-F1/C4r3-F1), then SecretScrubber-scrubbed as the
+                // fallback layer for bare sensitive values and the
+                // unresolvable-docs degradation (SEC-B2/B3)
+                captureApprovalAnswer(SecretScrubber.scrub(
+                    maskSensitiveValuesInAnswer(answer, docs)));
 
                 String trimmed = answer.trim();
                 String normalized = trimmed.toLowerCase(Locale.ROOT);

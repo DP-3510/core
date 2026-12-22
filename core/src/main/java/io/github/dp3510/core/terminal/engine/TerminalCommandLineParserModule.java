@@ -27,6 +27,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagContext;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagOutcome;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.security.SecretScrubber;
 
 /**
  * Command-line parser (command-line-engine.md §2): a pure,
@@ -183,9 +184,22 @@ public class TerminalCommandLineParserModule {
      *         ordinary segments, {@code SHOW_HELP} for {@code --help}
      *         segments (kept in the chain but never dispatched).
      *         Empty before the first parse or after a failed parse.
+     *         <p>
+     *         Returns a defensive snapshot of the volatile reference —
+     *         the list is immutable, but callers must treat the returned
+     *         view as belonging to the parse that produced the chain they
+     *         hold: {@code parse()} is documented for the single
+     *         terminal-loop thread, and a concurrent {@code parse()} on
+     *         this shared module can re-point the field between
+     *         {@code parse()} and approval so the returned kinds no
+     *         longer align with an earlier chain (conc-L3). Do not call
+     *         {@code parse()} concurrently.
      */
     public List<TerminalMetaFlagOutcome.Kind> fetchLastSegmentOutcomes() {
-        return this.LAST_SEGMENT_OUTCOMES;
+        List<TerminalMetaFlagOutcome.Kind> outcomes = this.LAST_SEGMENT_OUTCOMES;
+        return outcomes.isEmpty()
+            ? Collections.emptyList()
+            : Collections.unmodifiableList(new ArrayList<>(outcomes));
     }
 
     // PARSE
@@ -237,7 +251,9 @@ public class TerminalCommandLineParserModule {
                         "Terminal command segment exceeds the token cap ["
                             + rawSegment.fetchTokens().size() + " > "
                             + maxSegmentTokens + "] for command ["
-                            + rawSegment.describe() + "].");
+                            // SEC-A1: first token is user input — scrub
+                            + SecretScrubber.scrub(rawSegment.describe())
+                            + "].");
             }
 
             List<LxTerminalMetaFlagInt> metaFlags =
@@ -331,8 +347,12 @@ public class TerminalCommandLineParserModule {
                     "Terminal command segment has no command name.");
 
             if (!COMMAND_NAME_PATTERN.matcher(commandName).matches())
+                // SEC-A1: the rejected token is USER INPUT — scrub
+                // before echoing it into a logged error (a malformed
+                // "password=x" command position must not leak)
                 return ProcessingResult.error(LogStatus.ERROR,
-                    "Invalid terminal command name [" + commandName
+                    "Invalid terminal command name ["
+                        + SecretScrubber.scrub(commandName)
                         + "]; expected kebab-case [a-z0-9][a-z0-9-]*.");
 
             // 3. resolve command + docs for arg validation (null-safe:
@@ -496,7 +516,11 @@ public class TerminalCommandLineParserModule {
                     nextUnfilledPositional(specs, arguments);
 
                 if (positional == null) {
-                    error = "Unexpected argument [" + token
+                    // SEC-A1: the rejected bare token is USER INPUT and
+                    // may itself be a secret — scrub before the error
+                    // message is logged
+                    error = "Unexpected argument ["
+                        + SecretScrubber.scrub(token)
                         + "]; the command declares no free positional slot.";
                     break;
                 }

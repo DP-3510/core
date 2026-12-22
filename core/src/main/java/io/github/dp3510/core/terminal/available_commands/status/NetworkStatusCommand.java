@@ -15,7 +15,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // "$ ntw-stats" — prints the "Network modules" section. Pure arg-map
 // stats dump: no declared args, never reads stdin, so it explicitly
 // overrides fetchInteractiveInput() to false (the LxCommandInt default is
-// true for backward compatibility — see contract-01).
+// false since 2.0.0).
 public class NetworkStatusCommand implements LxCommandInt {
     @Override
     public ProcessingResult<Boolean> processing(

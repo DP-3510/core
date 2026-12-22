@@ -127,16 +127,31 @@ public class CommandInputStreamModule extends InputStream {
             if (line == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Variable [terminal command input line] is null.");
 
+            // T-0002 / conc-M2: only the queue mutation runs inside
+            // INPUT_LOCK — ProcessingResult construction performs log
+            // I/O (OUTPUT_LOCK → sinks) and must never happen while
+            // readers are parked in wait() on this monitor
+            boolean rejectedClosed = false;
+            boolean rejectedLimit = false;
+
             synchronized (INPUT_LOCK) {
-                if (closed)
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot write terminal command input because the input stream is closed.");
-
-                if (PENDING_LINES.size() >= MAX_PENDING_LINES)
-                    return ProcessingResult.error(LogStatus.ERROR, "Cannot write terminal command input because pending input limit [" + MAX_PENDING_LINES + "] was reached.");
-
-                PENDING_LINES.add((line + "\n").getBytes(StandardCharsets.UTF_8));
-                INPUT_LOCK.notifyAll();
+                if (closed) {
+                    rejectedClosed = true;
+                }
+                else if (PENDING_LINES.size() >= MAX_PENDING_LINES) {
+                    rejectedLimit = true;
+                }
+                else {
+                    PENDING_LINES.add((line + "\n").getBytes(StandardCharsets.UTF_8));
+                    INPUT_LOCK.notifyAll();
+                }
             }
+
+            if (rejectedClosed)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot write terminal command input because the input stream is closed.");
+
+            if (rejectedLimit)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot write terminal command input because pending input limit [" + MAX_PENDING_LINES + "] was reached.");
 
             return ProcessingResult.success(LogStatus.INFO, "Terminal command input line was queued.", true);
         }

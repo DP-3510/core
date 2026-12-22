@@ -36,6 +36,13 @@ public class SslSetterModule implements WebServerFactoryCustomizer<TomcatServlet
             ssl.setKeyStore(networkModule.KEY_STORE_PATH);
             ssl.setTrustStore(networkModule.TRUST_STORE_PATH);
 
+            // residual secret exposure (SEC audit S3): Spring's Ssl API
+            // only accepts String passwords, so the char[] wiped after
+            // use() returns is copied into an UNWIPEABLE String retained
+            // by the Ssl object (and Tomcat) for the process lifetime.
+            // This is framework-forced — there is no char[]-based Ssl
+            // setter — and is accepted residual exposure; do not "fix" it
+            // by logging or copying the value elsewhere.
             secretManager.use("KEY_STORE_PWD", new LxSecretStoreInt.SecretAction() {
                 @Override
                 public void execute(char[] keyStorePwd) {

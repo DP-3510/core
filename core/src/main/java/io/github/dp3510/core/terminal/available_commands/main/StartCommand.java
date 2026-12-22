@@ -17,8 +17,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // app-activity module, falling back to a direct MAIN_MODULE flag write
 // (the app-activity watchdog propagates it). Arg-less and never reads
 // stdin, so it explicitly overrides fetchInteractiveInput() to false
-// (the LxCommandInt default is true for backward compatibility — see
-// contract-01). The printed "Business activity" section IS the command
+// (the LxCommandInt default is false since 2.0.0).
+// The printed "Business activity" section IS the command
 // output, so the returned result is a quiet success that only feeds the
 // && chain gate.
 public class StartCommand implements LxCommandInt {

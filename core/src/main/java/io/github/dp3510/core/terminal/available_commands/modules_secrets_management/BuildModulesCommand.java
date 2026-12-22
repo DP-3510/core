@@ -16,9 +16,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // "$ rb-modules" — rebuilds core modules from the environment. Pure
 // arg-map command: no declared args, never reads stdin, so it
-// explicitly overrides fetchInteractiveInput() to false (the
-// LxCommandInt default is true for backward compatibility — see
-// contract-01). The printed section IS the command output; the
+// explicitly overrides fetchInteractiveInput() to false (explicit
+// for clarity — the LxCommandInt default is false since 2.0.0).
+// The printed section IS the command output; the
 // returned result reports the combined basic+additional rebuild
 // outcome for the && chain gate.
 public class BuildModulesCommand implements LxCommandInt {

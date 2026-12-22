@@ -17,7 +17,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // "$ dbg-stats" — prints the "Debugging modules" section. Pure arg-map
 // stats dump: no declared args, never reads stdin, so it explicitly
 // overrides fetchInteractiveInput() to false (the LxCommandInt default is
-// true for backward compatibility — see contract-01).
+// false since 2.0.0).
 public class DebuggingStatusCommand implements LxCommandInt {
     @Override
     public ProcessingResult<Boolean> processing(

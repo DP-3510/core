@@ -131,8 +131,14 @@ public class InterruptCommandTest {
                     "The dedicated target finished.", true);
             }
 
-            // default fetchInteractiveInput() == true keeps this command
+            // explicit fetchInteractiveInput()=true keeps this command
             // on the interactive-input slot the interrupt targets
+            // (the LxCommandInt default is false since 2.0.0 — interactive
+            // commands must opt in)
+            @Override
+            public boolean fetchInteractiveInput() {
+                return true;
+            }
         });
 
         assertTrue(terminal.invokeCommand(new TerminalCommandInvocation(

@@ -353,11 +353,33 @@ public class TerminalCommandContractTest {
     }
 
     @Test
-    public void testDefaultFetchInteractiveInputIsTrue() {
-        // ruling R5: default true preserves pre-rework semantics — a
-        // plain LxCommandInt occupies the interactive slot; only former
-        // LxNonInteractiveCommandInt implementers override to false
+    public void testDefaultFetchInteractiveInputIsFalse() {
+        // release-2.0.0 S4 ruling: the default flipped true -> false.
+        // Interactive commands MUST now opt in with an explicit
+        // fetchInteractiveInput()=true override — an unreviewed
+        // implementation can no longer silently occupy the single
+        // interactive-input slot.
         LxCommandInt command = new DefaultContractProbeCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+    }
+
+    @Test
+    public void testExplicitFetchInteractiveInputTrueIsHonored() {
+        // the opt-in path interactive commands rely on
+        LxCommandInt command = new LxCommandInt() {
+            @Override
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                return ProcessingResult.success(LogStatus.MESSAGE, "ok", true);
+            }
+
+            @Override
+            public boolean fetchInteractiveInput() {
+                return true;
+            }
+        };
 
         assertTrue(command.fetchInteractiveInput());
     }

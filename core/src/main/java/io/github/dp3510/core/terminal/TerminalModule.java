@@ -9,6 +9,7 @@ import java.util.Scanner;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 // mvn
 // own
@@ -40,10 +41,12 @@ import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.InterruptibleInputStreamModule;
 import io.github.dp3510.core.terminal.tools.TerminalCompletionProviderModule;
 import io.github.dp3510.core.terminal.tools.TerminalInputStreamModule;
+import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
+import io.github.dp3510.core.tools.security.SecretScrubber;
 
 public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppableInt {
 
@@ -107,15 +110,33 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private volatile boolean terminalEnabled;
     private volatile Thread terminalThread;
     private volatile Scanner terminalScanner;
-    private InputStream terminalInputStream;
+    private volatile InputStream terminalInputStream;
 
     // loop-level `\`-continuation accumulator (terminal-loop.md §1.2
     // ruling 5 / simple-mode parity): accessed ONLY on the terminal
-    // thread inside processTerminalInput — plain field, no
+    // thread inside processTerminalInput — plain fields, no
     // synchronization needed; reset at the top of every processing()
     // session so a stop mid-continuation cannot leak fragments into the
-    // next session
+    // next session. BOUNDED (conc-L6): a pasted "\<LF>" flood cannot
+    // grow the accumulator without limit — the fragment count and the
+    // joined length are capped by the MAX_CONTINUATION_* constants
+    // below; on overflow the pending line is dropped with a loud
+    // warning (declared overflow policy: drop-all pending, keep the
+    // newest fragment as the seed of a fresh accumulation)
+    private static final int MAX_CONTINUATION_FRAGMENTS = 64;
+    private static final int MAX_CONTINUATION_LINE_LENGTH = 16384;
+
+    // SEC-A1/A3 capture-sanitize support: a dash-flag token
+    // (--name / -n / --name=value) at a token boundary — the flag NAME
+    // is checked against Output.isSensitiveName and a following value
+    // is masked when it proves sensitive. The value alternatives mirror
+    // SecretScrubber's conservative token classes
+    private static final Pattern CAPTURE_FLAG_TOKEN = Pattern.compile(
+        "(?<![^\\s])(--?[A-Za-z0-9][A-Za-z0-9_.\\-]*)");
+    private static final String CAPTURE_MASK_TOKEN = "***";
+
     private String pendingContinuationLine;
+    private int pendingContinuationFragments;
 
     // CONSTRUCTORS
     // the terminal thread is a daemon by default: an interactive input loop
@@ -147,8 +168,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         terminalEnabled = false;
         terminalThread = null;
         terminalScanner = null;
+        // volatile (conc-L1): the HistorySuppressionInt seam reads this
+        // field from the approval controller's call path which may run
+        // off the start() thread — same safe-publication rule as the
+        // other session fields above
         terminalInputStream = null;
         pendingContinuationLine = null;
+        pendingContinuationFragments = 0;
 
         // command-line engine wiring (terminal-loop.md §2): the parser,
         // approval controller and chain executor all resolve THIS module
@@ -171,7 +197,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 public void captureApprovalAnswer(
                     String maskedAnswerLine
                 ) {
-                    recordSessionInput(maskedAnswerLine,
+                    // SEC-B2/B3 second layer: the controller already
+                    // applied spec masking + SecretScrubber; routing the
+                    // seam through sanitizeCaptureText adds the
+                    // sensitive dash-flag value masking so a
+                    // spec-undeclared "--password value" inside a
+                    // --change-args answer cannot persist verbatim
+                    recordSessionInput(sanitizeCaptureText(maskedAnswerLine),
                         CAPTURE_KIND_APPROVAL_ANSWER);
                 }
             },
@@ -496,6 +528,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     @Override
     public synchronized ProcessingResult<Boolean> start() {
         try {
+            // conc-L2: stop() does not join the terminal thread — a
+            // start() issued while the OLD thread is still draining
+            // reports "already running" and leaves no live terminal
+            // until the old thread exits. Hosts needing a guaranteed
+            // handover must call stopAndWait(timeout) before start();
+            // the transient refusal is intentional (fail-fast, never
+            // two read loops on one stream)
             if (terminalThread != null && terminalThread.isAlive())
                 return ProcessingResult.success(LogStatus.INFO, "The terminal is already running.", false);
 
@@ -663,6 +702,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         // session-confined state reset: a `\`-continuation accumulated in
         // a previous session must never join the first line of this one
         this.pendingContinuationLine = null;
+        this.pendingContinuationFragments = 0;
 
         try {
             Thread.sleep(500);
@@ -720,26 +760,45 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
      *
      * <ol>
      *   <li>trailing-{@code \} continuation accumulation — fragments are
-     *       captured verbatim as {@code "command"} and buffered; only a
-     *       non-continued line produces the logical line</li>
+     *       buffered WITHOUT capture (SEC-A2: a raw fragment can carry
+     *       a secret that masking cannot resolve yet); only the JOINED
+     *       logical line is captured, once, through the normal route —
+     *       masked for commands, scrubbed for invalid/answer kinds</li>
      *   <li>INTERACTIVE GUARD — {@code hasActiveInputCommand()} and the
      *       joined line is NOT {@code $}-prefixed →
-     *       {@code writeCommandInput} + {@code "command-answer"} capture,
-     *       exactly today's behavior (ruling R4 conservative)</li>
-     *   <li>empty → {@code "Input is empty."}</li>
+     *       {@code writeCommandInput} + {@code "command-answer"} capture
+     *       of the sanitized line (the command itself
+     *       still receives the raw answer — SEC-A3), exactly today's
+     *       behavior (ruling R4 conservative)</li>
+     *   <li>empty → {@code "invalid"} capture + error message</li>
      *   <li>{@link TerminalCommandLineParserModule#parse} → chain;
-     *       parse failure → {@code "invalid"} capture + error message</li>
+     *       parse failure → {@code "invalid"} capture (scrubbed) +
+     *       error message</li>
      *   <li>command path requires a non-empty chain whose FIRST segment
      *       resolves via {@link #fetchCommand} — else
-     *       {@code "invalid"} capture + unroutable message</li>
+     *       {@code "invalid"} capture (scrubbed) + unroutable
+     *       message</li>
      *   <li>command-kind lines are captured as
-     *       {@link TerminalCommandChain#maskedLine()} — sensitive arg
-     *       values in ANY segment are already masked (rulings R2 +
-     *       C2r2-2)</li>
+     *       {@link #sanitizeCaptureText(String) sanitizeCaptureText(
+     *       chain.maskedLine())} — sensitive arg values in ANY segment
+     *       are already masked by spec (rulings R2 + C2r2-2) and the
+     *       scrub pass covers the unresolvable-docs degradation edge
+     *       (SEC-B3)</li>
      *   <li>approvals collected up-front on this thread, then
      *       {@link TerminalChainExecutorModule#execute} on its own
      *       daemon thread — the input loop never blocks on commands</li>
      * </ol>
+     *
+     * <p><b>Session-capture secret discipline (SEC-A1/A2/A3):</b> NO
+     * capture kind may persist an unmasked secret. Resolvable command
+     * lines go through spec masking ({@code maskedLine}); every other
+     * kind — {@code invalid}, {@code command-answer} and the
+     * controller-captured {@code approval-answer} — passes through
+     * {@link #sanitizeCaptureText} before reaching
+     * {@link #recordSessionInput}. Continuation fragments are never
+     * captured individually: the joined logical line is captured once
+     * at its terminal route, so a secret split across {@code \}
+     * fragments is still masked/scrubbed as one line.
      */
     private void processTerminalInput(
         String input
@@ -750,14 +809,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
             // 0) continuation accumulation FIRST (fragments are physical
             //    lines, not logical commands — the interactive guard
-            //    below still runs on the JOINED line, ruling 5)
+            //    below still runs on the JOINED line, ruling 5). Fragments
+            //    are NOT captured individually (SEC-A2): a fragment can
+            //    carry a secret that spec masking cannot resolve yet —
+            //    the JOINED logical line is captured exactly once at its
+            //    terminal route (masked/scrubbed there)
             if (isContinuationFragment(input)) {
                 appendContinuationFragment(input);
-                // fragments are captured verbatim as "command": they are
-                // partial lines and cannot contain resolved sensitive
-                // arg values yet — the JOINED line is what gets masked
-                // on dispatch (accepted edge, terminal-loop §1.4)
-                recordSessionInput(input, CAPTURE_KIND_COMMAND);
                 return;
             }
 
@@ -772,14 +830,19 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             //    guard — the escape hatch preserving "$ interrupt" while
             //    an interactive command runs (ruling R4)
             if (COMMAND_CONTROLLER.hasActiveInputCommand() && !dollarPrefixed) {
-                recordSessionInput(logicalLine, CAPTURE_KIND_COMMAND_ANSWER);
+                // SEC-A3: the interactive command receives the RAW
+                // answer (it may be a secret prompt response), but the
+                // session capture gets the sanitized copy
+                recordSessionInput(sanitizeCaptureText(logicalLine),
+                    CAPTURE_KIND_COMMAND_ANSWER);
                 COMMAND_CONTROLLER.writeCommandInput(logicalLine);
                 return;
             }
 
             // 2) empty input keeps the legacy message
             if (trimmedLogicalLine.isEmpty()) {
-                recordSessionInput(logicalLine, CAPTURE_KIND_INVALID);
+                recordSessionInput(sanitizeCaptureText(logicalLine),
+                    CAPTURE_KIND_INVALID);
                 System.out.println("Input is empty.");
                 return;
             }
@@ -795,7 +858,11 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 : null;
 
             if (chain == null) {
-                recordSessionInput(logicalLine, CAPTURE_KIND_INVALID);
+                // SEC-A1: a failed parse yields no spec knowledge, so
+                // the invalid capture is sanitized — a
+                // secret on a malformed line never reaches the file
+                recordSessionInput(sanitizeCaptureText(logicalLine),
+                    CAPTURE_KIND_INVALID);
                 String parseMessage = parseResult != null
                     ? parseResult.getMessage() : null;
                 System.out.println(parseMessage != null && !parseMessage.isEmpty()
@@ -816,7 +883,12 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             //    unroutable input (terminal-loop §1.4 step 4/5)
             if (firstInvocation == null
                 || fetchCommand(firstInvocation.fetchCommandName()) == null) {
-                recordSessionInput(logicalLine, CAPTURE_KIND_INVALID);
+                // SEC-A1: unroutable input (unknown first command) has
+                // no resolvable docs for the leading segment — scrub
+                // before capture so "$ env-edit DB_PASSWORD s3cr3t"
+                // with a typo cannot leak the value
+                recordSessionInput(sanitizeCaptureText(logicalLine),
+                    CAPTURE_KIND_INVALID);
                 if (segments == null || segments.isEmpty())
                     System.out.println("Input is empty.");
                 else
@@ -825,8 +897,12 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             }
 
             // command-kind capture is the MASKED logical line — the raw
-            // typed line is never persisted for command input (R2)
-            recordSessionInput(chain.maskedLine(), CAPTURE_KIND_COMMAND);
+            // typed line is never persisted for command input (R2);
+            // the sanitize pass additionally covers the
+            // unresolvable-docs degradation edge where maskedSegment
+            // falls back to the raw segment text (SEC-B3)
+            recordSessionInput(sanitizeCaptureText(chain.maskedLine()),
+                CAPTURE_KIND_COMMAND);
 
             // 5) approvals are collected up-front, in segment order, on
             //    THIS thread (spec §5 — never holds COMMAND_LOCK); the
@@ -873,9 +949,35 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private void appendContinuationFragment(
         String fragment
     ) {
+        // conc-L6 bound: cap BOTH the fragment count and the joined
+        // length so a pasted "\<LF>" flood cannot grow one String
+        // without limit. Overflow policy (declared): drop the pending
+        // accumulation with a loud warning and re-seed it with the
+        // CURRENT fragment — input is never silently merged into a
+        // stale over-long line
+        int projectedLength = this.pendingContinuationLine == null
+            ? fragment.length()
+            : this.pendingContinuationLine.length() + 1 + fragment.length();
+
+        if (this.pendingContinuationLine != null
+            && (this.pendingContinuationFragments >= MAX_CONTINUATION_FRAGMENTS
+                || projectedLength > MAX_CONTINUATION_LINE_LENGTH)) {
+            ProcessingResult.error(LogStatus.WARNING,
+                "Terminal continuation input exceeded the bound ["
+                    + MAX_CONTINUATION_FRAGMENTS + " fragments / "
+                    + MAX_CONTINUATION_LINE_LENGTH
+                    + " chars]; the pending line was discarded.");
+            System.out.println("Continuation input limit exceeded; pending input discarded.");
+
+            this.pendingContinuationLine = null;
+            this.pendingContinuationFragments = 0;
+            projectedLength = fragment.length();
+        }
+
         this.pendingContinuationLine = this.pendingContinuationLine == null
             ? fragment
             : this.pendingContinuationLine + " " + fragment;
+        this.pendingContinuationFragments++;
     }
 
     private String resolveLogicalLine(
@@ -889,10 +991,112 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         return logicalLine;
     }
 
+    // CAPTURE SANITIZE (SEC-A1/A2/A3) — two layers before ANY kind
+    // reaches recordSessionInput:
+    //   1. maskSensitiveFlagValues: dash-flag values whose flag NAME is
+    //      sensitive per Output.isSensitiveName are masked even when no
+    //      arg spec could be resolved (unroutable/invalid lines,
+    //      undeclared-arg degradation, malformed --change-args echoes).
+    //      Over-redaction is acceptable; leaking is not.
+    //   2. SecretScrubber.scrub: key=value / auth-scheme / URI-userinfo
+    //      shapes regardless of flag syntax.
+    // The interactive command still receives the RAW answer — only the
+    // persisted capture is sanitized.
+    private static String sanitizeCaptureText(
+        String line
+    ) {
+        try {
+            if (line == null || line.isEmpty())
+                return line;
+
+            return SecretScrubber.scrub(maskSensitiveFlagValues(line));
+        }
+        catch (Exception e) {
+            // degrade to the scrub-only layer rather than persisting
+            // anything unsanitized
+            try {
+                return SecretScrubber.scrub(line);
+            }
+            catch (Exception inner) {
+                return "<capture sanitization failed>";
+            }
+        }
+    }
+
+    private static String maskSensitiveFlagValues(
+        String line
+    ) {
+        Matcher flagMatcher = CAPTURE_FLAG_TOKEN.matcher(line);
+        StringBuilder masked = null;
+        int cursor = 0;
+
+        while (flagMatcher.find()) {
+            String flagName = flagMatcher.group(1).replaceFirst("^-+", "");
+            if (!Output.isSensitiveName(flagName))
+                continue;
+
+            int valueStart = flagMatcher.end();
+            boolean equalsForm = valueStart < line.length()
+                && line.charAt(valueStart) == '=';
+            int i = valueStart;
+            if (equalsForm)
+                i++;
+            else {
+                while (i < line.length()
+                    && Character.isWhitespace(line.charAt(i)))
+                    i++;
+            }
+
+            if (i >= line.length() || line.charAt(i) == '-')
+                continue; // no inline value (end of line or next flag)
+
+            int valueEnd;
+            char first = line.charAt(i);
+            if (first == '"' || first == '\'') {
+                valueEnd = i + 1;
+                while (valueEnd < line.length()
+                    && line.charAt(valueEnd) != first
+                    && line.charAt(valueEnd) != '\n')
+                    valueEnd++;
+                if (valueEnd < line.length())
+                    valueEnd++; // include the closing quote
+            }
+            else {
+                valueEnd = i;
+                while (valueEnd < line.length()
+                    && !Character.isWhitespace(line.charAt(valueEnd)))
+                    valueEnd++;
+            }
+
+            if (valueEnd <= i)
+                continue;
+
+            if (masked == null)
+                masked = new StringBuilder(line.length());
+            masked.append(line, cursor, i);
+            masked.append(CAPTURE_MASK_TOKEN);
+            cursor = valueEnd;
+            // resume scanning AFTER the masked value so flag-like text
+            // inside the secret is never reinterpreted
+            flagMatcher.region(valueEnd, line.length());
+        }
+
+        if (masked == null)
+            return line;
+
+        masked.append(line, cursor, line.length());
+        return masked.toString();
+    }
+
     // SESSION CAPTURE — every submitted line is mirrored exactly once
     // per route; kind strings are free-form ("command" /
     // "command-answer" / "invalid" / "approval-answer" via the approval
-    // controller's own seam)
+    // controller's own seam). CONTRACT (SEC-A1/A2/A3): callers MUST
+    // pass text that has already passed through
+    // {@link #sanitizeCaptureText} (spec-masked {@code chain.maskedLine()}
+    // PLUS the flag-value/Scrubber layers); this method performs no
+    // masking of its own so a future capture site cannot silently
+    // bypass the discipline
     private void recordSessionInput(
         String line,
         String kind

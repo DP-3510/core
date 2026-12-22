@@ -16,8 +16,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // "$ sec-stats" — prints the "Loaded secrets" section (key names only —
 // secret VALUES are never rendered). Pure arg-map stats dump: no declared
 // args, never reads stdin, so it explicitly overrides
-// fetchInteractiveInput() to false (the LxCommandInt default is true for
-// backward compatibility — see contract-01).
+// fetchInteractiveInput() to false (the LxCommandInt default is false since 2.0.0).
 public class AllSecretsStatusCommand implements LxCommandInt {
     @Override
     public ProcessingResult<Boolean> processing(

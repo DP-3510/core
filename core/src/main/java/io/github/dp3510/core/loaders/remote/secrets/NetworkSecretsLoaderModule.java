@@ -59,6 +59,17 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
             clientCount++;
         }
 
+        // SEC-A6 residual risk (documented, not "fixed"): when the
+        // trust-every-one client is queued, the Vault token
+        // (NTW_VAULT_SECRET_TOKEN) and the returned keystore/truststore
+        // passwords traverse a TLS channel that accepts ANY certificate —
+        // a network MITM can impersonate Vault and steal both the token
+        // and the secrets. The fallback exists for legacy/intranet Vault
+        // endpoints; it is OFF by default (ClientsModule
+        // TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=false) and every
+        // successful fetch through it emits a LogStatus.SECURITY line
+        // below so the exposure is never silent.
+
         if (clientCount == 0)
             return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because no HTTP client is available.");
 
@@ -112,6 +123,11 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
             ProcessingResult.error(LogStatus.ERROR, "Missing secret [" + key + "] in the Vault response.");
             return null;
         }
+        // SEC residual (S3): JsonNode.asString() and the String locals in
+        // putSecrets are immutable copies that CANNOT be wiped — only the
+        // char[] handed to LxSecretStoreInt.put is zeroable. These String
+        // copies live until GC; they are never logged. HttpRequest-forced
+        // String headers are the same accepted residual class.
         return value.asString();
     }
 
@@ -131,6 +147,10 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
             if (keyStorePassword == null || trustStorePassword == null)
                 return ProcessingResult.error(LogStatus.ERROR, "Failed to store network secrets because the Vault response is incomplete.");
 
+            // keyStorePassword/trustStorePassword Strings (from
+            // requireText) stay live until GC alongside the JsonNode —
+            // the wipeable secret material is only the char[] produced by
+            // toCharArray() for the secret store (SEC residual S3)
             ProcessingResult<Boolean> putKeyStoreResult = secretManager.put("KEY_STORE_PWD", keyStorePassword.toCharArray());
 
             if (!putKeyStoreResult.getSuccess())

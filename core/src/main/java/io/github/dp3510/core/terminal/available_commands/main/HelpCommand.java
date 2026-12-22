@@ -33,8 +33,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // Application) with remaining groups alphabetical; rows stay
 // alphabetical inside a group because fetchCommandNames() is sorted.
 // The command never reads stdin, so it explicitly overrides
-// fetchInteractiveInput() to false (the LxCommandInt default is true
-// for backward compatibility — see contract-01).
+// fetchInteractiveInput() to false (explicit for clarity — the
+// LxCommandInt default is false since 2.0.0).
 public class HelpCommand implements LxCommandInt {
 
     // ARGUMENT KEYS

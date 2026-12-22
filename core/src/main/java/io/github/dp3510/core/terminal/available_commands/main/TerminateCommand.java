@@ -15,7 +15,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // ProcessingResult is returned unchanged so the && chain sees the
 // honest outcome. Arg-less and never reads stdin, so it explicitly
 // overrides fetchInteractiveInput() to false (the LxCommandInt default
-// is true for backward compatibility — see contract-01).
+// is false since 2.0.0).
 public class TerminateCommand implements LxCommandInt {
 
     @Override

@@ -16,8 +16,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // "$ env" — prints the sorted environment table. Pure arg-map command:
 // no declared args, never reads stdin, so it explicitly overrides
-// fetchInteractiveInput() to false (the LxCommandInt default is true
-// for backward compatibility — see contract-01). The printed table IS
+// fetchInteractiveInput() to false (explicit for clarity — the
+// LxCommandInt default is false since 2.0.0). The printed table IS
 // the command output, so the returned result only feeds the && chain
 // gate; sensitive values stay redacted by the existing
 // Output.isSensitiveName detection.

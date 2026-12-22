@@ -43,9 +43,8 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // picker), then runs the audit pipeline with a per-file progress bar.
 // Declares fetchInteractiveInput()=true explicitly: it reads stdin through
 // ModuleManager.getScanner() pickers inside processing(invocation), so it
-// occupies the single interactive-input slot (contract-01 default is
-// already true, but the flag is declared explicitly per the cmd-03 spec —
-// no reliance on defaults).
+// occupies the single interactive-input slot (interactive commands MUST
+// opt in explicitly — the LxCommandInt default is false since 2.0.0).
 public class LogsAuditCommand implements LxCommandInt {
 
     // VARIABLES
@@ -146,8 +145,8 @@ public class LogsAuditCommand implements LxCommandInt {
     }
 
     // this command reads stdin through ModuleManager.getScanner() pickers
-    // inside processing(invocation); declared explicitly (the interface
-    // default is true, but the flag must not rely on the default)
+    // inside processing(invocation); declared explicitly — interactive
+    // commands MUST opt in since the LxCommandInt default is false (2.0.0)
     @Override
     public boolean fetchInteractiveInput() {
         return true;

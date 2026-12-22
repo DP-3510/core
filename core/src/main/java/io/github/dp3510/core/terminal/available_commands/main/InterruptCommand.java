@@ -12,8 +12,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // "$ interrupt" — interrupts the currently active interactive terminal
 // command through the terminal facade. Arg-less and never reads stdin
 // itself, so it explicitly overrides fetchInteractiveInput() to false
-// (the LxCommandInt default is true for backward compatibility — see
-// contract-01). The delegate's ProcessingResult is returned unchanged:
+// (the LxCommandInt default is false since 2.0.0).
+// The delegate's ProcessingResult is returned unchanged:
 // its data=true only when an interrupt was actually issued, so the &&
 // chain gates on the honest outcome (a WARNING "no active command"
 // result stops the chain).
