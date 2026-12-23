@@ -3,7 +3,7 @@
 `io.github.dp-3510:core` is a Java 27 library for JVM applications — the L0 layer under Spring
 apps and plain services. It ships as a library JAR, not a server or framework.
 
-Current artifact: `2.0.0` (not on Maven Central — `mvn install` locally first).
+Current artifact: `2.0.0` — published on [Maven Central](https://central.sonatype.com/artifact/io.github.dp-3510/core).
 
 ## What it gives you
 

@@ -6,9 +6,10 @@ not authorize adding release automation.
 
 ## Current status
 
-- The current artifact is `io.github.dp-3510:core:2.0.0` — the first stable non-SNAPSHOT release.
-- `2.0.0` is a release version, not a Maven Central publication: Central upload remains a manual
-  maintainer process gated on the prerequisites below.
+- The current artifact is `io.github.dp-3510:core:2.0.0` — the first stable non-SNAPSHOT release,
+  published on Maven Central on 2026-12-23.
+- `2.0.0` is a Maven Central publication: Central upload remains a manual maintainer process gated
+  on the prerequisites below (all satisfied for `2.0.0`).
 - This document does not publish anything, does not contain credentials, and does not authorize
   adding release automation.
 
