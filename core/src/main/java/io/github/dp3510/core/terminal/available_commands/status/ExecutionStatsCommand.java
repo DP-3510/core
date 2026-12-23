@@ -8,9 +8,12 @@ import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.execution.ExecutionMetricsRegistryModule;
+import io.github.dp3510.core.execution.ExecutionWorkerPoolModule;
+import io.github.dp3510.core.execution.models.AbandonedRunRecord;
 import io.github.dp3510.core.execution.models.ExecutionMetricsSnapshot;
 import io.github.dp3510.core.execution.models.ExecutionTimerSnapshot;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
@@ -58,7 +61,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs execution metrics stats.",
-            "Prints a point-in-time snapshot of the execution metrics registry: engine-wide deduplicated totals, the effective EXECUTION_MODULE_BATCH_* configuration bounds, plus the per-scope metrics series table. Degrades to MISSING/NONE rows when the engine was never assembled.",
+            "Prints a point-in-time snapshot of the execution metrics registry: engine-wide deduplicated totals, the effective EXECUTION_MODULE_BATCH_* / EXECUTION_MODULE_ABANDONED_RUNS_MAX configuration bounds, live worker-pool and abandoned-run audit gauges (leaked permit units, tracked abandoned runs, oldest abandon age, observed late outcomes), the requested/acknowledged/unacknowledged cancellation split, plus the per-scope metrics series table. Degrades to MISSING/NONE rows when the engine was never assembled.",
             null,
             null,
             null
@@ -85,6 +88,8 @@ public class ExecutionStatsCommand implements LxCommandInt {
 
             executionRows.put("Registry", buildRegistryRows(snapshots.size()));
             executionRows.put("Worker pool", buildWorkerPoolRows());
+            executionRows.put("Abandoned audit", buildAbandonedRows());
+            executionRows.put("Cancellation", buildCancellationRows());
             executionRows.put("Totals", buildTotalsRows(snapshots));
 
             Output.printSection("Execution", executionRows);
@@ -110,6 +115,12 @@ public class ExecutionStatsCommand implements LxCommandInt {
             configurationRows.put("EXECUTION_MODULE_ARE_SET", executionModule.ARE_SET);
             configurationRows.put("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", executionModule.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
             configurationRows.put("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", executionModule.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
+            // b-05 — effective abandoned-run audit bound; -1 = unlimited
+            // (operator-accepted unbounded residency), 0 = disabled
+            configurationRows.put("EXECUTION_MODULE_ABANDONED_RUNS_MAX", executionModule.EXECUTION_MODULE_ABANDONED_RUNS_MAX);
+            // s6 K1 — worker-queue starvation aging step; latched into
+            // the PriorityAwareWorkerQueue at pool construction
+            configurationRows.put("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS", executionModule.EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS);
 
             Output.printSection("Execution configuration", configurationRows);
         }
@@ -187,6 +198,10 @@ public class ExecutionStatsCommand implements LxCommandInt {
 
         if (workerPool == null) {
             poolRows.put("STATE", "MISSING");
+            // s5/s6 delay counters degrade the same way — no pool, no
+            // delay accounting to report
+            poolRows.put("ADAPTIVE_DELAYED_TASKS", "MISSING");
+            poolRows.put("ADAPTIVE_DELAY_NANOS", "MISSING");
             return poolRows;
         }
 
@@ -205,7 +220,140 @@ public class ExecutionStatsCommand implements LxCommandInt {
             queuedResult != null && queuedResult.getSuccess() && queuedResult.getData() != null ?
                 queuedResult.getData() : "n/a");
 
+        // b-05 — leaked-permit gauges are concrete-engine readings; a
+        // foreign WorkerPoolInt simply has no such accounting
+        ExecutionWorkerPoolModule enginePool = workerPool instanceof ExecutionWorkerPoolModule
+            ? (ExecutionWorkerPoolModule) workerPool : null;
+
+        if (enginePool != null) {
+            poolRows.put("LEAKED_PERMIT_UNITS", enginePool.getLeakedPermitUnits());
+            poolRows.put("ABANDONED_OWNERS", enginePool.getTrackedAbandonedOwnerCount());
+        }
+
+        // adaptive-policy-targets s5/s6 — SCHEDULING_DELAY observability
+        // counters (delayed-task count + summed delay wall-clock nanos);
+        // absent pool or a foreign WorkerPoolInt degrades to MISSING,
+        // same style as the LEAKED_PERMIT_UNITS rows above
+        poolRows.put("ADAPTIVE_DELAYED_TASKS",
+            enginePool != null ? enginePool.fetchAdaptiveDelayedTaskCount() : "MISSING");
+        poolRows.put("ADAPTIVE_DELAY_NANOS",
+            enginePool != null ? enginePool.fetchAdaptiveDelayNanos() : "MISSING");
+
         return poolRows;
+    }
+
+    // b-05 "Abandoned audit" rows — live abandoned-run registry readings:
+    // record count, total declared open worker-bound slots, observed
+    // late task outcomes so far, and runs whose zombies are fully
+    // observed complete. The manager is resolved QUIETLY through
+    // ModuleManager.getModule — never getExecutionManager(), which
+    // would construct the whole engine just to print stats; a missing
+    // manager or a foreign LxExecutionManagerInt (default fetchAbandonedRuns
+    // returns an empty list) degrades to NONE
+    private LinkedHashMap<String, Object> buildAbandonedRows() {
+        LinkedHashMap<String, Object> abandonedRows = new LinkedHashMap<>();
+
+        LxExecutionManagerInt executionManager = ModuleManager.getModule(LxExecutionManagerInt.class);
+
+        if (executionManager == null) {
+            abandonedRows.put("RUNS", "NONE");
+            return abandonedRows;
+        }
+
+        ProcessingResult<java.util.List<AbandonedRunRecord>> abandonedResult = executionManager.fetchAbandonedRuns();
+
+        if (abandonedResult == null || !abandonedResult.getSuccess() || abandonedResult.getData() == null) {
+            abandonedRows.put("RUNS", "n/a");
+            return abandonedRows;
+        }
+
+        java.util.List<AbandonedRunRecord> records = abandonedResult.getData();
+        long declaredOpenSlots = 0;
+        long lateArrivals = 0;
+        long workerCompleteRuns = 0;
+        long oldestAbandonAgeMillis = 0;
+        long nowNanos = System.nanoTime();
+
+        for (int i = 0; i < records.size(); i++) {
+            AbandonedRunRecord record = records.get(i);
+
+            if (record == null)
+                continue;
+
+            declaredOpenSlots += record.getDeclaredOpenTaskSlots();
+            lateArrivals += record.getLateArrivalCount();
+
+            if (record.isWorkerObservedComplete())
+                workerCompleteRuns++;
+
+            // b-06 — oldest abandon age: how long the longest-tracked
+            // zombie has been declared terminal-but-unverified
+            if (record.getAbandonedAtNanos() > 0L) {
+                long ageMillis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(nowNanos - record.getAbandonedAtNanos());
+
+                if (ageMillis > oldestAbandonAgeMillis)
+                    oldestAbandonAgeMillis = ageMillis;
+            }
+        }
+
+        abandonedRows.put("RUNS", records.size());
+        abandonedRows.put("DECLARED_OPEN_SLOTS", declaredOpenSlots);
+        abandonedRows.put("LATE_OUTCOMES_OBSERVED", lateArrivals);
+        abandonedRows.put("WORKER_OBSERVED_COMPLETE", workerCompleteRuns);
+        abandonedRows.put("OLDEST_ABANDON_AGE_MS", records.isEmpty() ? "NONE" : oldestAbandonAgeMillis);
+
+        return abandonedRows;
+    }
+
+    // b-06 "Cancellation" rows — requested/acknowledged split read off
+    // fetchWorkloadStates snapshots: CANCEL_UNACKNOWLEDGED counts runs
+    // whose cancel was requested but never observed through an engine
+    // checkpoint (STOP_REQUESTED stragglers, foreign-token runs, workers
+    // parked before their first checkpoint). The manager is resolved
+    // QUIETLY through ModuleManager.getModule — never
+    // getExecutionManager(), which would construct the engine just to
+    // print stats; a missing manager or a foreign
+    // LxExecutionManagerInt degrades to NONE
+    private LinkedHashMap<String, Object> buildCancellationRows() {
+        LinkedHashMap<String, Object> cancellationRows = new LinkedHashMap<>();
+
+        LxExecutionManagerInt executionManager = ModuleManager.getModule(LxExecutionManagerInt.class);
+
+        if (executionManager == null) {
+            cancellationRows.put("RUNS", "NONE");
+            return cancellationRows;
+        }
+
+        ProcessingResult<List<io.github.dp3510.core.execution.models.WorkloadStateSnapshot>> statesResult = executionManager.fetchWorkloadStates();
+
+        if (statesResult == null || !statesResult.getSuccess() || statesResult.getData() == null) {
+            cancellationRows.put("RUNS", "n/a");
+            return cancellationRows;
+        }
+
+        long requested = 0;
+        long acknowledged = 0;
+        long unacknowledged = 0;
+
+        for (int i = 0; i < statesResult.getData().size(); i++) {
+            io.github.dp3510.core.execution.models.WorkloadStateSnapshot snapshot = statesResult.getData().get(i);
+
+            if (snapshot == null || snapshot.getCancelRequestedAtNanos() <= 0L)
+                continue;
+
+            requested++;
+
+            if (snapshot.getCancelAcknowledgedAtNanos() > 0L)
+                acknowledged++;
+            else
+                unacknowledged++;
+        }
+
+        cancellationRows.put("REQUESTED", requested);
+        cancellationRows.put("ACKNOWLEDGED", acknowledged);
+        cancellationRows.put("UNACKNOWLEDGED", unacknowledged);
+
+        return cancellationRows;
     }
 
     // engine-wide totals — task counters/timers are recorded on BOTH task

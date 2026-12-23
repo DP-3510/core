@@ -16,5 +16,8 @@ public enum WorkloadOutcome {
     /** The workload run was cancelled cooperatively. */
     CANCELLED,
     /** The workload run was terminated early. */
-    TERMINATED
+    TERMINATED,
+    /** The run was force-finalized while a worker may still be executing;
+     *  the recorded outcome is a declaration, not an observation. */
+    ABANDONED
 }

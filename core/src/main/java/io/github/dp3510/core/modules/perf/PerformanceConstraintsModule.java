@@ -64,6 +64,26 @@ public class PerformanceConstraintsModule implements LxPerformanceConstraintsInt
         return tuningModule.PERF_DEFAULT_WORKER_PRIORITY;
     }
 
+    // adaptive-policy-targets s6 (K2) — live read of the REGISTERED
+    // tuning module per call (not the ctor-latched instance) so a
+    // performance-tuning-module rebuild via $ rb-modules is picked up
+    // without rebuilding this module; the ctor-injected module is the
+    // fallback for contexts where no tuning module is registered
+    // (tests, pre-assembly). 0 = unconstrained -> the consumer's
+    // built-in cap applies
+    @Override
+    public long getAdaptiveMaxSchedulingDelayMillis() {
+        PerformanceTuningModule tuningModule = ModuleManager.getPerformanceTuningModule();
+
+        if (tuningModule == null)
+            tuningModule = this.PERFORMANCE_TUNING_MODULE;
+
+        if (tuningModule == null)
+            return 0L;
+
+        return tuningModule.PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS;
+    }
+
     // TOOLS
     private PerformanceTuningModule fetchTuningModule() {
         if (this.PERFORMANCE_TUNING_MODULE != null)

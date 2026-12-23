@@ -7,6 +7,8 @@ import java.util.Set;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.security.OwnerCredentialSecurityPolicyModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -22,8 +24,19 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // stored array stays inside the one consumer-side monitor — a stored array
 // is never zeroed while a copy is being made and a replaced or removed
 // array is always wiped before release. REMOVED tombstones retain the same
-// (already zeroed) char[] reference, so no secret material survives removal
-public class SecretManagerModule implements LxSecretStoreInt {
+// (already zeroed) char[] reference, so no secret material survives removal.
+//
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk releases every stored char[] on NON-exiting shutdowns.
+// stop() wipes each stored array IN PLACE under SECRET_LOCK — it never
+// calls clear() (store remove ops are denied once the a-04 registry
+// freeze lands) and never calls ensureRegistryStoreRegistered() (a
+// registerConsumerRegistryStore mutation the freeze/lifecycle gate may
+// deny); wiped entries remain as zeroed tombstones, consistent with the
+// REMOVED-tombstone semantics above. Post-stop every entry point fails
+// closed: mutating/accessing methods return an error result and the
+// void use-family no-ops quietly after a one-time WARNING.
+public class SecretManagerModule implements LxSecretStoreInt, LxTeardownInt {
 
     // VARIABLES
     private static final String SECRET_STORE_ID = "core-secret-registry";
@@ -31,6 +44,15 @@ public class SecretManagerModule implements LxSecretStoreInt {
 
     private final RegistryModule SECRET_STORE;
     private final Object SECRET_LOCK;
+
+    // lifecycle-hardening b-03: set inside SECRET_LOCK by stop() after
+    // the in-place wipe; every entry point checks it FIRST so no call
+    // reaches ensureRegistryStoreRegistered() (a registry mutation the
+    // post-terminal gates deny) or touches a wiped array
+    private volatile boolean STOPPED;
+    // one-time WARNING latch for the void use-family no-op path — the
+    // first post-stop use()/useAndClear() reports the refusal once
+    private volatile boolean USE_STOP_WARNING_EMITTED;
 
     // reg-2 (audit F30): the owner credential bound to the secret store's
     // OwnerCredentialSecurityPolicyModule — an unforgeable identity object
@@ -46,6 +68,8 @@ public class SecretManagerModule implements LxSecretStoreInt {
         this.STORE_CREDENTIAL = new Object();
         this.SECRET_STORE = new RegistryModule(SECRET_STORE_ID, false, new OwnerCredentialSecurityPolicyModule(this.STORE_CREDENTIAL));
         this.SECRET_LOCK = new Object();
+        this.STOPPED = false;
+        this.USE_STOP_WARNING_EMITTED = false;
     }
 
     // GETTERS & SETTERS
@@ -61,7 +85,15 @@ public class SecretManagerModule implements LxSecretStoreInt {
     // so every entry point on the returned reference is policy-gated —
     // reads, writes, lock transitions and listings all require the owner
     // credential this module holds privately; callers without it observe
-    // only empty/null/denied outcomes
+    // only empty/null/denied outcomes.
+    // lifecycle-hardening c-07: the live stored char[] is reachable ONLY
+    // through the credentialed store.get — and storeAccessCredential() is
+    // package-private, so the mutable-array exposure is confined to this
+    // package (the module itself and same-package tests); foreign packages
+    // get SECURITY denials (pinned by SecretManagerModuleTest). The
+    // sanctioned cross-module-boundary container for secret material is
+    // LxSecretHandleInt via LxSecretStoreInt.openHandle — see
+    // docs/core/secret-lifecycle.md
     public RegistryModule getRegistryStore() { return this.SECRET_STORE; }
 
     // reg-2 test support — package-private on purpose: same-package tests
@@ -77,6 +109,13 @@ public class SecretManagerModule implements LxSecretStoreInt {
         char[] secret
     ) {
         try {
+            // lifecycle-hardening b-03: fail closed after stop() — the
+            // check runs before ensureRegistryStoreRegistered() so a
+            // post-terminal call never attempts a denied registry
+            // mutation; no secret material appears in the message
+            if (this.STOPPED)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot store the secret because the secret store is stopped.");
+
             if (key == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [key] is null.");
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot store the secret because variable [key] is null.");
@@ -129,7 +168,10 @@ public class SecretManagerModule implements LxSecretStoreInt {
         String key
     ) {
         try {
-            if (key == null)
+            // post-stop every stored array is zeroed — nothing is
+            // usable, so existence reports false without touching the
+            // (possibly frozen) store
+            if (this.STOPPED || key == null)
                 return false;
 
             ensureRegistryStoreRegistered();
@@ -148,6 +190,9 @@ public class SecretManagerModule implements LxSecretStoreInt {
         String key
     ) {
         try {
+            if (this.STOPPED)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot fetch the secret because the secret store is stopped.");
+
             if (key == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [key] is null.");
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot fetch the secret because variable [key] is null.");
@@ -180,6 +225,12 @@ public class SecretManagerModule implements LxSecretStoreInt {
         String key
     ) {
         try {
+            // post-stop the wipe already zeroed every array and store
+            // remove ops are denied post-freeze — removal is a no-op
+            // success, matching clear()'s post-stop contract
+            if (this.STOPPED)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The secret store is stopped; the secret was not removed.", true);
+
             if (key == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [key] is null.");
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot remove the secret because variable [key] is null.");
@@ -215,6 +266,11 @@ public class SecretManagerModule implements LxSecretStoreInt {
     @Override
     public Set<String> keySet() {
         try {
+            // post-stop entries are zeroed tombstones — report an empty
+            // key set rather than enumerating unusable keys
+            if (this.STOPPED)
+                return new LinkedHashSet<>();
+
             ensureRegistryStoreRegistered();
 
             return new LinkedHashSet<>(this.SECRET_STORE.getRegisteredKeys(this.STORE_CREDENTIAL));
@@ -228,6 +284,12 @@ public class SecretManagerModule implements LxSecretStoreInt {
     @Override
     public void clear() {
         try {
+            // post-stop the in-place wipe already zeroed every array and
+            // store remove ops are denied post-freeze — clearing is a
+            // no-op success per the b-03 contract
+            if (this.STOPPED)
+                return;
+
             ensureRegistryStoreRegistered();
 
             // every array is zeroed only after its removal succeeded; a
@@ -265,6 +327,14 @@ public class SecretManagerModule implements LxSecretStoreInt {
             if (key == null || action == null)
                 return;
 
+            // void contract: post-stop use no-ops quietly with a single
+            // WARNING — never throws, never runs the action on a zeroed
+            // array
+            if (this.STOPPED) {
+                emitUseStoppedWarningOnce();
+                return;
+            }
+
             ensureRegistryStoreRegistered();
 
             char[] secretCopy;
@@ -296,6 +366,13 @@ public class SecretManagerModule implements LxSecretStoreInt {
         try {
             if (key == null || action == null)
                 return;
+
+            // same post-stop contract as use(): quiet no-op + one-time
+            // WARNING, the action never observes a zeroed array
+            if (this.STOPPED) {
+                emitUseStoppedWarningOnce();
+                return;
+            }
 
             ensureRegistryStoreRegistered();
 
@@ -344,5 +421,82 @@ public class SecretManagerModule implements LxSecretStoreInt {
     // not open
     private void ensureRegistryStoreRegistered() {
         ModuleManager.registerConsumerRegistryStore(this.SECRET_STORE);
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: the secret store is
+    // core infrastructure shared by every consumer; teardownOrder -10
+    // places the wipe adjacent to TokenManagerModule (-10, LIFO tie-break
+    // stops the token authority first) and BEFORE every producer that
+    // could still hold a secret reference during teardown — both are
+    // secret authorities and stop together early in CORE_INFRA
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return -10;
+    }
+
+    // lifecycle-hardening b-03 — shutdown wipe: zeroes every stored
+    // char[] IN PLACE under SECRET_LOCK. Deliberately does NOT call
+    // ensureRegistryStoreRegistered() (a registerConsumerRegistryStore
+    // mutation the a-02 lifecycle gate / a-04 freeze may deny during
+    // shutdown) and does NOT call clear() (store remove ops are denied
+    // post-freeze): reads plus object-field mutation only — the same
+    // sanctioned category as TokenRecordModule.wipeSecret. Wiped entries
+    // stay as zeroed tombstones (REMOVED-tombstone semantics). A racing
+    // use()/useAndClear() either completes its copy before the wipe
+    // (legitimately in-flight) or observes the zeroed array after
+    // (fail-closed); SECRET_LOCK is a leaf monitor and stop() makes no
+    // ModuleManager/registry-mutating calls inside it. Idempotent:
+    // the second call returns success without re-iterating.
+    @Override
+    public ProcessingResult<Boolean> stop() {
+        if (this.STOPPED)
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The secret store was already stopped.", true);
+
+        int wipedEntries = 0;
+        boolean swept = false;
+
+        synchronized (this.SECRET_LOCK) {
+            if (!this.STOPPED) {
+                for (String key : this.SECRET_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+                    char[] secret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
+                    if (secret == null)
+                        continue;
+
+                    Arrays.fill(secret, '\0');
+                    wipedEntries++;
+                }
+
+                this.STOPPED = true;
+                swept = true;
+            }
+        }
+
+        if (!swept)
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The secret store was already stopped.", true);
+
+        // ONE summary line — key names are never paired with material and
+        // no secret bytes are logged
+        return ProcessingResult.success(LogStatus.INFO, "The secret store shutdown wipe completed; entries [" + wipedEntries + "].", true);
+    }
+
+    // one-time WARNING for the void use-family post-stop no-op; the
+    // latch keeps a stopped store from flooding the sinks on repeated
+    // calls while still surfacing the refusal once
+    private void emitUseStoppedWarningOnce() {
+        try {
+            if (this.USE_STOP_WARNING_EMITTED)
+                return;
+
+            this.USE_STOP_WARNING_EMITTED = true;
+            ProcessingResult.error(LogStatus.WARNING, "The secret store is stopped; the secret use request was ignored.");
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reporting the stopped secret store use refusal.", e);
+        }
     }
 }

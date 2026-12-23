@@ -135,6 +135,9 @@ public class CommandSetterModule implements LxExecutableInt {
         terminal.placeCommand("$ tok-stats", new SecurityStatsCommand());
         terminal.placeCommand("$ root-stats", new RootProtectionStatsCommand());
         terminal.placeCommand("$ filelog-stats", new FileLoggingStatsCommand());
+
+        // runtime resilience (lifecycle-hardening c-01)
+        terminal.placeCommand("$ res-stats", new RuntimeResilienceStatsCommand());
     }
 
     private void setModulesAndSecretsManagementCommands(LxTerminalInt terminal) {

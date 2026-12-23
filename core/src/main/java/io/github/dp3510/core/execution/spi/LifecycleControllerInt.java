@@ -99,4 +99,39 @@ public interface LifecycleControllerInt {
      *         surfaces ({@code fetchWorkloadStates} aggregation)
      */
     public ProcessingResult<WorkloadStateSnapshot> fetchSnapshot();
+
+    /**
+     * b-06 — records the run-level cancellation observation stamps the
+     * execution manager learns from the workload token's once-only
+     * observation callback (and from the cancel-request path for the
+     * requested side). The stamps surface through {@link #fetchSnapshot}
+     * so consumers can distinguish requested / acknowledged / never-
+     * observed cancellations without reaching into engine internals.
+     *
+     * <p>Default implementation is a no-op success so existing
+     * third-party implementations of this engine-internal SPI stay
+     * source-compatible; {@code LifecycleControllerModule} overrides it.
+     *
+     * @param requestedAtNanos first cooperative cancel-request stamp in
+     *        {@link System#nanoTime()} basis; {@code <= 0} leaves the
+     *        recorded stamp untouched
+     * @param acknowledgedAtNanos first engine-observed stamp; {@code <= 0}
+     *        leaves the recorded acknowledgement untouched (a
+     *        requested-only record must never clear a real ack)
+     * @param lastCheckpointLocation the checkpoint location recorded at
+     *        observation time; {@code null} leaves the recorded location
+     *        untouched
+     * @return {@code true} when the observation was recorded
+     */
+    public default ProcessingResult<Boolean> recordCancellationObservation(
+        long requestedAtNanos,
+        long acknowledgedAtNanos,
+        String lastCheckpointLocation
+    ) {
+        return ProcessingResult.successWithoutOutput(
+            ProcessingResult.LogStatus.INFO,
+            "Cancellation observation recording is not supported by this lifecycle controller.",
+            true
+        );
+    }
 }

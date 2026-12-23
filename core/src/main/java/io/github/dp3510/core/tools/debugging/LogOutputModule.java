@@ -2,11 +2,17 @@ package io.github.dp3510.core.tools.debugging;
 // java
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.logging.LxLogInterceptorInt;
+import io.github.dp3510.core.interfaces.logging.LxLogRouterInt;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.interfaces.logging.LxLoggerInt;
+import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
+import io.github.dp3510.core.tools.security.SecretRedactionInterceptor;
+import io.github.dp3510.core.tools.security.SecretScrubber;
 
 public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
 
@@ -39,6 +45,28 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
     private volatile LxLogSinkInt SINK;
     private volatile LxLogSinkInt FILE_SINK;
 
+    // lifecycle-hardening c-04 — bounded asynchronous console channel:
+    // the DEFAULT console sink writes through BoundedConsoleLogSinkModule
+    // (bounded queue + daemon writer + counted drop-oldest) whenever
+    // RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED is on, so a backpressured
+    // terminal pipe can never stall OUTPUT_LOCK; custom sinks installed
+    // via setSink stay synchronous under the lock (documented contract).
+    // DEFAULT_CONSOLE_SINK is the identity marker: only the built-in
+    // console takes the async path
+    private final ConsoleLogSinkModule DEFAULT_CONSOLE_SINK;
+    private final BoundedConsoleLogSinkModule ASYNC_CONSOLE_SINK;
+
+    // ONE shared saturation-metrics instance for the whole async logging
+    // pipeline: the file sink (AsyncFileLogSinkModule default ctor), the
+    // console sink and the route dispatcher all aggregate into it, so
+    // CoreRuntimeStatus/$ res-stats see every counted drop
+    private final LogSaturationMetrics LOG_SATURATION;
+
+    // throttled drop-report state: at most one string report per kind
+    // per RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS — the
+    // counters carry the truth, reports stay bounded under floods
+    private final ConcurrentHashMap<String, Long> SATURATION_REPORT_LAST_NANOS;
+
     // ur-11: ProcessingResult emission is routed through the log event
     // pipeline — generation -> interception -> processing -> routing —
     // instead of calling print() with a pre-flattened string; the
@@ -46,19 +74,40 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
     // callers (progress lines, command output) that are not log events
     private final LogEventPipelineModule LOG_EVENT_PIPELINE;
 
+    // lifecycle-hardening b-03 — idempotence latch for
+    // shutdownAsyncChannels(): the singleton is stopped once by the
+    // LogOutputTeardownModule walk candidate; the lock serializes a
+    // racing second caller into the already-stopped success path
+    private final Object ASYNC_CHANNELS_STOP_LOCK = new Object();
+    private volatile boolean asyncChannelsStopped;
+
     private LogOutputModule() {
         this.OUTPUT_LOCK = new Object();
         this.STREAM_FAILURE_REPORT_GUARD = new ThreadLocal<>();
         this.STREAM_FAILURE_QUEUE = new ArrayBlockingQueue<>(STREAM_FAILURE_QUEUE_CAPACITY);
         this.FAILURE_REPORTER_LOCK = new Object();
         this.failureReporterRunning = false;
-        this.SINK = new ConsoleLogSinkModule();
+        this.DEFAULT_CONSOLE_SINK = new ConsoleLogSinkModule();
+        this.SINK = this.DEFAULT_CONSOLE_SINK;
         this.FILE_SINK = null;
+        // field order matters: LOG_SATURATION must exist before the
+        // async console sink and the pipeline's route dispatcher read it
+        this.LOG_SATURATION = new LogSaturationMetrics();
+        this.ASYNC_CONSOLE_SINK = new BoundedConsoleLogSinkModule(this.DEFAULT_CONSOLE_SINK, this.LOG_SATURATION);
+        this.SATURATION_REPORT_LAST_NANOS = new ConcurrentHashMap<>();
         this.LOG_EVENT_PIPELINE = new LogEventPipelineModule(
             new LogEventGeneratorModule(),
             new LogEventProcessorModule(),
             new LogEventRouterModule(this)
         );
+        // lifecycle-hardening c-06: the secret-redaction interceptor is
+        // the FIRST pipeline stage — registration order IS chain order,
+        // and this registration runs inside the constructor before any
+        // embedder can call registerLogInterceptor, so audit/capture
+        // interceptors registered later observe the already-scrubbed
+        // event (they store what was actually emitted). The returned
+        // result is quiet pipeline plumbing and is safe to ignore
+        this.LOG_EVENT_PIPELINE.registerInterceptor(new SecretRedactionInterceptor());
     }
 
     public static LogOutputModule getInstance() {
@@ -88,7 +137,10 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
 
     @Override
     public void resetSink() {
-        SINK = new ConsoleLogSinkModule();
+        // reset restores the built-in console; the async wrapper is
+        // selected per dispatch by isConsoleAsyncEnabled(), so the same
+        // DEFAULT_CONSOLE_SINK instance is reused (it is stateless)
+        SINK = DEFAULT_CONSOLE_SINK;
     }
 
     @Override
@@ -120,10 +172,17 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
 
             // drop-oldest overflow policy: the queue is bounded so a
             // flooding producer can never grow it without limit; the
-            // dropped head is the oldest undrained report
-            if (!STREAM_FAILURE_QUEUE.offer(message)) {
+            // dropped head is the oldest undrained report. c-06: failure
+            // reports bypass the event pipeline, so they get the same
+            // SecretScrubber pass the flattened print path applies —
+            // a sink exception message can embed credential material.
+            // The scrubbed text is computed ONCE and offered in both
+            // the primary and the drop-oldest retry — offering the raw
+            // message on retry would leak it past the queue (review D1)
+            String scrubbedMessage = scrubIfRedactionEnabled(message);
+            if (!STREAM_FAILURE_QUEUE.offer(scrubbedMessage)) {
                 STREAM_FAILURE_QUEUE.poll();
-                STREAM_FAILURE_QUEUE.offer(message);
+                STREAM_FAILURE_QUEUE.offer(scrubbedMessage);
             }
 
             startFailureReporter();
@@ -187,7 +246,13 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
 
     // console-only by design (ur-12): command output is interactive stream
     // content, never a log event — it does not reach the file sink or
-    // LxLogSinkInt sinks and bypasses the event pipeline
+    // LxLogSinkInt sinks and bypasses the event pipeline.
+    // c-04 residual (documented, accepted): this System.out.print stays
+    // SYNCHRONOUS under OUTPUT_LOCK — it must remain serialized against
+    // log writes to avoid interleaved bytes, and a dead/blocked pipe can
+    // still stall producers. Accepted because command output is an
+    // interactive stream contract, not a log event; the async console
+    // channel covers log lines only
     @Override
     public void printCommandOutput(
         String output
@@ -260,12 +325,33 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
         LogEventCategory category
     ) {
         if (consoleOutput) {
-            try {
-                SINK.print(output, errorStream);
+            LxLogSinkInt consoleSink = SINK;
+            // c-04: the built-in console takes the bounded async channel
+            // when RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED is on (live
+            // read per dispatch); custom sinks and the disabled toggle
+            // keep the synchronous write under OUTPUT_LOCK.
+            // b-03: after shutdownAsyncChannels() the async sink is
+            // closed and would silently drop every line — fall back to
+            // the synchronous console write so the remaining explicit
+            // shutdown steps (perf stop, file-logging stop, shutdown
+            // handler) still reach the operator
+            if (consoleSink == DEFAULT_CONSOLE_SINK && !this.asyncChannelsStopped && isConsoleAsyncEnabled()) {
+                try {
+                    ASYNC_CONSOLE_SINK.print(output, errorStream);
+                }
+                catch (Exception e) {
+                    // no ProcessingResult logging here; it would recurse into the same failing sink
+                    printStreamFailure("Console sink failed while writing the log line: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                }
             }
-            catch (Exception e) {
-                // no ProcessingResult logging here; it would recurse into the same failing sink
-                printStreamFailure("Console sink failed while writing the log line: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            else {
+                try {
+                    consoleSink.print(output, errorStream);
+                }
+                catch (Exception e) {
+                    // no ProcessingResult logging here; it would recurse into the same failing sink
+                    printStreamFailure("Console sink failed while writing the log line: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                }
             }
         }
 
@@ -291,10 +377,188 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
         ProcessingResult.LogStatus logStatus,
         boolean consoleOutput
     ) {
+        // lifecycle-hardening c-06: flattened pre-formatted lines bypass
+        // the event pipeline (and therefore its interceptors), so they
+        // get the same SecretScrubber pass here — scrubbed BEFORE
+        // OUTPUT_LOCK is taken so the regex cost never serializes
+        // producers. Pipeline events do NOT pass through this method
+        // (the router calls dispatchLocked directly after the
+        // interceptor already scrubbed them), so there is no
+        // double-scrub. printCommandOutput stays byte-faithful by
+        // contract — command output masking is a producer duty (see
+        // docs/operations/known-issues.md residual entry)
+        String scrubbedOutput = scrubIfRedactionEnabled(output);
+
         synchronized (OUTPUT_LOCK) {
             // flattened pre-formatted lines are not pipeline events —
             // they are always ROUTINE category
-            dispatchLocked(output, errorStream, logStatus, consoleOutput, LogEventCategory.ROUTINE);
+            dispatchLocked(scrubbedOutput, errorStream, logStatus, consoleOutput, LogEventCategory.ROUTINE);
+        }
+    }
+
+    // c-06 shared scrub gate for EVERY non-pipeline emission channel
+    // (flattened print lines, stream-failure reports, and the direct
+    // console writes in TerminalModule/TerminalProgressModule that
+    // bypass print()): applies SecretScrubber only while
+    // RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED resolves true — the
+    // same live per-call resolution the console-async toggle uses; the
+    // scrubber's mightContainSecret fast-path returns clean text
+    // unchanged with zero allocation. PUBLIC because direct console
+    // writers outside this class must gate through the SAME knob —
+    // scrubbing unconditionally there would diverge the live console
+    // copy from the verbatim flattened/file copy when the knob is off
+    // (review D2)
+    public String scrubIfRedactionEnabled(
+        String text
+    ) {
+        try {
+            if (text == null || text.isEmpty() || !SecretScrubber.mightContainSecret(text))
+                return text;
+
+            if (!isSecretRedactionEnabled())
+                return text;
+
+            return SecretScrubber.scrub(text);
+        }
+        catch (Exception e) {
+            // fail-open like the interceptor: a broken scrub must not
+            // eat the line; SecretScrubber's own catch-all already
+            // returns "<message sanitization failed>" for scrub-time
+            // failures, this catch covers gate-resolution bugs only
+            return text;
+        }
+    }
+
+    // live knob resolution (c-01 rule): read per call so a replaced
+    // RuntimeResilienceConfigurationsModule toggles redaction without a
+    // restart; absent-module default reproduces enabled=true exactly
+    private boolean isSecretRedactionEnabled() {
+        try {
+            RuntimeResilienceConfigurationsModule configurations = ModuleManager.getRuntimeResilienceConfigurations();
+            return configurations == null || configurations.RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED;
+        }
+        catch (Exception e) {
+            return true;
+        }
+    }
+
+    // lifecycle-hardening c-04 — saturation observability surface:
+    // the ONE shared counter set of the async logging pipeline
+    // (file sink + console sink + route dispatcher aggregate into it);
+    // allocation-cheap reads for CoreRuntimeStatus and $ res-stats
+    public LogSaturationMetrics getLogSaturationMetrics() {
+        return this.LOG_SATURATION;
+    }
+
+    // lifecycle-hardening b-03 — async-channel shutdown: the singleton
+    // is never registry-registered, so the TeardownWalkModule cannot
+    // see it; LogOutputTeardownModule delegates here. Stops the bounded
+    // async console sink and the route dispatcher (each drains its own
+    // queue under a bounded join inside its own stop()), in that order —
+    // console first so the last teardown diagnostics can still route.
+    // Both stop()s are idempotent and failure-isolated; a second call
+    // returns success without re-stopping. The synchronous console sink
+    // and the transient stream-failure reporter own no persistent
+    // resource (the reporter is daemon and self-terminates once the
+    // queue drains), so nothing else needs releasing. Post-stop prints
+    // degrade to the sinks' own closed-path warnings — never a hang.
+    public ProcessingResult<Boolean> shutdownAsyncChannels() {
+        synchronized (ASYNC_CHANNELS_STOP_LOCK) {
+            if (this.asyncChannelsStopped)
+                return ProcessingResult.successWithoutOutput(ProcessingResult.LogStatus.INFO, "The log async channels were already stopped.", true);
+
+            boolean consoleOk = true;
+            boolean routerOk = true;
+
+            try {
+                ProcessingResult<Boolean> consoleResult = this.ASYNC_CONSOLE_SINK.stop();
+                consoleOk = consoleResult != null && consoleResult.getSuccess();
+            }
+            catch (Exception e) {
+                consoleOk = false;
+            }
+
+            try {
+                LxLogRouterInt router = this.LOG_EVENT_PIPELINE.getRouter();
+                if (router instanceof LogEventRouterModule) {
+                    AsyncLogRouteDispatcher dispatcher = ((LogEventRouterModule) router).getRouteDispatcher();
+                    if (dispatcher != null) {
+                        ProcessingResult<Boolean> dispatchResult = dispatcher.stop();
+                        routerOk = dispatchResult != null && dispatchResult.getSuccess();
+                    }
+                }
+            }
+            catch (Exception e) {
+                routerOk = false;
+            }
+
+            this.asyncChannelsStopped = true;
+
+            if (!consoleOk || !routerOk)
+                return ProcessingResult.errorWithoutOutput(ProcessingResult.LogStatus.WARNING, "The log async channel shutdown completed with failures; console [" + consoleOk + "], route dispatcher [" + routerOk + "].", false);
+
+            return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "The log async channels were stopped.", true);
+        }
+    }
+
+    // throttled drop/defer report channel (c-04): at most ONE string
+    // report per kind per
+    // RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS (live-read,
+    // default 60 s) — under a sustained flood the counters carry the
+    // truth while stderr stays bounded. reports still go through
+    // printStreamFailure: the dedicated reporter thread holds no
+    // application lock, so this is safe from inside OUTPUT_LOCK-held
+    // paths and is the ONLY failure channel allowed there
+    public void reportThrottledStreamFailure(
+        String kind,
+        String message
+    ) {
+        try {
+            if (kind == null || kind.isEmpty() || message == null || message.isEmpty())
+                return;
+
+            long intervalNanos = resolveSaturationReportIntervalNanos();
+            long now = System.nanoTime();
+            Long last = SATURATION_REPORT_LAST_NANOS.get(kind);
+
+            if (last != null && now - last < intervalNanos)
+                return;
+
+            // compute-then-put: a lost race only produces a duplicate
+            // report, never a missed counter (counters live elsewhere);
+            // merge keeps the newest timestamp under contention
+            SATURATION_REPORT_LAST_NANOS.merge(kind, now, (older, newer) -> newer);
+            printStreamFailure(message);
+        }
+        catch (Exception ignored) {
+
+        }
+    }
+
+    private long resolveSaturationReportIntervalNanos() {
+        try {
+            long intervalMs = ModuleManager.getRuntimeResilienceConfigurations().RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS;
+            if (intervalMs < 1L)
+                intervalMs = 1L;
+
+            return intervalMs * 1_000_000L;
+        }
+        catch (Exception e) {
+            return 60_000L * 1_000_000L;
+        }
+    }
+
+    // live knob resolution (c-01 rule): read per dispatch so a
+    // configurations-module replacement toggles the async console
+    // channel without a sink swap; absent-module defaults reproduce
+    // enabled=true exactly
+    private boolean isConsoleAsyncEnabled() {
+        try {
+            RuntimeResilienceConfigurationsModule configurations = ModuleManager.getRuntimeResilienceConfigurations();
+            return configurations == null || configurations.RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED;
+        }
+        catch (Exception e) {
+            return true;
         }
     }
 }

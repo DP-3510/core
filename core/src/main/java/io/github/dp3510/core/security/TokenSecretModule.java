@@ -21,7 +21,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // secret array's own monitor against concurrent useSecret calls, so a
 // copy is never taken while the wipe is in progress. JVM limitation
 // (documented, not hidden): char[] discipline cannot defeat String
-// intermediates the JVM/GC may retain, heap dumps, or reflection.
+// intermediates the JVM/GC may retain, heap dumps, or reflection — the
+// canonical cross-area statement now lives in
+// docs/core/secret-lifecycle.md.
 public class TokenSecretModule implements LxTokenSecretInt {
 
     // VARIABLES

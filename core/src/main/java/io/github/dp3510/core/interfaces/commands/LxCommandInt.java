@@ -111,6 +111,48 @@ public interface LxCommandInt extends LxExecutableInt {
     }
 
     /**
+     * Secret-input lane marker (lifecycle-hardening c-05): return
+     * {@code true} while the command's NEXT awaited input line is
+     * secret material (e.g. an env-edit-style value prompt). The
+     * terminal input loop polls this before each line read — when it
+     * holds, the answer is collected through the masked
+     * {@code LxSecretInputInt} lane and delivered via
+     * {@code writeSecret(char[])} instead of the ordinary
+     * {@code String} line path, and the session capture records only a
+     * {@code "<secret>"} marker.
+     *
+     * <p>Implementations set the flag immediately BEFORE blocking on
+     * the input read for the secret prompt and clear it via
+     * {@link #consumeSecretInputExpected()} — which the command
+     * controller invokes automatically after a secret line is
+     * successfully queued. Commands that never prompt for secrets need
+     * no override.
+     *
+     * <p>The flag is per-PROMPT, not per-command: a command that prompts
+     * for a name (ordinary) and then a value (secret) reports
+     * {@code true} only around the value read.
+     *
+     * @return {@code true} when the next awaited input line is secret
+     *         material; default {@code false}
+     */
+    public default boolean fetchSecretInputExpected() {
+        return false;
+    }
+
+    /**
+     * Consume-once hook paired with {@link #fetchSecretInputExpected()}:
+     * invoked by the command controller AFTER a secret-flagged answer
+     * was successfully queued through the secret lane, so the command
+     * can clear its pending-secret marker. Default no-op — commands
+     * that report {@link #fetchSecretInputExpected()} MUST override to
+     * clear the flag (typically a volatile boolean), otherwise every
+     * subsequent line would be treated as secret.
+     */
+    public default void consumeSecretInputExpected() {
+
+    }
+
+    /**
      * Legacy no-arg bridge for {@link LxExecutableInt} callers.
      *
      * @return the outcome of {@link #processing(TerminalCommandInvocation)}

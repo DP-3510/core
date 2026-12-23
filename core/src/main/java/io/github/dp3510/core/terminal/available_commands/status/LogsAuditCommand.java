@@ -31,6 +31,7 @@ import io.github.dp3510.core.tools.debugging.audit.LogAuditTargetResolverModule;
 import io.github.dp3510.core.tools.debugging.audit.LogEntry;
 import io.github.dp3510.core.tools.debugging.audit.LogFileReaderModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
+import io.github.dp3510.core.tools.security.SecretScrubber;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
@@ -721,7 +722,15 @@ public class LogsAuditCommand implements LxCommandInt {
 
                 ArrayList<String> row = new ArrayList<>();
                 row.add(String.valueOf(topMessage.getValue()));
-                row.add(AnsiText.truncate(topMessage.getKey(), TOP_MESSAGE_MAX_LENGTH, '~'));
+                // c-06 masking-at-source: the command-output channel
+                // (printCommandOutput via Output.printTable) is
+                // byte-faithful and never sees the pipeline scrubber, so
+                // log-file message text — which may predate the
+                // redaction pipeline or come from an unscrubbed channel —
+                // is SecretScrubber-scrubbed here before display. The
+                // scrubber's fast path returns clean messages unchanged
+                String topMessageText = AnsiText.truncate(topMessage.getKey(), TOP_MESSAGE_MAX_LENGTH, '~');
+                row.add(SecretScrubber.scrub(topMessageText));
                 rows.add(row);
             }
         }

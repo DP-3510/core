@@ -153,6 +153,23 @@ public class LogEvent<T> {
         this.category = category != null ? category : LogEventCategory.ROUTINE;
     }
 
+    // COPY-ON-WRITE (lifecycle-hardening c-06): pipeline stages that
+    // rewrite content (the built-in secret-redaction interceptor) return
+    // a new event preserving every other field — createdAt, category,
+    // status, success flag, caller context, data payload and flags are
+    // carried over unchanged; only the named field is replaced
+    public LogEvent<T> withMessage(
+        String newMessage
+    ) {
+        return new LogEvent<>(this.createdAt, this.logStatus, this.success, newMessage, this.callerContext, this.data, this.stackTrace, this.dataOutput, this.category);
+    }
+
+    public LogEvent<T> withStackTrace(
+        String newStackTrace
+    ) {
+        return new LogEvent<>(this.createdAt, this.logStatus, this.success, this.message, this.callerContext, this.data, newStackTrace, this.dataOutput, this.category);
+    }
+
     // GETTERS & SETTERS
     public ZonedDateTime getCreatedAt() { return this.createdAt; }
     public LogStatus getLogStatus() { return this.logStatus; }

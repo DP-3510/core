@@ -3,8 +3,13 @@ package io.github.dp3510.core.terminal.tools;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -80,6 +85,24 @@ public class TerminalInputStreamModule extends InputStream {
     private BooleanSupplier interactiveInputActive;
     private boolean historySuppressed;
 
+    // secret-zero s3 late-flag routing: the terminal thread pushes the
+    // isSecretInputExpected() result it already computed in
+    // TerminalModule.processPendingSecretInput onto this volatile
+    // snapshot once per await cycle — a single-writer volatile store,
+    // NO lock and NO user callback (isSecretInputExpected invokes the
+    // command's fetchSecretInputExpected callback and must never run
+    // under CONSOLE_CONTROLLER). submitLine/commitContinuationFragment
+    // read it inside the monitor to divert a committed secret line
+    // WITHOUT materializing it as a String
+    private volatile boolean secretInputExpectedSnapshot;
+
+    // single-slot consume-once marker for the MOST RECENTLY submitted
+    // line — set EVERY submitLine (true or false) under
+    // CONSOLE_CONTROLLER; the terminal loop consumes it through
+    // consumeLastLineSecretMarker() to route the delivered bytes
+    // through writeSecretCommandInput without a String
+    private boolean lastLineSecret;
+
     // CONSTRUCTORS
     public TerminalInputStreamModule(
         ConsoleControllerModule consoleController,
@@ -117,6 +140,9 @@ public class TerminalInputStreamModule extends InputStream {
 
         this.interactiveInputActive = null;
         this.historySuppressed = false;
+
+        this.secretInputExpectedSnapshot = false;
+        this.lastLineSecret = false;
     }
 
     // READ
@@ -166,6 +192,35 @@ public class TerminalInputStreamModule extends InputStream {
     public int available() throws IOException {
         synchronized (CONSOLE_CONTROLLER) {
             return pendingLine.length - pendingLinePosition;
+        }
+    }
+
+    // c-05 masked-lane wake support: true when reads on this session
+    // return -1 immediately — the session was closed or the shared
+    // source hit EOF. Lets the terminal's parked-input poll distinguish
+    // "no committed line yet" from "input closed" without blocking in
+    // the line editor
+    public boolean isEnded() {
+        return INPUT_STREAM.isEnded();
+    }
+
+    // s3 masked-lane wake support: true when the INNER session stream
+    // already holds undelivered bytes — keystrokes waiting for the
+    // line editor. Lets the terminal's parked-input poll distinguish
+    // "operator is mid-line" (the editor's blocking read() must run to
+    // process them — it parks inside readNewLine exactly like the
+    // pre-fix Scanner read did) from "nothing typed yet" (keep
+    // polling so a rising secret flag still engages the masked lane
+    // first). Non-blocking: InterruptibleInputStreamModule.available()
+    // covers the pump ring AND the OS pipe without consuming
+    public boolean hasPendingInput() {
+        try {
+            return this.INPUT_STREAM.available() > 0;
+        }
+        catch (IOException e) {
+            // an availability failure must not hide input — degrade to
+            // ready and let the read path surface the real error
+            return true;
         }
     }
 
@@ -302,6 +357,32 @@ public class TerminalInputStreamModule extends InputStream {
     ) {
         synchronized (CONSOLE_CONTROLLER) {
             this.historySuppressed = historySuppressed;
+        }
+    }
+
+    // s3 late-flag routing: pushed volatile snapshot of the active
+    // command's pending-secret flag — written ONLY by the terminal
+    // thread inside TerminalModule.processPendingSecretInput (one
+    // await-cycle cadence); a cheap volatile store, never a lock and
+    // never a callback. submitLine reads it under CONSOLE_CONTROLLER
+    // to choose the no-String secret branch; any future reader must
+    // not invoke user callbacks while holding the monitor
+    public void setSecretInputExpectedSnapshot(
+        boolean secretInputExpected
+    ) {
+        this.secretInputExpectedSnapshot = secretInputExpected;
+    }
+
+    // consume-once marker for the most recently submitted line:
+    // returns true iff that submit took the secret branch and ALWAYS
+    // clears — one line per readNewLine makes staleness impossible,
+    // and consuming unconditionally prevents a '$'-escaped line's
+    // state from leaking into the next line
+    public boolean consumeLastLineSecretMarker() {
+        synchronized (CONSOLE_CONTROLLER) {
+            boolean marker = this.lastLineSecret;
+            this.lastLineSecret = false;
+            return marker;
         }
     }
 
@@ -745,10 +826,22 @@ public class TerminalInputStreamModule extends InputStream {
     // the same logical line. Composes erase + echo + redraw into one
     // batched write like submitLine does
     private void commitContinuationFragment() {
+        // s3 late-flag routing: when the pushed snapshot is active the
+        // fragment is NEVER materialized as a String — mask glyphs are
+        // echoed for the same span (INCLUDING the trailing '\' that is
+        // deleted below) and the &&-pad is skipped because a secret
+        // answer is opaque, never a chain operator. '$'-prefixed
+        // continued lines over-mask here — cosmetic only; the FINAL
+        // submitLine still applies bufferStartsWithDollar() to the
+        // whole logical line
+        boolean secretFragment = this.secretInputExpectedSnapshot;
+        int fragmentStart = Math.min(this.committedEchoLength, BUFFER.length());
+        int fragmentLength = BUFFER.length() - fragmentStart;
         // the fragment INCLUDING the trailing backslash is echoed; it
         // is computed before the backslash is removed
-        String fragment = BUFFER.substring(
-            Math.min(this.committedEchoLength, BUFFER.length()));
+        String fragment = secretFragment
+            ? null
+            : BUFFER.substring(fragmentStart);
         boolean wasPromptDrawn = this.promptDrawn;
 
         StringBuilder fragmentOutput = new StringBuilder();
@@ -765,10 +858,15 @@ public class TerminalInputStreamModule extends InputStream {
                 : CONSOLE_CONTROLLER.fetchInputPrompt();
             fragmentOutput.append(echoPrompt);
         }
-        fragmentOutput.append(fragment).append("\n");
+        if (secretFragment)
+            appendMaskGlyphs(fragmentOutput, fragmentLength);
+        else
+            fragmentOutput.append(fragment);
+        fragmentOutput.append("\n");
 
         BUFFER.deleteCharAt(BUFFER.length() - 1);
-        padContinuationOperatorSeparation();
+        if (!secretFragment)
+            padContinuationOperatorSeparation();
         // the cursor may have sat past the removed backslash (it is
         // deleted at BUFFER end, not at the cursor) — clamp it back
         // inside the shrunken logical line
@@ -819,7 +917,17 @@ public class TerminalInputStreamModule extends InputStream {
     }
 
     private void submitLine() {
-        String line = BUFFER.toString();
+        // s3 late-flag routing: the pushed snapshot is consulted BEFORE
+        // any String materialization and the '$' escape hatch is
+        // checked FIRST (trim-parity) — a '$'-prefixed line commits
+        // normally even while the flag is pending. lastLineSecret is
+        // set EVERY submit (true or false) so the terminal loop's
+        // consume-once marker always reflects THIS line
+        boolean secretAnswer = this.secretInputExpectedSnapshot
+            && !bufferStartsWithDollar();
+        this.lastLineSecret = secretAnswer;
+
+        String line = secretAnswer ? null : BUFFER.toString();
         boolean wasPromptDrawn = this.promptDrawn;
 
         // erase, submitted line echo and footer repaint are emitted as one write
@@ -829,7 +937,13 @@ public class TerminalInputStreamModule extends InputStream {
             markFooterRowsErasedUnsafe();
         }
 
-        if (this.continuationActive) {
+        if (secretAnswer) {
+            // mask-glyph echo — the same prompt/continuation geometry
+            // as the normal branch but one '*' per echoed logical
+            // char; the secret never reaches scrollback
+            appendSecretEcho(submittedLineOutput, wasPromptDrawn);
+        }
+        else if (this.continuationActive) {
             // earlier fragments were already echoed at each continuation
             // commit; only the final fragment is echoed here, under the
             // continuation prompt (line-editor.md §2.4)
@@ -845,30 +959,37 @@ public class TerminalInputStreamModule extends InputStream {
             submittedLineOutput.append(line).append("\n");
         }
 
-        // history (line-editor.md §2.5 / terminal-loop §1.5): EVERY
-        // non-empty logical line is stored AS TYPED — bare commands,
-        // `$`-prefixed aliases and `&&`/`&&*` chains alike (the
-        // `$`-prefix rule is dropped; the registry accepts bare names)
-        // — except lines submitted while an interactive command holds
-        // the input slot or an approval prompt is active (those are
-        // command ANSWERS, not commands) and consecutive duplicates
-        if (shouldStoreHistoryEntry(line)) {
-            HISTORY.add(line);
+        if (!secretAnswer) {
+            // history (line-editor.md §2.5 / terminal-loop §1.5): EVERY
+            // non-empty logical line is stored AS TYPED — bare commands,
+            // `$`-prefixed aliases and `&&`/`&&*` chains alike (the
+            // `$`-prefix rule is dropped; the registry accepts bare names)
+            // — except lines submitted while an interactive command holds
+            // the input slot or an approval prompt is active (those are
+            // command ANSWERS, not commands) and consecutive duplicates.
+            // The secret branch skips this UNCONDITIONALLY — a secret
+            // answer is never a history entry
+            if (shouldStoreHistoryEntry(line)) {
+                HISTORY.add(line);
 
-            // the cap resolves lazily per mutation through
-            // TerminalConfigurationsModule — an absent module (or an
-            // out-of-range value) reproduces the old default exactly
-            int historyMaxSize = resolveHistoryMaxSize();
-            while (HISTORY.size() > historyMaxSize)
-                HISTORY.remove(0);
+                // the cap resolves lazily per mutation through
+                // TerminalConfigurationsModule — an absent module (or an
+                // out-of-range value) reproduces the old default exactly
+                int historyMaxSize = resolveHistoryMaxSize();
+                while (HISTORY.size() > historyMaxSize)
+                    HISTORY.remove(0);
+            }
         }
         this.historyPosition = -1;
         clearCompletionList();
         this.continuationActive = false;
         this.committedEchoLength = 0;
 
-        // pending line
-        this.pendingLine = (line + "\n").getBytes(StandardCharsets.UTF_8);
+        // pending line — the secret branch encodes UTF-8 bytes
+        // directly from BUFFER chars so NO String is materialized
+        this.pendingLine = secretAnswer
+            ? encodeSecretPendingLine()
+            : (line + "\n").getBytes(StandardCharsets.UTF_8);
         this.pendingLinePosition = 0;
 
         BUFFER.setLength(0);
@@ -881,6 +1002,102 @@ public class TerminalInputStreamModule extends InputStream {
 
         appendRedrawSequenceUnsafe(submittedLineOutput);
         writeRawSequenceUnsafe(submittedLineOutput);
+    }
+
+    // s3 secret echo: identical prompt/continuation geometry to the
+    // normal submit branch but the line content is replaced by one
+    // mask glyph ('*' — the same glyph SecretInputModule prints per
+    // entered char) per echoed logical char; on a continued line only
+    // the final fragment's span echoes, exactly like the normal
+    // branch's committedEchoLength substring
+    private void appendSecretEcho(
+        StringBuilder submittedLineOutput,
+        boolean wasPromptDrawn
+    ) {
+        if (this.continuationActive) {
+            if (wasPromptDrawn)
+                submittedLineOutput.append(CONSOLE_CONTROLLER.fetchContinuationPrompt());
+            appendMaskGlyphs(submittedLineOutput,
+                BUFFER.length()
+                    - Math.min(this.committedEchoLength, BUFFER.length()));
+        }
+        else {
+            if (wasPromptDrawn)
+                submittedLineOutput.append(CONSOLE_CONTROLLER.fetchInputPrompt());
+            appendMaskGlyphs(submittedLineOutput, BUFFER.length());
+        }
+
+        submittedLineOutput.append("\n");
+    }
+
+    private static void appendMaskGlyphs(
+        StringBuilder output,
+        int count
+    ) {
+        for (int i = 0; i < count; i++)
+            output.append('*');
+    }
+
+    // s3 '$' escape hatch — TRIM-PARITY with String.trim(): trim()
+    // strips chars <= U+0020, so the scan skips exactly that set
+    // before checking for '$' — identical semantics to
+    // processTerminalInput's trimmedLogicalLine.startsWith("$").
+    // Do NOT widen to Character.isWhitespace (it strips more than
+    // trim and would diverge from the byte[] check in TerminalModule)
+    private boolean bufferStartsWithDollar() {
+        for (int i = 0; i < BUFFER.length(); i++) {
+            char bufferChar = BUFFER.charAt(i);
+            if (bufferChar > ' ')
+                return bufferChar == '$';
+        }
+
+        return false;
+    }
+
+    // s3 secret pendingLine: BUFFER's chars are UTF-8 encoded straight
+    // into bytes — NO String is materialized (byte-identical image to
+    // the normal branch's (line + "\n").getBytes(UTF_8)). UTF-8 is
+    // chosen deliberately for the secret lane — the same discipline
+    // SecretInputModule applies — while the non-secret path keeps
+    // Charset.defaultCharset(). Capacity 3*length+2 covers the
+    // worst-case UTF-8 expansion of a UTF-16 char sequence plus the
+    // appended '\n'; REPLACE actions match the masked lane's decoder
+    // so a malformed char degrades to U+FFFD instead of throwing
+    // inside the monitor. ALL intermediates are wiped in finally; the
+    // returned array becomes pendingLine — the delivery residual
+    // consumed by read() and replaced on the next submit
+    private byte[] encodeSecretPendingLine() {
+        int length = BUFFER.length();
+        char[] secretChars = new char[length];
+        ByteBuffer encodedBytes = null;
+
+        try {
+            BUFFER.getChars(0, length, secretChars, 0);
+
+            CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(CodingErrorAction.REPLACE);
+
+            // the 3-arg encode/flush return CoderResult (never throw
+            // with REPLACE actions); the buffer is sized to the
+            // worst-case UTF-8 expansion plus '\n', so OVERFLOW cannot
+            // occur and the results are intentionally not inspected
+            ByteBuffer byteBuffer = ByteBuffer.allocate(3 * length + 2);
+            encoder.encode(CharBuffer.wrap(secretChars), byteBuffer, true);
+            encoder.flush(byteBuffer);
+            byteBuffer.put((byte) '\n');
+            byteBuffer.flip();
+            encodedBytes = byteBuffer;
+
+            byte[] result = new byte[byteBuffer.remaining()];
+            byteBuffer.get(result);
+            return result;
+        }
+        finally {
+            Arrays.fill(secretChars, '\0');
+            if (encodedBytes != null && encodedBytes.hasArray())
+                Arrays.fill(encodedBytes.array(), (byte) 0);
+        }
     }
 
     private void drawInputLine() {

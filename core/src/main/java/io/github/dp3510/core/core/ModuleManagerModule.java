@@ -1,6 +1,9 @@
 package io.github.dp3510.core.core;
 // java
 import java.net.http.HttpClient;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 // mvn
@@ -9,7 +12,12 @@ import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
 import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
+import io.github.dp3510.core.interfaces.execution.LxAdmissionPolicyInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.terminal.LxSecretInputInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryEntryInt;
+import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
 import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
 import io.github.dp3510.core.interfaces.security.LxSecurityPolicyInt;
@@ -17,8 +25,11 @@ import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
 import io.github.dp3510.core.interfaces.security.ModuleProtectionState;
 import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
+import io.github.dp3510.core.lifecycle.CoreLifecycleMutationGateModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
+import io.github.dp3510.core.lifecycle.JvmLivenessSentinelTeardownModule;
+import io.github.dp3510.core.lifecycle.TerminalKeepAliveTeardownModule;
 import io.github.dp3510.core.modules.*;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.registry.RegistryMutationBatch;
@@ -27,10 +38,14 @@ import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.tools.SecretInputModule;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
 import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
 import io.github.dp3510.core.tools.debugging.CoreOperationKind;
+import io.github.dp3510.core.tools.debugging.LogOutputTeardownModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.execution.DefaultAdmissionPolicyModule;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // ur-05 (spec section 11): the module registry now runs ON the universal
@@ -38,7 +53,11 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // module entries are stored in a dedicated NON-ROOT RegistryModule
 // (MODULE_STORE, consumer-owned lock domain kept UNLOCKED for the process
 // lifetime because module registration legitimately continues after the
-// core bootstrap window closes). The universal store provides the
+// core bootstrap window closes — UNLOCKED is the LOCK domain only:
+// lifecycle-hardening a-02 installs the core lifecycle mutation gate on
+// it, so every entry mutation is denied once the lifecycle latches
+// FAILED/SHUTTING_DOWN/TERMINATED while reads and lock transitions stay
+// open). The universal store provides the
 // storage, the single-monitor locking, the REMOVED tombstones and the
 // per-entry metadata (owner/registeredAtMicros/state); every former store
 // path now emits its registry-op ProcessingResult through it. The
@@ -155,6 +174,21 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
 
         this.SECURITY_POLICY = securityPolicy != null ? securityPolicy : new OpenSecurityPolicyModule();
         this.SECURITY_CONTRACT = new SecurityContractView();
+
+        // lifecycle-hardening a-02: install the core lifecycle mutation
+        // gate on the three MODULE-DOMAIN stores BEFORE seedDefaults()
+        // and before this instance is published through
+        // ModuleManager.registry() — the ctor completes inside the
+        // registry() monitor hold, so no foreign code can reach these
+        // stores (or pre-install a different gate) during the window
+        // (C-2: first-install-wins makes a foreign pre-install
+        // impossible here by construction). Consumer stores registered
+        // via ModuleManager.registerConsumerRegistryStore deliberately
+        // get NO lifecycle gate — drain-window writes are legitimate and
+        // their terminal protection is the a-04 terminateMutations sweep
+        this.MODULE_STORE.installMutationGate(CoreLifecycleMutationGateModule.INSTANCE);
+        this.BUILDER_REGISTRY.getRegistryStore().installMutationGate(CoreLifecycleMutationGateModule.INSTANCE);
+        this.MODULE_FACTORY_REGISTRY.getRegistryStore().installMutationGate(CoreLifecycleMutationGateModule.INSTANCE);
 
         seedDefaults();
     }
@@ -750,6 +784,51 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         }
     }
 
+    // REGISTRY SNAPSHOT (lifecycle-hardening b-01)
+    // read-only, lock-bounded copy of every ACTIVE module entry for the
+    // shutdown teardown walk: the underlying RegistryModule.getEntries()
+    // takes MODULE_STORE's MUTATION_LOCK exactly once and copies the
+    // entry snapshots — no ProcessingResult is constructed inside the
+    // monitor (T-0002) — and this method only maps the already-immutable
+    // LxRegistryEntryInt views into ModuleRegistryEntry rows. REMOVED
+    // tombstones and entries without a payload are filtered out. The
+    // returned list is unmodifiable; mutating the registry afterwards
+    // never alters it. Reads stay permitted after the Area-3 registry
+    // freeze (deny-mutation-only), so post-freeze calls return the same
+    // content shape — see plan/lifecycle-hardening b-01/b-02 seam notes.
+    public List<ModuleRegistryEntry> snapshotModules() {
+        try {
+            Set<LxRegistryEntryInt> entries = this.MODULE_STORE.getEntries();
+
+            if (entries == null || entries.isEmpty())
+                return Collections.emptyList();
+
+            List<ModuleRegistryEntry> snapshot = new ArrayList<>(entries.size());
+            long seq = 0;
+
+            for (LxRegistryEntryInt entry : entries) {
+                if (entry == null
+                    || entry.getState() != RegistryEntryState.ACTIVE
+                    || entry.getEntry() == null)
+                    continue;
+
+                snapshot.add(new ModuleRegistryEntry(
+                    entry.getKey(),
+                    entry.getType(),
+                    entry.getEntry(),
+                    entry.getOwner(),
+                    seq++
+                ));
+            }
+
+            return Collections.unmodifiableList(snapshot);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while snapshotting the module registry [" + MODULE_STORE_ID + "].", e);
+            return Collections.emptyList();
+        }
+    }
+
     // TEST SUPPORT — test-scoped only, not a production API: clears every
     // typed and keyed entry (seeded modules, fixed roots, and consumer
     // registrations alike) through the universal store's test-only clear —
@@ -802,6 +881,43 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         // lazily on first token operation
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxTokenManagerInt.class, new TokenManagerModule());
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, HttpClientModules.class, new HttpClientModules());
+        // lifecycle-hardening c-01: the degraded-state controller is a
+        // REGULAR typed module (replaceable so L1/L2 can substitute
+        // their own LxDegradedModeInt policy); its probe daemon starts
+        // at construction — i.e. at module registration — and ticks
+        // while NORMAL as the sole automatic PRESSURE producer.
+        // ModuleManager.resetForTests() stops the previous instance
+        // before re-seeding so no probe thread leaks across resets
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxDegradedModeInt.class, new RuntimeDegradedModeControllerModule());
+        // lifecycle-hardening c-03: the admission policy is a REGULAR
+        // typed module (replaceable so L1/L2 can substitute their own
+        // LxAdmissionPolicyInt); its suppliers resolve live through
+        // ModuleManager so degraded-state/lifecycle/config changes are
+        // picked up per call. ModuleManager.getAdmissionPolicy() falls
+        // back to a shared default instance when the entry is absent —
+        // admission can never silently turn off
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxAdmissionPolicyInt.class, new DefaultAdmissionPolicyModule());
+        // lifecycle-hardening c-05: the masked secret-input lane is a
+        // REGULAR typed module (replaceable so L1/L2 can substitute
+        // their own LxSecretInputInt); ModuleManager.getSecretInput()
+        // falls back to a shared default when the entry is absent —
+        // the lane can never silently turn off
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxSecretInputInt.class, new SecretInputModule());
+
+        // lifecycle-hardening b-03: thin LxTeardownInt adapters for the
+        // STATIC sentinel/keep-alive seams — the shutdown teardown walk
+        // is registry-driven and cannot discover static utilities, so
+        // each adapter's stop() delegates to the shared stopTeardown()
+        // mechanism (no-op success when never engaged)
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, JvmLivenessSentinelTeardownModule.class, new JvmLivenessSentinelTeardownModule());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, TerminalKeepAliveTeardownModule.class, new TerminalKeepAliveTeardownModule());
+
+        // lifecycle-hardening b-03: same adapter pattern for the
+        // LogOutputModule singleton's async logging channels — the
+        // bounded console sink and the route dispatcher are internal
+        // collaborators of a static singleton the walk cannot see;
+        // the adapter delegates to LogOutputModule.shutdownAsyncChannels()
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LogOutputTeardownModule.class, new LogOutputTeardownModule());
 
         // self-hosting registration: the registry registers itself under its
         // typed class and the reserved fixed-root key before any facade call
@@ -971,6 +1087,31 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
         public void setDefaultHttpClient(HttpClient defaultHttpClient) { this.defaultHttpClient = defaultHttpClient; }
         public HttpClient getTrustEveryOneHttpClient() { return this.trustEveryOneHttpClient; }
         public void setTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) { this.trustEveryOneHttpClient = trustEveryOneHttpClient; }
+
+        // okhttp-http-clients s6: atomic swap-and-return variants backing
+        // the ModuleManager.replace*HttpClient facade. Synchronized so two
+        // concurrent rebuilds each observe a DISTINCT previous client —
+        // the displaced client is returned exactly once, never twice and
+        // never skipped, which is what makes the caller-side shutdown in
+        // ModuleBuilderControllerModule.placeHttpClient race-safe. The
+        // plain setters above stay for direct internal use (the
+        // bootstrap-transaction snapshot restore writes refs back without
+        // handing them out, so nothing can shut a restored client down).
+        public synchronized HttpClient replaceCustomHttpClient(HttpClient customHttpClient) {
+            HttpClient previous = this.customHttpClient;
+            this.customHttpClient = customHttpClient;
+            return previous;
+        }
+        public synchronized HttpClient replaceDefaultHttpClient(HttpClient defaultHttpClient) {
+            HttpClient previous = this.defaultHttpClient;
+            this.defaultHttpClient = defaultHttpClient;
+            return previous;
+        }
+        public synchronized HttpClient replaceTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) {
+            HttpClient previous = this.trustEveryOneHttpClient;
+            this.trustEveryOneHttpClient = trustEveryOneHttpClient;
+            return previous;
+        }
 
     }
 }

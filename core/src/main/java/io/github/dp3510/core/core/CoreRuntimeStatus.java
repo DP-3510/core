@@ -10,7 +10,10 @@ import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.logging.LogSaturationSnapshot;
+import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 
 public final class CoreRuntimeStatus {
 
@@ -47,8 +50,31 @@ public final class CoreRuntimeStatus {
     public final Set<String> SECRET_KEYS;
 
     // ki-10/D4 — true once an OutOfMemoryError was caught and reported;
-    // observability shed guards are active while set
+    // observability shed guards are active while set. c-01: derived —
+    // true for every degraded state (PRESSURE and EMERGENCY) while the
+    // controller module is registered, legacy boolean otherwise
     public final boolean OUT_OF_MEMORY_DETECTED;
+
+    // lifecycle-hardening c-01 — the explicit degraded-state model
+    // (NORMAL/PRESSURE/EMERGENCY) backing OUT_OF_MEMORY_DETECTED; when
+    // no LxDegradedModeInt module is registered the legacy boolean maps
+    // to EMERGENCY/NORMAL so the field is never null
+    public final RuntimeDegradedState DEGRADED_STATE;
+
+    // lifecycle-hardening c-04 — async logging saturation counters
+    // (counts only, allocation-cheap reads off the shared
+    // LogSaturationMetrics of LogOutputModule): every drop/defer/
+    // rejection on the log path is surfaced here so saturation is
+    // observable without log archaeology
+    public final long LOG_SATURATION_ENQUEUED_TOTAL;
+    public final long LOG_SATURATION_WRITTEN_TOTAL;
+    public final long LOG_SATURATION_DROPPED_CORE_TIMEOUT;
+    public final long LOG_SATURATION_DROPPED_ROUTINE_EVICTED;
+    public final long LOG_SATURATION_DROPPED_ROUTINE_TIMEOUT;
+    public final long LOG_SATURATION_ROUTE_SINK_FAILURES;
+    public final long LOG_SATURATION_ROUTE_SINK_TIMEBOXED_DROPS;
+    public final long LOG_SATURATION_CONSOLE_DROPS;
+    public final long LOG_SATURATION_CONSOLE_SINK_FAILURES;
 
     private CoreRuntimeStatus() {
         this.CREATED_AT = ZonedDateTime.now();
@@ -91,6 +117,24 @@ public final class CoreRuntimeStatus {
         this.SECRET_COUNT = this.SECRET_KEYS.size();
 
         this.OUT_OF_MEMORY_DETECTED = ModuleManager.isOutOfMemoryDetected();
+
+        LxDegradedModeInt degradedMode = ModuleManager.getDegradedMode();
+        this.DEGRADED_STATE = degradedMode != null
+            ? degradedMode.getState()
+            : (this.OUT_OF_MEMORY_DETECTED ? RuntimeDegradedState.EMERGENCY : RuntimeDegradedState.NORMAL);
+
+        // c-04: one snapshot read off the shared pipeline counters —
+        // plain long copies, no allocation beyond the snapshot itself
+        LogSaturationSnapshot logSaturation = LogOutputModule.getInstance().getLogSaturationMetrics().snapshot();
+        this.LOG_SATURATION_ENQUEUED_TOTAL = logSaturation.ENQUEUED_TOTAL;
+        this.LOG_SATURATION_WRITTEN_TOTAL = logSaturation.WRITTEN_TOTAL;
+        this.LOG_SATURATION_DROPPED_CORE_TIMEOUT = logSaturation.DROPPED_CORE_TIMEOUT;
+        this.LOG_SATURATION_DROPPED_ROUTINE_EVICTED = logSaturation.DROPPED_ROUTINE_EVICTED;
+        this.LOG_SATURATION_DROPPED_ROUTINE_TIMEOUT = logSaturation.DROPPED_ROUTINE_TIMEOUT;
+        this.LOG_SATURATION_ROUTE_SINK_FAILURES = logSaturation.ROUTE_SINK_FAILURES;
+        this.LOG_SATURATION_ROUTE_SINK_TIMEBOXED_DROPS = logSaturation.ROUTE_SINK_TIMEBOXED_DROPS;
+        this.LOG_SATURATION_CONSOLE_DROPS = logSaturation.CONSOLE_DROPS;
+        this.LOG_SATURATION_CONSOLE_SINK_FAILURES = logSaturation.CONSOLE_SINK_FAILURES;
     }
 
     public static CoreRuntimeStatus capture() {

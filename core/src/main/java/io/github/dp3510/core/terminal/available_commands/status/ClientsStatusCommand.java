@@ -49,6 +49,30 @@ public class ClientsStatusCommand implements LxCommandInt {
             LinkedHashMap<String, Object> requestRows = new LinkedHashMap<>();
             requestRows.put("HTTP_REQUESTS_TIME_OUT_MS", clientsModule.HTTP_REQUESTS_TIME_OUT_MS);
 
+            // lifecycle-hardening b-03: the shared body-reader executor
+            // knobs (previously unprinted) plus the new shutdown drain
+            // budget so cli-stats reports every effective value
+            LinkedHashMap<String, Object> bodyReaderRows = new LinkedHashMap<>();
+            bodyReaderRows.put("HTTP_BODY_READER_POOL_SIZE", clientsModule.HTTP_BODY_READER_POOL_SIZE);
+            bodyReaderRows.put("HTTP_BODY_READER_QUEUE_CAPACITY", clientsModule.HTTP_BODY_READER_QUEUE_CAPACITY);
+            bodyReaderRows.put("HTTP_BODY_READER_WAIT_ENABLED", clientsModule.HTTP_BODY_READER_WAIT_ENABLED);
+            bodyReaderRows.put("HTTP_BODY_READER_WAIT_MILLIS", clientsModule.HTTP_BODY_READER_WAIT_MILLIS);
+            bodyReaderRows.put("HTTP_BODY_READER_SHUTDOWN_DRAIN_MS", clientsModule.HTTP_BODY_READER_SHUTDOWN_DRAIN_MS);
+
+            LinkedHashMap<String, Object> okhttpTransportRows = new LinkedHashMap<>();
+            okhttpTransportRows.put("HTTP_CLIENT_PROTOCOLS", clientsModule.HTTP_CLIENT_PROTOCOLS);
+            okhttpTransportRows.put("HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS", clientsModule.HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS);
+            okhttpTransportRows.put("HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS", clientsModule.HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_MAX_REQUESTS", clientsModule.HTTP_CLIENT_MAX_REQUESTS);
+            okhttpTransportRows.put("HTTP_CLIENT_MAX_REQUESTS_PER_HOST", clientsModule.HTTP_CLIENT_MAX_REQUESTS_PER_HOST);
+            okhttpTransportRows.put("HTTP_CLIENT_ASYNC_POOL_SIZE", clientsModule.HTTP_CLIENT_ASYNC_POOL_SIZE);
+            okhttpTransportRows.put("HTTP_CLIENT_READ_TIMEOUT_MS", clientsModule.HTTP_CLIENT_READ_TIMEOUT_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_WRITE_TIMEOUT_MS", clientsModule.HTTP_CLIENT_WRITE_TIMEOUT_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_CALL_TIMEOUT_MS", clientsModule.HTTP_CLIENT_CALL_TIMEOUT_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE", clientsModule.HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE);
+            okhttpTransportRows.put("HTTP_CLIENT_REDIRECT_POLICY", clientsModule.HTTP_CLIENT_REDIRECT_POLICY);
+            okhttpTransportRows.put("HTTP_CLIENT_REQUEST_MAX_BODY_BYTES", clientsModule.HTTP_CLIENT_REQUEST_MAX_BODY_BYTES);
+
             LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
             moduleIntegrationRows.put("CUSTOM_HTTP_CLIENT", fetchClientStatus(
                 ModuleManager.getCustomHttpClient() != null,
@@ -72,6 +96,8 @@ public class ClientsStatusCommand implements LxCommandInt {
             outputRows.put("Default HTTP client", defaultClientRows);
             outputRows.put("Trust every one HTTP client", trustEveryOneClientRows);
             outputRows.put("Requests", requestRows);
+            outputRows.put("Body reader", bodyReaderRows);
+            outputRows.put("OkHttp transport", okhttpTransportRows);
 
             Output.printSection("Clients modules", outputRows);
 
@@ -94,7 +120,7 @@ public class ClientsStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs clients modules.",
-            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags plus request timeouts.",
+            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags, request timeouts, and the shared HTTP_CLIENT_* OkHttp transport knobs.",
             null,
             null,
             null

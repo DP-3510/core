@@ -1,7 +1,8 @@
 package io.github.dp3510.core.execution;
 // java
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
@@ -14,9 +15,15 @@ import java.util.concurrent.atomic.AtomicLong;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.ExecutionTask;
+import io.github.dp3510.core.interfaces.execution.AdmissionContext;
+import io.github.dp3510.core.interfaces.execution.AdmissionDecision;
 import io.github.dp3510.core.execution.spi.ExecutionPermitInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
+import io.github.dp3510.core.interfaces.execution.LxAdaptiveRuntimeStateInt;
 import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
+import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -26,7 +33,11 @@ import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 // bounded worker pool + global concurrency permit gate (sections/05 §5.3) —
 // the only WorkerPoolInt implementation. Backed by a manually constructed
 // ThreadPoolExecutor (core == max == composed ceiling) over a bounded
-// LinkedBlockingQueue (EXECUTION_MODULE_QUEUE_CAPACITY); the ThreadFactory
+// PriorityAwareWorkerQueue (adaptive-policy-targets s3 — 10 FIFO lanes +
+// shared capacity + time-based aging; EXECUTION_MODULE_QUEUE_CAPACITY
+// bound, EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS aging step — both
+// latched at construction);
+// the ThreadFactory
 // produces DAEMON threads named execution-worker-<poolId>-<n> so engine
 // workers can never pin JVM exit (T-0002 lesson). Permits are counting
 // units on a Semaphore sized to the boot ceiling; acquirePermit re-reads
@@ -36,11 +47,38 @@ import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 // Cancellation is cooperative: the wait loop checkpoints the owner token
 // (registered via registerOwnerToken) and parks in <= PERMIT_WAIT_SLICE_MS
 // slices, returning a WARNING result on cancel/interrupt/shutdown.
-public class ExecutionWorkerPoolModule implements WorkerPoolInt {
+//
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk drains the pool on NON-exiting shutdowns. Only pools
+// registered as WorkerPoolInt typed modules (the manager-owned pool) are
+// discovered — a consumer-built pool that was never registered is
+// unmanaged and the walk cannot reach it (EXTERNAL-by-omission; see the
+// shutdown() javadoc note on WorkerPoolInt).
+public class ExecutionWorkerPoolModule implements WorkerPoolInt, LxTeardownInt {
 
     // CONSTANTS
     private static final long PERMIT_WAIT_SLICE_MILLIS = 50L;
     private static final String DEFAULT_POOL_ID = "default";
+    // adaptive-policy-targets s3 — WORKER_PRIORITY queue semantics:
+    // level 1..10 (Thread priority scale), <=0/absent -> default lane 5
+    // (NORM); aging step = +1 effective level per this much QUEUE WAIT,
+    // so a level-1 entry is promoted to effective 10 after
+    // 9 x step (~4.5 s starvation bound at the 500 ms default).
+    // s6: the step is the EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS
+    // knob latched from ExecutionModule at pool construction (same
+    // lifecycle as EXECUTION_MODULE_QUEUE_CAPACITY — worker-pool
+    // rebuild or restart, NOT hot-swappable)
+    private static final int DEFAULT_PRIORITY_LEVEL = 5;
+    // b-05 — fixed safety bound on the abandoned-owner tracking set
+    // (same discipline as ExecutionMetricsRegistryModule.
+    // MAX_TRACKED_SCOPES): permits granted-not-yet-released per owner,
+    // owners declared abandoned by force-finalize, and the leaked-unit
+    // gauge. Bounded by O(distinct live owners) plus at most this cap of
+    // abandoned owners — oldest abandoned mark evicted first (FIFO via
+    // abandonedOwnerOrder); an evicted owner's still-held units revert
+    // to ordinary held accounting (still counted by the semaphore math,
+    // just no longer inside the leaked gauge)
+    private static final int MAX_TRACKED_ABANDONED_OWNERS = 4096;
     private static final LxPerformanceConstraintsInt UNCONSTRAINED_PERFORMANCE_CONSTRAINTS =
         new UnconstrainedPerformanceConstraints();
 
@@ -53,10 +91,28 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     private final ThreadPoolExecutor executor;
     private final Object permitGate;
     private final ConcurrentHashMap<String, LxCancellationTokenInt> ownerTokens;
+    // b-05 leaked-permit accounting — ownerId -> granted-not-yet-
+    // released semaphore units; mutated only inside permitGate so the
+    // grant/release/abandon-mark sections stay atomic against each
+    // other. Bounded by O(distinct live owners): zero-count entries are
+    // removed on release/unregister
+    private final ConcurrentHashMap<String, AtomicInteger> heldUnitsByOwner;
+    private final Set<String> abandonedOwners;
+    private final ConcurrentLinkedQueue<String> abandonedOwnerOrder;
+    // gauge: sum of held units belonging to abandoned owners still
+    // held — the permanently-reduced ceiling contribution of zombie
+    // workers; self-heals as stragglers finally release their permits
+    private final AtomicLong leakedPermitUnits;
     private final AtomicBoolean shutdownFlag;
     private final AtomicLong permitSequence;
     private final boolean permitWaitEnabled;
     private final long permitWaitMillis;
+    // adaptive-policy-targets s5 — SCHEDULING_DELAY diagnostics: count of
+    // tasks that actually parked for a directive delay and the summed
+    // wall-clock nanos spent in those delays (delayed tasks only;
+    // disarmed/early-exit paths increment nothing)
+    private final AtomicLong adaptiveDelayedTasks;
+    private final AtomicLong adaptiveDelayNanos;
 
     // CONSTRUCTORS
     // no-arg: resolves ExecutionModule from the ModuleManager typed registry
@@ -91,15 +147,29 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
             this.poolCeiling,
             0L,
             TimeUnit.MILLISECONDS,
-            new LinkedBlockingQueue<Runnable>(this.queueCapacity),
+            new PriorityAwareWorkerQueue(
+                this.queueCapacity,
+                // s6 K1 — env knob latched at construction; the builder
+                // validates > 0 and the Math.max floor keeps a
+                // hand-constructed module from killing the pool ctor
+                // (the queue itself rejects <= 0)
+                TimeUnit.MILLISECONDS.toNanos(Math.max(1L, this.executionModule.EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS)),
+                System::nanoTime
+            ),
             newWorkerThreadFactory(this.poolId)
         );
         this.permitGate = new Object();
         this.ownerTokens = new ConcurrentHashMap<>();
+        this.heldUnitsByOwner = new ConcurrentHashMap<>();
+        this.abandonedOwners = ConcurrentHashMap.newKeySet();
+        this.abandonedOwnerOrder = new ConcurrentLinkedQueue<>();
+        this.leakedPermitUnits = new AtomicLong(0L);
         this.shutdownFlag = new AtomicBoolean(false);
         this.permitSequence = new AtomicLong(0L);
         this.permitWaitEnabled = this.executionModule.EXECUTION_MODULE_PERMIT_WAIT_ENABLED;
         this.permitWaitMillis = Math.max(0L, this.executionModule.EXECUTION_MODULE_PERMIT_WAIT_MILLIS);
+        this.adaptiveDelayedTasks = new AtomicLong(0L);
+        this.adaptiveDelayNanos = new AtomicLong(0L);
 
         ProcessingResult.success(LogStatus.INFO, "Execution worker pool [" + this.poolId + "] started with ceiling [" + this.poolCeiling + "] workers and queue capacity [" + this.queueCapacity + "].");
     }
@@ -109,6 +179,22 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     public String getPoolId() { return this.poolId; }
     public int getPoolCeiling() { return this.poolCeiling; }
     public int getQueueCapacity() { return this.queueCapacity; }
+
+    // b-05 diagnostic accessors (plain reads, not part of the SPI):
+    // leakedPermitUnits is the gauge — semaphore units still held by
+    // owners declared abandoned; effective ceiling degradation is
+    //   effectiveAvailable = poolCeiling - (activeHeld + leakedHeld)
+    // where activeHeld = poolCeiling - permits.availablePermits() and
+    // leakedHeld is this value minus any units the same owners would
+    // have released anyway — i.e. leaked units are simply the held
+    // units of abandoned owners, self-healing to 0 as zombies finish
+    public long getLeakedPermitUnits() { return this.leakedPermitUnits.get(); }
+    public int getTrackedAbandonedOwnerCount() { return this.abandonedOwners.size(); }
+
+    // adaptive-policy-targets s5 diagnostic accessors (plain reads, not
+    // part of the SPI): delayed-task count + summed delay wall-clock nanos
+    public long fetchAdaptiveDelayedTaskCount() { return this.adaptiveDelayedTasks.get(); }
+    public long fetchAdaptiveDelayNanos() { return this.adaptiveDelayNanos.get(); }
 
     @Override
     public ProcessingResult<ExecutionPermitInt> acquirePermit(
@@ -163,7 +249,23 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot release permit, it is already released.");
             }
 
-            this.permits.release(workerPermit.getMaxConcurrency());
+            // b-05 — semaphore release + held-unit bookkeeping run under
+            // the same permitGate monitor as the grant path so the
+            // owner->held-units accounting can never interleave with a
+            // grant or an abandon mark; only CHM/atomic ops inside, no
+            // ProcessingResult construction (T-0002 discipline)
+            boolean wasAbandonedOwner;
+
+            synchronized (this.permitGate) {
+                this.permits.release(workerPermit.getMaxConcurrency());
+                wasAbandonedOwner = notePermitUnitsReleasedLocked(workerPermit.getOwnerId(), workerPermit.getMaxConcurrency());
+            }
+
+            // self-healing visibility: a zombie's late permit release
+            // drops the leaked gauge — refresh the metrics gauge so the
+            // recovery is observable, not just the leak
+            if (wasAbandonedOwner)
+                recordLeakedPermitMetricsQuietly(0L);
 
             return ProcessingResult.success(LogStatus.INFO, "Released execution permit [" + permit.getPermitId() + "] for owner [" + permit.getOwnerId() + "] with [" + workerPermit.getMaxConcurrency() + "] units.", true);
         }
@@ -187,6 +289,20 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot submit task, validations are not passed.");
             }
 
+            // lifecycle-hardening c-03 admission gate — evaluated BEFORE
+            // queue acceptance and OUTSIDE permitGate: the AUD-001
+            // atomic accept-or-reject contract holds because a rejection
+            // returns here and NEVER enqueues-then-throws. ADMIT-then-
+            // state-flip is legal (admission is a point-in-time
+            // snapshot, not a lease); the bounded PRESSURE defer sleeps
+            // on the CALLING thread with no lock held
+            AdmissionDecision admissionDecision = evaluateTaskAdmission(task);
+
+            if (admissionDecision != AdmissionDecision.ADMIT) {
+                ProcessingResult.error(LogStatus.WARNING, "Task [" + task.getDescription() + "] was rejected by the admission policy: " + admissionDecision.getRejectionReason() + ".");
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot submit task [" + task.getDescription() + "]: " + admissionDecision.getRejectionReason() + ".");
+            }
+
             if (this.shutdownFlag.get() || this.executor.isShutdown()) {
                 ProcessingResult.error(LogStatus.WARNING, "Cannot submit task [" + task.getDescription() + "], the worker pool is shut down.");
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot submit task, the worker pool is shut down.");
@@ -194,13 +310,26 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
 
             final ExecutionTask submittedTask = task;
 
+            // adaptive-policy-targets s3 — resolve the scheduling level
+            // ONCE at submit time and stamp it into the queue entry:
+            // runtime directive changes affect only subsequently
+            // submitted tasks; already-queued entries keep their level.
+            // Resolved BEFORE executor.execute (outside permitGate, the
+            // admission gate and the queue lock) — up to 2 CHM lookups +
+            // volatile reads, same cost class as the permit loop's
+            // fetchPerformanceConstraints calls
+            final int priorityLevel = resolveTaskPriorityLevel(task);
+
             try {
-                this.executor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        runSubmittedTask(submittedTask);
-                    }
-                });
+                this.executor.execute(new PriorityAwareWorkerQueue.PriorityEntry(
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            runSubmittedTask(submittedTask);
+                        }
+                    },
+                    priorityLevel
+                ));
             }
             catch (RejectedExecutionException e) {
                 ProcessingResult.error(LogStatus.WARNING, "Worker pool queue is full [" + ExecutionWorkerPoolModule.this.queueCapacity + "], task [" + task.getDescription() + "] was rejected.");
@@ -212,6 +341,65 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while submitting execution task.", e);
         }
+    }
+
+    // lifecycle-hardening c-03 — admission consult for one submitted
+    // task; the policy contract guarantees no throw and no allocation
+    // on the decision path, and the defensive catch converts a foreign
+    // policy breach into the preallocated POLICY rejection (fail
+    // closed) rather than admitting or propagating
+    private AdmissionDecision evaluateTaskAdmission(
+        ExecutionTask task
+    ) {
+        try {
+            return ModuleManager.getAdmissionPolicy().evaluateWithDefer(
+                AdmissionContext.snapshot(
+                    AdmissionContext.WORK_KIND_WORKLOAD,
+                    task.getOwnerId() + ":" + task.getDescription(),
+                    false
+                )
+            );
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while evaluating task admission.", t);
+            return AdmissionDecision.AdmissionRejection.POLICY;
+        }
+    }
+
+    // adaptive-policy-targets s3 — effective scheduling level for one
+    // submitted task, resolved ONCE at submit() time and stamped into
+    // the queue entry (subsequent directive changes never re-prioritize
+    // already-queued work). Precedence: an explicit ExecutionTask.
+    // priorityHint > 0 wins over the adaptive directive; hint <= 0 /
+    // absent falls back to LxAdaptiveRuntimeStateInt.
+    // getWorkerPriorityLevel() (<=0 -> default lane); everything is
+    // clamped to the Thread scale [1,10]. NOTE: the hint>0 early-return
+    // bypasses fetchAdaptiveRuntimeState and therefore the getter's
+    // ensureConsumerRegistered side effect (s1) — acceptable:
+    // registration self-heals via any other getter (permit loop, delay
+    // read); this call is best-effort only. Called OUTSIDE all monitors
+    // (submit holds none) and OUTSIDE permitGate — the consumer's getter
+    // is consumer-implemented code (F31 discipline, same as
+    // resolveLiveCeiling)
+    private int resolveTaskPriorityLevel(
+        ExecutionTask task
+    ) {
+        int hint = task.getPriorityHint();
+
+        if (hint > 0)
+            return Math.min(Thread.MAX_PRIORITY, Math.max(Thread.MIN_PRIORITY, hint));
+
+        LxAdaptiveRuntimeStateInt adaptiveState = fetchAdaptiveRuntimeState();
+
+        if (adaptiveState == null)
+            return DEFAULT_PRIORITY_LEVEL;
+
+        int level = adaptiveState.getWorkerPriorityLevel();
+
+        if (level <= 0)
+            return DEFAULT_PRIORITY_LEVEL;
+
+        return Math.min(Thread.MAX_PRIORITY, Math.max(Thread.MIN_PRIORITY, level));
     }
 
     @Override
@@ -250,8 +438,20 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         try {
             boolean firstCall = this.shutdownFlag.compareAndSet(false, true);
 
-            if (firstCall)
+            if (firstCall) {
                 this.executor.shutdown();
+
+                // b-05 hygiene — permit bookkeeping is dead weight once
+                // the pool stops accepting work; straggler releases
+                // after this point no-op on the cleared maps (the
+                // semaphore itself is already shut down). For a
+                // non-exiting shutdown the metrics gauges simply stop
+                // updating — the registry-side clearing is b-03's scope
+                this.heldUnitsByOwner.clear();
+                this.abandonedOwners.clear();
+                this.abandonedOwnerOrder.clear();
+                this.leakedPermitUnits.set(0L);
+            }
 
             long drainMillis = Math.max(1L, timeoutMillis);
             boolean terminated = this.executor.awaitTermination(drainMillis, TimeUnit.MILLISECONDS);
@@ -273,6 +473,38 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while shutting down worker pool.", e);
+        }
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: the worker pool is
+    // core infrastructure; teardownOrder 0 sits in the default CORE_INFRA
+    // band AFTER ExecutionManagerModule (-1) — the manager's hook
+    // removals run first and the standard drain (requestGlobalShutdown)
+    // normally precedes the whole walk anyway
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return 0;
+    }
+
+    // lifecycle-hardening b-03 — shutdown teardown: delegates to the
+    // existing idempotent shutdown(drain) with the configured
+    // EXECUTION_MODULE_SHUTDOWN_DRAIN_MS budget; the shutdownFlag CAS
+    // inside makes repeated calls (walk + explicit step + JVM hook)
+    // safe — only the first performs executor.shutdown(), later calls
+    // just re-await an already-terminated pool
+    @Override
+    public ProcessingResult<Boolean> stop() {
+        try {
+            ExecutionModule executionModule = resolveExecutionModule(null);
+            return shutdown(executionModule.EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping worker pool [" + this.poolId + "].", e);
         }
     }
 
@@ -343,12 +575,147 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot unregister owner token, validations are not passed.");
             }
 
-            this.ownerTokens.remove(ownerId);
+            // b-05 — ownerTokens removal plus held-unit hygiene under
+            // the same permitGate monitor as grant/release: a drained
+            // (<= 0) held-units entry is dropped; a positive count is
+            // KEPT — units still held past owner unregister are exactly
+            // the leaked-permit signal this accounting exists for
+            synchronized (this.permitGate) {
+                this.ownerTokens.remove(ownerId);
+                this.heldUnitsByOwner.computeIfPresent(ownerId, (key, held) -> held.get() <= 0 ? null : held);
+            }
 
             return ProcessingResult.success(LogStatus.INFO, "Unregistered cancellation token for permit owner [" + ownerId + "].", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while unregistering owner token.", e);
+        }
+    }
+
+    // b-05 — owner-abandon notification entry point, called by
+    // ExecutionManagerModule.forceFinalizeRun when a workload run is
+    // declared ABANDONED. Marks the owner so every semaphore unit it
+    // still holds counts toward the leaked-permit gauge until the
+    // zombie finally releases (self-healing). The held-unit snapshot,
+    // the abandoned-mark insert and the FIFO eviction all run inside
+    // permitGate — atomic against concurrent grant/release sections.
+    // Owner-id contract: ownerId == workload run id for all built-in
+    // schedulers; bounded by MAX_TRACKED_ABANDONED_OWNERS with
+    // oldest-first eviction
+    public void noteOwnerAbandoned(
+        String ownerId
+    ) {
+        try {
+            if (ownerId == null || ownerId.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [ownerId] is null or empty.");
+                return;
+            }
+
+            int newlyLeakedUnits = 0;
+
+            synchronized (this.permitGate) {
+                if (this.abandonedOwners.contains(ownerId))
+                    return;
+
+                // FIFO-bounded abandoned-owner set: evict the oldest
+                // mark until there is room; an evicted owner's remaining
+                // held units leave the leaked gauge (they are still held
+                // — the semaphore math keeps counting them — they just
+                // stop being attributed to an abandoned owner)
+                while (this.abandonedOwners.size() >= MAX_TRACKED_ABANDONED_OWNERS) {
+                    String oldest = this.abandonedOwnerOrder.poll();
+
+                    if (oldest == null)
+                        break;
+
+                    if (this.abandonedOwners.remove(oldest)) {
+                        AtomicInteger held = this.heldUnitsByOwner.get(oldest);
+                        int heldUnits = held == null ? 0 : Math.max(0, held.get());
+
+                        if (heldUnits > 0)
+                            this.leakedPermitUnits.addAndGet(-heldUnits);
+                    }
+                }
+
+                this.abandonedOwners.add(ownerId);
+                this.abandonedOwnerOrder.add(ownerId);
+
+                AtomicInteger held = this.heldUnitsByOwner.get(ownerId);
+                newlyLeakedUnits = held == null ? 0 : Math.max(0, held.get());
+
+                if (newlyLeakedUnits > 0)
+                    this.leakedPermitUnits.addAndGet(newlyLeakedUnits);
+            }
+
+            // monotonic counter: every leaked unit is counted ONCE at
+            // abandon time so the leak rate stays visible even after the
+            // gauge self-heals back to zero; the gauge itself is
+            // refreshed on every mutation below
+            recordLeakedPermitMetricsQuietly(newlyLeakedUnits);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while noting abandoned permit owner.", e);
+        }
+    }
+
+    // permit-release bookkeeping — caller MUST hold permitGate. Returns
+    // true when the released owner is marked abandoned (caller refreshes
+    // the metrics gauge outside the monitor). Decrements the owner's
+    // held-unit count and, for abandoned owners, the leaked gauge by the
+    // same amount — a zombie's late release is what makes the ceiling
+    // degradation recoverable-visible
+    private boolean notePermitUnitsReleasedLocked(
+        String ownerId,
+        int units
+    ) {
+        AtomicInteger held = this.heldUnitsByOwner.get(ownerId);
+
+        if (held != null) {
+            int remaining = held.addAndGet(-units);
+
+            if (remaining <= 0)
+                this.heldUnitsByOwner.remove(ownerId, held);
+        }
+
+        if (!this.abandonedOwners.contains(ownerId))
+            return false;
+
+        // clamp at zero — accounting drift must never drive the gauge
+        // negative; the decrement is exact under permitGate but a
+        // defensive floor costs nothing on this cold path
+        long updated = this.leakedPermitUnits.addAndGet(-units);
+
+        if (updated < 0)
+            this.leakedPermitUnits.compareAndSet(updated, 0L);
+
+        return true;
+    }
+
+    // quiet metrics fan-out for the leaked-permit gauges on GLOBAL_SCOPE
+    // — counterDelta > 0 also increments the monotonic leaked-total
+    // counter (once per leaked unit at abandon time); 0 refreshes only
+    // the gauge (post-release self-heal). Never throws into callers
+    private void recordLeakedPermitMetricsQuietly(
+        long counterDelta
+    ) {
+        try {
+            LxExecutionMetricsInt metrics = ModuleManager.getModule(LxExecutionMetricsInt.class);
+
+            if (!(metrics instanceof ExecutionMetricsRegistryModule))
+                return;
+
+            ExecutionMetricsRegistryModule registry = (ExecutionMetricsRegistryModule) metrics;
+
+            if (counterDelta > 0)
+                registry.incrementCounter(ExecutionMetricsRegistryModule.METRIC_PERMITS_LEAKED_TOTAL, counterDelta);
+
+            registry.setGauge(
+                ExecutionMetricsRegistryModule.METRIC_PERMITS_LEAKED_UNITS,
+                Math.max(0L, this.leakedPermitUnits.get())
+            );
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording leaked permit metrics.", e);
         }
     }
 
@@ -408,6 +775,11 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
 
                 WorkerPermit grantedPermit = null;
                 boolean interrupted = false;
+                // b-05 — units granted to an already-abandoned owner are
+                // leaked from birth (they can never be released by a
+                // live run); counted inside permitGate, reported to
+                // metrics after the monitor is released
+                int abandonedGrantUnits = 0;
 
                 synchronized (this.permitGate) {
                     int heldUnits = this.poolCeiling - this.permits.availablePermits();
@@ -419,6 +791,25 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                             if (this.permits.tryAcquire(grant, 0L, TimeUnit.MILLISECONDS)) {
                                 try {
                                     grantedPermit = this.createWorkerPermit(ownerId, grant);
+                                    // b-05 — account the granted units
+                                    // under permitGate, atomically with
+                                    // the semaphore acquisition; a
+                                    // construction Throwable above skips
+                                    // this line and the catch releases
+                                    // the semaphore units, so the two
+                                    // can never diverge
+                                    this.heldUnitsByOwner.computeIfAbsent(ownerId, key -> new AtomicInteger()).addAndGet(grant);
+                                    // a grant to an already-abandoned
+                                    // owner is leaked from birth — the
+                                    // gauge tracks ALL held units of
+                                    // abandoned owners, not just the
+                                    // abandon-time snapshot, so the
+                                    // accounting stays exact under any
+                                    // ownerId reuse
+                                    if (this.abandonedOwners.contains(ownerId)) {
+                                        this.leakedPermitUnits.addAndGet(grant);
+                                        abandonedGrantUnits = grant;
+                                    }
                                 }
                                 catch (Throwable t) {
                                     // hard-A/R-4 — a Throwable (e.g.
@@ -449,8 +840,12 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
                     }
                 }
 
-                if (grantedPermit != null)
+                if (grantedPermit != null) {
+                    if (abandonedGrantUnits > 0)
+                        recordLeakedPermitMetricsQuietly(abandonedGrantUnits);
+
                     return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Acquired execution permit [" + grantedPermit.getPermitId() + "] for owner [" + ownerId + "] with [" + grantedPermit.getMaxConcurrency() + "] units.", (ExecutionPermitInt) grantedPermit);
+                }
 
                 if (interrupted) {
                     Thread.currentThread().interrupt();
@@ -526,6 +921,14 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         ExecutionTask task
     ) {
         try {
+            // adaptive-policy-targets s5 — SCHEDULING_DELAY preamble: the
+            // ONLY statement before permit acquisition; disarmed (no
+            // adaptive module or <=0 delay) costs ~3 volatile/CHM reads
+            // and adds zero latency. The delay occupies the worker thread
+            // BEFORE any permit is taken, so delayed tasks hold no permit
+            // units and other owners' grants are unaffected
+            applyAdaptiveSchedulingDelay(task);
+
             ProcessingResult<ExecutionPermitInt> permitResult = null;
             boolean permitHeld = false;
 
@@ -573,6 +976,114 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         }
     }
 
+    // adaptive-policy-targets s5 — SCHEDULING_DELAY effect path: every
+    // dequeued ExecutionTask parks up to the directive value BEFORE it
+    // starts acquiring its permit, so the delay is a genuine dispatch
+    // throttle (the worker thread is occupied) rather than a cosmetic
+    // sleep. PINNED semantics:
+    //   - unit = milliseconds; <=0 / absent module / expired directive ->
+    //     early return after ~3 volatile/CHM reads — zero added latency
+    //     on the disarmed path (the normal-load acceptance criterion)
+    //   - the value is read ONCE per task at dequeue time (snapshot): a
+    //     directive change mid-delay neither extends nor shortens the
+    //     in-flight park; only subsequently dequeued tasks see it
+    //   - granularity = per submitted ExecutionTask: sequential
+    //     scheduling = one task per workload dispatch; parallel/batch/
+    //     partitioning = one per task run. The delay is global, not
+    //     per-lane — a high-priority task still pays it (priority only
+    //     orders dequeue)
+    //   - fixed PERMIT_WAIT_SLICE_MILLIS park slices with the deadline
+    //     checked once per slice -> total overshoot <= 50 ms + jitter,
+    //     identical bound to the permit-wait loop; shutdownFlag is
+    //     pre-checked every slice -> exit within one slice of shutdown
+    //     initiation; no separate bounded-wait deadline (the directive
+    //     value, apply-clamped <= the live K2 ceiling
+    //     (PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS via
+    //     LxPerformanceConstraintsInt, 30 s built-in fallback), IS the
+    //     bound; EXECUTION_MODULE_PERMIT_WAIT_* bounds permit
+    //     acquisition only — worst-case added latency per task = delay
+    //     + existing permit wait, both bounded)
+    //   - cancel-aware: the owner token is resolved with the SAME
+    //     ownerTokens.get(ownerId) lookup (same poolId fallback) the
+    //     permit loop uses; checkpoint + awaitCheckpoint give
+    //     interruptible, cancellation-waking parks for free. Cancel or
+    //     interrupt exits the delay EARLY and the task still runs —
+    //     its own checkpoints yield the terminal CANCELLED, preserving
+    //     the exactly-once convention; the token restores the interrupt
+    //     flag on awaitCheckpoint failure so it is NOT re-set here
+    //   - owners without a registered token park via Thread.sleep slices
+    //     (interrupt-restored break), same as the permit loop's
+    //     no-token path; cancellation does not apply to them
+    //   - fail-open: any exception inside the helper is caught and
+    //     logged and the task runs undelayed — a scheduling delay can
+    //     never kill a task (fail-safe execution stays with the task's
+    //     own error handling)
+    private void applyAdaptiveSchedulingDelay(
+        ExecutionTask task
+    ) {
+        try {
+            LxAdaptiveRuntimeStateInt adaptiveState = fetchAdaptiveRuntimeState();
+
+            if (adaptiveState == null)
+                return;
+
+            int delayMillis = adaptiveState.getSchedulingDelayMillis();
+
+            if (delayMillis <= 0)
+                return;
+
+            long waitStartedNanos = System.nanoTime();
+            long deadlineNanos = waitStartedNanos + TimeUnit.MILLISECONDS.toNanos(delayMillis);
+
+            String ownerId = task.getOwnerId() == null || task.getOwnerId().isEmpty()
+                ? this.poolId
+                : task.getOwnerId();
+            LxCancellationTokenInt token = this.ownerTokens.get(ownerId);
+
+            boolean delayed = false;
+
+            while (true) {
+                if (this.shutdownFlag.get())
+                    break;
+
+                if (deadlineNanos - System.nanoTime() <= 0L)
+                    break;
+
+                if (token != null) {
+                    if (!token.checkpoint("adaptive-scheduling-delay"))
+                        break;
+
+                    ProcessingResult<Boolean> waitResult = token.awaitCheckpoint(PERMIT_WAIT_SLICE_MILLIS);
+
+                    if (!waitResult.getSuccess())
+                        break;
+                }
+                else {
+                    try {
+                        Thread.sleep(PERMIT_WAIT_SLICE_MILLIS);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+
+                // set only after a completed park slice — a task
+                // cancelled/shutdown before its first slice records no
+                // delay (it was not delayed)
+                delayed = true;
+            }
+
+            if (delayed) {
+                this.adaptiveDelayedTasks.incrementAndGet();
+                this.adaptiveDelayNanos.addAndGet(System.nanoTime() - waitStartedNanos);
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while applying the adaptive scheduling delay; running the task undelayed.", e);
+        }
+    }
+
     // LIVE ceiling: min(pool ceiling, perf maxWorkerThreads, perf
     // maxRealCores) with 0/negative normalized to unconstrained; re-read on
     // every acquisition attempt so tightenings apply to NEW grants while
@@ -588,6 +1099,25 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
         int realCap = normalizeCeiling(constraints.getMaxRealCores());
 
         int ceiling = Math.min(this.poolCeiling, Math.min(workerCap, realCap));
+
+        // adaptive CONCURRENCY directive (adaptive-policy-targets s1) — an
+        // additional ceiling input, re-read live on every attempt like the
+        // perf caps. Symmetric semantics: RELAX directives raise the bound
+        // back toward the static ceilings (still hard-bounded by
+        // poolCeiling and the perf caps); only permit REVOCATION is
+        // tighten-only — held permits are never revoked in either
+        // direction, same discipline as the perf constraints re-read.
+        // <=0/absent -> unconstrained (pre-initiative behavior). Cost: one
+        // extra quiet CHM lookup + volatile read per permit attempt — the
+        // same class as the fetchPerformanceConstraints pair above.
+        LxAdaptiveRuntimeStateInt adaptiveState = fetchAdaptiveRuntimeState();
+
+        if (adaptiveState != null) {
+            int adaptiveCeiling = adaptiveState.getConcurrencyCeiling();
+
+            if (adaptiveCeiling > 0 && adaptiveCeiling < ceiling)
+                ceiling = adaptiveCeiling;
+        }
 
         return Math.max(1, ceiling);
     }
@@ -646,7 +1176,9 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
     }
 
     // live perf-ceiling read per sections/05 §5.3 — engine internals MAY
-    // read ModuleManager (only the resolver may not); absent module falls
+    // read ModuleManager (the resolver's only permitted read is the
+    // pinned adaptive BATCH_SIZE seam, adaptive-policy-targets s10);
+    // absent module falls
     // back to the unconstrained sentinel (all getters 0). QUIET read:
     // ModuleManager.getModule is a lock-free CHM lookup returning null when
     // absent — it constructs no ProcessingResult, unlike requireModule
@@ -666,6 +1198,21 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt {
             return UNCONSTRAINED_PERFORMANCE_CONSTRAINTS;
 
         return constraints;
+    }
+
+    // live adaptive-directive read (adaptive-policy-targets s1) — same
+    // QUIET discipline as fetchPerformanceConstraints: ModuleManager.
+    // getModule is a lock-free CHM lookup returning null when absent, so
+    // this cannot throw and emits no logs; F31: invoked OUTSIDE
+    // permitGate because the returned consumer's getters are
+    // consumer-implemented code that must never run inside the central
+    // permit monitor. Absent module -> null -> unconstrained (the
+    // resolveLiveCeiling caller treats null as "no directive constraint")
+    private static LxAdaptiveRuntimeStateInt fetchAdaptiveRuntimeState() {
+        if (!ModuleManager.existModule(LxAdaptiveRuntimeStateInt.class))
+            return null;
+
+        return ModuleManager.getModule(LxAdaptiveRuntimeStateInt.class);
     }
 
     // daemon thread factory: execution-worker-<poolId>-<n>, uncaught

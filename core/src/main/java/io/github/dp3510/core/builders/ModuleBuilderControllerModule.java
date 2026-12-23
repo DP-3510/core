@@ -48,6 +48,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     public static final String SECURITY_MODULE_KEY = "security-module";
     public static final String PROGRESS_MODULE_KEY = "progress-module";
     public static final String TERMINAL_CONFIGURATIONS_MODULE_KEY = "terminal-configurations-module";
+    public static final String RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY = "runtime-resilience-configurations-module";
     public static final String MODULE_BUILDING_MODULE_KEY = "module-building-module";
 
     public static final String DEFAULT_HTTP_CLIENT_KEY = "default-http-client";
@@ -64,7 +65,8 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         ROOT_PROTECTION_MODULE_KEY,
         SECURITY_MODULE_KEY,
         PROGRESS_MODULE_KEY,
-        TERMINAL_CONFIGURATIONS_MODULE_KEY
+        TERMINAL_CONFIGURATIONS_MODULE_KEY,
+        RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY
     );
 
     private static final List<String> ADDITIONAL_MODULE_KEYS = List.of(
@@ -360,6 +362,9 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         entries.add(new ModuleBuildEntry(SECURITY_MODULE_KEY, SecurityModule.class, new SecurityModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(PROGRESS_MODULE_KEY, ProgressModule.class, new ProgressModuleBuilder(environment)));
         entries.add(new ModuleBuildEntry(TERMINAL_CONFIGURATIONS_MODULE_KEY, TerminalConfigurationsModule.class, new TerminalConfigurationsModuleBuilder(environment)));
+        // lifecycle-hardening c-01: shared RUNTIME_RESILIENCE_* knob
+        // module — c-03/c-04/c-05/c-06 append fields to the same module
+        entries.add(new ModuleBuildEntry(RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY, RuntimeResilienceConfigurationsModule.class, new RuntimeResilienceConfigurationsModuleBuilder(environment)));
 
         return entries;
     }
@@ -642,14 +647,60 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         }
     }
 
+    // okhttp-http-clients s6 — rebuild displacement semantics. The
+    // replace* swap returns the displaced client, which is then shut down
+    // so a rebuild ($ rb-tools, bootstrap re-entry) never leaks the old
+    // client's executor, dispatcher queue or connection pool — every
+    // builder now produces an OkHttp-backed client owning all three.
+    //
+    // shutdownNow() — NOT shutdown() — is deliberate: a rebuild is an
+    // abort/replacement context where graceful drain could wedge the
+    // terminal command on a hung exchange, while shutdownNow() cancels
+    // dispatcher calls immediately for BOTH the OkHttp adapter
+    // (cancelAll + evictAll + executor shutdownNow) and legacy JDK/stub
+    // clients. In-flight requests on the displaced client are cancelled —
+    // acceptable and intended on rebuild; a sender that resolved the old
+    // client keeps it for that send only (NetworkRequestSenderModule
+    // resolves the preferred client per processing() call, and b-03's
+    // stop() owns only the body-reader executor — orthogonal to this
+    // slot swap).
+    //
+    // Concurrency: the swap and the shutdown are deliberately NOT
+    // atomic — the old client is already unreachable once replace*
+    // returns, which is the correct order. The synchronized
+    // HttpClientModules.replace* guarantees each displaced client is
+    // returned exactly once, so two concurrent rebuilds can never shut a
+    // client down twice or leak one through the swap itself.
+    //
+    // A null build result (kind not configured) still displaces and
+    // shuts down the old client — preserving the "not built -> slot
+    // cleared" semantics while fixing the leak. First install
+    // (previous == null) and same-instance re-place (previous == next)
+    // never trigger a shutdown.
     private void placeHttpClient(
         HttpClientKind httpClientKind,
         HttpClient httpClient
     ) {
+        HttpClient previous;
         switch (httpClientKind) {
-            case CUSTOM:          ModuleManager.setCustomHttpClient(httpClient); return;
-            case TRUST_EVERY_ONE: ModuleManager.setTrustEveryOneHttpClient(httpClient); return;
-            default:              ModuleManager.setDefaultHttpClient(httpClient);
+            case CUSTOM:          previous = ModuleManager.replaceCustomHttpClient(httpClient); break;
+            case TRUST_EVERY_ONE: previous = ModuleManager.replaceTrustEveryOneHttpClient(httpClient); break;
+            default:              previous = ModuleManager.replaceDefaultHttpClient(httpClient); break;
+        }
+
+        if (previous != null && previous != httpClient)
+            shutdownQuietly(previous);
+    }
+
+    // a shutdown failure must never fail the rebuild — WARNING only
+    private static void shutdownQuietly(
+        HttpClient httpClient
+    ) {
+        try {
+            httpClient.shutdownNow();
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.WARNING, "Exception while shutting down the displaced HTTP client during rebuild.", t);
         }
     }
 

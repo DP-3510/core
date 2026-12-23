@@ -38,6 +38,8 @@ public enum CoreOperationKind {
     // LIFECYCLE / BOOTSTRAP
     /** Core lifecycle state change or bootstrap step outcome. */
     LIFECYCLE_STATE_CHANGED,
+    /** Bootstrap-transaction rollback outcome (lifecycle-hardening a-03): emitted once per rollback with the failed step as subject and the rollback summary as detail; never carries secret material. */
+    BOOTSTRAP_ROLLBACK,
 
     // SHUTDOWN
     /** Shutdown-controller step failure or shutdown sequence outcome. */

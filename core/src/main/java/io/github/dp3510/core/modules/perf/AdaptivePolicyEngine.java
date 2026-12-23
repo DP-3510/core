@@ -28,11 +28,23 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // Adjustments are multiplicative steps of at most
 // PERF_ADAPTIVE_MAX_STEP_PERCENT of the tracked current value, emitted
 // per target under a per-target cooldown of PERF_ADAPTIVE_COOLDOWN_MS.
-// Two targets are driven: CONCURRENCY (seeded at the composed perf
-// ceiling, floor 1) and BATCH_SIZE (seeded at the engine-internal
+// Five targets are driven: CONCURRENCY (seeded at the composed perf
+// ceiling, floor 1), BATCH_SIZE (seeded at the engine-internal
 // BATCH_SIZE_BASELINE — perf-module holds no batch ceiling, so
 // suggestions never exceed the baseline and relaxation only returns
-// toward it; the execution resolver re-clamps everything anyway).
+// toward it; the execution resolver re-clamps everything anyway),
+// WORKER_PRIORITY (level 1..10, seed 5 mid-range), MEMORY_THRESHOLD
+// (heap-used % admission trigger, seeded at PERF_HEAP_WARNING_PERCENT
+// and ceilinged at PERF_HEAP_CRITICAL_PERCENT from the tuning module —
+// the applied threshold only ever TIGHTENS the pressure-reporting point
+// below the runtime-resilience probe's own bound, so it stays inside
+// the operator-configured elevated band), and SCHEDULING_DELAY
+// (milliseconds added per task, seed 100, ceiling =
+// PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS read live off the tuning
+// module per emission — s6 K2, default 30000 — the ONLY
+// direction-inverted target: REDUCE pressure grows the delay, RELAX
+// shrinks it toward the floor of 1 ms; the delay never fully disarms
+// via RELAX, only asymptotically approaches 1 ms).
 // suggestedValues are pre-clamped through the composed formula
 // min(executionCeiling=unconstrained, perfCeiling, request) via
 // WorkloadPerformanceProfile.applyComposedClamp — the EXE-05 resolver
@@ -48,6 +60,20 @@ public final class AdaptivePolicyEngine {
     // engine-internal batch baseline — no perf-plane batch ceiling
     // exists, so batch suggestions are bounded to never exceed it
     private static final long BATCH_SIZE_BASELINE = 1024L;
+
+    // new-target seeds/ceilings (s2 of plan/adaptive-policy-targets) —
+    // bounds the applier's clamp table in AdaptiveDirectiveApplierModule
+    // is a superset of these; the engine emits strictly inside them
+    private static final long WORKER_PRIORITY_SEED = 5L;
+    private static final long WORKER_PRIORITY_CEILING = 10L;
+    private static final long SCHEDULING_DELAY_SEED_MILLIS = 100L;
+    // s6 K2 — the emission ceiling is NO LONGER a constant: it is read
+    // live per emission from
+    // performanceTuningModule.PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS
+    // (same live-read pattern as the PERF_HEAP_CRITICAL_PERCENT ceiling
+    // on MEMORY_THRESHOLD). The builder gate K2 >= 100 keeps seed <=
+    // ceiling; resolveSchedulingDelayCeilingMillis floors at the seed
+    // defensively for directly-constructed modules
 
     // oscillation guard constants — the plan leaves N/window open
     // (§3.4 "[open question]: N default 3?"); resolved to 3 reversals
@@ -282,6 +308,68 @@ public final class AdaptivePolicyEngine {
                 nowNanos
             );
 
+            // WORKER_PRIORITY — scheduling precedence level 1..10;
+            // seeded mid-range so BOTH directions have headroom
+            appendDirectiveIfChanged(
+                directives,
+                AdaptiveDirectiveTarget.WORKER_PRIORITY,
+                direction,
+                stepPercent,
+                WORKER_PRIORITY_CEILING,
+                0L,
+                cooldownNanos,
+                directiveTtlNanos,
+                directivePriority,
+                heapUsedPercent,
+                memoryPressureState,
+                gcCollectionsPerMinute,
+                performanceTuningModule,
+                nowNanos
+            );
+
+            // MEMORY_THRESHOLD — heap-used % admission trigger; seed and
+            // ceiling come from the tuning module (read live per
+            // emission so a rebuilt tuning config changes the bound on
+            // the next direction change); no perf-plane ceiling → 0
+            appendDirectiveIfChanged(
+                directives,
+                AdaptiveDirectiveTarget.MEMORY_THRESHOLD,
+                direction,
+                stepPercent,
+                performanceTuningModule.PERF_HEAP_CRITICAL_PERCENT,
+                0L,
+                cooldownNanos,
+                directiveTtlNanos,
+                directivePriority,
+                heapUsedPercent,
+                memoryPressureState,
+                gcCollectionsPerMinute,
+                performanceTuningModule,
+                nowNanos
+            );
+
+            // SCHEDULING_DELAY — milliseconds added per task;
+            // direction-inverted inside appendDirectiveIfChanged so
+            // REDUCE pressure grows the delay; the ceiling is the live
+            // K2 knob (s6), read off the same per-evaluation tuning
+            // module instance as every other adaptive bound
+            appendDirectiveIfChanged(
+                directives,
+                AdaptiveDirectiveTarget.SCHEDULING_DELAY,
+                direction,
+                stepPercent,
+                resolveSchedulingDelayCeilingMillis(performanceTuningModule),
+                0L,
+                cooldownNanos,
+                directiveTtlNanos,
+                directivePriority,
+                heapUsedPercent,
+                memoryPressureState,
+                gcCollectionsPerMinute,
+                performanceTuningModule,
+                nowNanos
+            );
+
             return directives;
         }
         catch (Exception e) {
@@ -310,7 +398,7 @@ public final class AdaptivePolicyEngine {
             TargetState targetState = this.TARGET_STATES.get(target);
 
             if (targetState == null) {
-                targetState = new TargetState(resolveSeedValue(target, targetCeiling), -1L);
+                targetState = new TargetState(resolveSeedValue(target, targetCeiling, performanceTuningModule), -1L);
                 this.TARGET_STATES.put(target, targetState);
             }
 
@@ -323,7 +411,18 @@ public final class AdaptivePolicyEngine {
             long currentValue = targetState.currentValue;
             long newValue;
 
-            if (direction == AdjustmentDirection.REDUCE) {
+            // per-target direction inversion — for SCHEDULING_DELAY a
+            // REDUCE (above-band) reading must GROW the added delay, so
+            // the step direction is flipped for the value computation
+            // only. The raw policy direction still drives the reason
+            // text and the oscillation guard — inversion is a
+            // value-mapping detail, not a policy-direction change
+            AdjustmentDirection effectiveDirection = direction;
+
+            if (isDirectionInverted(target) && direction != AdjustmentDirection.NONE)
+                effectiveDirection = direction == AdjustmentDirection.REDUCE ? AdjustmentDirection.RELAX : AdjustmentDirection.REDUCE;
+
+            if (effectiveDirection == AdjustmentDirection.REDUCE) {
                 newValue = (long) Math.floor(currentValue * (100.0 - (double) stepPercent) / 100.0);
 
                 if (newValue < 1L)
@@ -463,18 +562,63 @@ public final class AdaptivePolicyEngine {
         }
     }
 
-    // first tracked value: CONCURRENCY starts at its ceiling (full
-    // throttle) so the first REDUCE step lands one step below it; batch
-    // starts at the baseline
-    private long resolveSeedValue(
-        AdaptiveDirectiveTarget target,
-        long targetCeiling
+    // per-target direction inversion — true ONLY for SCHEDULING_DELAY:
+    // "reduce load" for a scheduling delay means a LARGER added delay,
+    // so the multiplicative step direction is inverted for that target.
+    // Static by design (no mutable flag): the inversion is a fixed
+    // property of the target's unit semantics, and the oscillation
+    // guard deliberately keeps counting the RAW decision direction —
+    // one REDUCE episode is one reversal regardless of how individual
+    // targets map it
+    private static boolean isDirectionInverted(
+        AdaptiveDirectiveTarget target
     ) {
         try {
-            if (target == AdaptiveDirectiveTarget.CONCURRENCY)
-                return targetCeiling;
+            return target == AdaptiveDirectiveTarget.SCHEDULING_DELAY;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the adaptive direction inversion [" + target + "].", e);
+            return false;
+        }
+    }
 
-            return BATCH_SIZE_BASELINE;
+    // first tracked value per target: CONCURRENCY starts at its ceiling
+    // (full throttle) so the first REDUCE step lands one step below it;
+    // BATCH_SIZE at the baseline; WORKER_PRIORITY mid-range (5) so both
+    // directions have headroom; MEMORY_THRESHOLD at the tuning warning
+    // percent (the threshold can only tighten pressure reporting, so the
+    // seed sits at the bottom of the operator-configured elevated band);
+    // SCHEDULING_DELAY at the 100 ms baseline
+    private long resolveSeedValue(
+        AdaptiveDirectiveTarget target,
+        long targetCeiling,
+        PerformanceTuningModule performanceTuningModule
+    ) {
+        try {
+            switch (target) {
+                case CONCURRENCY:
+                    return targetCeiling;
+
+                case BATCH_SIZE:
+                    return BATCH_SIZE_BASELINE;
+
+                case WORKER_PRIORITY:
+                    return WORKER_PRIORITY_SEED;
+
+                case MEMORY_THRESHOLD:
+                    // non-null on this path (evaluate early-returns on a
+                    // null tuning module); a failure lands in the catch
+                    // below → floor seed 1, still bounded by the ceiling
+                    return performanceTuningModule.PERF_HEAP_WARNING_PERCENT;
+
+                case SCHEDULING_DELAY:
+                    return SCHEDULING_DELAY_SEED_MILLIS;
+
+                default:
+                    // unknown future target → floor seed; ceilings still
+                    // bound every emission
+                    return 1L;
+            }
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the adaptive seed value [" + target + "].", e);
@@ -503,6 +647,29 @@ public final class AdaptivePolicyEngine {
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the directive TTL.", e);
             return MIN_TTL_MILLIS * NANOS_PER_MILLI;
+        }
+    }
+
+    // s6 K2 — live scheduling-delay emission ceiling: the operator knob
+    // PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS off the per-evaluation
+    // tuning module (the module instance the engine module resolved for
+    // this tick). Floored at the 100 ms seed so a directly-constructed
+    // module that bypassed the builder gate can never emit below the
+    // documented seed; the builder itself rejects K2 < 100
+    private long resolveSchedulingDelayCeilingMillis(
+        PerformanceTuningModule performanceTuningModule
+    ) {
+        try {
+            long ceiling = performanceTuningModule.PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS;
+
+            if (ceiling < SCHEDULING_DELAY_SEED_MILLIS)
+                ceiling = SCHEDULING_DELAY_SEED_MILLIS;
+
+            return ceiling;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the adaptive scheduling-delay ceiling.", e);
+            return SCHEDULING_DELAY_SEED_MILLIS;
         }
     }
 

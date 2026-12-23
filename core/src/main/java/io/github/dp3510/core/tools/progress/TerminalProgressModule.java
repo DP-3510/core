@@ -484,7 +484,14 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
 
             // ANSI final line stays stream-level (ur-12): it must not be escaped by
             // Output.format; the file route gets the same line via the flattened print below
-            System.out.println(finalColoredLine);
+            // c-06: this direct console write bypasses the flattened
+            // print() scrub below it — apply the same gated scrub so
+            // the live frame and the file-routed copy stay consistent;
+            // routed through the SHARED
+            // LogOutputModule.scrubIfRedactionEnabled gate so
+            // RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED=false keeps
+            // both copies verbatim (review D2)
+            System.out.println(LogOutputModule.getInstance().scrubIfRedactionEnabled(finalColoredLine));
             LogOutputModule.getInstance().print(finalColoredLine, false, null, false);
 
             String finalComment = buildFinalComment(finalState, finalMessageContext);

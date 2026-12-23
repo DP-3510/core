@@ -1,5 +1,6 @@
 package io.github.dp3510.core.loaders.env.secrets;
 // java
+import java.util.Arrays;
 // mvn
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -36,16 +37,40 @@ public class VaultSecretsEnvLoaderModule implements LxExecutableInt {
         // cleanup); the SECRET_STORE keys stay NTW_VAULT_SECRET_* — they are
         // internal identifiers consumed by the remote secrets loader, not
         // environment variables
-        ProcessingResult<char[]> vaultNtwSecretPathResult = environment.parseCharArray("VAULT_MODULE_SECRET_PATH");
-        ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.parseCharArray("VAULT_MODULE_SECRET_TOKEN");
+        //
+        // lifecycle-hardening c-07 / secret-zero s4: every
+        // readSecretCharArray intermediate is wiped in finally on ALL
+        // paths (success, parse failure, and any throwable). Declared
+        // secret keys resolve through the live probe — no retained
+        // String copy exists for them. LxSecretStoreInt.put stores a
+        // DEFENSIVE COPY (SecretManagerModule), so zeroing the caller's
+        // array after put never touches the stored secret.
+        char[] vaultPath = null;
+        char[] vaultToken = null;
 
-        if (!vaultNtwSecretPathResult.getSuccess() || !vaultNtwSecretTokenResult.getSuccess())
-            return ProcessingResult.error(LogStatus.ERROR, "Failed to load VAULT_MODULE_SECRETS.");
+        try {
+            ProcessingResult<char[]> vaultNtwSecretPathResult = environment.readSecretCharArray("VAULT_MODULE_SECRET_PATH");
+            ProcessingResult<char[]> vaultNtwSecretTokenResult = environment.readSecretCharArray("VAULT_MODULE_SECRET_TOKEN");
 
-        secretsManager.put("NTW_VAULT_SECRET_PATH", vaultNtwSecretPathResult.getData());
-        secretsManager.put("NTW_VAULT_SECRET_TOKEN", vaultNtwSecretTokenResult.getData());
+            // the data is captured BEFORE the success check so a failure
+            // result that still carries a buffer is wiped too
+            vaultPath = vaultNtwSecretPathResult.getData();
+            vaultToken = vaultNtwSecretTokenResult.getData();
 
-        return ProcessingResult.success(LogStatus.INFO, "Vault network secret coordinates were loaded successfully.", true);
+            if (!vaultNtwSecretPathResult.getSuccess() || !vaultNtwSecretTokenResult.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to load VAULT_MODULE_SECRETS.");
+
+            secretsManager.put("NTW_VAULT_SECRET_PATH", vaultPath);
+            secretsManager.put("NTW_VAULT_SECRET_TOKEN", vaultToken);
+
+            return ProcessingResult.success(LogStatus.INFO, "Vault network secret coordinates were loaded successfully.", true);
+        }
+        finally {
+            if (vaultPath != null)
+                Arrays.fill(vaultPath, '\0');
+            if (vaultToken != null)
+                Arrays.fill(vaultToken, '\0');
+        }
     }
 
     @Override

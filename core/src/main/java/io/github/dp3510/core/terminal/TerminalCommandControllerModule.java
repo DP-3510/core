@@ -1,5 +1,6 @@
 package io.github.dp3510.core.terminal;
 // java
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -11,6 +12,8 @@ import java.util.Set;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.execution.AdmissionContext;
+import io.github.dp3510.core.interfaces.execution.AdmissionDecision;
 import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.engine.TerminalChainExecutorModule.ChainSegmentOutcomeInt;
 import io.github.dp3510.core.terminal.engine.TerminalConcurrencyGateModule;
@@ -272,6 +275,30 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
         set.add(id);
     }
 
+    // lifecycle-hardening c-03 — command-dispatch admission consult;
+    // the policy contract guarantees no throw into the caller, and the
+    // defensive catch converts a foreign policy breach into the
+    // preallocated POLICY rejection (fail closed) rather than
+    // admitting or propagating
+    private AdmissionDecision evaluateCommandAdmission(
+        String commandName,
+        boolean controlPlane
+    ) {
+        try {
+            return ModuleManager.getAdmissionPolicy().evaluate(
+                AdmissionContext.snapshot(
+                    AdmissionContext.WORK_KIND_TERMINAL_COMMAND,
+                    commandName,
+                    controlPlane
+                )
+            );
+        }
+        catch (Throwable t) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while evaluating command admission.", t);
+            return AdmissionDecision.AdmissionRejection.POLICY;
+        }
+    }
+
     // DISPATCH
     @Override
     public ProcessingResult<Boolean> startCommand(
@@ -286,6 +313,20 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
 
             commandName = invocation.fetchCommandName();
             invocationId = invocation.fetchInvocationId();
+
+            // lifecycle-hardening c-03 admission gate — BEFORE thread
+            // creation / command dispatch. controlPlane is resolved
+            // CALLER-SIDE against the pinned static allowlist
+            // (ControlPlaneCommandIds — gc/*-stats/shutdown/help plus
+            // the RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS
+            // knob), NEVER from command-supplied metadata, so a
+            // consumer command cannot self-escalate and void admission
+            boolean controlPlaneCommand = ControlPlaneCommandIds.isControlPlane(commandName);
+            AdmissionDecision commandAdmission = evaluateCommandAdmission(commandName, controlPlaneCommand);
+
+            if (commandAdmission != AdmissionDecision.ADMIT)
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot start the terminal command [" + commandName + "]: " + commandAdmission.getRejectionReason() + ".");
+
             final TerminalCommandInvocation invocationToExecute = invocation;
             final LxCommandInt commandToExecute = command;
 
@@ -665,10 +706,104 @@ public class TerminalCommandControllerModule implements LxCommandControllerInt,
             if (!hasActiveInputCommand())
                 return ProcessingResult.error(LogStatus.WARNING, "Cannot write terminal command input because there is no active terminal command.");
 
-            return COMMAND_INPUT_STREAM.writeLine(input);
+            // lifecycle-hardening c-03 (C-7 fix) — pending-command-aware
+            // input admission: the line is classified by the PENDING
+            // interactive command's registered id (the interactive slot
+            // holder), never by line content. A line destined for an
+            // ADMITTED control-plane command (gc/stats/shutdown/help)
+            // bypasses the degraded-state gate entirely so a blocked
+            // prompt can never strand operator recovery; lines for
+            // non-control-plane commands consult the admission policy
+            // (reject under EMERGENCY, admit under PRESSURE — the
+            // bounded PENDING_LINES cap already applies)
+            String pendingCommandName;
+            synchronized (COMMAND_LOCK) {
+                pendingCommandName = this.activeInputCommandName;
+            }
+
+            return COMMAND_INPUT_STREAM.writeLine(input, ControlPlaneCommandIds.isControlPlane(pendingCommandName));
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing terminal command input.", e);
+        }
+    }
+
+    // lifecycle-hardening c-05 — secret input lane: reports whether the
+    // ACTIVE interactive command expects its next answer to be secret
+    // material. The command reference is snapshotted under COMMAND_LOCK
+    // but the fetchSecretInputExpected() consumer callback runs OUTSIDE
+    // the monitor (T-0002 / conc-M1 — same rule as fetchInteractiveInput
+    // resolution in startCommand); a throwing override degrades
+    // conservatively to false (ordinary line path)
+    @Override
+    public boolean isSecretInputExpected() {
+        LxCommandInt command;
+
+        synchronized (COMMAND_LOCK) {
+            command = this.activeInputCommand;
+        }
+
+        if (command == null)
+            return false;
+
+        try {
+            return command.fetchSecretInputExpected();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving fetchSecretInputExpected for the active terminal command; treating the next input as non-secret.", e);
+            return false;
+        }
+    }
+
+    // lifecycle-hardening c-05 — secret answer delivery: bypasses the
+    // writeLine admission consult entirely (control-plane interactive
+    // input; the lane itself still rejects on closed stream and on
+    // TERMINATED/FAILED lifecycle). On a SUCCESSFUL queue the command's
+    // consumeSecretInputExpected() hook clears its pending-secret
+    // marker — invoked OUTSIDE COMMAND_LOCK after the queue mutation
+    // (consumer callback, T-0002); a rejected write leaves the marker
+    // set so the operator's retry is still secret-routed
+    @Override
+    public ProcessingResult<Boolean> writeSecretCommandInput(
+        char[] secretChars
+    ) {
+        try {
+            if (secretChars == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [terminal command secret input] is null.");
+
+            LxCommandInt command;
+            synchronized (COMMAND_LOCK) {
+                command = this.activeInputCommand;
+            }
+
+            if (command == null) {
+                // consume-and-destroy holds on EVERY exit — an undelivered
+                // secret must not survive in the caller's array
+                Arrays.fill(secretChars, '\0');
+                return ProcessingResult.error(LogStatus.WARNING, "Cannot write terminal command secret input because there is no active terminal command.");
+            }
+
+            ProcessingResult<Boolean> writeResult = COMMAND_INPUT_STREAM.writeSecret(secretChars);
+
+            if (writeResult != null && Boolean.TRUE.equals(writeResult.getSuccess())) {
+                try {
+                    command.consumeSecretInputExpected();
+                }
+                catch (Exception hookException) {
+                    ProcessingResult.error(LogStatus.EXCEPTION,
+                        "Exception while running the consumeSecretInputExpected hook for the active terminal command.", hookException);
+                }
+            }
+
+            return writeResult;
+        }
+        catch (Exception e) {
+            // consume-and-destroy holds on EVERY exit — an exception
+            // before the lane call must not leave secret material behind
+            if (secretChars != null)
+                Arrays.fill(secretChars, '\0');
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while writing terminal command secret input.", e);
         }
     }
 

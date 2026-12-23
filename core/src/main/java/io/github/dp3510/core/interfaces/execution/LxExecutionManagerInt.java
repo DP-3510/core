@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 // mvn
 // own
+import io.github.dp3510.core.execution.models.AbandonedRunRecord;
 import io.github.dp3510.core.execution.models.WorkloadStateSnapshot;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
@@ -87,6 +88,31 @@ public interface LxExecutionManagerInt {
      * tokens. Rejected when the execution module has cancellation
      * disabled.
      *
+     * <p>This only REQUESTS cancellation — it never interrupts workers
+     * and never guarantees physical termination. A run whose workers
+     * ignore the request past the configured abandon timeout (or the
+     * shutdown drain budget) is force-finalized into the
+     * {@code ABANDONED} lifecycle/outcome vocabulary: declared terminal
+     * for bookkeeping while the underlying worker may still be
+     * executing — NOT a claim that the worker physically terminated.
+     *
+     * <p><b>Requested vs acknowledged (b-06):</b> this method stamps the
+     * REQUEST side only. "Acknowledged" means at least one engine
+     * checkpoint/poll on the run's token hierarchy actually SAW the
+     * cancel flag — the first observation stamps
+     * {@code cancelAcknowledgedAtNanos} on the run and hops the
+     * lifecycle {@code STOP_REQUESTED -> STOPPING} with reason
+     * {@code "cancel-acknowledged"}. Read both stamps plus the last
+     * checkpoint location from {@link #fetchWorkloadStates()} snapshots
+     * ({@code cancelRequestedAtNanos} / {@code cancelAcknowledgedAtNanos}
+     * / {@code lastCheckpointLocation}): {@code acknowledged == 0} while
+     * the state is {@code STOP_REQUESTED} means "requested, never
+     * observed" — the worker may still be cancelling cooperatively, may
+     * be parked before its first checkpoint, or may run on a foreign
+     * {@link LxCancellationTokenInt} implementation the engine cannot
+     * observe at all. Acknowledgement is observability, never a gate:
+     * the abandon watchdog stays keyed on the REQUEST age.
+     *
      * @param workloadRunId workload run id or workload id
      * @param reason human-readable cancellation reason; must not be
      *        {@code null} or empty
@@ -115,17 +141,53 @@ public interface LxExecutionManagerInt {
 
     /**
      * @return immutable lifecycle snapshots of the currently tracked runs
+     *         PLUS the still-observable force-finalized ones: runs
+     *         declared {@code ABANDONED} (abandon timeout, shutdown drain
+     *         exceeded, dispatch escape) are appended after the active
+     *         entries with state {@code ABANDONED}, bounded by
+     *         {@code EXECUTION_MODULE_ABANDONED_RUNS_MAX}. An
+     *         {@code ABANDONED} snapshot is terminal for bookkeeping but
+     *         does NOT assert the worker physically terminated — the run
+     *         was force-finalized while worker liveness was unverified.
      */
     public ProcessingResult<List<WorkloadStateSnapshot>> fetchWorkloadStates();
+
+    /**
+     * Live audit records of force-finalized ({@code ABANDONED}) runs —
+     * the observability surface for zombies: abandon reason and
+     * timestamps, the count of still-open worker-bound slots declared at
+     * finalize time, and the uncapped count of late task outcomes the
+     * zombie workers actually produced afterwards (plus a bounded
+     * forensic sample of {@code MAX_LATE_OUTCOMES_PER_RUN} entries per
+     * run). Records are LIVE — late outcomes may still append after the
+     * fetch returns.
+     *
+     * <p>{@link AbandonedRunRecord} is an engine-internal audit type
+     * (execution.models) — inspect it, never mutate it; it carries no
+     * control semantics.
+     *
+     * <p>Default implementation returns an empty success list so
+     * existing third-party implementations stay source-compatible; the
+     * engine's own {@code ExecutionManagerModule} overrides it with the
+     * real bounded registry.
+     *
+     * @return the tracked abandoned-run audit records, bounded by
+     *         {@code EXECUTION_MODULE_ABANDONED_RUNS_MAX}
+     */
+    public default ProcessingResult<List<AbandonedRunRecord>> fetchAbandonedRuns() {
+        return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "No abandoned runs tracked (default implementation).", List.of());
+    }
 
     /**
      * Map view of {@link #fetchWorkloadStates()} — the same snapshots keyed
      * by workload run id. The returned map is an unmodifiable snapshot
      * copy taken at call time; later run-state changes are not reflected.
      *
-     * <p>Retention semantics match {@link #fetchWorkloadStates()}: only
-     * runs still tracked by the manager (active or finishing) appear —
-     * finalized runs are removed from tracking and drop out of the map.
+     * <p>Retention semantics match {@link #fetchWorkloadStates()}: runs
+     * still tracked by the manager (active or finishing) appear, and
+     * force-finalized {@code ABANDONED} runs remain observable through
+     * the bounded abandoned-run registry; other finalized runs are
+     * removed from tracking and drop out of the map.
      *
      * <p>Default implementation returns an error result so existing
      * third-party implementations stay source-compatible; the engine's

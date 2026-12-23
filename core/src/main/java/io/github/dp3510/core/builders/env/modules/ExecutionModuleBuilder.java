@@ -37,7 +37,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
         int executionModuleFailurePolicyOrdinal,
         long executionModuleMetricsLogIntervalMs,
         long executionModulePermitWaitMillis,
-        int executionModuleBatchQueueCapacity
+        int executionModuleBatchQueueCapacity,
+        int executionModuleAbandonedRunsMax,
+        long executionModulePriorityAgingStepMillis
     ) {
         if (executionModuleMaxConcurrency < 1) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_MAX_CONCURRENCY] must be greater than or equal to [1].");
@@ -88,6 +90,21 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
 
         if (executionModuleBatchQueueCapacity < 1) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_BATCH_QUEUE_CAPACITY] must be greater than or equal to [1].");
+            return false;
+        }
+
+        // b-05 — -1 = unlimited (operator-accepted unbounded residency),
+        // 0 = registry disabled, >0 = cap; values below -1 are rejected
+        if (executionModuleAbandonedRunsMax < -1) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_ABANDONED_RUNS_MAX] must be greater than or equal to [-1].");
+            return false;
+        }
+
+        // s6 K1 — the queue aging step must be positive: 0 would divide
+        // by zero inside the queue's effective-level computation and a
+        // negative step inverts the starvation bound
+        if (executionModulePriorityAgingStepMillis <= 0) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS] must be greater than [0].");
             return false;
         }
 
@@ -142,6 +159,15 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
         ProcessingResult<Integer> executionModuleBatchQueueCapacityResult = environment.parseInt("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", 1024);
         ProcessingResult<Long> executionModuleBatchOfferTimeoutMsResult = environment.parseLong("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", 30000);
 
+        // b-05 — abandoned-run audit registry bound: -1 = unlimited,
+        // 0 = disabled, >0 = cap (oldest-by-abandonedAtNanos FIFO
+        // eviction on overflow)
+        ProcessingResult<Integer> executionModuleAbandonedRunsMaxResult = environment.parseInt("EXECUTION_MODULE_ABANDONED_RUNS_MAX", 1024);
+
+        // s6 K1 — worker-queue starvation aging step (PriorityAwareWorkerQueue);
+        // latched into the queue at pool construction like QUEUE_CAPACITY
+        ProcessingResult<Long> executionModulePriorityAgingStepMillisResult = environment.parseLong("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS", 500);
+
         if (!executionModuleEnabledResult.getSuccess() ||
             !executionModuleMaxConcurrencyResult.getSuccess() ||
             !executionModuleMaxWorkloadsResult.getSuccess() ||
@@ -159,7 +185,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             !executionModulePermitWaitEnabledResult.getSuccess() ||
             !executionModulePermitWaitMillisResult.getSuccess() ||
             !executionModuleBatchQueueCapacityResult.getSuccess() ||
-            !executionModuleBatchOfferTimeoutMsResult.getSuccess()
+            !executionModuleBatchOfferTimeoutMsResult.getSuccess() ||
+            !executionModuleAbandonedRunsMaxResult.getSuccess() ||
+            !executionModulePriorityAgingStepMillisResult.getSuccess()
         )
             return null;
 
@@ -175,7 +203,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModuleFailurePolicyOrdinal,
             executionModuleMetricsLogIntervalMsResult.getData(),
             executionModulePermitWaitMillisResult.getData(),
-            executionModuleBatchQueueCapacityResult.getData()
+            executionModuleBatchQueueCapacityResult.getData(),
+            executionModuleAbandonedRunsMaxResult.getData(),
+            executionModulePriorityAgingStepMillisResult.getData()
         ))
             return null;
 
@@ -197,7 +227,9 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             executionModulePermitWaitEnabledResult.getData(),
             executionModulePermitWaitMillisResult.getData(),
             executionModuleBatchQueueCapacityResult.getData(),
-            executionModuleBatchOfferTimeoutMsResult.getData()
+            executionModuleBatchOfferTimeoutMsResult.getData(),
+            executionModuleAbandonedRunsMaxResult.getData(),
+            executionModulePriorityAgingStepMillisResult.getData()
         );
     }
 

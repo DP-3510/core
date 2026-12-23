@@ -28,5 +28,8 @@ public enum TaskRunState {
     /** Cancelled (terminal). */
     CANCELLED,
     /** Terminated early, e.g. by a termination condition (terminal). */
-    TERMINATED
+    TERMINATED,
+    /** Force-closed while its worker may still be in flight — declared
+     *  terminal, not a claim of physical termination (terminal). */
+    ABANDONED
 }

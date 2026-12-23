@@ -17,13 +17,20 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  *
  * <p><b>Purity contract:</b> {@link #resolve} is a pure function of its
  * arguments — same inputs always produce an equal
- * {@link LxExecutionProfileInt}; it performs NO {@code ModuleManager}
- * reads, no time/random access. The perf-plane ceilings arrive as the
- * explicit {@code perfConstraints} parameter (the caller fetches
- * {@link LxPerformanceConstraintsInt} once per run and passes the
- * Unconstrained sentinel when the perf module is absent); a
- * {@code null} {@code perfConstraints} is treated identically to the
- * sentinel.
+ * {@link LxExecutionProfileInt}; static configuration performs NO
+ * {@code ModuleManager} reads and no time/random access. The
+ * perf-plane ceilings arrive as the explicit {@code perfConstraints}
+ * parameter (the caller fetches {@link LxPerformanceConstraintsInt}
+ * once per run and passes the Unconstrained sentinel when the perf
+ * module is absent); a {@code null} {@code perfConstraints} is treated
+ * identically to the sentinel. The single pinned ambient exception
+ * (adaptive-policy-targets s10) is the live adaptive {@code BATCH_SIZE}
+ * directive: the implementation performs one quiet, fail-safe
+ * {@code ModuleManager.getAdaptiveRuntimeState()} read per resolution
+ * and min-clamps the resolved batch size against it — the same
+ * consumer-side adaptive-read class as the worker pool's
+ * {@code resolveLiveCeiling()}. It affects only subsequently resolved
+ * profiles.
  *
  * @since 2.0.0-beta
  */

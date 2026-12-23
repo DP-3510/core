@@ -28,6 +28,32 @@ public class ClientsModule implements LxConfigurableInt {
     // bounds retained reader+stream heap growth under concurrency
     public static final int DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY = 256;
 
+    // lifecycle-hardening b-03: bounded drain budget (ms) for the shared
+    // body-reader executor shutdown inside
+    // NetworkRequestSenderModule.stop(); values <= 0 fall back to this
+    // default at stop time
+    public static final long DEFAULT_HTTP_BODY_READER_SHUTDOWN_DRAIN_MS = 5000;
+
+    // shared OkHttp transport knobs (HTTP_CLIENT_*): single source for the
+    // no-arg ctor, delegating ctors, the env builder and the stats command.
+    // keepAliveDuration is POSITIVE-ONLY: OkHttp's ConnectionPool rejects
+    // <= 0 (verified on okhttp-jvm 5.5.1); disable idle connection reuse via
+    // HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS=0 instead.
+    public static final String DEFAULT_HTTP_CLIENT_PROTOCOLS = "h2,http/1.1";
+    public static final long DEFAULT_HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS = 5;
+    public static final long DEFAULT_HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS = 300000;
+    public static final long DEFAULT_HTTP_CLIENT_MAX_REQUESTS = 64;
+    public static final long DEFAULT_HTTP_CLIENT_MAX_REQUESTS_PER_HOST = 5;
+    public static final long DEFAULT_HTTP_CLIENT_ASYNC_POOL_SIZE = 16;
+    public static final long DEFAULT_HTTP_CLIENT_READ_TIMEOUT_MS = 0;
+    public static final long DEFAULT_HTTP_CLIENT_WRITE_TIMEOUT_MS = 0;
+    public static final long DEFAULT_HTTP_CLIENT_CALL_TIMEOUT_MS = 0;
+    public static final boolean DEFAULT_HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE = false;
+    public static final String DEFAULT_HTTP_CLIENT_REDIRECT_POLICY = "NEVER";
+    // caps the adapter's request-body drain buffer (ByteArrayOutputStream is
+    // int-bounded); defaults to the 1 GiB response-body ceiling
+    public static final long DEFAULT_HTTP_CLIENT_REQUEST_MAX_BODY_BYTES = DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
+
     public final long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
     public final String CUSTOM_HTTP_CLIENT_TLS_VERSION;
     public final boolean BUILD_CUSTOM_HTTP_CLIENT;
@@ -83,6 +109,29 @@ public class ClientsModule implements LxConfigurableInt {
     public final boolean HTTP_BODY_READER_WAIT_ENABLED;
     public final long HTTP_BODY_READER_WAIT_MILLIS;
 
+    // lifecycle-hardening b-03: bounded drain budget (ms) awaited when
+    // NetworkRequestSenderModule.stop() shuts the shared body-reader
+    // executor down; values <= 0 fall back to
+    // DEFAULT_HTTP_BODY_READER_SHUTDOWN_DRAIN_MS at stop time
+    public final long HTTP_BODY_READER_SHUTDOWN_DRAIN_MS;
+
+    // shared OkHttp transport knobs (HTTP_CLIENT_*): stored normalized by
+    // ClientsModuleBuilder — protocols are lowercase tokens comma-joined
+    // with duplicates removed keeping first-seen order, the redirect policy
+    // is uppercase; the module treats both as opaque validated strings
+    public final String HTTP_CLIENT_PROTOCOLS;
+    public final long HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS;
+    public final long HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS;
+    public final long HTTP_CLIENT_MAX_REQUESTS;
+    public final long HTTP_CLIENT_MAX_REQUESTS_PER_HOST;
+    public final long HTTP_CLIENT_ASYNC_POOL_SIZE;
+    public final long HTTP_CLIENT_READ_TIMEOUT_MS;
+    public final long HTTP_CLIENT_WRITE_TIMEOUT_MS;
+    public final long HTTP_CLIENT_CALL_TIMEOUT_MS;
+    public final boolean HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE;
+    public final String HTTP_CLIENT_REDIRECT_POLICY;
+    public final long HTTP_CLIENT_REQUEST_MAX_BODY_BYTES;
+
     public final boolean ARE_SET;
 
     public ClientsModule() {
@@ -117,6 +166,20 @@ public class ClientsModule implements LxConfigurableInt {
         this.HTTP_BODY_READER_QUEUE_CAPACITY = 0;
         this.HTTP_BODY_READER_WAIT_ENABLED = false;
         this.HTTP_BODY_READER_WAIT_MILLIS = 0;
+        this.HTTP_BODY_READER_SHUTDOWN_DRAIN_MS = 0;
+
+        this.HTTP_CLIENT_PROTOCOLS = DEFAULT_HTTP_CLIENT_PROTOCOLS;
+        this.HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS = DEFAULT_HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS;
+        this.HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS = DEFAULT_HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS;
+        this.HTTP_CLIENT_MAX_REQUESTS = DEFAULT_HTTP_CLIENT_MAX_REQUESTS;
+        this.HTTP_CLIENT_MAX_REQUESTS_PER_HOST = DEFAULT_HTTP_CLIENT_MAX_REQUESTS_PER_HOST;
+        this.HTTP_CLIENT_ASYNC_POOL_SIZE = DEFAULT_HTTP_CLIENT_ASYNC_POOL_SIZE;
+        this.HTTP_CLIENT_READ_TIMEOUT_MS = DEFAULT_HTTP_CLIENT_READ_TIMEOUT_MS;
+        this.HTTP_CLIENT_WRITE_TIMEOUT_MS = DEFAULT_HTTP_CLIENT_WRITE_TIMEOUT_MS;
+        this.HTTP_CLIENT_CALL_TIMEOUT_MS = DEFAULT_HTTP_CLIENT_CALL_TIMEOUT_MS;
+        this.HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE = DEFAULT_HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE;
+        this.HTTP_CLIENT_REDIRECT_POLICY = DEFAULT_HTTP_CLIENT_REDIRECT_POLICY;
+        this.HTTP_CLIENT_REQUEST_MAX_BODY_BYTES = DEFAULT_HTTP_CLIENT_REQUEST_MAX_BODY_BYTES;
 
         this.ARE_SET = false;
     }
@@ -480,6 +543,119 @@ public class ClientsModule implements LxConfigurableInt {
         boolean HTTP_BODY_READER_WAIT_ENABLED,
         long HTTP_BODY_READER_WAIT_MILLIS
     ) {
+        // the 12 shared HTTP_CLIENT_* transport knobs default here; the
+        // ClientsModuleBuilder uses the appended-parameter ctor below
+        this(
+            CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            CUSTOM_HTTP_CLIENT_TLS_VERSION,
+            BUILD_CUSTOM_HTTP_CLIENT,
+
+            DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            DEFAULT_HTTP_CLIENT_TLS_VERSION,
+            BUILD_DEFAULT_HTTP_CLIENT,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+            TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+            BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+            HTTP_REQUESTS_TIME_OUT_MS,
+            HTTP_RESPONSE_MAX_BODY_BYTES,
+
+            CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+            DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+            TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+            HTTP_REQUESTS_RETRY_DELAY_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+            HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+            HTTP_REQUESTS_RETRY_JITTER_MS,
+            HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+            HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+            TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE,
+
+            HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS,
+            HTTP_BODY_READER_POOL_SIZE,
+
+            HTTP_BODY_READER_QUEUE_CAPACITY,
+            HTTP_BODY_READER_WAIT_ENABLED,
+            HTTP_BODY_READER_WAIT_MILLIS,
+
+            DEFAULT_HTTP_CLIENT_PROTOCOLS,
+            DEFAULT_HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS,
+            DEFAULT_HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS,
+            DEFAULT_HTTP_CLIENT_MAX_REQUESTS,
+            DEFAULT_HTTP_CLIENT_MAX_REQUESTS_PER_HOST,
+            DEFAULT_HTTP_CLIENT_ASYNC_POOL_SIZE,
+            DEFAULT_HTTP_CLIENT_READ_TIMEOUT_MS,
+            DEFAULT_HTTP_CLIENT_WRITE_TIMEOUT_MS,
+            DEFAULT_HTTP_CLIENT_CALL_TIMEOUT_MS,
+            DEFAULT_HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE,
+            DEFAULT_HTTP_CLIENT_REDIRECT_POLICY,
+            DEFAULT_HTTP_CLIENT_REQUEST_MAX_BODY_BYTES,
+
+            0
+        );
+    }
+
+    // appended-parameter ctor (BC-safe): the previous longest signature above
+    // delegates here with the DEFAULT_HTTP_CLIENT_* knob defaults; only
+    // ClientsModuleBuilder passes explicit transport values. Appended order:
+    // protocols, connection-pool x2, dispatcher x3, timeouts x3, retry,
+    // redirect policy, request max body bytes.
+    public ClientsModule(
+        long CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String CUSTOM_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_CUSTOM_HTTP_CLIENT,
+
+        long DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String DEFAULT_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_DEFAULT_HTTP_CLIENT,
+
+        long TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+        String TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
+        boolean BUILD_TRUST_EVERY_ONE_HTTP_CLIENT,
+
+        long HTTP_REQUESTS_TIME_OUT_MS,
+        long HTTP_RESPONSE_MAX_BODY_BYTES,
+
+        boolean CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED,
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED,
+
+        long HTTP_REQUESTS_RETRY_DELAY_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS,
+        long HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS,
+        long HTTP_REQUESTS_RETRY_JITTER_MS,
+        Set<String> HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES,
+
+        long HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+
+        boolean TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE,
+
+        boolean HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS,
+        long HTTP_BODY_READER_POOL_SIZE,
+
+        int HTTP_BODY_READER_QUEUE_CAPACITY,
+        boolean HTTP_BODY_READER_WAIT_ENABLED,
+        long HTTP_BODY_READER_WAIT_MILLIS,
+
+        String HTTP_CLIENT_PROTOCOLS,
+        long HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS,
+        long HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS,
+        long HTTP_CLIENT_MAX_REQUESTS,
+        long HTTP_CLIENT_MAX_REQUESTS_PER_HOST,
+        long HTTP_CLIENT_ASYNC_POOL_SIZE,
+        long HTTP_CLIENT_READ_TIMEOUT_MS,
+        long HTTP_CLIENT_WRITE_TIMEOUT_MS,
+        long HTTP_CLIENT_CALL_TIMEOUT_MS,
+        boolean HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE,
+        String HTTP_CLIENT_REDIRECT_POLICY,
+        long HTTP_CLIENT_REQUEST_MAX_BODY_BYTES,
+
+        long HTTP_BODY_READER_SHUTDOWN_DRAIN_MS
+    ) {
         this.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS = CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS;
         this.CUSTOM_HTTP_CLIENT_TLS_VERSION = CUSTOM_HTTP_CLIENT_TLS_VERSION;
         this.BUILD_CUSTOM_HTTP_CLIENT = BUILD_CUSTOM_HTTP_CLIENT;
@@ -512,6 +688,20 @@ public class ClientsModule implements LxConfigurableInt {
         this.HTTP_BODY_READER_QUEUE_CAPACITY = HTTP_BODY_READER_QUEUE_CAPACITY;
         this.HTTP_BODY_READER_WAIT_ENABLED = HTTP_BODY_READER_WAIT_ENABLED;
         this.HTTP_BODY_READER_WAIT_MILLIS = HTTP_BODY_READER_WAIT_MILLIS;
+        this.HTTP_BODY_READER_SHUTDOWN_DRAIN_MS = HTTP_BODY_READER_SHUTDOWN_DRAIN_MS;
+
+        this.HTTP_CLIENT_PROTOCOLS = HTTP_CLIENT_PROTOCOLS;
+        this.HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS = HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS;
+        this.HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS = HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS;
+        this.HTTP_CLIENT_MAX_REQUESTS = HTTP_CLIENT_MAX_REQUESTS;
+        this.HTTP_CLIENT_MAX_REQUESTS_PER_HOST = HTTP_CLIENT_MAX_REQUESTS_PER_HOST;
+        this.HTTP_CLIENT_ASYNC_POOL_SIZE = HTTP_CLIENT_ASYNC_POOL_SIZE;
+        this.HTTP_CLIENT_READ_TIMEOUT_MS = HTTP_CLIENT_READ_TIMEOUT_MS;
+        this.HTTP_CLIENT_WRITE_TIMEOUT_MS = HTTP_CLIENT_WRITE_TIMEOUT_MS;
+        this.HTTP_CLIENT_CALL_TIMEOUT_MS = HTTP_CLIENT_CALL_TIMEOUT_MS;
+        this.HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE = HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE;
+        this.HTTP_CLIENT_REDIRECT_POLICY = HTTP_CLIENT_REDIRECT_POLICY;
+        this.HTTP_CLIENT_REQUEST_MAX_BODY_BYTES = HTTP_CLIENT_REQUEST_MAX_BODY_BYTES;
 
         this.ARE_SET = true;
     }

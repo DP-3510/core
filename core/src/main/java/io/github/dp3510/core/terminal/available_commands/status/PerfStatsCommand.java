@@ -13,6 +13,7 @@ import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.BufferPoolSample;
@@ -90,7 +91,7 @@ public class PerfStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "toggles the live performance metrics row.",
-            "With an interactive console installed, toggles the live performance metrics row (starts or stops the performance monitor). Without one, prints the static performance stats sections (memory, GC, threads, runtime, system, perf-module engines and the workload metrics table).",
+            "With an interactive console installed, toggles the live performance metrics row (starts or stops the performance monitor). Without one, prints the static performance stats sections (memory, GC, threads, runtime, system, perf-module engines, the effective PERF_* tuning configuration and the workload metrics table).",
             null,
             null,
             null
@@ -152,6 +153,10 @@ public class PerfStatsCommand implements LxCommandInt {
             // not assembled, so the section works headless and with the
             // perf plane absent
             printPerfModuleSection();
+            // s6 — §7 gap fix: dump EVERY effective PERF_* tuning value
+            // so prf-stats finally shows the configured knobs (explicit
+            // rows, mirrors the exe-stats configuration section style)
+            printPerformanceTuningSection();
             printWorkloadMetricsTable();
         }
         catch (Exception e) {
@@ -173,6 +178,94 @@ public class PerfStatsCommand implements LxCommandInt {
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the perf module stats section.", e);
+        }
+    }
+
+    // s6 — "Performance tuning (effective)" section: every public final
+    // PERF_* field of the registered PerformanceTuningModule as explicit
+    // rows (no reflection — a new knob must be added here consciously,
+    // same discipline as ExecutionStatsCommand.printExecutionConfigurationSection).
+    // Absent module or failed lookup falls back to a fresh default
+    // instance — the same absent-module-defaults contract the perf
+    // engines' DEFAULT_TUNING_MODULE fallbacks use, so the printed
+    // values always match what an unconfigured build would get. The
+    // values are build-time latches: an env edit reaches this output
+    // only after a $ rb-modules rebuild
+    private void printPerformanceTuningSection() {
+        try {
+            LinkedHashMap<String, Object> tuningRows = new LinkedHashMap<>();
+
+            PerformanceTuningModule tuningModule = resolvePerformanceTuningModule();
+
+            tuningRows.put("PERF_MODULE_ARE_SET", tuningModule.ARE_SET);
+
+            // CPU / worker ceilings
+            tuningRows.put("PERF_MAX_REAL_CORES", tuningModule.PERF_MAX_REAL_CORES);
+            tuningRows.put("PERF_RESERVED_CORES", tuningModule.PERF_RESERVED_CORES);
+            tuningRows.put("PERF_MAX_WORKER_THREADS", tuningModule.PERF_MAX_WORKER_THREADS);
+            tuningRows.put("PERF_DEFAULT_WORKER_PRIORITY", tuningModule.PERF_DEFAULT_WORKER_PRIORITY);
+
+            // memory thresholds & pressure
+            tuningRows.put("PERF_HEAP_WARNING_PERCENT", tuningModule.PERF_HEAP_WARNING_PERCENT);
+            tuningRows.put("PERF_HEAP_CRITICAL_PERCENT", tuningModule.PERF_HEAP_CRITICAL_PERCENT);
+            tuningRows.put("PERF_NON_HEAP_WARNING_BYTES", tuningModule.PERF_NON_HEAP_WARNING_BYTES);
+            tuningRows.put("PERF_DIRECT_MEMORY_WARNING_BYTES", tuningModule.PERF_DIRECT_MEMORY_WARNING_BYTES);
+            tuningRows.put("PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS", tuningModule.PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS);
+            tuningRows.put("PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC", tuningModule.PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC);
+
+            // cleanup policy
+            tuningRows.put("PERF_CLEANUP_AFTER_BATCH", tuningModule.PERF_CLEANUP_AFTER_BATCH);
+            tuningRows.put("PERF_CLEANUP_AFTER_TASK", tuningModule.PERF_CLEANUP_AFTER_TASK);
+            tuningRows.put("PERF_CLEANUP_AFTER_CYCLE", tuningModule.PERF_CLEANUP_AFTER_CYCLE);
+            tuningRows.put("PERF_CLEANUP_HEAP_PERCENT_THRESHOLD", tuningModule.PERF_CLEANUP_HEAP_PERCENT_THRESHOLD);
+            tuningRows.put("PERF_EXPLICIT_GC_ENABLED", tuningModule.PERF_EXPLICIT_GC_ENABLED);
+            tuningRows.put("PERF_TEMP_RESOURCE_SWEEP_ENABLED", tuningModule.PERF_TEMP_RESOURCE_SWEEP_ENABLED);
+
+            // gc policy
+            tuningRows.put("PERF_GC_MONITOR_ENABLED", tuningModule.PERF_GC_MONITOR_ENABLED);
+            tuningRows.put("PERF_GC_NOTIFICATION_ENABLED", tuningModule.PERF_GC_NOTIFICATION_ENABLED);
+            tuningRows.put("PERF_GC_AUTO_REQUEST_ENABLED", tuningModule.PERF_GC_AUTO_REQUEST_ENABLED);
+            tuningRows.put("PERF_GC_AUTO_REQUEST_HEAP_PERCENT", tuningModule.PERF_GC_AUTO_REQUEST_HEAP_PERCENT);
+            tuningRows.put("PERF_GC_REQUEST_COOLDOWN_MS", tuningModule.PERF_GC_REQUEST_COOLDOWN_MS);
+            tuningRows.put("PERF_GC_REQUEST_MAX_PER_WINDOW", tuningModule.PERF_GC_REQUEST_MAX_PER_WINDOW);
+            tuningRows.put("PERF_GC_PAUSE_WARNING_MS", tuningModule.PERF_GC_PAUSE_WARNING_MS);
+
+            // adaptive policy engine (incl. s6 K2 ceiling)
+            tuningRows.put("PERF_ADAPTIVE_ENABLED", tuningModule.PERF_ADAPTIVE_ENABLED);
+            tuningRows.put("PERF_ADAPTIVE_CHECK_INTERVAL_MS", tuningModule.PERF_ADAPTIVE_CHECK_INTERVAL_MS);
+            tuningRows.put("PERF_ADAPTIVE_HEAP_HIGH_PERCENT", tuningModule.PERF_ADAPTIVE_HEAP_HIGH_PERCENT);
+            tuningRows.put("PERF_ADAPTIVE_HEAP_LOW_PERCENT", tuningModule.PERF_ADAPTIVE_HEAP_LOW_PERCENT);
+            tuningRows.put("PERF_ADAPTIVE_MAX_STEP_PERCENT", tuningModule.PERF_ADAPTIVE_MAX_STEP_PERCENT);
+            tuningRows.put("PERF_ADAPTIVE_COOLDOWN_MS", tuningModule.PERF_ADAPTIVE_COOLDOWN_MS);
+            tuningRows.put("PERF_ADAPTIVE_STABILIZATION_SAMPLES", tuningModule.PERF_ADAPTIVE_STABILIZATION_SAMPLES);
+            tuningRows.put("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS", tuningModule.PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS);
+
+            // monitoring / metrics persistence
+            tuningRows.put("PERF_MONITOR_INTERVAL_MS", tuningModule.PERF_MONITOR_INTERVAL_MS);
+            tuningRows.put("PERF_METRICS_HISTORY_WINDOW", tuningModule.PERF_METRICS_HISTORY_WINDOW);
+            tuningRows.put("PERF_WORKLOAD_METRICS_ENABLED", tuningModule.PERF_WORKLOAD_METRICS_ENABLED);
+            tuningRows.put("PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED", tuningModule.PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED);
+            tuningRows.put("PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS", tuningModule.PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS);
+
+            Output.printSection("Performance tuning (effective)", tuningRows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the performance tuning section.", e);
+        }
+    }
+
+    private static PerformanceTuningModule resolvePerformanceTuningModule() {
+        try {
+            PerformanceTuningModule registered = ModuleManager.getPerformanceTuningModule();
+
+            if (registered != null)
+                return registered;
+
+            return new PerformanceTuningModule();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the performance tuning module for stats; using defaults.", e);
+            return new PerformanceTuningModule();
         }
     }
 

@@ -18,6 +18,8 @@ import io.github.dp3510.core.execution.models.TaskRunOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
 import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
@@ -45,7 +47,14 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // metricsEnabled + metricsLogIntervalMs — pushed in via the constructor or
 // updateMetricsConfiguration once ExecutionModule (EXE-15/EXE-17) exists;
 // defaults match the §6.3 ExecutionModule defaults (enabled, 60000 ms).
-public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
+//
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk releases the bounded series maps on NON-exiting
+// shutdowns (heap release — the maps are already bounded at
+// MAX_TRACKED_SCOPES, clearing is not a correctness fix). Post-stop
+// record paths take the same quiet success-skip shape as
+// metricsEnabled=false.
+public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt, LxTeardownInt {
 
     // VARIABLES
     public static final String GLOBAL_SCOPE_KEY = "global";
@@ -63,6 +72,18 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
     public static final String METRIC_ITEMS_PROCESSED = "items.processed";
     public static final String METRIC_WORKLOADS_TOTAL = "workloads.total";
     public static final String METRIC_WORKLOAD_DURATION_NANOS = "workload.duration.nanos";
+    // b-05 — leaked-permit accounting written by ExecutionWorkerPoolModule
+    // on GLOBAL_SCOPE: the gauge is the live count of semaphore units
+    // still held by owners declared abandoned (self-heals as zombies
+    // release); the counter is monotonic — incremented once per leaked
+    // unit at abandon time so the leak rate survives gauge recovery
+    public static final String METRIC_PERMITS_LEAKED_UNITS = "execution.permits.leaked.units";
+    public static final String METRIC_PERMITS_LEAKED_TOTAL = "execution.permits.leaked.total";
+    // b-06 — GLOBAL-scope counter incremented once per run whose
+    // abandon-escalation WARNING fired because at least one task token
+    // is a foreign LxCancellationTokenInt the interrupt escalation
+    // cannot reach (cooperative-cancel-only degradation made loud)
+    public static final String METRIC_CANCELLATION_ESCALATION_DEGRADED = "execution.cancellation.escalation.degraded";
 
     private static final String SESSION_ENTRY_PREFIX = "[execution-metrics]";
     private static final DateTimeFormatter SESSION_ENTRY_TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
@@ -79,6 +100,12 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
     // 0 is the "never written" sentinel so the first record always
     // emits regardless of the nanoTime origin sign
     private volatile long lastMetricsFileWriteAtNanos;
+
+    // lifecycle-hardening b-03: set by stop() after the series maps are
+    // cleared; every record path checks it and takes the quiet
+    // success-skip branch so a straggler write can neither recreate a
+    // series nor emit a metrics file line after teardown
+    private volatile boolean stopped;
 
     // ur-08b disposition: seriesByScope + scopeOrder stay consumer-side
     // concurrency structures, NOT a universal-registry store — every
@@ -106,6 +133,7 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
         // negative interval is meaningless — clamp to 0 (file line off)
         this.metricsLogIntervalMs = Math.max(0, metricsLogIntervalMs);
         this.lastMetricsFileWriteAtNanos = 0L;
+        this.stopped = false;
     }
 
     // GETTERS & SETTERS
@@ -290,6 +318,9 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Wrong input args.");
             }
 
+            if (this.stopped)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics registry is stopped; task completion record skipped.", true);
+
             if (!this.metricsEnabled)
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics are disabled; task completion record skipped.", true);
 
@@ -343,6 +374,9 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
                 ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [workloadRunResult.outcome] is null.");
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Wrong input args.");
             }
+
+            if (this.stopped)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics registry is stopped; workload completion record skipped.", true);
 
             if (!this.metricsEnabled)
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics are disabled; workload completion record skipped.", true);
@@ -418,6 +452,9 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
             if (!validateMetricName(metricName))
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Wrong input args.");
 
+            if (this.stopped)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics registry is stopped; counter record skipped.", true);
+
             if (!this.metricsEnabled)
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics are disabled; counter record skipped.", true);
 
@@ -439,6 +476,9 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
         try {
             if (!validateMetricName(metricName))
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Wrong input args.");
+
+            if (this.stopped)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics registry is stopped; duration record skipped.", true);
 
             if (!this.metricsEnabled)
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics are disabled; duration record skipped.", true);
@@ -462,6 +502,9 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
             if (!validateMetricName(metricName))
                 return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Wrong input args.");
 
+            if (this.stopped)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics registry is stopped; gauge record skipped.", true);
+
             if (!this.metricsEnabled)
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Execution metrics are disabled; gauge record skipped.", true);
 
@@ -482,6 +525,9 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
     // short lock and the ProcessingResult is constructed after it is released
     private void maybeWriteMetricsFileLine() {
         try {
+            if (this.stopped)
+                return;
+
             if (!this.metricsEnabled)
                 return;
 
@@ -609,6 +655,45 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
         return ZonedDateTime.now().minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(SESSION_ENTRY_TIMESTAMP_FORMATTER);
     }
 
+    // lifecycle-hardening b-03 — teardown ownership: the metrics
+    // registry is core infrastructure and the LAST data producer in
+    // the walk — teardownOrder +30 places it after every module that
+    // can still record metrics (execution engine, progress, terminal,
+    // app-activity); the log pipeline adapter (LogOutputTeardownModule,
+    // +40) runs even later because the sinks must outlive every
+    // producer that logs through them
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return 30;
+    }
+
+    // lifecycle-hardening b-03 — shutdown teardown: clears the bounded
+    // series maps for heap release on non-exiting shutdown and latches
+    // stopped so straggler writes take the quiet success-skip path.
+    // Idempotent — a second call clears already-empty maps and returns
+    // success without re-iterating anything meaningful.
+    @Override
+    public ProcessingResult<Boolean> stop() {
+        try {
+            if (this.stopped)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The execution metrics registry was already stopped.", true);
+
+            this.seriesByScope.clear();
+            this.scopeOrder.clear();
+            this.stopped = true;
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The execution metrics registry stopped; tracked scopes released.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the execution metrics registry.", e);
+        }
+    }
+
     // SERIES STORE — get-or-create with FIFO eviction at MAX_TRACKED_SCOPES;
     // scopeOrder mirrors creation order (a scope is queued exactly once, when
     // its series is first created)
@@ -643,7 +728,10 @@ public class ExecutionMetricsRegistryModule implements LxExecutionMetricsInt {
         }
     }
 
-    // OUTCOME METRIC NAMES — canonical "<scope>.<outcome-lowercase>" counters
+    // OUTCOME METRIC NAMES — canonical "<scope>.<outcome-lowercase>"
+    // counters; every enum constant (including ABANDONED, b-04) maps to
+    // its own counter so terminal counters tell the truth — an
+    // abandoned run increments *.abandoned, never *.failed
     private static String taskOutcomeMetricName(
         TaskRunOutcome outcome
     ) {

@@ -4,7 +4,9 @@ import java.io.InputStream;
 // mvn
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.terminal.tools.CommandInputStreamModule;
 
 /**
  * Terminal command controller contract: dispatches
@@ -129,6 +131,85 @@ public interface LxCommandControllerInt {
     public ProcessingResult<Boolean> writeCommandInput(
         String input
     );
+
+    /**
+     * Secret-lane variant of {@link #writeCommandInput(String)}
+     * (lifecycle-hardening c-05): delivers one secret answer to the
+     * active interactive command as {@code char[]} through
+     * {@link CommandInputStreamModule#writeSecret(char[])} — the
+     * consume-and-destroy contract applies (the array is zeroed before
+     * this call returns, success or failure; callers MUST NOT reuse
+     * it). The command-side reader sees the same byte stream as an
+     * ordinary line.
+     *
+     * <p>Admission asymmetry: the secret lane is control-plane
+     * interactive input and bypasses the degraded-state admission gate
+     * (a blocked secret prompt could strand operator recovery); it
+     * still rejects on a closed stream and on core lifecycle
+     * {@code TERMINATED}/{@code FAILED}.
+     *
+     * <p>On a SUCCESSFUL queue the active command's
+     * {@link LxCommandInt#consumeSecretInputExpected()} hook is invoked
+     * (outside the controller monitor) so its pending-secret marker is
+     * cleared exactly once per delivered answer.
+     *
+     * @param secretChars the secret answer; ownership is transferred —
+     *        wiped before return
+     * @return {@code true} when the secret line was queued; an error
+     *         {@link ProcessingResult} on {@code null} input, no active
+     *         interactive command, an unsupported input stream, or a
+     *         lane-level rejection — error messages never contain
+     *         secret material
+     */
+    public default ProcessingResult<Boolean> writeSecretCommandInput(
+        char[] secretChars
+    ) {
+        try {
+            if (secretChars == null)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Variable [terminal command secret input] is null.");
+
+            if (!hasActiveInputCommand()) {
+                // consume-and-destroy holds on EVERY exit — an
+                // undelivered secret must not survive in the caller's
+                // array (matches CommandInputStreamModule.writeSecret)
+                java.util.Arrays.fill(secretChars, '\0');
+                return ProcessingResult.error(LogStatus.WARNING,
+                    "Cannot write terminal command secret input because there is no active terminal command.");
+            }
+
+            InputStream commandInput = fetchCommandInputStream();
+            if (commandInput instanceof CommandInputStreamModule)
+                return ((CommandInputStreamModule) commandInput).writeSecret(secretChars);
+
+            // consume-and-destroy holds on EVERY exit — an undeliverable
+            // secret must not survive in the caller's array
+            java.util.Arrays.fill(secretChars, '\0');
+            return ProcessingResult.error(LogStatus.ERROR,
+                "The terminal command input stream does not support the secret input lane.");
+        }
+        catch (Exception e) {
+            // consume-and-destroy holds on EVERY exit — an exception
+            // before the lane call must not leave secret material behind
+            if (secretChars != null)
+                java.util.Arrays.fill(secretChars, '\0');
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while writing terminal command secret input.", e);
+        }
+    }
+
+    /**
+     * @return {@code true} when the ACTIVE interactive command reports
+     *         its next awaited input line is secret material (the
+     *         {@link LxCommandInt#fetchSecretInputExpected()} marker) —
+     *         the terminal input loop routes that answer through the
+     *         masked secret lane; {@code false} when no interactive
+     *         command is active or the command does not expect secret
+     *         input. Default {@code false}.
+     */
+    public default boolean isSecretInputExpected() {
+        return false;
+    }
 
     /**
      * @return {@code true} when an interactive command thread

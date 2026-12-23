@@ -33,6 +33,14 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
     private static final String ARG_NAME = "name";
     private static final String ARG_VALUE = "value";
 
+    // c-05 secret input lane: volatile — written on the command thread
+    // before the secret prompt blocks on input, read on the terminal
+    // thread by the controller's isSecretInputExpected() poll, and
+    // cleared by consumeSecretInputExpected() after the masked answer
+    // is queued (plus defensively in the prompt's finally for
+    // non-delivery exits)
+    private volatile boolean secretInputExpected;
+
     // CONSTRUCTORS
     public EditEnvironmentVariableCommand(
 
@@ -105,7 +113,23 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
 
                 LogOutputModule.getInstance().printCommandOutput("Enter the new environment variable value:\n");
 
-                ProcessingResult<String> newValueInputResult = readInputLine(scanner);
+                // c-05: flag the NEXT awaited line as secret BEFORE
+                // blocking on input so the terminal loop collects it
+                // through the masked char[] lane (writeSecret) instead
+                // of the ordinary String line path; the session capture
+                // then records only the "<secret>" marker
+                this.secretInputExpected = true;
+                ProcessingResult<String> newValueInputResult;
+                try {
+                    newValueInputResult = readInputLine(scanner);
+                }
+                finally {
+                    // defensive clear for non-delivery exits (command
+                    // error/interrupt before the lane consumed the
+                    // answer); a successful secret delivery already
+                    // cleared it via consumeSecretInputExpected()
+                    this.secretInputExpected = false;
+                }
                 if (!newValueInputResult.getSuccess())
                     return ProcessingResult.error(LogStatus.ERROR,
                         "Cannot proceed because the new environment variable value could not be read.", false);
@@ -238,6 +262,18 @@ public class EditEnvironmentVariableCommand implements LxCommandInt {
     @Override
     public boolean fetchInteractiveInput() {
         return true;
+    }
+
+    // c-05 secret input lane: true only while the VALUE prompt's answer
+    // is awaited — the name prompt stays on the ordinary line path
+    @Override
+    public boolean fetchSecretInputExpected() {
+        return this.secretInputExpected;
+    }
+
+    @Override
+    public void consumeSecretInputExpected() {
+        this.secretInputExpected = false;
     }
 
     @Override

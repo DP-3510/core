@@ -1,7 +1,16 @@
 package io.github.dp3510.core.terminal;
 // java
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +27,9 @@ import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.commands.LxTerminalMetaFlagInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
+import io.github.dp3510.core.interfaces.terminal.LxSecretInputInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.registry.RegistryModule;
@@ -43,12 +55,22 @@ import io.github.dp3510.core.terminal.tools.TerminalCompletionProviderModule;
 import io.github.dp3510.core.terminal.tools.TerminalInputStreamModule;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 import io.github.dp3510.core.tools.security.SecretScrubber;
 
-public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppableInt {
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk stops the operator surface on NON-exiting shutdowns.
+// stop() was already re-entrant/idempotent (flag flip + stream close +
+// thread interrupt, never a blocking join); the walk ordering is what
+// was missing — teardownOrder +20 places the terminal AFTER the
+// progress controller (+10, whose final frames still render through
+// the live terminal) and BEFORE the metrics registry (+30, last core
+// producer) and the log sinks (+90 band, which must outlive every
+// producer including the terminal itself)
+public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppableInt, LxTeardownInt {
 
     // VARIABLES
     private static final String INPUT_PROMPT = "> ";
@@ -74,6 +96,36 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     // passes the already-MASKED answer line, so secrets in change-args
     // answers never reach the session file (engine §4.3 / C2r2-2)
     private static final String CAPTURE_KIND_APPROVAL_ANSWER = "approval-answer";
+
+    // c-05 secret input lane: a secret-lane answer is captured as THIS
+    // marker only — the typed value never reaches the session file
+    private static final String CAPTURE_SECRET_MARKER = "<secret>";
+    // one-time warning when the masked secret lane reports itself
+    // unavailable (custom LxSecretInputInt returning false — the
+    // default SecretInputModule engages on piped/non-TTY input too);
+    // the value may remain in String/byte[] residuals — see
+    // docs/core/module-security.md
+    private static final String SECRET_FALLBACK_WARNING =
+        "Secret input is expected but the masked secret input lane is not available; "
+            + "the secret will be read through the ordinary input path and may remain in String/byte[] residuals — see docs/core/module-security.md.";
+
+    // c-05 masked-lane wake: the parked-input poll cadence. The old
+    // unbounded scanner.hasNextLine() block made the masked lane
+    // unreachable on the normal prompt flow — the secret flag rises
+    // ASYNCHRONOUSLY on the command thread AFTER the terminal thread
+    // parked, and nothing woke it. Polling available() (non-blocking —
+    // the shared pump buffer and OS pipe are both visible without
+    // consuming) at this cadence re-checks the flag before every line
+    // read so a prompt raised while parked engages the masked read
+    private static final long TERMINAL_INPUT_POLL_MILLIS = 50;
+
+    // outcome of one parked-input wait — the loop maps each to
+    // continue/break/line-read without re-deriving stream state
+    private enum TerminalInputWait {
+        INPUT_READY,
+        SECRET_HANDLED,
+        INPUT_CLOSED
+    }
 
     // engine line-output seam: approval prompts, --help bodies and other
     // flag-rendered text are interactive stream output — same convention
@@ -103,13 +155,12 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     // the next start() even if a caller bypassed the monitor
     private volatile boolean daemonThread;
 
-    // volatile: the terminal thread reads consoleController/terminalScanner
+    // volatile: the terminal thread reads consoleController/terminalInputStream
     // without synchronization while start()/stop() mutate them on the caller
     // thread, so every cross-thread field needs a safe-publication guarantee
     private volatile ConsoleControllerModule consoleController;
     private volatile boolean terminalEnabled;
     private volatile Thread terminalThread;
-    private volatile Scanner terminalScanner;
     private volatile InputStream terminalInputStream;
 
     // loop-level `\`-continuation accumulator (terminal-loop.md §1.2
@@ -137,6 +188,11 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
     private String pendingContinuationLine;
     private int pendingContinuationFragments;
+
+    // c-05: one-time masked-lane-unavailable fallback warning latch —
+    // terminal thread only, reset at the top of every processing()
+    // session
+    private boolean secretFallbackWarned;
 
     // CONSTRUCTORS
     // the terminal thread is a daemon by default: an interactive input loop
@@ -167,7 +223,6 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         consoleController = null;
         terminalEnabled = false;
         terminalThread = null;
-        terminalScanner = null;
         // volatile (conc-L1): the HistorySuppressionInt seam reads this
         // field from the approval controller's call path which may run
         // off the start() thread — same safe-publication rule as the
@@ -591,7 +646,12 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             }
 
             this.terminalInputStream = inputStream;
-            terminalScanner = new Scanner(inputStream);
+            // c-05: the command loop reads lines DIRECTLY from
+            // terminalInputStream (readTerminalInputLine) — a Scanner
+            // over this stream can pull FOLLOWING lines into its private
+            // buffer via its hitEnd lookahead, invisible to the
+            // masked-lane availability poll. The command-side scanner
+            // below is a different stream and is unaffected
             ModuleManager.setScanner(new Scanner(COMMAND_CONTROLLER.fetchCommandInputStream()));
 
             terminalEnabled = true;
@@ -651,6 +711,22 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         }
     }
 
+    // lifecycle-hardening b-03 — teardown ownership: the terminal is
+    // the operator surface — core infrastructure that stops LATE in
+    // CORE_INFRA (after the progress controller whose final frames it
+    // renders, before the metrics registry and the log sinks). The
+    // file-logging controller keeps its explicit shutdown-step
+    // position and is not walk-ordered against this value
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return 20;
+    }
+
     public boolean stopAndWait(
         long timeoutMs
     ) {
@@ -703,6 +779,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         // a previous session must never join the first line of this one
         this.pendingContinuationLine = null;
         this.pendingContinuationFragments = 0;
+        this.secretFallbackWarned = false;
 
         try {
             Thread.sleep(500);
@@ -718,13 +795,6 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         // terminal lifecycle and input prompt stay on the stream (ur-12 stream-level-only)
         System.out.println("Terminal enabled.");
 
-        Scanner scanner = terminalScanner;
-        if (scanner == null) {
-            ProcessingResult.error(LogStatus.ERROR, "Terminal scanner is null; the terminal thread will be stopped.");
-            terminalEnabled = false;
-            return;
-        }
-
         while (terminalEnabled && !Thread.currentThread().isInterrupted()) {
             try {
                 if (consoleController != null)
@@ -732,13 +802,79 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 else
                     System.out.print(INPUT_PROMPT);
 
-                if (!scanner.hasNextLine()) {
+                // c-05 secret lane: when the active interactive command
+                // flagged its next answer as secret, the masked char[]
+                // read runs INSTEAD of the line read so the value never
+                // materializes as a String on this path.
+                // awaitTerminalInput re-checks the flag at poll cadence
+                // while parked — a flag raised asynchronously by the
+                // command thread still engages the masked lane instead
+                // of transiting the interactive-guard String fallback
+                TerminalInputWait inputWait = awaitTerminalInput();
+                if (inputWait == TerminalInputWait.SECRET_HANDLED)
+                    continue;
+
+                if (inputWait == TerminalInputWait.INPUT_CLOSED) {
                     ProcessingResult.error(LogStatus.ERROR, "Terminal input was closed; the terminal thread will be stopped.");
                     terminalEnabled = false;
                     break;
                 }
 
-                String input = scanner.nextLine();
+                // INPUT_READY: the stream provably holds a complete
+                // line (or end-of-input residuals) — the direct line
+                // read cannot park the loop again, and no Scanner
+                // buffer can hide unconsumed input from the poll.
+                // s3 late-flag routing: read the line as BYTES first so
+                // a secret answer can be delivered through the char[]
+                // lane WITHOUT ever materializing it as a String. The
+                // residual String path below is reached only for
+                // genuinely non-secret lines (and the documented
+                // late-flag micro-window where the flag rose after the
+                // editor's last snapshot publish)
+                byte[] lineBytes = readTerminalInputLineBytes();
+                if (lineBytes == null) {
+                    ProcessingResult.error(LogStatus.ERROR, "Terminal input was closed; the terminal thread will be stopped.");
+                    terminalEnabled = false;
+                    break;
+                }
+
+                // the editor's single-slot secret marker is consumed
+                // UNCONDITIONALLY — it describes only the most recently
+                // submitted line, and skipping it on a '$'-escaped line
+                // would leak it into the NEXT line
+                boolean wasSecretCommitted =
+                    this.terminalInputStream instanceof TerminalInputStreamModule
+                    && ((TerminalInputStreamModule) this.terminalInputStream)
+                        .consumeLastLineSecretMarker();
+
+                // '$' escape hatch FIRST — byte-level trim-parity check,
+                // no String (mirrors processTerminalInput's
+                // trimmedLogicalLine.startsWith("$")). The
+                // hasActiveInputCommand() guard covers the stale-snapshot
+                // edge: a command that terminated while its secret flag
+                // was still pending leaves the editor snapshot true for
+                // <1 poll interval, and routing that line into
+                // writeSecretCommandInput would destroy it — the check
+                // is a cheap COMMAND_LOCK field read with NO user
+                // callback (same call pattern as the interactive guard
+                // in processTerminalInput)
+                boolean secretAnswer = !startsWithDollar(lineBytes)
+                    && COMMAND_CONTROLLER.hasActiveInputCommand()
+                    && (wasSecretCommitted
+                        || COMMAND_CONTROLLER.isSecretInputExpected());
+
+                if (secretAnswer) {
+                    // char[] lane — the line never becomes a String on
+                    // this path; writeSecretCommandInput
+                    // consumes-and-destroys the array
+                    char[] secretChars = decodeSecretLineChars(lineBytes);
+                    COMMAND_CONTROLLER.writeSecretCommandInput(secretChars);
+                    recordSessionInput(CAPTURE_SECRET_MARKER,
+                        CAPTURE_KIND_COMMAND_ANSWER);
+                    continue;
+                }
+
+                String input = new String(lineBytes, Charset.defaultCharset());
                 processTerminalInput(input);
             }
             catch (OutOfMemoryError oom) {
@@ -830,6 +966,27 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             //    guard — the escape hatch preserving "$ interrupt" while
             //    an interactive command runs (ruling R4)
             if (COMMAND_CONTROLLER.hasActiveInputCommand() && !dollarPrefixed) {
+                // c-05 secret lane fallback: the line was already
+                // materialized as a String (the masked pre-read was
+                // unavailable or the secret flag rose after the loop's
+                // check). Since the masked lane now engages on
+                // piped/non-TTY input too, this branch is reached only
+                // for custom LxSecretInputInt implementations reporting
+                // false and for the late-flag race — piped secret
+                // answers are consumed by readSecret BEFORE the line
+                // read. It is STILL routed through the
+                // consume-and-destroy char[] lane so every buffer is
+                // wiped; the session capture gets the marker only —
+                // the unavoidable String residual is the documented
+                // JVM-erasure limit (c-07)
+                if (COMMAND_CONTROLLER.isSecretInputExpected()) {
+                    char[] secretChars = logicalLine.toCharArray();
+                    COMMAND_CONTROLLER.writeSecretCommandInput(secretChars);
+                    recordSessionInput(CAPTURE_SECRET_MARKER,
+                        CAPTURE_KIND_COMMAND_ANSWER);
+                    return;
+                }
+
                 // SEC-A3: the interactive command receives the RAW
                 // answer (it may be a secret prompt response), but the
                 // session capture gets the sanitized copy
@@ -865,8 +1022,17 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                     CAPTURE_KIND_INVALID);
                 String parseMessage = parseResult != null
                     ? parseResult.getMessage() : null;
+                // c-06: this direct console write bypasses the log
+                // pipeline, so it gets the same gated SecretScrubber
+                // pass the flattened print path applies — through the
+                // SHARED LogOutputModule.scrubIfRedactionEnabled gate so
+                // RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED=false
+                // keeps this copy verbatim like every other channel
+                // (review D2). The parser already scrubs user tokens;
+                // this is defense-in-depth for message text built
+                // elsewhere
                 System.out.println(parseMessage != null && !parseMessage.isEmpty()
-                    ? parseMessage
+                    ? LogOutputModule.getInstance().scrubIfRedactionEnabled(parseMessage)
                     : "Input must start with a command name.");
                 return;
             }
@@ -989,6 +1155,372 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         String logicalLine = this.pendingContinuationLine + " " + finalFragment;
         this.pendingContinuationLine = null;
         return logicalLine;
+    }
+
+    // c-05 SECRET INPUT LANE — runs on the terminal thread INSTEAD of
+    // the scanner line read when the active interactive command flagged
+    // its next answer as secret (LxCommandInt.fetchSecretInputExpected).
+    // Returns true when the iteration was consumed by the secret path
+    // (success OR failed read — the loop simply re-checks the flag
+    // next iteration); false when no secret prompt is pending or the
+    // masked lane is unavailable, in which case the ordinary scanner
+    // path runs and the interactive guard still routes the typed line
+    // through writeSecret(char[]) for buffer hygiene.
+    private boolean processPendingSecretInput(
+    ) {
+        try {
+            boolean secretExpected = COMMAND_CONTROLLER.isSecretInputExpected();
+            // s3 late-flag routing: publish the just-computed flag onto
+            // the line editor's volatile snapshot EVERY await cycle —
+            // the editor's submitLine reads it to divert a committed
+            // secret line without a String. Single-writer terminal
+            // thread + volatile visibility makes this race-free (proof:
+            // plan/secret-zero/sections/s3-late-flag-routing.md); if a
+            // future refactor moves line reads off the terminal thread
+            // the consume→republish ordering argument must be
+            // re-verified
+            publishSecretSnapshot(secretExpected);
+            if (!secretExpected)
+                return false;
+
+            LxSecretInputInt secretInput = ModuleManager.getSecretInput();
+
+            if (secretInput == null || !secretInput.isInteractiveSecretInputAvailable()) {
+                // masked lane unavailable — warn ONCE per session. The
+                // default SecretInputModule reports lane-readiness and
+                // engages on piped/non-TTY input alike, so this branch
+                // now fires only for custom LxSecretInputInt
+                // implementations that genuinely cannot read; the
+                // typed line still flows through the secret lane via
+                // the interactive guard (buffers wiped), only the
+                // masking is lost
+                if (!this.secretFallbackWarned) {
+                    this.secretFallbackWarned = true;
+                    ProcessingResult.error(LogStatus.WARNING, SECRET_FALLBACK_WARNING);
+                    System.out.println("WARNING: " + SECRET_FALLBACK_WARNING);
+                }
+                return false;
+            }
+
+            int maxSecretLength = ModuleManager
+                .getRuntimeResilienceConfigurations()
+                .RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH;
+
+            // the command already rendered its own prompt through the
+            // command-output channel — pass no prompt text
+            ProcessingResult<char[]> secretResult =
+                secretInput.readSecret(null, maxSecretLength);
+
+            if (secretResult == null
+                || !Boolean.TRUE.equals(secretResult.getSuccess())
+                || secretResult.getData() == null) {
+                // the readSecret result already logged its reason;
+                // fall through to the ordinary read so a closed input
+                // still terminates the loop — any line the operator
+                // types next is still secret-routed by the guard
+                System.out.println("Secret input was not completed; the prompt remains active.");
+                return false;
+            }
+
+            char[] secretChars = secretResult.getData();
+
+            // consume-and-destroy: writeSecretCommandInput wipes the
+            // array before returning — it must not be touched after
+            ProcessingResult<Boolean> writeResult =
+                COMMAND_CONTROLLER.writeSecretCommandInput(secretChars);
+
+            // session capture gets the MARKER, never the value —
+            // recorded regardless of the queue outcome (the operator
+            // did submit a secret answer)
+            recordSessionInput(CAPTURE_SECRET_MARKER,
+                CAPTURE_KIND_COMMAND_ANSWER);
+
+            if (writeResult == null || !Boolean.TRUE.equals(writeResult.getSuccess()))
+                System.out.println("The secret answer could not be delivered to the active command.");
+
+            return true;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while processing pending secret terminal input.", e);
+            return false;
+        }
+    }
+
+    // c-05 MASKED-LANE WAKE — replaces the unbounded
+    // scanner.hasNextLine() block AND the Scanner itself on the command
+    // loop. The secret flag rises ASYNCHRONOUSLY
+    // on the command thread AFTER this thread parks waiting for input,
+    // and neither the interruptible stream's read() poll nor the line
+    // editor's keystroke loop observes the flag — so the wait itself
+    // must poll. Each cycle re-checks the secret flag FIRST (a prompt
+    // raised while parked engages the masked lane before any line read)
+    // and then probes input readiness NON-BLOCKINGLY:
+    //   InterruptibleInputStreamModule — available() covers the pump
+    //     ring AND the OS pipe; readiness additionally requires a
+    //     '\n' in the ring (hasCompleteLine) or stream end with
+    //     residual bytes, so a partially typed line cannot park the
+    //     read mid-token and re-open the same masked-lane miss
+    //   TerminalInputStreamModule — available() counts only COMMITTED
+    //     pending lines (0 while the operator is mid-edit), so the
+    //     editor probes its INNER session stream instead: ANY
+    //     undelivered keystroke makes the line ready because the
+    //     editor's blocking read() parks inside readNewLine and
+    //     processes keys live — while NOTHING is typed the poll keeps
+    //     cycling so a rising secret flag still engages the masked
+    //     lane first (the late-flag race itself is covered by s3's
+    //     pushed snapshot + post-read check)
+    //   unknown stream — treated as ready on any available() bytes;
+    //     the pre-fix blocking behavior is retained as the residual.
+    // Readiness is exact because the loop reads lines DIRECTLY via
+    // readTerminalInputLine — no Scanner buffer can hide input from
+    // this poll (Scanner's hitEnd lookahead over-reads following
+    // lines into its private buffer). Runs on the terminal thread
+    // only; terminalInputStream is volatile so a concurrent
+    // start()/stop() swap is observed per cycle.
+    private TerminalInputWait awaitTerminalInput(
+    ) {
+        while (terminalEnabled && !Thread.currentThread().isInterrupted()) {
+            if (processPendingSecretInput())
+                return TerminalInputWait.SECRET_HANDLED;
+
+            try {
+                InputStream input = this.terminalInputStream;
+
+                if (input == null)
+                    return TerminalInputWait.INPUT_CLOSED;
+
+                if (isTerminalInputReady(input))
+                    return TerminalInputWait.INPUT_READY;
+
+                if (isTerminalInputEnded(input))
+                    return TerminalInputWait.INPUT_CLOSED;
+            }
+            catch (IOException e) {
+                ProcessingResult.error(LogStatus.ERROR,
+                    "Terminal input availability check failed; the terminal thread will be stopped.", e);
+                return TerminalInputWait.INPUT_CLOSED;
+            }
+
+            try {
+                Thread.sleep(TERMINAL_INPUT_POLL_MILLIS);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return TerminalInputWait.INPUT_CLOSED;
+            }
+        }
+
+        return TerminalInputWait.INPUT_CLOSED;
+    }
+
+    // non-blocking "a full line is buffered" probe — see
+    // awaitTerminalInput for the per-stream reasoning
+    private boolean isTerminalInputReady(
+        InputStream input
+    ) throws IOException {
+        // TerminalInputStreamModule.available() counts only COMMITTED
+        // pending lines — 0 while the operator is mid-edit — so the
+        // editor needs its own probe BEFORE the generic gate: any
+        // undelivered keystroke in the inner session stream means the
+        // blocking editor read() must run to process it (it parks
+        // inside readNewLine until submit — the pre-fix Scanner
+        // behavior); with nothing typed the poll keeps cycling so a
+        // rising secret flag still engages the masked lane first
+        if (input instanceof TerminalInputStreamModule) {
+            TerminalInputStreamModule editor = (TerminalInputStreamModule) input;
+            return editor.available() > 0 || editor.hasPendingInput();
+        }
+
+        if (input.available() <= 0)
+            return false;
+
+        if (input instanceof InterruptibleInputStreamModule) {
+            InterruptibleInputStreamModule interruptible =
+                (InterruptibleInputStreamModule) input;
+            // stream end with residual bytes still counts: the direct
+            // line read delivers a final unterminated line at
+            // end-of-stream, matching the pre-fix Scanner ".+$" branch
+            return interruptible.hasCompleteLine()
+                || (interruptible.isEnded() && input.available() > 0);
+        }
+
+        // any other stream type gets the benefit of the doubt — a
+        // pathological stream could still park the line read on a
+        // partial line, which is no worse than the pre-fix behavior
+        // (TerminalInputStreamModule is handled by the dedicated
+        // branch above)
+        return true;
+    }
+
+    // c-05 DIRECT LINE READ — replaces scanner.hasNextLine()/nextLine()
+    // on the command loop and the approval-answer source. Consumes
+    // bytes up to and including the first '\n' (a trailing '\r' of a
+    // CRLF pair is stripped); returns null only when the stream ends
+    // with nothing buffered. An IOException is treated like end of
+    // input — the same sourceClosed semantics Scanner applied — so a
+    // stored read failure cannot turn into an exception loop.
+    //
+    // Blocking contract: read() waits only for bytes the readiness
+    // poll already proved exist (a complete line, or end-of-input
+    // residuals) — the command loop therefore never parks here; the
+    // approval-answer caller intentionally blocks for the operator's
+    // answer exactly like the old hasNextLine did. A lone-'\r' line
+    // separator is NOT split (Scanner handled it; pipe/tty input is
+    // '\n'- or CRLF-terminated in practice — documented residual)
+    //
+    // s3: delegates to readTerminalInputLineBytes so the APPROVAL-
+    // ANSWER caller keeps its String contract byte-identical; the
+    // secret check lives ONLY at the command-loop call site — approval
+    // answers can never take the secret branch
+    private String readTerminalInputLine(
+    ) {
+        byte[] lineBytes = readTerminalInputLineBytes();
+        return lineBytes == null
+            ? null
+            : new String(lineBytes, Charset.defaultCharset());
+    }
+
+    // s3 BYTE-FIRST LINE READ — exact byte-level mirror of the
+    // pre-s3 readTerminalInputLine: same ByteArrayOutputStream
+    // accumulation, '\n' terminator, trailing-'\r' strip and
+    // IOException→buffered-bytes/null semantics, returning byte[]
+    // instead of String so the command loop can route a secret answer
+    // through the char[] lane without materializing it
+    private byte[] readTerminalInputLineBytes(
+    ) {
+        InputStream input = this.terminalInputStream;
+        if (input == null)
+            return null;
+
+        ByteArrayOutputStream lineBytes = new ByteArrayOutputStream(256);
+        boolean sawByte = false;
+
+        try {
+            while (true) {
+                int nextByte = input.read();
+                if (nextByte == -1) {
+                    if (!sawByte)
+                        return null;
+                    break;
+                }
+
+                sawByte = true;
+                if (nextByte == '\n')
+                    break;
+
+                lineBytes.write(nextByte);
+            }
+        }
+        catch (IOException e) {
+            // stored read failure / interrupted read — behave like
+            // Scanner's sourceClosed: deliver whatever was buffered
+            if (!sawByte)
+                return null;
+        }
+
+        byte[] bytes = lineBytes.toByteArray();
+        int length = bytes.length;
+        if (length > 0 && bytes[length - 1] == '\r')
+            length--;
+
+        return length == bytes.length
+            ? bytes
+            : Arrays.copyOf(bytes, length);
+    }
+
+    // s3 SECRET LINE DECODE — UTF-8 CharsetDecoder into a caller-owned
+    // char[] (UTF-8 chosen deliberately for the secret lane, matching
+    // SecretInputModule's discipline and the editor's pendingLine
+    // encoding at TerminalInputStreamModule; the non-secret path keeps
+    // Charset.defaultCharset()). REPLACE actions mirror the masked
+    // lane's decoder so malformed input degrades to U+FFFD instead of
+    // throwing; the source byte[] and the decoder scratch are wiped —
+    // the returned array is caller-owned and
+    // writeSecretCommandInput consumes-and-destroys it
+    private char[] decodeSecretLineChars(
+        byte[] lineBytes
+    ) {
+        if (lineBytes == null)
+            return new char[0];
+
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE);
+
+        // UTF-8 never expands one byte into more than one char, so the
+        // byte length is a safe upper bound for the char count
+        CharBuffer decodedChars = CharBuffer.allocate(lineBytes.length);
+
+        // the 3-arg decode/flush return CoderResult (never throw with
+        // REPLACE actions); the scratch is sized to the byte length —
+        // an upper bound on the decoded char count — so OVERFLOW
+        // cannot occur and the results are intentionally not inspected
+        // (same discipline as SecretInputModule.decodeSequence)
+        decoder.decode(ByteBuffer.wrap(lineBytes), decodedChars, true);
+        decoder.flush(decodedChars);
+        decoder.reset();
+
+        decodedChars.flip();
+        char[] secretChars = new char[decodedChars.remaining()];
+        decodedChars.get(secretChars);
+
+        // consume-and-destroy intermediates: the source bytes and the
+        // decoder scratch are wiped before return; secretChars is
+        // caller-owned (the secret lane wipes it on every exit)
+        Arrays.fill(lineBytes, (byte) 0);
+        if (decodedChars.hasArray())
+            Arrays.fill(decodedChars.array(), '\0');
+
+        return secretChars;
+    }
+
+    // s3 '$' escape hatch — TRIM-PARITY with String.trim(): trim()
+    // strips chars <= U+0020, and every such char is a single byte
+    // <= 0x20 in UTF-8 (multibyte sequences start >= 0xC2 and were
+    // never trimmed anyway), so skipping bytes <= 0x20 and checking
+    // '$' is identical to trimmedLogicalLine.startsWith("$") — and to
+    // TerminalInputStreamModule.bufferStartsWithDollar(). Do NOT
+    // widen to a Unicode whitespace check (it would diverge)
+    private static boolean startsWithDollar(
+        byte[] lineBytes
+    ) {
+        for (int i = 0; i < lineBytes.length; i++) {
+            int byteValue = lineBytes[i] & 0xFF;
+            if (byteValue > 0x20)
+                return byteValue == '$';
+        }
+
+        return false;
+    }
+
+    // s3 late-flag routing publisher: pushes the flag value computed
+    // by processPendingSecretInput onto the CURRENT line editor's
+    // volatile snapshot — a plain volatile store, no lock, no callback.
+    // Runs ONLY on the terminal thread inside the await cycle, so the
+    // editor's submitLine always observes the value published by the
+    // most recent completed poll; a swapped terminalInputStream
+    // (restart) simply receives the publish on its next cycle and a
+    // fresh editor correctly starts at false
+    private void publishSecretSnapshot(
+        boolean secretExpected
+    ) {
+        InputStream input = this.terminalInputStream;
+        if (input instanceof TerminalInputStreamModule)
+            ((TerminalInputStreamModule) input)
+                .setSecretInputExpectedSnapshot(secretExpected);
+    }
+
+    private boolean isTerminalInputEnded(
+        InputStream input
+    ) {
+        if (input instanceof InterruptibleInputStreamModule)
+            return ((InterruptibleInputStreamModule) input).isEnded();
+
+        if (input instanceof TerminalInputStreamModule)
+            return ((TerminalInputStreamModule) input).isEnded();
+
+        return false;
     }
 
     // CAPTURE SANITIZE (SEC-A1/A2/A3) — two layers before ANY kind
@@ -1115,19 +1647,16 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
     // APPROVAL ANSWER SOURCE — approval prompts run synchronously on the
     // terminal thread inside processTerminalInput, so answers are simply
-    // the NEXT logical lines off the same scanner boundary (identical in
-    // raw and simple mode, engine §4.3); null = closed input → decline
+    // the NEXT logical lines off the same input boundary (identical in
+    // raw and simple mode, engine §4.3); null = closed input → decline.
+    // c-05: the direct line read is used here too — a Scanner
+    // hasNextLine could pull the NEXT command line into its private
+    // buffer while fetching the answer, hiding it from the command
+    // loop's availability poll
     private String fetchApprovalAnswerLine(
     ) {
         try {
-            Scanner scanner = terminalScanner;
-            if (scanner == null)
-                return null;
-
-            if (!scanner.hasNextLine())
-                return null;
-
-            return scanner.nextLine();
+            return readTerminalInputLine();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,

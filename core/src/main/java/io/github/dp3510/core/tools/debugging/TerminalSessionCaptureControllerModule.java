@@ -791,7 +791,11 @@ public class TerminalSessionCaptureControllerModule implements LxStoppableInt {
         }
     }
 
-    private static class CaptureByteDecoder {
+    // package-private so the same-package unit test can drive the decoder
+    // hermetically; the split-UTF-8 reassembly property cannot be exercised
+    // end-to-end deterministically because concurrent console writers may
+    // interleave bytes between separate write calls
+    static class CaptureByteDecoder {
 
         // VARIABLES
         private final CharsetDecoder DECODER;

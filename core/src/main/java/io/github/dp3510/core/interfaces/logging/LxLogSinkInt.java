@@ -10,7 +10,21 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * {@link LxLoggerInt} — console, file, or any custom destination.
  *
  * <p>Implementations include {@code ConsoleLogSinkModule},
- * {@code FileLogSinkModule} and {@code AsyncFileLogSinkModule}.
+ * {@code FileLogSinkModule}, {@code AsyncFileLogSinkModule} and
+ * {@code BoundedConsoleLogSinkModule}.
+ *
+ * <p><b>Blocking contract (lifecycle-hardening c-04):</b> sinks invoked
+ * from lock-held dispatch paths (notably {@code OUTPUT_LOCK} inside
+ * {@code LogOutputModule}) SHOULD NOT block indefinitely — prefer a
+ * bounded-time enqueue onto an internal queue drained by a dedicated
+ * writer (the {@code Async*} wrappers). Route sinks registered through
+ * {@code LxLogRouterInt#registerRoute} are dispatched by
+ * {@code AsyncLogRouteDispatcher} OFF {@code OUTPUT_LOCK} on a shared
+ * daemon writer when {@code RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED}
+ * is on, so their {@code print} implementations SHOULD still complete
+ * in bounded time but are no longer on the logging lock path; ordering
+ * relative to the built-in console/file channels is best-effort, not
+ * serialized.
  *
  * @since 2.0.0-beta
  */

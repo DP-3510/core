@@ -38,6 +38,7 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
         boolean perfAdaptiveEnabled,
         long perfAdaptiveCheckIntervalMs,
         long perfAdaptiveCooldownMs,
+        long perfAdaptiveMaxSchedulingDelayMillis,
 
         boolean perfGcAutoRequestEnabled,
         long perfGcRequestCooldownMs,
@@ -72,6 +73,15 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
 
         if (perfAdaptiveEnabled && perfAdaptiveCooldownMs <= 0) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [PERF_ADAPTIVE_COOLDOWN_MS] must be greater than [0] when [PERF_ADAPTIVE_ENABLED]=true.");
+            return false;
+        }
+
+        // s6 K2 — must stay >= the 100 ms SCHEDULING_DELAY seed so the
+        // engine's seed <= ceiling invariant holds; applies whether or
+        // not the adaptive engine is enabled (the applier clamp reads it
+        // independently of PERF_ADAPTIVE_ENABLED)
+        if (perfAdaptiveMaxSchedulingDelayMillis < 100L) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS] must be greater than or equal to [100] (the SCHEDULING_DELAY seed).");
             return false;
         }
 
@@ -136,6 +146,10 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
         ProcessingResult<Integer> perfAdaptiveMaxStepPercentResult = environment.parseInt("PERF_ADAPTIVE_MAX_STEP_PERCENT", 25);
         ProcessingResult<Long> perfAdaptiveCooldownMsResult = environment.parseLong("PERF_ADAPTIVE_COOLDOWN_MS", 30000);
         ProcessingResult<Integer> perfAdaptiveStabilizationSamplesResult = environment.parseInt("PERF_ADAPTIVE_STABILIZATION_SAMPLES", 3);
+        // s6 K2 — adaptive SCHEDULING_DELAY ceiling (engine emission)
+        // AND applied clamp (applier via LxPerformanceConstraintsInt);
+        // >= 100 keeps it at or above the 100 ms seed
+        ProcessingResult<Long> perfAdaptiveMaxSchedulingDelayMillisResult = environment.parseLong("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS", 30000);
 
         // monitoring / metrics persistence
         ProcessingResult<Long> perfMonitorIntervalMsResult = environment.parseLong("PERF_MONITOR_INTERVAL_MS", 1000);
@@ -178,6 +192,7 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
             !perfAdaptiveMaxStepPercentResult.getSuccess() ||
             !perfAdaptiveCooldownMsResult.getSuccess() ||
             !perfAdaptiveStabilizationSamplesResult.getSuccess() ||
+            !perfAdaptiveMaxSchedulingDelayMillisResult.getSuccess() ||
 
             !perfMonitorIntervalMsResult.getSuccess() ||
             !perfMetricsHistoryWindowResult.getSuccess() ||
@@ -200,6 +215,7 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
             perfAdaptiveEnabledResult.getData(),
             perfAdaptiveCheckIntervalMsResult.getData(),
             perfAdaptiveCooldownMsResult.getData(),
+            perfAdaptiveMaxSchedulingDelayMillisResult.getData(),
 
             perfGcAutoRequestEnabledResult.getData(),
             perfGcRequestCooldownMsResult.getData(),
@@ -244,6 +260,7 @@ public class PerformanceTuningModuleBuilder implements LxBuildableInt<Performanc
             perfAdaptiveMaxStepPercentResult.getData(),
             perfAdaptiveCooldownMsResult.getData(),
             perfAdaptiveStabilizationSamplesResult.getData(),
+            perfAdaptiveMaxSchedulingDelayMillisResult.getData(),
 
             perfMonitorIntervalMsResult.getData(),
             perfMetricsHistoryWindowResult.getData(),

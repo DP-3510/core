@@ -72,6 +72,64 @@ public interface LxEnvironmentInt {
     );
 
     /**
+     * Returns the environment value as a {@code char[]} for secret-safe
+     * handling (lifecycle-hardening c-07). This narrows the WIRE
+     * representation for secret consumers — the returned array can be
+     * wiped after use — but it does NOT remove the JVM-inherent residual:
+     * environment values fundamentally arrive as {@code String} from
+     * {@code System.getenv()}/the backing map snapshot and that immutable
+     * copy cannot be erased. The caller owns the returned array and
+     * should wipe it after its last legitimate use.
+     *
+     * @param key the environment key
+     * @return the value as a char array; an error {@link ProcessingResult}
+     *         when the key is unset or empty
+     * @see io.github.dp3510.core.tools.Parse#toCharArray(String, String)
+     */
+    public default ProcessingResult<char[]> getSecretCharArray(
+        String key
+    ) {
+        String value = get(key);
+        if (value == null || value.isEmpty())
+            return ProcessingResult.error(ProcessingResult.LogStatus.ERROR, "Variable [" + key + "] is null or empty; expected type is [char[]].");
+
+        return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Variable [" + key + "] was parsed successfully.", value.toCharArray());
+    }
+
+    /**
+     * Secret-grade environment read (secret-zero s4). Unlike {@link
+     * #getSecretCharArray} — which always converts the retained snapshot
+     * {@code String} — implementations MAY source the value live instead:
+     * {@code EnvironmentModule} overrides this to serve DECLARED secret
+     * keys ({@code tools.SecretEnvKeys}) through a one-shot probe that
+     * produces {@code char[]} directly, creates no {@code String} for the
+     * value, and retains nothing. Keys present only as runtime overrides
+     * ({@code with}/{@code withAll}) still resolve through the snapshot —
+     * that {@code String}-typed override is a documented, operator-initiated
+     * residual.
+     *
+     * <p>The default implementation delegates to {@link
+     * #getSecretCharArray}, so custom {@code LxEnvironmentInt}
+     * implementations keep their existing behavior unchanged (BC-safe
+     * additive method).
+     *
+     * <p>Ownership: the caller owns the returned array and must wipe it
+     * after its last legitimate use. The JVM's own {@code
+     * ProcessEnvironment} copy of process env vars cannot be erased by
+     * core — that is the documented floor.
+     *
+     * @param key the environment key
+     * @return the value as a caller-owned char array; an error
+     *         {@link ProcessingResult} when the key is unset, empty, or
+     *         the live source is unavailable
+     */
+    public default ProcessingResult<char[]> readSecretCharArray(
+        String key
+    ) {
+        return getSecretCharArray(key);
+    }
+
+    /**
      * @param key the environment key
      * @return the parsed integer; an error {@link ProcessingResult} when
      *         the key is unset or not an integer

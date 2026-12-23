@@ -428,7 +428,8 @@ public class ExecutionSchedulerModule implements ExecutionSchedulerInt {
             return state == TaskRunState.COMPLETED
                 || state == TaskRunState.FAILED
                 || state == TaskRunState.CANCELLED
-                || state == TaskRunState.TERMINATED;
+                || state == TaskRunState.TERMINATED
+                || state == TaskRunState.ABANDONED;
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking terminal task run state.", e);
@@ -448,6 +449,9 @@ public class ExecutionSchedulerModule implements ExecutionSchedulerInt {
 
             if (outcome == TaskRunOutcome.CANCELLED)
                 return TaskRunState.CANCELLED;
+
+            if (outcome == TaskRunOutcome.ABANDONED)
+                return TaskRunState.ABANDONED;
 
             return TaskRunState.TERMINATED;
         }

@@ -27,14 +27,15 @@ public class LifecycleControllerModule implements LifecycleControllerInt {
 
     static {
         Map<ExecutionLifecycleState, Set<ExecutionLifecycleState>> table = new EnumMap<>(ExecutionLifecycleState.class);
-        table.put(ExecutionLifecycleState.REGISTERED, Set.of(ExecutionLifecycleState.READY, ExecutionLifecycleState.FAILED));
-        table.put(ExecutionLifecycleState.READY, Set.of(ExecutionLifecycleState.RUNNING, ExecutionLifecycleState.FAILED));
-        table.put(ExecutionLifecycleState.RUNNING, Set.of(ExecutionLifecycleState.COMPLETED, ExecutionLifecycleState.FAILED, ExecutionLifecycleState.STOP_REQUESTED));
-        table.put(ExecutionLifecycleState.STOP_REQUESTED, Set.of(ExecutionLifecycleState.STOPPING, ExecutionLifecycleState.FAILED));
-        table.put(ExecutionLifecycleState.STOPPING, Set.of(ExecutionLifecycleState.STOPPED, ExecutionLifecycleState.FAILED));
+        table.put(ExecutionLifecycleState.REGISTERED, Set.of(ExecutionLifecycleState.READY, ExecutionLifecycleState.FAILED, ExecutionLifecycleState.ABANDONED));
+        table.put(ExecutionLifecycleState.READY, Set.of(ExecutionLifecycleState.RUNNING, ExecutionLifecycleState.FAILED, ExecutionLifecycleState.ABANDONED));
+        table.put(ExecutionLifecycleState.RUNNING, Set.of(ExecutionLifecycleState.COMPLETED, ExecutionLifecycleState.FAILED, ExecutionLifecycleState.STOP_REQUESTED, ExecutionLifecycleState.ABANDONED));
+        table.put(ExecutionLifecycleState.STOP_REQUESTED, Set.of(ExecutionLifecycleState.STOPPING, ExecutionLifecycleState.FAILED, ExecutionLifecycleState.ABANDONED));
+        table.put(ExecutionLifecycleState.STOPPING, Set.of(ExecutionLifecycleState.STOPPED, ExecutionLifecycleState.FAILED, ExecutionLifecycleState.ABANDONED));
         table.put(ExecutionLifecycleState.STOPPED, Set.of());
         table.put(ExecutionLifecycleState.COMPLETED, Set.of());
         table.put(ExecutionLifecycleState.FAILED, Set.of());
+        table.put(ExecutionLifecycleState.ABANDONED, Set.of());
         ALLOWED_TRANSITIONS = Collections.unmodifiableMap(table);
     }
 
@@ -46,6 +47,14 @@ public class LifecycleControllerModule implements LifecycleControllerInt {
     private volatile String stateReason;
     private volatile long stateChangedAtNanos;
     private volatile long finishedAtNanos;
+    // b-06 — cancellation observation stamps recorded via
+    // recordCancellationObservation; surfaced through fetchSnapshot so
+    // fetchWorkloadStates can distinguish requested / acknowledged /
+    // never-observed cancellations. 0 = unset, matching the snapshot
+    // contract
+    private volatile long cancelRequestedAtNanos;
+    private volatile long cancelAcknowledgedAtNanos;
+    private volatile String cancelCheckpointLocation;
 
     // CONSTRUCTORS
     public LifecycleControllerModule(
@@ -57,6 +66,9 @@ public class LifecycleControllerModule implements LifecycleControllerInt {
         this.createdAtNanos = System.nanoTime();
         this.state = ExecutionLifecycleState.REGISTERED;
         this.stateChangedAtNanos = this.createdAtNanos;
+        this.cancelRequestedAtNanos = 0L;
+        this.cancelAcknowledgedAtNanos = 0L;
+        this.cancelCheckpointLocation = null;
     }
 
     // GETTERS & SETTERS
@@ -116,7 +128,8 @@ public class LifecycleControllerModule implements LifecycleControllerInt {
     ) {
         return state == ExecutionLifecycleState.COMPLETED
             || state == ExecutionLifecycleState.STOPPED
-            || state == ExecutionLifecycleState.FAILED;
+            || state == ExecutionLifecycleState.FAILED
+            || state == ExecutionLifecycleState.ABANDONED;
     }
 
     // TRANSITION
@@ -206,13 +219,45 @@ public class LifecycleControllerModule implements LifecycleControllerInt {
                 this.stateReason,
                 this.createdAtNanos,
                 this.stateChangedAtNanos,
-                this.finishedAtNanos
+                this.finishedAtNanos,
+                this.cancelRequestedAtNanos,
+                this.cancelAcknowledgedAtNanos,
+                this.cancelCheckpointLocation
             );
 
             return ProcessingResult.success(LogStatus.INFO, "Lifecycle snapshot fetched for run [" + this.runId + "].", snapshot);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while fetching lifecycle snapshot.", e);
+        }
+    }
+
+    // b-06 — cancellation observation record; plain volatile stores
+    // outside every lock (the stamps are first-write-wins values owned
+    // by ActiveWorkloadRun/the token, so re-recording the same stamp is
+    // idempotent and ordering between the request-side and ack-side
+    // calls cannot lose data: a requested-only record never clears an
+    // acknowledgement, an ack record always carries the request stamp)
+    @Override
+    public ProcessingResult<Boolean> recordCancellationObservation(
+        long requestedAtNanos,
+        long acknowledgedAtNanos,
+        String lastCheckpointLocation
+    ) {
+        try {
+            if (requestedAtNanos > 0L)
+                this.cancelRequestedAtNanos = requestedAtNanos;
+
+            if (acknowledgedAtNanos > 0L)
+                this.cancelAcknowledgedAtNanos = acknowledgedAtNanos;
+
+            if (lastCheckpointLocation != null)
+                this.cancelCheckpointLocation = lastCheckpointLocation;
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Cancellation observation recorded for run [" + this.runId + "].", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording cancellation observation.", e);
         }
     }
 

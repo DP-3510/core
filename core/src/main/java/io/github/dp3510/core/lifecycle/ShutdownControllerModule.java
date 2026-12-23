@@ -1,11 +1,15 @@
 package io.github.dp3510.core.lifecycle;
 // java
+import java.util.ArrayList;
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.registry.RegistryManagerModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.modules.MainModule;
@@ -16,6 +20,38 @@ import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
+/**
+ * Shutdown sequence owner (lifecycle-hardening b-02).
+ *
+ * <p>The claimed shutdown runs an explicit ordered step list built by
+ * {@link #buildShutdownSteps(int)} — position is contract, not
+ * convention (orchestrator ruling, plan/lifecycle-hardening):
+ * <ol>
+ *   <li>{@code execution-drain} — workload drain while perf monitoring
+ *       and file logging are still alive;</li>
+ *   <li>{@code teardown-walk} — registry-driven
+ *       {@code LxTeardownInt}/{@code LxStoppableInt} walk
+ *       ({@link TeardownWalkModule}): APP candidates before CORE_INFRA,
+ *       {@code teardownOrder()} ascending, reverse registration order
+ *       (LIFO) within a class; EXTERNAL never invoked;</li>
+ *   <li>{@code registry-freeze} — AREA-3 FREEZE SLOT (a-05 landed):
+ *       planner-A's registry freeze
+ *       ({@code RegistryManagerModule.terminateRegistryManagement}
+ *       via {@link #freezeRegistryManagementSlot()}), deny-mutation
+ *       only — reads stay live;</li>
+ *   <li>{@code performance-monitor-stop};</li>
+ *   <li>{@code perf-module-stop};</li>
+ *   <li>{@code file-logging-stop} — stays after every other teardown so
+ *       their final log lines flush;</li>
+ *   <li>{@code shutdown-handler} — unconditional JVM exit, always
+ *       last.</li>
+ * </ol>
+ * Every step is failure-isolated: a step reports failure by returning
+ * {@code true} or throwing {@code Exception}; the sequence aggregates
+ * into {@code stepsFailed} and the exit handler still runs.
+ *
+ * @since 2.0.0
+ */
 public class ShutdownControllerModule implements LxStoppableInt {
 
     // shutdown re-entry guard (D9 minimal option b): SHUTDOWN_LOCK is
@@ -260,81 +296,282 @@ public class ShutdownControllerModule implements LxStoppableInt {
         }
     }
 
+    // ORDERED SHUTDOWN STEP (lifecycle-hardening b-02): one element of
+    // the sequence built by buildShutdownSteps — name() is the stable
+    // identity used by audit events and the ordering tests; run()
+    // returns true when the step contributed a failure. Steps are
+    // expected to isolate their own Exceptions (mirroring the
+    // pre-refactor inline steps); the sequence loop's catch is the
+    // defensive net so an escape still cannot skip later steps or the
+    // JVM exit. Package-private so the ordering test and planner-A's
+    // freeze step (a-05) share the contract.
+    interface ShutdownStep {
+        String name();
+        boolean run();
+    }
+
     // the actual shutdown steps; runs exactly once per claimed latch —
-    // the caller stores the returned result as the re-entry result
+    // the caller stores the returned result as the re-entry result.
+    // The sequence is an explicit ordered list (see the class javadoc
+    // for the pinned positions); every element gets the same
+    // failure isolation the pre-refactor inline steps had — a
+    // RuntimeException from one step must never skip the remaining
+    // steps or the JVM exit itself (registry-lifecycle-shutdown
+    // claim Q); a step that returns a WARNING result is
+    // expected-but-unusual and does not count as a failure (D16)
     private static ProcessingResult<Boolean> executeShutdownSequence(
         int status
     ) {
-        // every cleanup step gets its own failure isolation — a
-        // RuntimeException from one step must never skip the remaining
-        // steps or the JVM exit itself (registry-lifecycle-shutdown
-        // claim Q); a step that returns a WARNING result is
-        // expected-but-unusual and does not count as a failure (D16)
+        List<ShutdownStep> steps = buildShutdownSteps(status);
+        boolean stepsFailed = false;
 
-        // execution drain FIRST (sections/05 §5.8): active workload
-        // runs get STOP_REQUESTED -> cooperative token cancel ->
-        // bounded await -> interrupt escalation -> pool shutdown
-        // while perf monitoring and file logging are still alive to
-        // record the finalization. Best-effort — a drain failure
-        // must never block JVM exit.
-        boolean stepsFailed = drainExecutionWorkloads();
-
-        try {
-            LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
-            if (performanceMonitor != null) {
-                ProcessingResult<Boolean> monitorStopResult = performanceMonitor.stop();
-                if (isFailedStep(monitorStopResult))
+        for (ShutdownStep step : steps) {
+            try {
+                if (step.run())
                     stepsFailed = true;
             }
-        }
-        catch (Exception e) {
-            stepsFailed = true;
-            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping the performance monitor during shutdown.", null, e, "shutdown-step", "performance-monitor-stop");
-        }
-
-        // perf umbrella stops before file logging so in-flight perf
-        // summaries can still be flushed to the log pipeline
-        // (sections/07 §5, sections/09 §2 ordering)
-        try {
-            LxPerfModuleInt perfModule = ModuleManager.getPerfModule();
-            if (perfModule != null) {
-                ProcessingResult<Boolean> perfStopResult = perfModule.stop();
-                if (isFailedStep(perfStopResult))
-                    stepsFailed = true;
+            catch (Exception e) {
+                stepsFailed = true;
+                emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while executing shutdown step [" + step.name() + "] for status [" + status + "].", null, e, "shutdown-step", step.name());
             }
-        }
-        catch (Exception e) {
-            stepsFailed = true;
-            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping the perf module during shutdown.", null, e, "shutdown-step", "perf-module-stop");
-        }
-
-        try {
-            FileLoggingControllerModule fileLoggingController = ModuleManager.getFileLoggingControllerModule();
-            if (fileLoggingController != null) {
-                ProcessingResult<Boolean> fileLoggingStopResult = fileLoggingController.stop();
-                if (isFailedStep(fileLoggingStopResult))
-                    stepsFailed = true;
-            }
-        }
-        catch (Exception e) {
-            stepsFailed = true;
-            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping file logging during shutdown.", null, e, "shutdown-step", "file-logging-stop");
-        }
-
-        // the exit handler runs unconditionally as the last isolated
-        // step — JVM exit is never blocked by an earlier step's failure
-        try {
-            SHUTDOWN_HANDLER.shutdown(status);
-        }
-        catch (Exception e) {
-            stepsFailed = true;
-            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while executing the shutdown handler.", null, e, "shutdown-step", "shutdown-handler");
         }
 
         if (stepsFailed)
             return emitShutdownResult(false, LogStatus.ERROR, "The shutdown sequence was completed with failures for status [" + status + "].", true, null, "shutdown-sequence", "steps-failed");
 
         return ProcessingResult.success(LogStatus.INFO, "The shutdown sequence was completed for status [" + status + "].", true);
+    }
+
+    // builds the pinned shutdown step list once per sequence — see the
+    // class javadoc for the position contract; package-private so the
+    // ordering test can assert the exact step names/order and planner-A
+    // (a-05) hooks the freeze into position 3 of THIS list
+    static List<ShutdownStep> buildShutdownSteps(
+        int status
+    ) {
+        List<ShutdownStep> steps = new ArrayList<ShutdownStep>();
+
+        // 1 — execution drain FIRST (sections/05 §5.8): active workload
+        // runs get STOP_REQUESTED -> cooperative token cancel ->
+        // bounded await -> interrupt escalation -> pool shutdown
+        // while perf monitoring and file logging are still alive to
+        // record the finalization. Best-effort — a drain failure
+        // must never block JVM exit.
+        steps.add(new ShutdownStep() {
+            @Override
+            public String name() { return "execution-drain"; }
+
+            @Override
+            public boolean run() {
+                return drainExecutionWorkloads();
+            }
+        });
+
+        // 2 — registry-driven teardown walk (b-02): every registered
+        // module that participates in teardown, ordered APP before
+        // CORE_INFRA, LIFO within a class — AFTER the drain (workers
+        // still need engine modules alive while force-finalizing) and
+        // BEFORE perf/file-logging stop (teardown steps log through
+        // the still-live pipeline) and BEFORE the freeze slot
+        steps.add(new ShutdownStep() {
+            @Override
+            public String name() { return "teardown-walk"; }
+
+            @Override
+            public boolean run() {
+                return runTeardownWalk();
+            }
+        });
+
+        // 3 — AREA-3 FREEZE SLOT (orchestrator ruling, plan
+        // /lifecycle-hardening a-04/a-05 seam): the registry freeze
+        // (RegistryManagerModule.terminateRegistryManagement ->
+        // RegistryModule.terminateMutations on every store,
+        // deny-mutation-only so reads stay live) MUST occupy THIS
+        // position — after the drain and the teardown walk, before the
+        // perf/file-logging stops and the SHUTDOWN_HANDLER exit.
+        // Freeze-first is ruled out: the drain legitimately mutates
+        // registry-backed state, and the a-02 lifecycle gate already
+        // denies module-domain mutations from the SHUTTING_DOWN mark.
+        // a-05 landed: freezeRegistryManagementSlot() now invokes
+        // RegistryManagerModule.terminateRegistryManagement() through
+        // the impl-cast trust model, failure-isolated like every other
+        // step (return true on failure; emit via emitShutdownResult
+        // with detail "registry-freeze"). The a-04 MUTATIONS_TERMINATED
+        // freeze carries the CoreLifecycleStatus whitelist so the
+        // post-sequence TERMINATED mark is never denied — b-02/b-03
+        // perform zero registry mutations in the shutdown path, so no
+        // exemption is needed from this side.
+        steps.add(new ShutdownStep() {
+            @Override
+            public String name() { return "registry-freeze"; }
+
+            @Override
+            public boolean run() {
+                return freezeRegistryManagementSlot();
+            }
+        });
+
+        // 4 — performance monitor stops before the perf umbrella so
+        // in-flight perf summaries can still be flushed to the log
+        // pipeline (sections/07 §5, sections/09 §2 ordering)
+        steps.add(new ShutdownStep() {
+            @Override
+            public String name() { return "performance-monitor-stop"; }
+
+            @Override
+            public boolean run() {
+                try {
+                    LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
+                    if (performanceMonitor != null) {
+                        ProcessingResult<Boolean> monitorStopResult = performanceMonitor.stop();
+                        if (isFailedStep(monitorStopResult))
+                            return true;
+                    }
+                }
+                catch (Exception e) {
+                    emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping the performance monitor during shutdown.", null, e, "shutdown-step", "performance-monitor-stop");
+                    return true;
+                }
+
+                return false;
+            }
+        });
+
+        // 5 — perf umbrella stops before file logging so in-flight perf
+        // summaries can still be flushed to the log pipeline
+        steps.add(new ShutdownStep() {
+            @Override
+            public String name() { return "perf-module-stop"; }
+
+            @Override
+            public boolean run() {
+                try {
+                    LxPerfModuleInt perfModule = ModuleManager.getPerfModule();
+                    if (perfModule != null) {
+                        ProcessingResult<Boolean> perfStopResult = perfModule.stop();
+                        if (isFailedStep(perfStopResult))
+                            return true;
+                    }
+                }
+                catch (Exception e) {
+                    emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping the perf module during shutdown.", null, e, "shutdown-step", "perf-module-stop");
+                    return true;
+                }
+
+                return false;
+            }
+        });
+
+        // 6 — file logging stays after everything that logs: it
+        // orchestrates session-capture/task-log/file-sink teardown and
+        // must run last among the teardown steps so their final lines
+        // flush
+        steps.add(new ShutdownStep() {
+            @Override
+            public String name() { return "file-logging-stop"; }
+
+            @Override
+            public boolean run() {
+                try {
+                    FileLoggingControllerModule fileLoggingController = ModuleManager.getFileLoggingControllerModule();
+                    if (fileLoggingController != null) {
+                        ProcessingResult<Boolean> fileLoggingStopResult = fileLoggingController.stop();
+                        if (isFailedStep(fileLoggingStopResult))
+                            return true;
+                    }
+                }
+                catch (Exception e) {
+                    emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while stopping file logging during shutdown.", null, e, "shutdown-step", "file-logging-stop");
+                    return true;
+                }
+
+                return false;
+            }
+        });
+
+        // 7 — the exit handler runs unconditionally as the last step —
+        // JVM exit is never blocked by an earlier step's failure
+        steps.add(new ShutdownStep() {
+            @Override
+            public String name() { return "shutdown-handler"; }
+
+            @Override
+            public boolean run() {
+                try {
+                    SHUTDOWN_HANDLER.shutdown(status);
+                }
+                catch (Exception e) {
+                    emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while executing the shutdown handler.", null, e, "shutdown-step", "shutdown-handler");
+                    return true;
+                }
+
+                return false;
+            }
+        });
+
+        return steps;
+    }
+
+    // AREA-3 FREEZE SLOT — LANDED a-05 (plan/lifecycle-hardening
+    // a-04/a-05, orchestrator ruling): the registry freeze
+    // (RegistryManagerModule.terminateRegistryManagement ->
+    // RegistryModule.terminateMutations on every store,
+    // deny-mutation-only — reads stay live) is invoked from THIS
+    // method so it occupies step position 3 of buildShutdownSteps —
+    // after the execution drain and the teardown walk, before the
+    // performance-monitor/perf-module/file-logging stops and the
+    // SHUTDOWN_HANDLER exit. Freeze-first is ruled out: the drain
+    // legitimately mutates registry-backed state (workload final
+    // writes, metrics flush), and the a-02 lifecycle gate already
+    // denies module-domain mutations from the SHUTTING_DOWN mark, so
+    // the freeze buys protection for the post-drain window only.
+    // Failure-isolated like every other step: return true on failure
+    // and emit via emitShutdownResult with detail "registry-freeze";
+    // the a-04 MUTATIONS_TERMINATED freeze carries the
+    // CoreLifecycleStatus whitelist so the post-sequence
+    // markLifecycleStatus(TERMINATED) is never denied.
+    // SEAM CONTRACT for planner-B (b-02 owns the step list): preserve
+    // THIS position and the deny-only semantics — do not clear, lock,
+    // or unregister anything here (area-4 owns memory cleanup).
+    // TRUST MODEL (same as selectProtectionMode /
+    // issueRootUnlockToken): the freeze path exists only on the
+    // concrete RegistryManagerModule — an absent manager (bare
+    // ModuleManager usage, pre-bootstrap shutdown) or a foreign
+    // LxRegistryManagerInt implementation is skipped quietly because
+    // it cannot prove the terminate path; nothing is lazily created
+    // during JVM exit.
+    private static boolean freezeRegistryManagementSlot() {
+        try {
+            LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
+
+            if (!(registryManager instanceof RegistryManagerModule))
+                return false;
+
+            ProcessingResult<Boolean> freezeResult = ((RegistryManagerModule) registryManager).terminateRegistryManagement();
+
+            return isFailedStep(freezeResult);
+        }
+        catch (Exception e) {
+            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while freezing registry management during shutdown.", null, e, "shutdown-step", "registry-freeze");
+            return true;
+        }
+    }
+
+    // registry-driven teardown walk (b-02): snapshot -> classify ->
+    // order (APP before CORE_INFRA, teardownOrder asc, registration
+    // LIFO) -> invoke outside registry monitors; per-module failure
+    // isolation lives in TeardownWalkModule. This wrapper only maps a
+    // walk-level escape to the step-failure contract — the walk itself
+    // already emits its own audit events and summary line
+    private static boolean runTeardownWalk() {
+        try {
+            return TeardownWalkModule.run();
+        }
+        catch (Exception e) {
+            emitShutdownResult(false, LogStatus.EXCEPTION, "Exception while running the teardown walk during shutdown.", null, e, "shutdown-step", "teardown-walk");
+            return true;
+        }
     }
 
     // lifecycle status writes are best-effort telemetry — a registry
@@ -392,7 +629,10 @@ public class ShutdownControllerModule implements LxStoppableInt {
     // CoreOperationEvent payload (one event per outcome, no duplicate
     // lines). message, logStatus, success, data payload and cause mirror
     // the pre-migration ProcessingResult.error call exactly
-    private static ProcessingResult<Boolean> emitShutdownResult(
+    // package-private (not private): TeardownWalkModule reuses the
+    // exact same emission pattern for per-candidate audit/failure
+    // events so walk outcomes share the SHUTDOWN_STEP event shape
+    static ProcessingResult<Boolean> emitShutdownResult(
         boolean success,
         LogStatus logStatus,
         String message,
@@ -414,7 +654,9 @@ public class ShutdownControllerModule implements LxStoppableInt {
     // a shutdown step failed when it threw (handled by the caller's
     // catch), returned no result, or returned a non-WARNING failure —
     // WARNING results are expected-but-unusual and stay non-fatal
-    private static boolean isFailedStep(
+    // package-private (not private): TeardownWalkModule applies the
+    // identical WARNING-is-non-fatal rule to candidate stop() results
+    static boolean isFailedStep(
         ProcessingResult<Boolean> stepResult
     ) {
         if (stepResult == null)

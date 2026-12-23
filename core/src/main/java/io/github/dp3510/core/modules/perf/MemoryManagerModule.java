@@ -10,8 +10,11 @@ import java.util.concurrent.TimeUnit;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.RuntimeDegradedState;
+import io.github.dp3510.core.interfaces.execution.LxAdaptiveRuntimeStateInt;
 import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
+import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
@@ -73,6 +76,25 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
     private volatile ScheduledExecutorService samplerScheduler;
     private volatile MemorySample LAST_SAMPLE;
     private volatile boolean ACTIVE;
+    // adaptive MEMORY_THRESHOLD consult (plan/adaptive-policy-targets
+    // s4): warn-once flags mirror AdaptivePolicyEngineModule's
+    // MEMORY_INPUT_WARNED; LAST_ADAPTIVE_PRESSURE_THRESHOLD memoizes
+    // the last successfully reported directive trigger so the 5 s
+    // consult does not re-report into an already-degraded runtime —
+    // reportMemoryPressure is NOT same-state idempotent (the c-01
+    // controller's escalateTo bumps the recovery epoch and logs on
+    // every call), so an un-deduped consult would spam logs and pin
+    // PRESSURE by voiding the probe's epoch-guarded recovery streak.
+    // ADAPTIVE_THRESHOLD_REARMED is the M-3 hysteresis latch: it
+    // clears only when the observed heap% falls back BELOW the armed
+    // trigger (or the consult disarms), so a probe-driven recovery to
+    // NORMAL while heap is still >= the trigger does NOT re-report —
+    // without it a directive threshold below the PERF_HEAP classifier
+    // bands flapped once per c-01 recovery streak
+    private volatile boolean ADAPTIVE_THRESHOLD_WARNED;
+    private volatile boolean ADAPTIVE_THRESHOLD_REPORT_WARNED;
+    private volatile int LAST_ADAPTIVE_PRESSURE_THRESHOLD;
+    private volatile boolean ADAPTIVE_THRESHOLD_REARMED;
     // F36 tri-state: true from the moment stop() detaches the scheduler
     // until the bounded drain completes; start() rejects while set
     private volatile boolean STOPPING;
@@ -115,6 +137,10 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         this.LAST_SAMPLE = null;
         this.ACTIVE = false;
         this.STOPPING = false;
+        this.ADAPTIVE_THRESHOLD_WARNED = false;
+        this.ADAPTIVE_THRESHOLD_REPORT_WARNED = false;
+        this.LAST_ADAPTIVE_PRESSURE_THRESHOLD = -1;
+        this.ADAPTIVE_THRESHOLD_REARMED = true;
 
         if (this.EXPLICIT_GC_DISABLED)
             ProcessingResult.error(LogStatus.WARNING, "The JVM runs with [-XX:+DisableExplicitGC]; explicit GC requests will be denied by the GC policy.");
@@ -480,6 +506,14 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
             MemoryPressureState previousState = this.PRESSURE_MACHINE.fetchState();
             MemoryPressureState nextState = this.PRESSURE_MACHINE.evaluate(memorySample, fetchTuningModule());
 
+            // adaptive MEMORY_THRESHOLD consult (s4) — runs EVERY
+            // sample, not only on machine transitions: the directive
+            // trigger can sit BELOW the machine's WARNING band, so it
+            // must be evaluated against the observed heap% of every
+            // capture. Inert unless an adaptive MEMORY_THRESHOLD
+            // directive is applied (PERF_ADAPTIVE_ENABLED opt-in)
+            consultAdaptiveMemoryThreshold(memorySample.getHeapUsedPercent());
+
             if (nextState == previousState)
                 return;
 
@@ -513,6 +547,140 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while logging the memory pressure transition.", e);
+        }
+    }
+
+    // adaptive MEMORY_THRESHOLD consult (plan/adaptive-policy-targets
+    // s4): the applied directive value is an OBSERVED heap-used-percent
+    // trigger — an additional, possibly tighter PRESSURE-entry signal
+    // layered on top of the c-01 probe, NOT a mutation of the
+    // PERF_HEAP_* classifier thresholds and NOT a comparison against
+    // the dormant configured budgets (getMemoryBudgetBytes /
+    // maxHeapPercent / maxDirectMemoryMb are never consulted here).
+    // When the observed heap% crosses the directive value the breach
+    // is reported into the c-01 degraded-state model via
+    // LxDegradedModeInt.reportMemoryPressure; admission/concurrency
+    // enforcement is entirely c-03's PRESSURE rules downstream, and
+    // recovery is entirely the c-01 probe's epoch-guarded streak —
+    // this consult adds NO recovery logic and can only ever push the
+    // runtime INTO PRESSURE (never EMERGENCY). Runs on the
+    // perf-memory-manager daemon every PERF_MEMORY_PRESSURE_CHECK_
+    // INTERVAL_MS — off hot paths, so ProcessingResult allocations are
+    // fine here; nothing throws into sampleTick.
+    private void consultAdaptiveMemoryThreshold(
+        double heapUsedPercent
+    ) {
+        try {
+            // -1 (MXBean unavailable) can never breach — same sentinel
+            // semantics as MemoryPressureMachine; early-out for clarity
+            if (heapUsedPercent < 0.0)
+                return;
+
+            // quiet CHM read — absent applier (adaptive directives not
+            // wired, or L1/L2 substituted impl) means disarmed
+            LxAdaptiveRuntimeStateInt adaptiveState = ModuleManager.getModule(LxAdaptiveRuntimeStateInt.class);
+
+            if (adaptiveState == null)
+                return;
+
+            // volatile read + expiry check owned by the applier (s1);
+            // <=0 = disarmed/expired sentinel — a disarmed consult
+            // observes no breach, so the hysteresis latch re-arms: a
+            // later re-issued directive starts eligible to report
+            int threshold = adaptiveState.getMemoryThresholdHeapPercent();
+
+            if (threshold <= 0) {
+                this.ADAPTIVE_THRESHOLD_REARMED = true;
+                return;
+            }
+
+            // hysteresis clear leg (M-3): the observed heap% falling
+            // back BELOW the trigger is the only way a reported breach
+            // becomes reportable again — the breach is "cleared"
+            if (heapUsedPercent < (double) threshold) {
+                this.ADAPTIVE_THRESHOLD_REARMED = true;
+                return;
+            }
+
+            LxDegradedModeInt degradedMode = ModuleManager.getDegradedMode();
+
+            if (degradedMode == null) {
+                warnAdaptiveThresholdMissing();
+                return;
+            }
+
+            // dedup + hysteresis: reportMemoryPressure is NOT
+            // same-state idempotent — the c-01 controller's
+            // escalateTo bumps the recovery epoch and emits a CORE log
+            // line on EVERY call even while already PRESSURE, and each
+            // epoch bump voids the probe's in-flight recovery streak.
+            // Skip the re-report while the SAME trigger value is
+            // already reported AND either the runtime is still degraded
+            // (the original dedup) OR the observed heap has NOT cleared
+            // below the trigger since that report (the M-3 flap guard).
+            // The second leg matters when the directive threshold sits
+            // BELOW the PERF_HEAP classifier bands: the c-01 probe then
+            // legitimately recovers to NORMAL on heap the classifier
+            // considers fine while the directive still reads a breach —
+            // a NORMAL-state re-arm alone would re-report once per
+            // recovery streak, bumping the epoch and flapping
+            // ERROR/WARNING transitions. A changed threshold value, a
+            // disarm/re-arm cycle, or an observed heap dip below the
+            // trigger re-arms the report (a fresh breach after a real
+            // clearing still re-enters PRESSURE — that is the
+            // directive's semantics). getState() is the contract's
+            // allocation-free volatile read.
+            if (this.LAST_ADAPTIVE_PRESSURE_THRESHOLD == threshold &&
+                (degradedMode.getState() != RuntimeDegradedState.NORMAL || !this.ADAPTIVE_THRESHOLD_REARMED))
+                return;
+
+            ProcessingResult<Boolean> reportResult = degradedMode.reportMemoryPressure(
+                "adaptive MEMORY_THRESHOLD [" + threshold + "] breached at observed heap [" +
+                heapUsedPercent + "]% (directive-adjusted trigger)");
+
+            if (reportResult != null && reportResult.getSuccess()) {
+                this.LAST_ADAPTIVE_PRESSURE_THRESHOLD = threshold;
+                // latch the breach: only an observed heap dip below the
+                // trigger (or a disarm) clears ADAPTIVE_THRESHOLD_REARMED
+                this.ADAPTIVE_THRESHOLD_REARMED = false;
+            }
+            else
+                warnAdaptiveThresholdReportFailed();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while consulting the adaptive memory threshold.", e);
+        }
+    }
+
+    // warn-once for the absent-LxDegradedModeInt defensive path
+    // (pre-c-area or custom embedding): MEMORY_THRESHOLD degrades to
+    // emission-only and sampling continues unaffected
+    private void warnAdaptiveThresholdMissing() {
+        try {
+            if (this.ADAPTIVE_THRESHOLD_WARNED)
+                return;
+
+            this.ADAPTIVE_THRESHOLD_WARNED = true;
+            ProcessingResult.error(LogStatus.WARNING, "The adaptive MEMORY_THRESHOLD consult skipped a breached directive because no LxDegradedModeInt module is registered; degraded-mode reporting is unavailable.");
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while logging the missing degraded-mode warning.", e);
+        }
+    }
+
+    // warn-once for reportMemoryPressure failures — the consult retries
+    // on the next sample; a persistently failing controller must not
+    // spam the log every tick
+    private void warnAdaptiveThresholdReportFailed() {
+        try {
+            if (this.ADAPTIVE_THRESHOLD_REPORT_WARNED)
+                return;
+
+            this.ADAPTIVE_THRESHOLD_REPORT_WARNED = true;
+            ProcessingResult.error(LogStatus.WARNING, "The adaptive MEMORY_THRESHOLD consult failed to report memory pressure to the degraded-mode controller; the consult will keep retrying on subsequent samples.");
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while logging the degraded-mode report failure.", e);
         }
     }
 
@@ -637,7 +805,7 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         try {
             return scheduler.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
         }
-        catch (InterruptedException e) {
+        catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             scheduler.shutdownNow();
             return false;
