@@ -6,8 +6,11 @@ not authorize adding release automation.
 
 ## Current status
 
-- The current artifact is `io.github.dp-3510:core:2.0.0` — the first stable non-SNAPSHOT release,
-  published on Maven Central on 2026-12-23.
+- The current artifact is `io.github.dp-3510:core:2.0.1` — pending publication on Maven
+  Central. The previous `2.0.0` release is published on Maven Central (2026-12-23).
+- Provenance note for the record: the `v2.0.0` tag points to merge commit `acfba92`,
+  while the published `2.0.0` artifact was built from `c98b10c`; the delta is a
+  javadoc-only pom change, so the published jar content is identical.
 - `2.0.0` is a Maven Central publication: Central upload remains a manual maintainer process gated
   on the prerequisites below (all satisfied for `2.0.0`).
 - This document does not publish anything, does not contain credentials, and does not authorize
@@ -93,9 +96,9 @@ authentication, namespace ownership, upload behavior, or portal validation.
 For the current snapshot shape, expected local artifacts include:
 
 ```bash
-test -f core/target/core-2.0.0.jar
-test -f core/target/core-2.0.0-sources.jar
-test -f core/target/core-2.0.0-javadoc.jar
+test -f core/target/core-2.0.1.jar
+test -f core/target/core-2.0.1-sources.jar
+test -f core/target/core-2.0.1-javadoc.jar
 ```
 
 Those artifact checks are a dry-run shape check only. Unsigned artifacts are not publishable release

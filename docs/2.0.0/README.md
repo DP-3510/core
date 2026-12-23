@@ -126,9 +126,9 @@ Everything an application can customize on boot:
 ## Version
 
 `2.0.0`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
-resource at runtime and `MainModule.CORE_VERSION` exposes it. A snapshot cannot be the Maven
-Central release version. Any future non-SNAPSHOT release requires the manual version, signing,
-namespace, migration, and portal-review decisions documented in [RELEASING.md](../../RELEASING.md).
+resource at runtime and `MainModule.CORE_VERSION` exposes it. The `2.0.0` release used the
+manual version, signing, namespace, migration, and portal-review process documented in
+[RELEASING.md](../../RELEASING.md); any further release repeats that process.
 The use of `2.0.0` despite breaking migration is intentional but tense with strict
 semantic-versioning expectations; see [migration.md](migration.md).
 

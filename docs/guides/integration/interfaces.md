@@ -33,7 +33,7 @@ public class L2AppStarter implements LxAppStarterInt {
 }
 ```
 
-In a `2.0.0` application, the lowest layer can be started through `CoreBootstrapModule` before custom
+In a `2.0.x` application, the lowest layer can be started through `CoreBootstrapModule` before custom
 layer setup.
 
 ## `LxCommandInt`
@@ -203,4 +203,4 @@ The exact startup order can differ by application, but lower layers must be init
 commands, adapters, and modules that depend on them.
 
 See [Lx modules and shared module registration](modules.md) for examples showing that modules can be any class type, not only interfaces.
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.1 — 2026-12-23

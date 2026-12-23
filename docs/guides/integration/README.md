@@ -1,6 +1,6 @@
 # Integration guide
 
-How to consume `io.github.dp-3510:core` version `2.0.0` from an application or upper
+How to consume `io.github.dp-3510:core` version `2.0.1` from an application or upper
 framework layer.
 
 Core is an infrastructure-first operational runtime, not a web framework or Spring Boot replacement.
@@ -10,7 +10,7 @@ plain long-running Java process.
 
 ## 1. Install the library
 
-The released `2.0.0` artifact resolves from Maven Central as a normal dependency. When developing
+The released `2.0.x` artifact resolves from Maven Central as a normal dependency. When developing
 core itself, install it locally first:
 
 ```bash
@@ -25,7 +25,7 @@ Dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
@@ -35,7 +35,7 @@ their own Spring Boot dependency. Deployments without a local JDK can use the
 
 ## 2. Compatibility and imports
 
-Core `2.0.0` uses the `io.github.dp3510.core` package root. Spring applications should
+Core `2.0.x` uses the `io.github.dp3510.core` package root. Spring applications should
 prefer compile-time import of the SSL customizer:
 
 ```java
@@ -282,4 +282,4 @@ Restore the default behavior with `ShutdownControllerModule.resetToDefault()`.
 - [Core interfaces and upper-layer examples](interfaces.md)
 - [Lx layers](lx-layers.md)
 - [Lx modules and shared module registration](modules.md)
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23

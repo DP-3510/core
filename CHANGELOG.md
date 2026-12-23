@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
+## [2.0.1] - 2026-12-23
+
+### Fixed
+
+- Secret-lifecycle wipe gaps closed: `SecretInputModule` now zeroes the UTF-8
+  decode scratch buffers on every exit path, and `SecretManagerModule` wipes the
+  staged secret copy when storage fails or the secret is rejected.
+
+### Documentation
+
+- Corrected stale pre-release wording now that `2.0.0` is published on Maven
+  Central: migration checklists, consumer bootstrap, jlink-runtime, and onboarding
+  docs no longer instruct building/installing a snapshot for consumers, and env-var
+  counts were corrected (`§6` lists 30 renamed variables; `PERF_*` parses 37 names).
+
+### Notes
+
+- No breaking changes; patch release on the `2.0.x` line.
+
 ## [2.0.0] - 2026-12-23
 
 ### Breaking

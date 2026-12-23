@@ -1,6 +1,6 @@
 # Conventions
 
-This directory indexes the binding conventions of core `2.0.0`.
+This directory indexes the binding conventions of core `2.0.x`.
 Each convention has exactly one canonical owner page — other pages link to it
 instead of restating the rules.
 
@@ -25,4 +25,4 @@ instead of restating the rules.
   [core/README.md](../../core/README.md); the layered-starter catalog lives in
   [guides/integration/interfaces.md](../../guides/integration/interfaces.md).
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.1 — 2026-12-23

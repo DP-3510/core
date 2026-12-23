@@ -17,7 +17,9 @@ app.jar           <- the consumer application jar
 ## Prerequisites
 
 - A **JDK 27** on the build machine (`jlink` ships with every full JDK).
-- Core installed to the local Maven repository when building a consumer against the snapshot:
+- Core `2.0.0` or later resolves from Maven Central as a normal dependency. Install core to the
+  local Maven repository only when building a consumer against unreleased local changes (i.e.
+  when developing core itself):
 
   ```bash
   mvn -B -ntp -f core/pom.xml install -DskipTests

@@ -1,7 +1,7 @@
 # Downstream integration expectations
 
 This note is the concrete integration contract for applications and upper framework layers consuming
-`io.github.dp-3510:core:2.0.0`.
+`io.github.dp-3510:core:2.0.1`.
 
 Core is a Java 27 library JAR. It has no application `main` method, no standalone server process, no
 database ownership, and no core-owned deployment port. The consuming application owns its entry point,
@@ -9,7 +9,7 @@ lifecycle, terminal decision, Spring application context when Spring is used, an
 
 ## Maven coordinate and local installation order
 
-`io.github.dp-3510:core:2.0.0` is published on Maven Central and resolves as a normal dependency.
+`io.github.dp-3510:core:2.0.1` is published on Maven Central and resolves as a normal dependency.
 When developing core itself, build and install it locally from the core repository clone root before
 building a downstream consumer against unreleased changes:
 
@@ -23,7 +23,7 @@ Use this dependency in the consumer:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
