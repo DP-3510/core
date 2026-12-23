@@ -1,6 +1,8 @@
 # Known design constraints and migration notes
 
-This file describes intentional constraints and remaining limitations in the current `2.0.x` line.
+This file is the closed registry for the current `2.0.x` line: intentional constraints and
+accepted API-forced residuals first, then explicitly deferred work, then the resolved-findings
+appendix. The `2.0.0` published-release status is recorded at the end.
 
 ## Compatibility API shape
 
@@ -29,11 +31,14 @@ process logging, and Spring integration.
 Since `2.0.0-beta-01` file logging writes into a two-level tree — `<base>/<app-session>/current-run`
 renamed on finish to `<base>/<app-session>/yyyy.MM.dd-NN` (or `!yyyy.MM.dd-NN` when recovered).
 Runs created by earlier builds used the flat layout (`current-run` and `yyyy.MM.dd-NN` directly
-below the base directory). Those folders are intentionally **not** recovered or migrated by this
-version: the interrupted-run scan only looks inside app-session directories, so flat-layout folders
-are left in place and untouched. Delete them manually when they are no longer needed; new sessions
-never write into them. See [core/logging/FileLogging.md](../core/logging/FileLogging.md) for the current
-layout.
+below the base directory). Those folders are **quarantined, never deleted or migrated into the
+live tree**: at `FileLoggingControllerModule` start a one-shot pass moves every level-1 directory
+whose name has date-session shape into `<base>/orphaned-flat-layout/` (created lazily, name
+collisions resolved by suffix). The quarantine directory is itself a valid app-session name, so a
+still-active `current-run` inside it is archived by the regular `!yyyy.MM.dd-NN` recovery on a
+later start, and `$ log-sessions`/`$ log-audit` keep the quarantined logs reachable. The pass is
+best-effort — per-item failures are logged and never fail file-logging start. See
+[core/logging/FileLogging.md](../core/logging/FileLogging.md) for the current layout.
 
 ## Process-wide console and logging
 
@@ -82,8 +87,10 @@ The `terminal/engine/` parser and approval flow have a few documented quirks (fu
   tokenization. One documented exception: when the accumulated line ends in a
   bare `&&`/`&&*` operator the join inserts one space so the next fragment cannot
   glue onto the operator (`ping &&\`⏎`deploy` → `ping && deploy`);
-- modified arrow keys (e.g. `Shift+←`) are unsupported — their escape sequence degrades to
-  `ESC`-sequence-timeout handling;
+- modified arrow keys are supported for the xterm `ESC[1;<mod><A-D>` parameterization
+  (word-wise `←`/`→`, history-boundary `↑`/`↓`, word-wise modified `Delete`); other
+  modified-key combinations are consumed and ignored — see [terminal.md](terminal.md)
+  "Line editing";
 - progress bars default to a 240-column design width capped at 360 (`MIN_LINE_WIDTH` 71) with a
   shared blink cadence; `ConsoleControllerModule` still falls back to 80 columns when width
   detection fails;
@@ -104,7 +111,11 @@ constraints:
   bootstrap logs because no console footer ownership exists before terminal startup;
 - simple/non-interactive mode has no live frames — the final bar is printed directly to standard output
   as a single colored line while the `ProcessingResult` message carries only the stats;
-- terminal width is read once when the session starts; resize during a session is unsupported;
+- terminal width is probed when the session starts; an opt-in built-in watcher
+  (`TERMINAL_WIDTH_WATCH_ENABLED=true`, poll cadence `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`,
+  default 2000 ms) polls `stty size` on a daemon thread and calls
+  `ConsoleControllerModule.refreshTerminalWidth()` on change — host-driven refresh through the
+  same hook remains available when the watcher is off;
 - the final line is file-logged in plain text after ANSI stripping; when file logging is enabled the
   session mirror (`terminal-session.log`) records console output — including live footer frames — and
   submitted user input, while the authoritative capture contract lives in
@@ -262,18 +273,13 @@ responsible for their own masking — core cannot scrub this channel without bre
 is optional so non-Spring consumers do not inherit the web stack. A future modular release can move
 this integration into a separate artifact.
 
-## Audit-recorded limitations and conventions (2.0.0-beta-01)
+## Accepted design constraints and API-forced residuals (2.0.0-beta-01 audit)
 
-The following items were surfaced by the external engineering audit and recorded as **open
-decisions**. The known-issues closure wave has since resolved several of them — atomic
-task-run outcome claims with straggler suppression, `onWorkloadFinished` on shutdown
-force-finalize and admission rejection, seeded-module bootstrap validation, a shutdown
-re-entry guard, configurable HTTP retry policy, per-client Vault fallback flags, residual
-secret-hygiene fixes (method-local Vault JSON, redacted Vault request paths), an asynchronous
-ordered file-log sink, a test-scoped registry reset hook, and an advisory API-compat check
-(see the `2.0.0-beta-01` CHANGELOG entries). The items below are the **remaining** documented
-conventions/limitations — each may become a future change; until then the behavior described
-here is the contract.
+The external engineering audit surfaced the findings grouped below; the `2.0.1` known-issues
+closure dispositioned every one of them. What remains here is the accepted contract —
+BY-DESIGN behavior and API-FORCED residuals that are documented, not defects. Items explicitly
+deferred to future versions live in [Deferred to future versions](#deferred-to-future-versions);
+items resolved in `2.0.1` are indexed in [Resolved findings](#resolved-findings).
 
 ### Execution engine
 
@@ -309,9 +315,9 @@ here is the contract.
   scheduler's `taskRunStates` bookkeeping remains as a documented diagnostic-only projection
   (`ExecutionSchedulerInt.fetch*`/`mark*`, separate `TaskRunState` enum, may lag, no production
   consumers). Consumers must still use `fetchWorkloadStates()`/listeners for lifecycle truth.
-- **`EXECUTION_MODULE_MAX_WORKLOADS` env cannot express unlimited.** `<= 0` means unlimited only
-  for a programmatically constructed `ExecutionModule`; `ExecutionModuleBuilder` rejects env
-  values below `1`.
+- **`EXECUTION_MODULE_MAX_WORKLOADS` `<= 0` means unlimited on both paths.** Fixed in 2.0.1: the
+  env builder now accepts `0`/negative values as unlimited, matching the programmatic
+  `ExecutionModule` semantics.
 - **Worker-pool shutdown is manager-owned.** `ExecutionWorkerPoolModule.shutdown(...)` is part of
   the public `WorkerPoolInt` SPI but its only intended caller is
   `ExecutionManagerModule.requestGlobalShutdown`, which cancels the active runs, escalates
@@ -406,9 +412,15 @@ here is the contract.
   gate rejects module-domain mutations once the lifecycle marks `SHUTTING_DOWN`, and the
   shutdown sequence's `registry-freeze` step
   (`RegistryManagerModule.terminateRegistryManagement()` → `RegistryModule.terminateMutations()`,
-  latching `MUTATIONS_TERMINATED`) makes the freeze terminal while reads stay live. A failed
-  bootstrap still leaves partially registered modules (no rollback), and concurrent bootstrap
-  is unguarded.
+  latching `MUTATIONS_TERMINATED`) makes the freeze terminal while reads stay live. Bootstrap
+  failure is transactional (a-03 `BootstrapTransactionModule`): a single-flight claim rejects
+  concurrent bootstrap, pre-bootstrap snapshots of the module stores, secret-key set and shared
+  `HttpClient` refs are captured up front, recorded side-effect compensations plus the snapshot
+  restore run on failure BEFORE the `FAILED` mark, and the claim is always released — a failed
+  bootstrap no longer leaves silently half-registered modules (compensation failures are
+  aggregated into a `BootstrapRollbackReport`, never masked). Residual bound: secret keys that
+  existed before bootstrap and were overwritten during it are not restored (key-set diff only,
+  never values).
 - **Static registry retention after shutdown.** With a custom `ShutdownHandler` (embedded/test
   hosts) the module registries are never cleared — every module and class stays reachable for
   the JVM lifetime. A test-scoped reset exists — `ModuleManager.resetForTests()` /
@@ -440,47 +452,29 @@ here is the contract.
   `READ`-policy gated, and `clearForTests()` still purges entries including
   on root by design. See [core/universal-registry.md](../core/universal-registry.md)
   for the dangerous-use contract.
-- **Token owner/revoker strings are unauthenticated claims (SEC-002).**
+- **Token owner/revoker strings are unauthenticated claims — trusted-composition-root
+  boundary (SEC-002 / FINAL-SEC-003, Model A — accepted disposition).**
   `LxTokenManagerInt.issueToken` records the `owner` argument verbatim, and
-  `revokeToken`/`revokeTokensForTarget`/`registerPrivilegedRevoker` accept any
-  `revoker` string that equals the stored owner or sits in the privileged-revoker
-  set — string equality, not authentication. `TokenManagerModule` stays
-  domain- and identity-provider-independent, so supplying truthful identities is
-  the composition root's responsibility; in-process callers are already trusted
-  (they can reach the impl-only privileged token channel by casting to the
-  concrete class — see "Root protection is token-gated end to end" above). See
+  `revokeToken`/`revokeTokensForTarget` compare `revoker` by exact string
+  equality against the stored owner or the privileged-revoker set —
+  string equality, not authentication. `registerPrivilegedRevoker`,
+  `registerPrivilegedTokenType` and `issuePrivilegedToken` are impl-only on
+  the concrete `TokenManagerModule` (absent from `LxTokenManagerInt`),
+  reachable only by an in-process cast — the same trust model as
+  `storeFixedRootModule`. `RegistryBootstrapModule.issueRootUnlockToken` is
+  the authorized production caller for privileged token operations and the
+  designated composition-root site for privileged-revoker registration; it
+  currently registers no privileged revoker, and no other production code
+  calls `registerPrivilegedRevoker`. `TokenManagerModule` stays domain- and
+  identity-provider-independent, so supplying truthful identities is the
+  composition root's responsibility; in-process callers are already
+  trusted, so the boundary is stated, not enforced — no security-context or
+  credential machinery is added (Model B was explicitly rejected). See
   [core/module-security.md](../core/module-security.md) "Trusted-identity
   boundary".
-- **Privileged token/revoker channels are trusted-composition-root only
-  (FINAL-SEC-003, Model A — accepted disposition).** Owner and revoker
-  strings are trusted claims, not independently authenticated identities:
-  `issueToken` records `owner` verbatim and `revokeToken`/
-  `revokeTokensForTarget` compare `revoker` by exact string equality against
-  the stored owner or the privileged-revoker set — string equality, not
-  authentication. `registerPrivilegedRevoker`, `registerPrivilegedTokenType`
-  and `issuePrivilegedToken` are impl-only on the concrete
-  `TokenManagerModule` (absent from `LxTokenManagerInt`), reachable only by
-  an in-process cast — the same trust model as `storeFixedRootModule`.
-  `RegistryBootstrapModule.issueRootUnlockToken` is the authorized
-  production caller for privileged token operations and the designated
-  composition-root site for privileged-revoker registration; it currently
-  registers no privileged revoker, and no other production code calls
-  `registerPrivilegedRevoker`. In-process callers are already trusted, so
-  the boundary is stated, not enforced — no security-context or credential
-  machinery is added (Model B was explicitly rejected). See
-  [core/module-security.md](../core/module-security.md) "Trusted-identity
-  boundary".
-- **RESOLVED (final-sec-002): foreign `LxTokenInt` user code no longer runs
-  under registry `MUTATION_LOCK`.** `RegistryModule` now resolves token
-  applicability (`isUnlockTokenApplicable` → scope binding plus the ROOT
-  privileged-type stamp check) strictly BEFORE acquiring the registry
-  monitor on every token path (`requestUnlock(token)`, `mutateUnlocked`,
-  `applySeedBatch`). A foreign `getScope()`/`permits()` implementation can
-  still run arbitrary code — that remains the same trusted-input class as
-  the owner/revoker boundary — but only lock-free, so a blocking
-  implementation stalls its own call, never the registry's mutations. See
-  [core/module-security.md](../core/module-security.md) "SPI invocation
-  boundary".
+
+  Resolved in `2.0.1`: **final-sec-002** — see
+  [Resolved findings](#resolved-findings).
 
 ### Network, secrets, and logging
 
@@ -578,7 +572,8 @@ here is the contract.
   and once the core lifecycle stops accepting work, while the control-plane allowlist
   (`gc`, `*-stats`, shutdown/help/usage + `RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS`)
   stays reachable — see [core/execution/admission-control.md](../core/execution/admission-control.md).
-  Still missing: per-module shed policies beyond the existing emit/progress guards. The
+  Per-module shed policies beyond the existing emit/progress guards are deferred — see
+  [Deferred to future versions](#deferred-to-future-versions). The
   `RUNTIME_RESILIENCE_LOG_*` consumers landed with lifecycle-hardening c-04 (bounded-offer
   overflow policies, counted drops, async console/route dispatch — see the `OUTPUT_LOCK`
   bullet above); the secret-redaction knob landed with lifecycle-hardening c-06
@@ -625,10 +620,9 @@ The intentional residuals:
   `HttpClientAdmissionSaturatedException` — provably pre-send, so non-idempotent
   retries follow the standard opt-in rule
   (`HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` + pre-send stages). Rejections
-  emit a rate-limited `WARNING` (first + every 100th). Coverage gap:
-  `$ cli-stats` prints the configured knobs but there is NO live admission
-  counter — saturation is observable only via the WARNING log and the
-  `[admission]`-classified failures.
+  emit a rate-limited `WARNING` (first + every 100th). `$ cli-stats` prints live admission
+  counters (in-flight vs cap, cumulative rejections, async pool readings) via the
+  "OkHttp admission (live)" section added in 2.0.1.
 - **Wire differences vs the JDK client.** OkHttp adds `User-Agent: okhttp/5.5.1`
   and `Connection: Keep-Alive` bridge headers when absent;
   `Accept-Encoding: identity` is pinned when the caller sets none (no
@@ -740,20 +734,78 @@ the overflow behavior is intentional, not a defect:
   JDK 27.x it was linked from — rebuild it with the latest `27.x` before each release, and extend
   `JLINK_MODULES` if a consumer hits `ClassNotFoundException`/`NoClassDefFoundError` for a lazily
   used JDK module.
-- **Vector API (JEP 537) deferred.** The incubator module would force
+- **Deferred runtime work** (Vector API, virtual threads) is indexed under
+  [Deferred to future versions](#deferred-to-future-versions).
+
+## Deferred to future versions
+
+These items were explicitly dispositioned as deferred — each carries its rationale; none is a
+defect in `2.0.x`:
+
+- **Per-module degraded-mode shed policies.** The degraded-mode model ships a real admission
+  policy (`LxAdmissionPolicyInt` / `DefaultAdmissionPolicyModule`) plus the legacy emit/progress
+  shed guards, but per-module shed policies beyond those guards are not implemented. Deferred
+  because the control-plane allowlist plus the bounded queues documented above already bound
+  the blast radius; revisit when a consumer module needs finer-grained shedding.
+- **Virtual threads.** Core's execution workers remain named platform threads
+  (`execution-worker-<pool>-<n>`) — thread identity, priority, and `ThreadLocal` semantics are a
+  consumer-visible contract. A virtual-thread executor variant is a possible future opt-in,
+  not a `2.0.x` behavior.
+- **Vector API (JEP 537).** The incubator module would force
   `--add-modules jdk.incubator.vector` on every consumer's compile and run command, breaking the
   plain-jar contract. Revisit if the API leaves incubation, core adopts real `module-info`/
-  moditect, or a measured hotspot proves the scalar loops
-  (`TokenSecretModule` constant-time compare, `Parse.toSha256`) are a real bottleneck — see
+  moditect, or a measured hotspot proves the scalar loops (`TokenSecretModule` constant-time
+  compare, `Parse.toSha256`) are a real bottleneck — see
   [migration §12](../guides/migration.md#12-jdk-27-runtime-migration).
-- **Virtual threads deferred.** Core's execution workers remain named platform threads
-  (`execution-worker-<pool>-<n>`) — thread identity, priority, and `ThreadLocal` semantics are a
-  consumer-visible contract. A virtual-thread executor variant is a possible future opt-in, not a
-  `2.0.0` behavior.
+- **Full jcstress runs in CI.** The JCStress harness under
+  `core/src/test/java/io/github/dp3510/core/jcstress/` compiles on every build but executes only
+  via the opt-in `-Pjcstress` Maven profile — `mvn clean verify` and CI stay byte-identical and
+  fast. A full stress pass is a manual/pre-release gate (`-Djcstress.iters`/`-Djcstress.time`
+  tunable), not a per-commit CI job; revisit if scenario count or runtime makes a scheduled run
+  practical.
 
-## Release publication is not yet complete
+## Resolved findings
 
-The Maven build is prepared for open-source release quality, but publication still requires external
-namespace verification, credentials/signing setup, repository visibility decisions, and a release
-workflow execution.
-**Last verified:** 2.0.0 — 2026-12-23
+Items closed by the `2.0.1` known-issues wave — all landed; each keeps its behavioral
+documentation inline in the sections above:
+
+- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` means unlimited on both paths** — the env builder now
+  accepts `0`/negative values, matching the programmatic `ExecutionModule` semantics; see
+  [reference/configuration/variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md](../reference/configuration/variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md).
+- **Live OkHttp admission counters** — `$ cli-stats` prints in-flight vs cap, cumulative
+  rejections, and async pool readings under the "OkHttp admission (live)" section.
+- **Concurrent bootstrap guard** — `CoreBootstrapModule` claims bootstrap single-flight; a
+  concurrent second call is rejected instead of racing the seed/build walk.
+- **Modified arrow-key escape sequences** — `TerminalInputStreamModule` parses the xterm
+  `ESC[1;<mod><A-D>` CSI parameterization (word-wise `←`/`→`, history-boundary `↑`/`↓`,
+  word-wise modified `Delete`); other modified-key combinations are consumed and ignored — see
+  [terminal.md](terminal.md) "Line editing".
+- **Bootstrap rollback** — failure rollback was already implemented by
+  `BootstrapTransactionModule` (pre-bootstrap snapshots, recorded side-effect compensations,
+  `BootstrapRollbackReport`); `2.0.1` added the single-flight claim so concurrent bootstrap can
+  no longer interleave with the transaction.
+- **Terminal resize** — host-driven `ConsoleControllerModule.refreshTerminalWidth()` already
+  existed; `2.0.1` adds the built-in opt-in watcher
+  (`TERMINAL_WIDTH_WATCH_ENABLED` / `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`) polling `stty size`
+  on a daemon thread.
+- **Orphaned flat-layout log folders** — quarantined to `orphaned-flat-layout/` at
+  `FileLoggingControllerModule` start; never deleted or migrated into the live tree.
+- **final-sec-002** — foreign `LxTokenInt` applicability checks no longer run under registry
+  `MUTATION_LOCK`; token applicability is resolved strictly before the monitor is acquired on
+  every token path (see [core/module-security.md](../core/module-security.md) "SPI invocation
+  boundary").
+- **Release publication** — `2.0.0` published on Maven Central 2026-12-23; the manual
+  maintainer process is documented in [RELEASING.md](../../RELEASING.md) (see
+  [Release publication](#release-publication)).
+
+## Release publication
+
+`2.0.0` was published to Maven Central on 2026-12-23 — the first stable release of the
+`io.github.dp-3510:core` line. Publication is a manual maintainer process — Maven Central
+namespace verification, GPG signing, and a Central Portal token, all held outside the
+repository — documented step-by-step in [RELEASING.md](../../RELEASING.md), including the
+recorded version/commit provenance note. The build side is already release-ready:
+`mvn -Prelease verify` enforces the japicmp API-compat gate and produces the signed
+sources/javadoc artifact set once maintainer credentials are configured. The current `2.0.1`
+development version is pending the same process.
+**Last verified:** 2.0.1 — 2026-12-23
