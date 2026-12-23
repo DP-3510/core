@@ -1,7 +1,7 @@
 # EXPL operator guide
 
 This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:2.0.0`.
-Core is a Java 21 library JAR, not a standalone application server. The examples show how a consuming
+Core is a Java 27 library JAR, not a standalone application server. The examples show how a consuming
 application or upper framework layer can configure, integrate, deploy, and smoke-test that library. They are
 not service definitions and they are not a second production implementation.
 
@@ -54,24 +54,35 @@ expl/
 │   ├── pom.xml
 │   ├── src/main/java/consumer_example/Main.java
 │   ├── src/main/java/consumer_example/TerminalProgressExample.java
+│   ├── src/main/java/consumer_example/TeardownExample.java
+│   ├── src/main/java/consumer_example/RuntimeResilienceExample.java
 │   └── src/test/java/consumer_example/CoreBootstrapConsumerTest.java
 ├── docker/
-│   └── java-21-template-expectations.md
+│   └── java-27-template-expectations.md
 ├── downstream/
 │   ├── integration-expectations.md
 │   ├── maven-dependency.example.xml
+│   ├── runtime-resilience-expectations.md
 │   └── spring-import.example.java
 ├── environment/
 │   ├── basic-bootstrap.env.example
 │   ├── file-logging.env.example
 │   ├── plain-http.env.example
 │   └── vault-mtls.env.example
+├── jlink-runtime/
+│   ├── pom.xml
+│   ├── run-with-runtime.sh
+│   ├── README.md
+│   ├── src/main/java/jlink_example/Main.java
+│   └── src/test/java/jlink_example/CoreBootstrapJlinkTest.java
 └── vault/
     ├── network-secret.example.json
     └── vault-expectations.md
 ```
 
-`expl/consumer-maven` is the only canonical compilable consumer location. The older
+`expl/consumer-maven` is the canonical binary-consumption example and
+`expl/jlink-runtime` is the canonical jlink-runtime-image example; both are
+standalone compilable consumer locations. The older
 `examples/basic-consumer` location is superseded and must not be created.
 
 ## Environment examples
@@ -87,8 +98,8 @@ cp expl/environment/basic-bootstrap.env.example <deployment-dir>/basic-bootstrap
 Replace `<deployment-dir>` with the consuming application's private deployment directory, replace the example
 filename with the selected template, edit only the copy, and then supply those variables through the selected
 runtime mechanism. When Docker Compose is used, prefer the copy workflow documented in
-[docker/java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
-[Docker guide](../docs/guides/integration/docker-java-21.md).
+[docker/java-27-template-expectations.md](docker/java-27-template-expectations.md) and the
+[Docker guide](../docs/guides/integration/docker-java-27.md).
 
 ### `environment/basic-bootstrap.env.example`
 
@@ -163,14 +174,14 @@ connection values in the protected deployment system rather than in the copied n
 
 ## Docker artifact
 
-### `docker/java-21-template-expectations.md`
+### `docker/java-27-template-expectations.md`
 
-[This file](docker/java-21-template-expectations.md) explains the repository's Java 21 Docker Compose
+[This file](docker/java-27-template-expectations.md) explains the repository's Java 27 Docker Compose
 template. Core has no standalone executable image; the template is for a consuming application JAR that uses
 core as a library.
 
-Use it together with the real template under `docker/java-21/` and the detailed
-[Docker guide](../docs/guides/integration/docker-java-21.md). The concrete adaptation workflow is: copy the
+Use it together with the real template under `docker/java-27/` and the detailed
+[Docker guide](../docs/guides/integration/docker-java-27.md). The concrete adaptation workflow is: copy the
 template into the consuming application's deployment workspace, copy `.env.example` to `.env`, copy
 `add-env/add.env.example` to `add-env/add.env`, copy `add-env/infr.env.example` to `add-env/infr.env`, copy
 each `core-env/*.env.example` to the matching `core-env/*.env`, edit only those copies, and then run Docker
@@ -213,6 +224,18 @@ integration. Replace `your.app` and `Application` with the application's package
 the compatible Spring Boot dependency generation in that application, and prefer `@Import` over scan-string
 coupling. Applications without core Spring integration do not need this file.
 
+### `downstream/runtime-resilience-expectations.md`
+
+[This file](downstream/runtime-resilience-expectations.md) is the integration contract for the
+lifecycle-hardening runtime-resilience surface (since `2.0.0`): the `LxDegradedModeInt`/
+`RuntimeDegradedState` degraded-mode model, `LxAdmissionPolicyInt` substitution, custom
+`LxLogSinkInt` route sinks under the async/overflow dispatch semantics, the `LxSecretInputInt`/
+`writeSecret` masked secret lane, `LxSecretHandleInt` cross-scope secret containers, and the
+`$ res-stats` operator surface.
+
+Use it as a checklist when an L1/L2 layer integrates degraded-mode shedding, admission control, or
+secret prompts. It is documentation, not a runtime file.
+
 ## Canonical consumer Maven example
 
 The [consumer-maven/](consumer-maven/) project is a minimal binary-consumption proof. It is deliberately small
@@ -232,7 +255,7 @@ binary artifact and runs its smoke test. These commands do not publish anything.
 ### `consumer-maven/pom.xml`
 
 [This file](consumer-maven/pom.xml) is the complete Maven project file for the canonical consumer. It uses
-Java 21, depends on `io.github.dp-3510:core:2.0.0`, uses JUnit `6.1.3` for the smoke test,
+Java 27, depends on `io.github.dp-3510:core:2.0.0`, uses JUnit `6.1.3` for the smoke test,
 and configures Surefire `3.6.1` so `clean verify` executes the test.
 
 Copy the whole `consumer-maven/` directory when creating a temporary smoke-test consumer, or adapt this POM
@@ -264,6 +287,58 @@ owns session start and exactly-once finalization (interrupted, failed, or comple
 must honor `$ interrupt` should instead compose through `TerminalProgressCommandAdapter`. See
 [../docs/core/terminal/TerminalProgress.md](../docs/core/terminal/TerminalProgress.md) for the full
 progress contract, renderer behavior, and limitations.
+
+### `consumer-maven/src/main/java/consumer_example/TeardownExample.java`
+
+[This file](consumer-maven/src/main/java/consumer_example/TeardownExample.java) is a copyable
+lifecycle-hardening example covering two consumer-facing surfaces (since `2.0.0`):
+
+- `ConsumerResourceModule` implements `LxTeardownInt` — the opt-in teardown
+  classification the shutdown walk discovers through the module registry. It shows the
+  required `TeardownOwnership` (`APP` for consumer-owned modules, stopped before
+  `CORE_INFRA`), the default `teardownOrder()`, and an idempotent/re-entrant/bounded
+  `stop()` — the hardened `LxStoppableInt` contract the walk relies on.
+- `printAbandonedRunAudit()` calls `LxExecutionManagerInt.fetchAbandonedRuns()` — a
+  **default** method (empty success list on foreign implementations) that the engine
+  overrides with the bounded `AbandonedRunRecord` audit of force-finalized
+  (`ABANDONED`) runs. Permanently-blocked zombie workers are observe-only forever, so
+  this audit plus the `execution.permits.leaked.*` gauges is the operator surface.
+
+`Main` does not invoke it — copy the class (or its methods) into an application that owns a
+consumer module and/or an operator surface. See
+[../docs/core/bootstrap-and-lifecycle.md](../docs/core/bootstrap-and-lifecycle.md) for the
+teardown sequence and
+[../docs/core/execution/multi-task-and-cancellation.md](../docs/core/execution/multi-task-and-cancellation.md#abandoned-runs-and-leaked-permits)
+for the abandoned-run semantics.
+
+### `consumer-maven/src/main/java/consumer_example/RuntimeResilienceExample.java`
+
+[This file](consumer-maven/src/main/java/consumer_example/RuntimeResilienceExample.java) is a copyable
+lifecycle-hardening example covering the consumer-facing runtime-resilience surface (since `2.0.0`):
+
+- `printDegradedState()` reads `ModuleManager.getDegradedMode()` — the
+  `LxDegradedModeInt`/`RuntimeDegradedState` (`NORMAL → PRESSURE → EMERGENCY`)
+  surface behind `isOutOfMemoryDetected()`; `getState()`/`isDegraded()` are
+  allocation-free volatile reads.
+- `installLoggingAdmissionDecorator()` shows the L1/L2 substitution pattern
+  for `LxAdmissionPolicyInt`: wrap the seeded `DefaultAdmissionPolicyModule`
+  and re-register through `ModuleManager.replaceModule` — `evaluate`/
+  `evaluateWithDefer` must stay allocation-free, non-logging, non-throwing.
+- `SecretPromptCommand` implements `LxCommandInt` with the c-05 secret-lane
+  markers (`fetchSecretInputExpected()`/`consumeSecretInputExpected()` +
+  `fetchInteractiveInput() == true`) that route the next awaited input line
+  through the masked `char[]` lane; `readSecretDirectly` shows the
+  programmatic `LxSecretInputInt.readSecret` consumer (caller-owned `char[]`,
+  wipe after use); `useSecretHandleExample` shows `LxSecretHandleInt` for
+  secret material held across a scope.
+
+`Main` does not invoke it — copy the class (or its methods) into an application
+that owns an operator surface or command set. Route-sink registration under
+the new async semantics is documented in
+[downstream/runtime-resilience-expectations.md](downstream/runtime-resilience-expectations.md);
+see [../docs/core/execution/admission-control.md](../docs/core/execution/admission-control.md)
+and [../docs/core/secret-lifecycle.md](../docs/core/secret-lifecycle.md) for
+the full contracts.
 
 ### `consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java`
 
@@ -302,6 +377,19 @@ Maven or Surefire updates may add or rename generated files in the future. Every
 Those generated files are disposable build output, not source examples. Do not copy, adapt, publish, or commit
 them. Rebuild them with the consumer verification command or remove them with Maven's clean lifecycle.
 
+## jlink runtime image example
+
+The [jlink-runtime/](jlink-runtime/) project proves that a consumer application boots on the stripped JDK 27
+runtime image produced by [tools/jlink/build-runtime.sh](../tools/jlink/build-runtime.sh), with core and its
+dependencies on the plain classpath — no local JDK/JRE required at runtime. Its
+[jlink-runtime/README.md](jlink-runtime/README.md) documents the prerequisite (`mvn -B -ntp -f core/pom.xml
+install -DskipTests`), the end-to-end smoke (`bash expl/jlink-runtime/run-with-runtime.sh`), and the manual
+launch recipe `runtime/bin/java -cp "app.jar:deps/*" <main>`.
+
+The smoke script is a manual verification tool only — it is never wired into surefire or CI test lanes. Image size expectations (~44 MB uncompressed, ~24 MB zipped on JDK
+27.0.1.1) and the release-packaging recipe are documented in
+[tools/jlink/README.md](../tools/jlink/README.md).
+
 ## Suggested operator workflow
 
 1. Read the [integration guide](../docs/guides/integration/README.md) and
@@ -314,8 +402,8 @@ them. Rebuild them with the consumer verification command or remove them with Ma
    [vault-expectations.md](vault/vault-expectations.md) and the KV-v2 shape in
    [network-secret.example.json](vault/network-secret.example.json).
 5. If Docker is used, adapt the consuming-application template according to
-   [java-21-template-expectations.md](docker/java-21-template-expectations.md) and the
-   [Docker guide](../docs/guides/integration/docker-java-21.md).
+   [java-27-template-expectations.md](docker/java-27-template-expectations.md) and the
+   [Docker guide](../docs/guides/integration/docker-java-27.md).
 6. Create or migrate the consumer using the downstream artifacts, then install core locally and run the
    canonical consumer verification commands above.
 7. Check platform constraints in the [platform-support guide](../docs/operations/platform-support.md), especially
@@ -330,5 +418,5 @@ them. Rebuild them with the consumer verification command or remove them with Ma
 - [Integration guide](../docs/guides/integration/README.md)
 - [Migration guide](../docs/guides/migration.md)
 - [Platform-support guide](../docs/operations/platform-support.md)
-- [Docker Java 21 guide](../docs/guides/integration/docker-java-21.md)
+- [Docker Java 27 guide](../docs/guides/integration/docker-java-27.md)
 - [Release runbook](../RELEASING.md)

@@ -2,16 +2,16 @@
 
 Core is an **L0 library** — it ships no deployable image and no preset
 scenarios of its own. The `docker/` tree holds a single reusable template
-that consuming applications copy to containerize a Java 21 JAR built on
+that consuming applications copy to containerize a Java 27 JAR built on
 core.
 
 ## Layout
 
 ```text
 docker/
-└── java-21/                        # Java 21 base-image template
+└── java-27/                        # Java 27 base-image template
     ├── .env.example                # container, paths, network, JVM, JAR values
-    ├── docker-compose.yml          # eclipse-temurin:21-jdk service definition
+    ├── docker-compose.yml          # eclipse-temurin:27-jdk service definition
     ├── add-env/                    # application-side env templates
     │   ├── add.env.example         #   application-specific additional config
     │   └── infr.env.example        #   infrastructure integration config
@@ -34,13 +34,13 @@ commented `network_mode` / static-`ipv4_address` blocks are opt-in.
 
 ## Usage
 
-Copy `docker/java-21/` into the application deployment workspace, create the
+Copy `docker/java-27/` into the application deployment workspace, create the
 real `.env` files from the `.example` templates, and run
 `docker compose up`. The full copy/edit/run walkthrough — including every
 env family — is in
-[../docs/guides/integration/docker-java-21.md](../docs/guides/integration/docker-java-21.md);
+[../docs/guides/integration/docker-java-27.md](../docs/guides/integration/docker-java-27.md);
 the template's expectations are mirrored under
-[../expl/docker/java-21-template-expectations.md](../expl/docker/java-21-template-expectations.md)
+[../expl/docker/java-27-template-expectations.md](../expl/docker/java-27-template-expectations.md)
 and the env knobs under `expl/environment/`.
 
 Unlike L2 apps there are no `development/` or `production-*/` preset

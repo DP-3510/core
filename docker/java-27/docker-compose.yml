@@ -3,7 +3,7 @@
 name: app-name
 services:
   java-app:
-    image: eclipse-temurin:21-jdk
+    image: eclipse-temurin:27-jdk
     container_name: ${CONTAINER_NAME}
 #    restart: unless-stopped
     user: "${UID}:${GID}"

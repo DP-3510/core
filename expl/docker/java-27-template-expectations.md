@@ -1,7 +1,7 @@
-# Java 21 Docker template expectations
+# Java 27 Docker template expectations
 
 Core has no standalone executable image and no core-owned server container. The files under
-`docker/java-21/` are a reusable template for a consuming application that builds an executable Java 21
+`docker/java-27/` are a reusable template for a consuming application that builds an executable Java 27
 JAR using core as a library.
 
 ## Template shape
@@ -13,7 +13,7 @@ set to `true`; it is a reference for operators, not a template to copy blindly �
 the copy loop above also matches it and produces a harmless `*.filled.env` copy.
 
 ```text
-docker/java-21/
+docker/java-27/
 ├── .env.example
 ├── docker-compose.yml
 ├── add-env/
@@ -49,7 +49,7 @@ files. Those real files are local deployment configuration and must not be commi
 
 ## Copy before editing
 
-From the copied `docker/java-21/` directory in the consuming application's deployment workspace, create
+From the copied `docker/java-27/` directory in the consuming application's deployment workspace, create
 real local files with:
 
 ```bash
@@ -73,8 +73,8 @@ before use.
 
 ## Runtime expectations
 
-1. The container image is `eclipse-temurin:21-jdk`; the consuming application itself must be built for
-   Java 21 or newer-compatible runtime expectations.
+1. The container image is `eclipse-temurin:27-jdk`; the consuming application itself must be built for
+   Java 27 or newer-compatible runtime expectations.
 2. `JAR_NAME` names the executable application JAR copied into the application data directory. It is
    not a core JAR server, because core is only a library dependency.
 3. `APP_ROOT_PATH` is operator-controlled host storage, while `APP_DATA_PATH` and `APP_TLS_PATH` are
@@ -93,4 +93,4 @@ before use.
    ```
 
 The detailed public Docker usage documentation is in
-[../../docs/guides/integration/docker-java-21.md](../../docs/guides/integration/docker-java-21.md).
+[../../docs/guides/integration/docker-java-27.md](../../docs/guides/integration/docker-java-27.md).

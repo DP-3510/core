@@ -21,7 +21,7 @@ body:
     attributes:
       label: Java version context
       description: Java version used by the consuming application, when relevant.
-      placeholder: OpenJDK 21
+      placeholder: OpenJDK 27
     validations:
       required: false
   - type: input

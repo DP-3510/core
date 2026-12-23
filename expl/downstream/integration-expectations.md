@@ -3,7 +3,7 @@
 This note is the concrete integration contract for applications and upper framework layers consuming
 `io.github.dp-3510:core:2.0.0`.
 
-Core is a Java 21 library JAR. It has no application `main` method, no standalone server process, no
+Core is a Java 27 library JAR. It has no application `main` method, no standalone server process, no
 database ownership, and no core-owned deployment port. The consuming application owns its entry point,
 lifecycle, terminal decision, Spring application context when Spring is used, and deployment packaging.
 
@@ -146,7 +146,7 @@ before recompiling and testing a migrated consumer.
 ## Canonical compilable consumer
 
 `expl/consumer-maven` is the only canonical compilable consumer example for this repository. It uses the
-coordinate above, Java 21, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-environment
+coordinate above, Java 27, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-environment
 in-memory bootstrap without terminal startup, secrets, Vault, MongoDB, Spring, or a host-specific path,
 then runs a copyable `TerminalProgressRunnerModule` step-progress demonstration.
 After installing core locally, verify it with:
