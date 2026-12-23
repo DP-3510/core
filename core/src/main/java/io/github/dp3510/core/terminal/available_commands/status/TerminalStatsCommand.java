@@ -14,9 +14,10 @@ import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-// "$ term-stats" — prints EVERY effective TERMINAL_* value: the 9 new
-// editor/engine knobs owned by TerminalConfigurationsModule (step
-// config-01, plan/terminal-rework §5) plus the existing
+// "$ term-stats" — prints EVERY effective TERMINAL_* value: the module
+// knobs owned by TerminalConfigurationsModule (step config-01,
+// plan/terminal-rework §5, plus the known-issues ws-b width-watch pair)
+// plus the existing
 // TERMINAL_PROGRESS_* knobs owned by ProgressModule. Both modules are
 // resolved lazily through ModuleManager; an absent module falls back
 // to its no-arg defaults (the absent-module-defaults pattern) and the
@@ -62,7 +63,7 @@ public class TerminalStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective TERMINAL_* configuration value.",
-            "Prints the \"Terminal configuration\" and \"Terminal progress\" sections: every effective TERMINAL_* env knob (terminal editor/engine knobs from TerminalConfigurationsModule plus TERMINAL_PROGRESS_* knobs from ProgressModule) with module registration state and ARE_SET flags.",
+            "Prints the \"Terminal configuration\" and \"Terminal progress\" sections: every effective TERMINAL_* env knob (terminal editor/engine/width-watch knobs from TerminalConfigurationsModule plus TERMINAL_PROGRESS_* knobs from ProgressModule) with module registration state and ARE_SET flags.",
             null,
             null,
             null
@@ -100,6 +101,11 @@ public class TerminalStatsCommand implements LxCommandInt {
                 TerminalConcurrencyGateModule.resolveMaxConcurrentCommands());
             rows.put("TERMINAL_CONCURRENT_COMMANDS_IN_FLIGHT",
                 TerminalConcurrencyGateModule.fetchInFlightCommandCount());
+            // known-issues ws-b: the opt-in width watcher knobs — printed
+            // from the latched module like every sibling knob (absent
+            // module already fell back to the no-arg defaults above)
+            rows.put("TERMINAL_WIDTH_WATCH_ENABLED", terminalConfigurationsModule.TERMINAL_WIDTH_WATCH_ENABLED);
+            rows.put("TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS", terminalConfigurationsModule.TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS);
 
             Output.printSection("Terminal configuration", rows);
         }

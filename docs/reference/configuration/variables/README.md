@@ -389,7 +389,10 @@ completion timeout, and the bounded command-tracker map — plus
 `TERMINAL_MAX_CONCURRENT_COMMANDS`, the tenth module knob: the dispatch
 concurrency cap whose live consumer (`TerminalConcurrencyGateModule`)
 re-resolves the same env name per dispatch so an `$ env-edit` applies without
-a rebuild. All module variables are
+a rebuild — plus the known-issues ws-b width-watch pair
+(`TERMINAL_WIDTH_WATCH_ENABLED` / `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`),
+the eleventh and twelfth module knobs gating the opt-in
+`TerminalWidthWatcherModule` resize daemon. All module variables are
 optional; an absent `TerminalConfigurationsModule` reproduces the documented
 defaults exactly. Directory index: [terminal/README.md](terminal/README.md).
 
@@ -405,8 +408,12 @@ defaults exactly. Directory index: [terminal/README.md](terminal/README.md).
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | `300000` | [terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md](terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | `64` | [terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md](terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
 | `TERMINAL_MAX_CONCURRENT_COMMANDS` | `32` | [terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md](terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
+| `TERMINAL_WIDTH_WATCH_ENABLED` | `false` | [terminal/TERMINAL_WIDTH_WATCH_ENABLED.md](terminal/TERMINAL_WIDTH_WATCH_ENABLED.md) |
+| `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS` | `2000` | [terminal/TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md](terminal/TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md) |
 
-Validation gates: every module variable must be `>= 1`; the ten
+Validation gates: the ten integer module variables must be `>= 1` and the
+width-watch poll interval must be `>= 100` (every tick spawns an `stty size`
+probe); the twelve
 `TerminalConfigurationsModule` values — including
 `TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
 non-empty value fails the module build, which fails the Phase-1 bootstrap.
@@ -414,10 +421,10 @@ The gate's live per-dispatch env read of the same name is a consumer-side
 nuance only: an `$ env-edit` reaches it immediately and an invalid value
 degrades to `32` with a `WARNING` on that path.
 
-`$ term-stats` prints every effective `TERMINAL_*` value (the ten module knobs,
+`$ term-stats` prints every effective `TERMINAL_*` value (the twelve module knobs,
 the `TERMINAL_PROGRESS_*` set, and the live concurrency cap plus in-flight
 count); `$ rb-modules` rebuilds the module so module-knob edits take effect at
-runtime.
+runtime — the width watcher reads its knobs once per `TerminalModule.start()`.
 
 **Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
 basic module.

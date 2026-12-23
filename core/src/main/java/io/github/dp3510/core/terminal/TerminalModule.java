@@ -49,10 +49,12 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandChain;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandSegment;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagContext;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.InterruptibleInputStreamModule;
 import io.github.dp3510.core.terminal.tools.TerminalCompletionProviderModule;
 import io.github.dp3510.core.terminal.tools.TerminalInputStreamModule;
+import io.github.dp3510.core.terminal.tools.TerminalWidthWatcherModule;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
@@ -162,6 +164,10 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private volatile boolean terminalEnabled;
     private volatile Thread terminalThread;
     private volatile InputStream terminalInputStream;
+    // known-issues ws-b: the opt-in width watcher engaged by start()
+    // when TERMINAL_WIDTH_WATCH_ENABLED is set; volatile because stop()
+    // and the teardown walk may run on a different thread than start()
+    private volatile TerminalWidthWatcherModule terminalWidthWatcher;
 
     // loop-level `\`-continuation accumulator (terminal-loop.md §1.2
     // ruling 5 / simple-mode parity): accessed ONLY on the terminal
@@ -223,6 +229,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         consoleController = null;
         terminalEnabled = false;
         terminalThread = null;
+        terminalWidthWatcher = null;
         // volatile (conc-L1): the HistorySuppressionInt seam reads this
         // field from the approval controller's call path which may run
         // off the start() thread — same safe-publication rule as the
@@ -665,6 +672,15 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             terminalThread.setDaemon(daemonThread);
             terminalThread.start();
 
+            // width watcher (known-issues ws-b): opt-in through
+            // TERMINAL_WIDTH_WATCH_ENABLED — engaged only AFTER the
+            // terminal thread is live and only when a real console
+            // controller exists (simple/non-interactive mode has no
+            // probed width to watch). A watcher failure is logged and
+            // never fails the terminal start — resize tracking simply
+            // stays host-driven through refreshTerminalWidth()
+            maybeStartTerminalWidthWatcher();
+
             // sticky session marker (failsafe-survivable-modes): a REAL
             // start — not the "already running" early return — records a
             // normal terminal session only when the session will actually
@@ -703,6 +719,14 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
 
             if (terminalThread != null)
                 terminalThread.interrupt();
+
+            // the width watcher is a session-scoped daemon — stop()
+            // releases it together with the read loop (idempotent
+            // LxStoppableInt, non-blocking)
+            TerminalWidthWatcherModule widthWatcher = this.terminalWidthWatcher;
+            this.terminalWidthWatcher = null;
+            if (widthWatcher != null)
+                widthWatcher.stop();
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The terminal was stopped.", true);
         }
@@ -747,6 +771,56 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         return !thread.isAlive();
     }
 
+    // engages the opt-in terminal width watcher (known-issues ws-b):
+    // TERMINAL_WIDTH_WATCH_ENABLED gates it, the poll cadence comes from
+    // TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS, and both resolve through
+    // the latched TerminalConfigurationsModule with absent-module
+    // defaults (disabled / 2000 ms) — the same lazy-resolution contract
+    // every other terminal consumer follows, so `$ env-edit` +
+    // `$ rb-modules` applies to the NEXT start() without a restart
+    private void maybeStartTerminalWidthWatcher() {
+        try {
+            ConsoleControllerModule controller = this.consoleController;
+            if (controller == null)
+                return;
+
+            TerminalConfigurationsModule configurations =
+                ModuleManager.getModule(TerminalConfigurationsModule.class);
+
+            boolean watchEnabled = configurations != null
+                && configurations.TERMINAL_WIDTH_WATCH_ENABLED;
+            if (!watchEnabled)
+                return;
+
+            // defensive single-flight: a watcher orphaned by a read-loop
+            // self-exit (INPUT_CLOSED/interrupt — paths that never call
+            // stop()) is released before a new one is engaged, so a
+            // restart can never leave two daemons polling
+            TerminalWidthWatcherModule existingWatcher = this.terminalWidthWatcher;
+            if (existingWatcher != null) {
+                this.terminalWidthWatcher = null;
+                existingWatcher.stop();
+            }
+
+            TerminalWidthWatcherModule watcher =
+                new TerminalWidthWatcherModule(controller, configurations.TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS);
+            ProcessingResult<Boolean> watchStartResult = watcher.start();
+
+            if (watchStartResult != null
+                && watchStartResult.getSuccess()
+                && Boolean.TRUE.equals(watchStartResult.getData()))
+            {
+                this.terminalWidthWatcher = watcher;
+            }
+            else {
+                ProcessingResult.error(LogStatus.WARNING, "The terminal width watcher could not be engaged; terminal resize tracking stays host-driven through refreshTerminalWidth().");
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.WARNING, "Exception while engaging the terminal width watcher; terminal resize tracking stays host-driven.", e);
+        }
+    }
+
     // pre-start daemon-mode upgrade (failsafe-survivable-modes): flips
     // daemonThread to false IN PLACE so an existing — possibly
     // command-registry-carrying — terminal module survives the keep-alive
@@ -789,6 +863,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             terminalEnabled = false;
             ProcessingResult.error(LogStatus.EXCEPTION,
                 "Exception while placing terminal thread on sleep for 500 ms.", e);
+            releaseTerminalWidthWatcher();
             return;
         }
 
@@ -886,6 +961,26 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 ProcessingResult.error(LogStatus.EXCEPTION, "Throwable while processing terminal command.", t);
             }
         }
+
+        // the read loop exited WITHOUT stop() — INPUT_CLOSED break,
+        // thread interrupt, or terminalEnabled flip are self-exit paths
+        // that bypass the explicit stop() watcher release. The watcher
+        // is session-scoped, so it is released here too; watcher.stop()
+        // is idempotent, making a stop()-driven exit a no-op. Without
+        // this the daemon would poll forever and a later start() would
+        // orphan it by overwriting terminalWidthWatcher
+        releaseTerminalWidthWatcher();
+    }
+
+    // releases the session-scoped width watcher exactly once: clears the
+    // field first so a concurrent start() cannot observe a half-stopped
+    // watcher, then stops the captured instance (idempotent — a
+    // stop()-driven exit reaches this as a no-op)
+    private void releaseTerminalWidthWatcher() {
+        TerminalWidthWatcherModule exitedWatcher = this.terminalWidthWatcher;
+        this.terminalWidthWatcher = null;
+        if (exitedWatcher != null)
+            exitedWatcher.stop();
     }
 
     /**

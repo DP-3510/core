@@ -22,18 +22,19 @@ public class SttyCommandExecutorModule {
 
     // VALIDATORS
     private boolean validateInputArgs(
-        String arguments
+        String arguments,
+        boolean quiet
     ) {
         try {
             if (arguments == null || arguments.trim().isEmpty()) {
-                ProcessingResult.error(LogStatus.ERROR, "Variable [stty arguments] is null or empty.");
+                fail(LogStatus.ERROR, "Variable [stty arguments] is null or empty.", quiet);
                 return false;
             }
 
             for (int i = 0; i < arguments.length(); i++) {
                 char currentChar = arguments.charAt(i);
                 if (currentChar < 32 || currentChar == 127) {
-                    ProcessingResult.error(LogStatus.ERROR, "Variable [stty arguments] contains control characters.");
+                    fail(LogStatus.ERROR, "Variable [stty arguments] contains control characters.", quiet);
                     return false;
                 }
             }
@@ -41,7 +42,7 @@ public class SttyCommandExecutorModule {
             return true;
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while validating stty command input arguments.", e);
+            fail(LogStatus.EXCEPTION, "Exception while validating stty command input arguments.", e, quiet);
             return false;
         }
     }
@@ -50,9 +51,27 @@ public class SttyCommandExecutorModule {
     public ProcessingResult<String> processing(
         String arguments
     ) {
+        return doProcessing(arguments, false);
+    }
+
+    // quiet variant for high-frequency internal callers (the terminal
+    // width watcher probes on every tick): identical execution and
+    // result payloads, but every outcome is built through the
+    // *WithoutOutput fabrics so a per-tick probe never floods the log
+    // sinks. Interactive/host-driven callers keep processing()
+    public ProcessingResult<String> processingQuietly(
+        String arguments
+    ) {
+        return doProcessing(arguments, true);
+    }
+
+    private ProcessingResult<String> doProcessing(
+        String arguments,
+        boolean quiet
+    ) {
         try {
-            if (!validateInputArgs(arguments))
-                return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
+            if (!validateInputArgs(arguments, quiet))
+                return fail(LogStatus.ERROR, "Wrong input args.", quiet);
 
             // arguments are passed as direct process arguments without a shell,
             // so no argument can ever be interpreted as a command injection
@@ -66,7 +85,7 @@ public class SttyCommandExecutorModule {
             }
 
             if (commandParts.size() < 2)
-                return ProcessingResult.error(LogStatus.ERROR, "Variable [stty arguments] has no executable arguments.");
+                return fail(LogStatus.ERROR, "Variable [stty arguments] has no executable arguments.", quiet);
 
             ProcessBuilder processBuilder = new ProcessBuilder(commandParts);
             processBuilder.redirectInput(CONSOLE_INPUT_DEVICE);
@@ -77,18 +96,52 @@ public class SttyCommandExecutorModule {
             boolean wasFinished = process.waitFor(5, TimeUnit.SECONDS);
             if (!wasFinished) {
                 process.destroyForcibly();
-                return ProcessingResult.error(LogStatus.ERROR, "The console command [stty " + arguments + "] timed out.");
+                return fail(LogStatus.ERROR, "The console command [stty " + arguments + "] timed out.", quiet);
             }
 
             String commandOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
 
             if (process.exitValue() != 0)
-                return ProcessingResult.error(LogStatus.ERROR, "The console command [stty " + arguments + "] failed; output [" + commandOutput + "].");
+                return fail(LogStatus.ERROR, "The console command [stty " + arguments + "] failed; output [" + commandOutput + "].", quiet);
 
-            return ProcessingResult.success(LogStatus.INFO, "The console command [stty " + arguments + "] was executed.", commandOutput);
+            return ok(LogStatus.INFO, "The console command [stty " + arguments + "] was executed.", commandOutput, quiet);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while executing console command [stty " + arguments + "].", e);
+            return fail(LogStatus.EXCEPTION, "Exception while executing console command [stty " + arguments + "].", e, quiet);
         }
+    }
+
+    // quiet-aware result fabrics: identical payloads either way, only
+    // the automatic log emission differs
+    private static ProcessingResult<String> ok(
+        LogStatus logStatus,
+        String message,
+        String data,
+        boolean quiet
+    ) {
+        return quiet
+            ? ProcessingResult.successWithoutOutput(logStatus, message, data)
+            : ProcessingResult.success(logStatus, message, data);
+    }
+
+    private static ProcessingResult<String> fail(
+        LogStatus logStatus,
+        String message,
+        boolean quiet
+    ) {
+        return quiet
+            ? ProcessingResult.errorWithoutOutput(logStatus, message)
+            : ProcessingResult.error(logStatus, message);
+    }
+
+    private static ProcessingResult<String> fail(
+        LogStatus logStatus,
+        String message,
+        Throwable throwable,
+        boolean quiet
+    ) {
+        return quiet
+            ? ProcessingResult.errorWithoutOutput(logStatus, message, throwable)
+            : ProcessingResult.error(logStatus, message, throwable);
     }
 }

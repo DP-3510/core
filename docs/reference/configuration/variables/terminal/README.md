@@ -7,7 +7,10 @@ chain/parser caps, approval attempts, per-segment timeout, and the bounded
 command-tracker map — plus `TERMINAL_MAX_CONCURRENT_COMMANDS`, the tenth module
 knob: the dispatch concurrency cap owned by `TerminalConcurrencyGateModule`,
 which live-resolves the same env name per dispatch so an `$ env-edit` applies
-without a rebuild. All module variables are
+without a rebuild — plus the known-issues ws-b width-watch pair
+(`TERMINAL_WIDTH_WATCH_ENABLED` / `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`),
+the eleventh and twelfth module knobs gating the opt-in
+`TerminalWidthWatcherModule` resize daemon. All module variables are
 optional; an absent
 `TerminalConfigurationsModule` (bare/test bootstrap) reproduces the
 hardcoded defaults exactly.
@@ -36,8 +39,12 @@ still honor the same fallback values.
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | `300000` | [TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md](TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | `64` | [TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md](TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
 | `TERMINAL_MAX_CONCURRENT_COMMANDS` | `32` | [TERMINAL_MAX_CONCURRENT_COMMANDS.md](TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
+| `TERMINAL_WIDTH_WATCH_ENABLED` | `false` | [TERMINAL_WIDTH_WATCH_ENABLED.md](TERMINAL_WIDTH_WATCH_ENABLED.md) |
+| `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS` | `2000` | [TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md](TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md) |
 
-Validation gates: every module variable must be `>= 1`. The ten
+Validation gates: the ten integer module variables must be `>= 1` and the
+width-watch poll interval must be `>= 100` (every tick spawns an `stty size`
+probe). The twelve
 `TerminalConfigurationsModule` values — including
 `TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
 non-empty value fails the terminal-configurations module build, which fails
@@ -48,12 +55,13 @@ dispatch acquire, so an `$ env-edit` reaches the gate immediately (without
 `WARNING` on that path only — the module field itself still holds the
 build-time value.
 
-`$ term-stats` prints every effective `TERMINAL_*` value (the ten module knobs,
+`$ term-stats` prints every effective `TERMINAL_*` value (the twelve module knobs,
 the `TERMINAL_PROGRESS_*` set, and the live concurrency cap plus the in-flight
 count); `$ rb-modules` rebuilds the module so module-knob edits take effect at
-runtime.
+runtime — the width watcher reads its knobs once per `TerminalModule.start()`,
+so watcher edits apply to the next terminal session.
 
 **Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
 basic module.
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23
