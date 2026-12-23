@@ -13,7 +13,7 @@ body:
     attributes:
       label: Target core version
       description: Version or development line the request targets.
-      placeholder: 2.0.0
+      placeholder: 2.0.1
     validations:
       required: true
   - type: input
@@ -37,7 +37,7 @@ body:
     attributes:
       label: Core coordinate and package line
       description: Identify the Maven coordinates and Java package root affected by the request.
-      placeholder: io.github.dp-3510:core:2.0.0 / io.github.dp3510.core
+      placeholder: io.github.dp-3510:core:2.0.1 / io.github.dp3510.core
     validations:
       required: false
   - type: textarea
