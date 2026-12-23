@@ -6,7 +6,7 @@
 
 ## Type
 
-**Integer** — must be greater than or equal to `1`.
+**Integer** — any value is accepted; `<= 0` means unlimited.
 
 ## Category
 
@@ -30,9 +30,10 @@ The ceiling is enforced **atomically** at admission: a positive value is a
 hard cap — no interleaving can push the in-flight count above it, and an
 over-ceiling `runWorkload` call is rejected with the ceiling error. A
 non-positive value (`0` or negative) means **unlimited** concurrent
-workloads. Note that unlimited is reachable only through a programmatically
-constructed `ExecutionModule`: `ExecutionModuleBuilder` rejects env values
-below `1`, so the environment cannot express it.
+workloads. The same `<= 0` = unlimited semantics apply to the env path:
+`ExecutionModuleBuilder` accepts any integer, so
+`EXECUTION_MODULE_MAX_WORKLOADS=0` (or a negative value) expresses
+unlimited through the environment as well as programmatically.
 
 ## Example
 
@@ -44,7 +45,7 @@ export EXECUTION_MODULE_MAX_WORKLOADS=16
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()`; rejects values `< 1` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()`; accepts any integer (`<= 0` = unlimited), rejects only non-numeric values |
 | `ExecutionManagerModule` | `runWorkload` — advisory fast-path check plus the atomic in-flight reservation that enforces the ceiling (`<= 0` bypasses it entirely) |
 
 ## Stored in
@@ -55,4 +56,4 @@ export EXECUTION_MODULE_MAX_WORKLOADS=16
 
 - [EXECUTION_MODULE_MAX_CONCURRENCY.md](EXECUTION_MODULE_MAX_CONCURRENCY.md) — worker ceiling
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.1 — 2026-12-23

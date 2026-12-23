@@ -1,5 +1,6 @@
 package io.github.dp3510.core.terminal.available_commands.status;
 // java
+import java.net.http.HttpClient;
 import java.util.LinkedHashMap;
 // mvn
 // own
@@ -11,6 +12,9 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.network.OkHttpAdmissionStats;
+import io.github.dp3510.core.tools.network.OkHttpHttpClientImpl;
+import io.github.dp3510.core.tools.network.TrustEveryOneHttpClientImpl;
 
 // "$ cli-stats" — prints the "Clients modules" section. Pure arg-map
 // stats dump: no declared args, never reads stdin, so it explicitly
@@ -90,6 +94,17 @@ public class ClientsStatusCommand implements LxCommandInt {
                 true
             ));
 
+            // live admission counters (known-issues ws-a): point-in-time
+            // readings off the OkHttp-backed clients — the same
+            // concrete-module-getter pattern ExecutionStatsCommand uses
+            // for the worker pool's leaked-permit gauges. A client that is
+            // absent prints MISSING; a foreign HttpClient implementation
+            // prints UNSUPPORTED because it has no admission accounting
+            LinkedHashMap<String, Object> liveAdmissionRows = new LinkedHashMap<>();
+            liveAdmissionRows.put("CUSTOM_HTTP_CLIENT", buildLiveAdmissionRows(ModuleManager.getCustomHttpClient()));
+            liveAdmissionRows.put("DEFAULT_HTTP_CLIENT", buildLiveAdmissionRows(ModuleManager.getDefaultHttpClient()));
+            liveAdmissionRows.put("TRUST_EVERY_ONE_HTTP_CLIENT", buildLiveAdmissionRows(ModuleManager.getTrustEveryOneHttpClient()));
+
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("Module integration", moduleIntegrationRows);
             outputRows.put("Custom HTTP client", customClientRows);
@@ -98,6 +113,7 @@ public class ClientsStatusCommand implements LxCommandInt {
             outputRows.put("Requests", requestRows);
             outputRows.put("Body reader", bodyReaderRows);
             outputRows.put("OkHttp transport", okhttpTransportRows);
+            outputRows.put("OkHttp admission (live)", liveAdmissionRows);
 
             Output.printSection("Clients modules", outputRows);
 
@@ -120,11 +136,46 @@ public class ClientsStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs clients modules.",
-            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags, request timeouts, and the shared HTTP_CLIENT_* OkHttp transport knobs.",
+            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags, request timeouts, the shared HTTP_CLIENT_* OkHttp transport knobs, and a live OkHttp admission snapshot (in-flight vs cap, rejections, async pool readings) per registered client.",
             null,
             null,
             null
         );
+    }
+
+    // resolves the live admission snapshot for one registered client:
+    // OkHttpHttpClientImpl directly or TrustEveryOneHttpClientImpl through
+    // its delegate; every other HttpClient implementation has no
+    // admission accounting and degrades to a single UNSUPPORTED row
+    private LinkedHashMap<String, Object> buildLiveAdmissionRows(
+        HttpClient httpClient
+    ) {
+        LinkedHashMap<String, Object> rows = new LinkedHashMap<>();
+
+        if (httpClient == null) {
+            rows.put("STATE", Output.OutputStatus.MISSING);
+            return rows;
+        }
+
+        OkHttpAdmissionStats stats = null;
+        if (httpClient instanceof OkHttpHttpClientImpl)
+            stats = ((OkHttpHttpClientImpl) httpClient).fetchAdmissionStats();
+        else if (httpClient instanceof TrustEveryOneHttpClientImpl)
+            stats = ((TrustEveryOneHttpClientImpl) httpClient).fetchAdmissionStats();
+
+        if (stats == null) {
+            rows.put("STATE", "UNSUPPORTED");
+            return rows;
+        }
+
+        rows.put("ADMISSION_MAX_REQUESTS", stats.MAX_REQUESTS);
+        rows.put("ADMISSION_IN_FLIGHT", stats.IN_FLIGHT_REQUESTS);
+        rows.put("ADMISSION_REJECTED", stats.REJECTED_REQUESTS);
+        rows.put("ASYNC_POOL_SIZE", stats.ASYNC_POOL_SIZE);
+        rows.put("ASYNC_ACTIVE_THREADS", stats.ASYNC_ACTIVE_THREADS);
+        rows.put("ASYNC_QUEUED_TASKS", stats.ASYNC_QUEUED_TASKS);
+
+        return rows;
     }
 
     private ProcessingResult<Boolean> fetchPrintedResult() {

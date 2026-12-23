@@ -105,10 +105,35 @@ public class ExecutionModuleBuilderTest {
         assertFalse(result.getSuccess());
     }
 
+    // EXECUTION_MODULE_MAX_WORKLOADS <= 0 means unlimited — the env
+    // builder accepts the same semantics the programmatic
+    // ExecutionModule carries (known-issues ws-a env parity)
     @Test
-    public void testZeroMaxWorkloadsFails() {
+    public void testZeroMaxWorkloadsMeansUnlimited() {
         HashMap<String, String> values = new HashMap<>();
         values.put("EXECUTION_MODULE_MAX_WORKLOADS", "0");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(0, result.getData().EXECUTION_MODULE_MAX_WORKLOADS);
+    }
+
+    @Test
+    public void testNegativeMaxWorkloadsMeansUnlimited() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_MAX_WORKLOADS", "-3");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(-3, result.getData().EXECUTION_MODULE_MAX_WORKLOADS);
+    }
+
+    @Test
+    public void testUnparsableMaxWorkloadsFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_MAX_WORKLOADS", "abc");
 
         ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
 

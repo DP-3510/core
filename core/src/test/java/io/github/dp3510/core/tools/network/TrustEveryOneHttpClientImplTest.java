@@ -481,6 +481,25 @@ public class TrustEveryOneHttpClientImplTest {
         }
     }
 
+    // LIVE INTROSPECTION — fetchAdmissionStats delegates to the wrapped
+    // OkHttpHttpClientImpl so `$ cli-stats` reads the same counters through
+    // the trust-all client
+    @Test
+    public void testFetchAdmissionStatsDelegatesToOkHttpDelegate() throws Exception {
+        TrustEveryOneHttpClientImpl client = newClient(TLS_1_3, 5000L);
+        try {
+            OkHttpAdmissionStats stats = client.fetchAdmissionStats();
+
+            assertNotNull(stats);
+            assertTrue(stats.MAX_REQUESTS > 0, "the delegate must report the configured admission cap");
+            assertEquals(0, stats.IN_FLIGHT_REQUESTS);
+            assertEquals(0L, stats.REJECTED_REQUESTS);
+        }
+        finally {
+            client.close();
+        }
+    }
+
     // HELPERS — private
     private TrustEveryOneHttpClientImpl newClient(
         String tlsVersion,

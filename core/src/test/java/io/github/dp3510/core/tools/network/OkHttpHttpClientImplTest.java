@@ -784,6 +784,63 @@ public class OkHttpHttpClientImplTest {
         }
     }
 
+    // LIVE INTROSPECTION — fetchAdmissionStats reports the configured cap,
+    // the acquired-but-unreleased permit count (running + queued hop
+    // tasks), the cumulative rejection counter and the dispatcher pool
+    // readings; drained permits return IN_FLIGHT to zero
+    @Test
+    public void testFetchAdmissionStatsReportsLiveCounters() throws Exception {
+        OkHttpHttpClientImpl client = newClient(OkHttpHttpClientConfig.builder()
+            .sslContext(SSLContext.getDefault())
+            .tlsVersion(TLS_1_2)
+            .maxRequests(2)
+            .maxRequestsPerHost(2)
+            .asyncPoolSize(1)
+            .build());
+        try {
+            OkHttpAdmissionStats idle = client.fetchAdmissionStats();
+            assertEquals(2, idle.MAX_REQUESTS);
+            assertEquals(0, idle.IN_FLIGHT_REQUESTS);
+            assertEquals(0L, idle.REJECTED_REQUESTS);
+            assertEquals(1, idle.ASYNC_POOL_SIZE);
+
+            int port = startAdmissionServer().getAddress().getPort();
+            HttpRequest hangRequest = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/hang")).GET().build();
+            HttpRequest okRequest = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/ok")).GET().build();
+
+            CompletableFuture<HttpResponse<String>> hanging = client.sendAsync(hangRequest, HttpResponse.BodyHandlers.ofString());
+            CompletableFuture<HttpResponse<String>> queued = client.sendAsync(okRequest, HttpResponse.BodyHandlers.ofString());
+
+            Thread.sleep(300L);
+
+            CompletableFuture<HttpResponse<String>> rejected = client.sendAsync(okRequest, HttpResponse.BodyHandlers.ofString());
+            assertThrows(ExecutionException.class, () -> rejected.get(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+
+            OkHttpAdmissionStats saturated = client.fetchAdmissionStats();
+            assertEquals(2, saturated.IN_FLIGHT_REQUESTS, "both acquired permits must count as in-flight");
+            assertEquals(1L, saturated.REJECTED_REQUESTS);
+
+            this.slowHandlerRelease.countDown();
+            assertEquals("hang-done", hanging.get(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS).body());
+            assertEquals("ok", queued.get(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS).body());
+
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10L);
+            while (System.nanoTime() < deadline) {
+                if (client.fetchAdmissionStats().IN_FLIGHT_REQUESTS == 0)
+                    break;
+
+                Thread.sleep(50L);
+            }
+
+            OkHttpAdmissionStats drained = client.fetchAdmissionStats();
+            assertEquals(0, drained.IN_FLIGHT_REQUESTS, "released permits must return the in-flight count to zero");
+            assertEquals(1L, drained.REJECTED_REQUESTS, "the rejection counter is cumulative, not reset on drain");
+        }
+        finally {
+            client.shutdownNow();
+        }
+    }
+
     @Test
     public void testAdmissionPermitReleasedOnNewCallFailure() throws Exception {
         OkHttpHttpClientImpl client = newClient(OkHttpHttpClientConfig.builder()

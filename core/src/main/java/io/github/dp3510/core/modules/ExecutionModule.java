@@ -20,7 +20,7 @@ public final class ExecutionModule implements LxConfigurableInt {
     // SAFETY CEILINGS — cannot be overridden upward by workloads
     public final boolean EXECUTION_MODULE_ENABLED;                     // master switch, default true
     public final int EXECUTION_MODULE_MAX_CONCURRENCY;                 // global worker/permit ceiling, default = availableProcessors
-    public final int EXECUTION_MODULE_MAX_WORKLOADS;                   // max simultaneously RUNNING workloads, default 8
+    public final int EXECUTION_MODULE_MAX_WORKLOADS;                   // max simultaneously RUNNING workloads, default 8; <= 0 = unlimited
     public final int EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD; // ceiling for ConcurrencyConfiguration, default 4
     public final long EXECUTION_MODULE_MAX_CYCLES;                     // global cycle cap, -1 = unlimited, default -1
     public final int EXECUTION_MODULE_QUEUE_CAPACITY;                  // worker-pool queue bound, default 1024
