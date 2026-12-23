@@ -37,7 +37,8 @@ A minimal Maven project needs Java 27 and the core dependency:
 </dependency>
 ```
 
-During snapshot development, install core locally first:
+The released `2.0.0` artifact resolves from Maven Central. Install core locally only when developing
+core itself:
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install

@@ -9,8 +9,9 @@ lifecycle, terminal decision, Spring application context when Spring is used, an
 
 ## Maven coordinate and local installation order
 
-Until an approved public release exists, build and install the core snapshot locally from the core
-repository clone root before building a downstream consumer:
+`io.github.dp-3510:core:2.0.0` is published on Maven Central and resolves as a normal dependency.
+When developing core itself, build and install it locally from the core repository clone root before
+building a downstream consumer against unreleased changes:
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install

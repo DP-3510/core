@@ -26,8 +26,8 @@ configuration.
    values are placeholders, not usable credentials or paths.
 6. The trust-all HTTP client is insecure and opt-in only. Prefer a correct truststore or a protected secret
    deployment mechanism; do not use the trust-all fallback in production.
-7. The current artifact is a development snapshot. Until an approved release exists, build and install it
-   locally instead of assuming that Maven Central can resolve it.
+7. `2.0.0` is published on Maven Central — consumers resolve it as a normal dependency. Build and
+   install locally only when developing core itself.
 
 ## Artifact categories intentionally not present
 
@@ -209,9 +209,10 @@ alignment, and verification order — inside the consuming application.
 [This file](downstream/maven-dependency.example.xml) is the copyable Maven dependency fragment for
 `io.github.dp-3510:core:2.0.0`.
 
-Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses the same core
-snapshot. Do not wrap it in a second `<dependencies>` element if the target POM already has one. Change the
-version only when the maintainer intentionally publishes or installs a different approved core version.
+Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses core
+`2.0.0`, which resolves from Maven Central. Do not wrap it in a second `<dependencies>` element if
+the target POM already has one. Change the version only when the maintainer intentionally publishes
+or installs a different approved core version.
 
 ### `downstream/spring-import.example.java`
 
@@ -249,7 +250,8 @@ mvn -B -ntp -f core/pom.xml clean install
 mvn -B -ntp -f expl/consumer-maven/pom.xml clean verify
 ```
 
-The first command installs the current snapshot locally. The second command compiles the consumer against the
+The first command installs the current core locally (only needed when developing core itself — the
+released `2.0.0` resolves from Maven Central). The second command compiles the consumer against the
 binary artifact and runs its smoke test. These commands do not publish anything.
 
 ### `consumer-maven/pom.xml`

@@ -2,13 +2,9 @@
 
 ## Supported versions
 
-This repository is being prepared for its first stable public open-source release. Until that
-release exists, security fixes are applied only to the current `main` branch, which is the active
-development line. No older release line, snapshot, or pre-release commit is separately supported.
-
-This policy does not imply that multiple release lines are supported before the first stable public
-release. When a stable release exists, the maintainer must replace this section with an explicit
-supported-version matrix.
+This repository's first stable public release is `2.0.0`, published on Maven Central. Security
+fixes are applied to the current `main` branch, which is the active release line; no older
+pre-release line or snapshot is separately supported.
 
 ## Reporting a vulnerability
 
@@ -18,10 +14,10 @@ The preferred reporting channel is GitHub private vulnerability reporting for `D
 
 <https://github.com/DP-3510/core/security/advisories/new>
 
-Owner enablement of GitHub private vulnerability reporting is a pre-public-release prerequisite for
-this repository. Repository contents cannot prove whether that owner-controlled setting is enabled.
-If the private reporting channel is not yet enabled, treat that as a release-blocking repository
-setup gap and do not disclose the suspected vulnerability publicly.
+Owner enablement of GitHub private vulnerability reporting is a required repository setting for
+this public repository. Repository contents cannot prove whether that owner-controlled setting is
+enabled; if it is not enabled, enable it in the repository's Security settings. Do not disclose a
+suspected vulnerability publicly while reporting is unavailable.
 
 This repository does not publish a public email address or alternate direct contact channel for
 security reports. Do not rely on unverified or invented contact addresses.

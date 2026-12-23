@@ -38,8 +38,9 @@ mvn -B -ntp -f core/pom.xml clean verify
 
 This compiles with `-Xlint:all -Werror`, runs the JUnit suite through Surefire,
 and writes a JaCoCo coverage report to `core/target/site/jacoco/index.html`
-(advisory only — no coverage thresholds, decision D21). To install the snapshot
-into your local Maven repository for consumption by another project:
+(advisory only — no coverage thresholds, decision D21). To install the current
+build into your local Maven repository for consumption by another project
+(the released `2.0.0` already resolves from Maven Central):
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install

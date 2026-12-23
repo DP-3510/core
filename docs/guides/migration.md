@@ -5,9 +5,8 @@ This guide is the breaking-change reference for consumers upgrading core from th
 
 ## Status and scope
 
-- `2.0.0` is a development snapshot, not a Maven Central release. Build and install it
-  locally during development; do not write consumer documentation that assumes it can already be
-  downloaded from Maven Central.
+- `2.0.0` is published on Maven Central as `io.github.dp-3510:core:2.0.0` — consumers can declare
+  it as a normal dependency.
 - **There is no backward compatibility.** Every rename, package move, signature change, and removed API
   listed below is final for the `2.0.0` line: old names do not exist, no deprecation shims or dual
   packages are provided, and already-compiled `1.5.x` bytecode does not link against `2.0.0`.

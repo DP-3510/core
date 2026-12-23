@@ -8,12 +8,12 @@ optional mTLS, wires SSL into compatible Spring Boot embedded Tomcat application
 provides an interactive terminal that can run in its own console stream, and exposes runtime/module
 state for operational debugging. It is a library JAR, not a standalone application server.
 
-`2.0.0` is a development snapshot and is not available as a Maven Central release. This line
+`2.0.0` is published on Maven Central as `io.github.dp-3510:core:2.0.0`. This line
 contains breaking coordinate, package, and dependency migrations relative to the historical
 `DP-3510-frameworks:core` and `core.*` line; read the [migration guide](migration.md) before consuming
 or upgrading it.
 
-This `docs/2.0.0` tree documents the current unreleased 2.0.0 line
+This `docs/2.0.0` tree documents the released 2.0.0 line
 (`2.0.0`), renamed from the former `docs/1.5.0` tree. Feature-introduction
 notes keep their original `1.x` "since" tags for history; see
 [migration.md](migration.md) for the breaking changes in this line.
