@@ -533,6 +533,15 @@ public class ExecutionManagerModuleTest {
             ShutdownControllerModule.resetToDefault();
             manager.requestGlobalShutdown(500L);
 
+            // the real shutdown sequence's teardown walk stops EVERY
+            // registered LxTeardownInt/LxStoppableInt module — including
+            // the seeded shared SecretManagerModule/TokenManagerModule
+            // whose stop() is irreversible (STOPPED latches forever).
+            // Reseed the post-seed baseline BEFORE re-applying the
+            // captured originals below so later classes (e.g.
+            // ColdStartBootstrapTest) see a live secret store
+            ModuleManager.resetForTests();
+
             ModuleManager.removeModule(LxExecutionManagerInt.class);
 
             if (originalManager != null)
@@ -693,8 +702,9 @@ public class ExecutionManagerModuleTest {
 
     // ADMISSION — an escape between registration and dispatch rolls the
     // active-run slot back: counters stay clean and the run still emits
-    // exactly one FAILED onWorkloadFinished (D3/ki-09 — the escaped run
-    // went through forceFinalizeRun, which now notifies); with
+    // exactly one ABANDONED onWorkloadFinished (D3/ki-09 — the escaped
+    // run went through forceFinalizeRun, whose contract is "worker may
+    // still be live" so it declares ABANDONED, never FAILED; b-04); with
     // MAX_WORKLOADS=1 a subsequent legitimate run succeeds
     @Test
     public void testScheduleEscapeRollsBackActiveRunSlot() throws Exception {
@@ -725,7 +735,7 @@ public class ExecutionManagerModuleTest {
         assertEquals(0, manager.getActiveRunCount(), "the escaped run must be rolled out of activeRuns");
         assertEquals(1, listener.workloadFinishedCount.get(), "the escaped run must notify consumers exactly once (D3/ki-09)");
         assertNotNull(listener.workloadResult);
-        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
         assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
         assertTrue(manager.awaitTermination(5000L).getData());
 
@@ -915,8 +925,11 @@ public class ExecutionManagerModuleTest {
     }
 
     // SHUTDOWN — a straggler that survives the drain + interrupt
-    // escalation is force-finalized and still emits exactly one FAILED
-    // onWorkloadFinished (D3/ki-09); its late completion emits nothing
+    // escalation is force-finalized and still emits exactly one
+    // ABANDONED onWorkloadFinished (D3/ki-09; b-04 — force-finalize
+    // declares ABANDONED because the worker may still be running, it
+    // never claims physical termination); its late completion emits
+    // nothing
     @Test
     public void testGlobalShutdownForceFinalizeNotifiesWorkloadFinished() throws Exception {
         ExecutionManagerModule manager = newManager(newExecutionModule(ExecutionFailurePolicy.FAIL_FAST.ordinal()));
@@ -941,7 +954,7 @@ public class ExecutionManagerModuleTest {
         assertEquals(0, manager.getActiveRunCount(), "the straggler run must be rolled out of activeRuns");
         assertEquals(1, listener.workloadFinishedCount.get(), "force-finalize must emit exactly one onWorkloadFinished");
         assertNotNull(listener.workloadResult);
-        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
         assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
         assertEquals(0, listener.taskFinishedCount.get(), "the suppressed per-task notification must not fire");
 
@@ -1025,7 +1038,7 @@ public class ExecutionManagerModuleTest {
             assertEquals(0, manager.getActiveRunCount(), "the abandoned run must be rolled out of activeRuns");
             assertEquals(1, listener.workloadFinishedCount.get(), "abandon must emit exactly one onWorkloadFinished");
             assertNotNull(listener.workloadResult);
-            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
             assertEquals("cancellation-abandoned", listener.workloadResult.getErrorMessage());
             assertEquals(0, listener.taskFinishedCount.get(), "the suppressed per-task notification must not fire");
 
@@ -1110,7 +1123,7 @@ public class ExecutionManagerModuleTest {
             assertEquals(0, manager.getActiveRunCount(), "the abandoned run must be rolled out of activeRuns");
             assertEquals(1, listener.workloadFinishedCount.get(), "FAIL_FAST abandon must emit exactly one onWorkloadFinished");
             assertNotNull(listener.workloadResult);
-            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
             // the aggregated errorMessage names the first recorded task
             // error — the forced "cancellation-abandoned" reason lands on
             // the still-open slots (same masking rule as shutdown)

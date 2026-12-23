@@ -198,16 +198,20 @@ public class DataLoadControllerModuleTest {
     }
 
     // minimal HttpClient stub returning one canned 200 JSON body per send;
-    // counts invocations so the fallback-chain legs can prove which client ran
+    // counts invocations so the fallback-chain legs can prove which client ran.
+    // The body is served as byte[] because the Vault fetch contract
+    // (secret-zero s1) sends with BodyHandlers.ofByteArray() — the handler
+    // argument is intentionally ignored: this stub only ever answers that
+    // one request shape
     private static class CountingStubHttpClient extends java.net.http.HttpClient {
 
-        private final String body;
+        private final byte[] body;
         private int sendCount;
 
         CountingStubHttpClient(
             String body
         ) {
-            this.body = body;
+            this.body = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         }
 
         public int getSendCount() {
@@ -264,12 +268,12 @@ public class DataLoadControllerModuleTest {
         public java.net.http.WebSocket.Builder newWebSocketBuilder() { throw new UnsupportedOperationException(); }
     }
 
-    private static class StubHttpResponse implements java.net.http.HttpResponse<String> {
+    private static class StubHttpResponse implements java.net.http.HttpResponse<byte[]> {
 
-        private final String body;
+        private final byte[] body;
 
         StubHttpResponse(
-            String body
+            byte[] body
         ) {
             this.body = body;
         }
@@ -279,11 +283,11 @@ public class DataLoadControllerModuleTest {
         @Override
         public java.net.http.HttpRequest request() { return null; }
         @Override
-        public java.util.Optional<java.net.http.HttpResponse<String>> previousResponse() { return java.util.Optional.empty(); }
+        public java.util.Optional<java.net.http.HttpResponse<byte[]>> previousResponse() { return java.util.Optional.empty(); }
         @Override
         public java.net.http.HttpHeaders headers() { return java.net.http.HttpHeaders.of(java.util.Map.of(), (a, b) -> true); }
         @Override
-        public String body() { return this.body; }
+        public byte[] body() { return this.body; }
         @Override
         public java.util.Optional<javax.net.ssl.SSLSession> sslSession() { return java.util.Optional.empty(); }
         @Override

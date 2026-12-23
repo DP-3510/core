@@ -174,6 +174,40 @@ public class LogsAuditCommandTest {
         assertEquals("Short message.", rows.get(1).get(1));
     }
 
+    // c-06 — the "Top messages" table renders raw log-file message text
+    // through the byte-faithful command-output channel, so secret
+    // material recorded in a log line (pre-pipeline history or an
+    // unscrubbed channel) must be SecretScrubber-scrubbed at display
+    // time; this is the masking-at-source fix for the one audit path
+    // that replays stored message text
+    @Test
+    public void testBuildTopMessageRowsScrubsSecretMaterial() {
+        LogAuditStatisticsModule statistics = new LogAuditStatisticsModule();
+        accumulate(statistics, LogStatus.ERROR, BASE_MILLIS, "connect failed password=hunter2");
+        accumulate(statistics, LogStatus.INFO, BASE_MILLIS + 1, "clean line");
+
+        ArrayList<ArrayList<String>> rows = LogsAuditCommand.buildTopMessageRows(statistics);
+
+        assertEquals(2, rows.size());
+        // ranking is by count (both are 1) — locate the secret-bearing
+        // row by its surviving prefix instead of assuming order
+        String secretRow = null;
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).get(1).contains("connect failed")) {
+                secretRow = rows.get(i).get(1);
+                break;
+            }
+        }
+
+        assertNotNull(secretRow, "the secret-bearing message row must be present");
+        assertTrue(secretRow.contains("<redacted>"),
+            "the top-message cell must be scrubbed; was [" + secretRow + "]");
+        assertFalse(secretRow.contains("hunter2"),
+            "the raw secret must never be re-displayed; was [" + secretRow + "]");
+        assertTrue(rows.get(0).get(1).contains("clean line") || rows.get(1).get(1).contains("clean line"),
+            "the clean message must pass through unchanged");
+    }
+
     @Test
     public void testFormatDurationMillis() {
         assertEquals("-", LogsAuditCommand.formatDurationMillis(-1));

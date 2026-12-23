@@ -18,7 +18,9 @@ import io.github.dp3510.core.modules.PerformanceModule;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
+import io.github.dp3510.core.interfaces.registry.RegistryLockState;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -31,11 +33,13 @@ public class CoreStarterSeededModulesTest {
     @BeforeEach
     public void resetRegistryBefore() {
         ModuleManager.resetForTests();
+        BootstrapTransactionModule.resetForTests();
     }
 
     @AfterEach
     public void resetRegistryAfter() {
         ModuleManager.resetForTests();
+        BootstrapTransactionModule.resetForTests();
     }
 
     private Map<String, String> baseValues(
@@ -131,15 +135,15 @@ public class CoreStarterSeededModulesTest {
         assertTrue(result.getSuccess(), "The basic bootstrap never reaches the secret paths, got [" + result.getMessage() + "].");
     }
 
-    // mat-07 partial-bootstrap-failure coverage: the existing failure
-    // tests all die inside "building basic modules"; this one fails LATER
-    // — an invalid TLS_VERSION rejects the NETWORK_MODULE build inside
-    // "building additional modules", after BASIC_STARTED — and must
-    // still land lifecycle FAILED with the registry bootstrap window
-    // left open (completeBootstrap only runs on the success path), then
-    // a clean retry must bootstrap fully
+    // mat-07 partial-bootstrap-failure coverage, UPDATED for
+    // lifecycle-hardening a-03: the failure still lands lifecycle FAILED,
+    // but the bootstrap transaction now rolls back AND always closes the
+    // registry bootstrap window — the phase is COMPLETED with the root
+    // LOCKED (the F4 phase-guarded close runs during rollback, before the
+    // FAILED mark), never silently left IN_PROGRESS. A clean retry must
+    // still bootstrap fully.
     @Test
-    public void testLateBootstrapFailureLeavesFailedStateAndOpenRegistryWindow() {
+    public void testLateBootstrapFailureLeavesFailedStateAndClosedRegistryWindow() {
         Map<String, String> values = baseValues(true);
         values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.0");
 
@@ -154,12 +158,17 @@ public class CoreStarterSeededModulesTest {
         assertTrue(result.getMessage().contains("building additional modules"), "The failure must name the additional-modules step, got [" + result.getMessage() + "]");
         assertEquals(CoreLifecycleState.FAILED, ModuleManager.getCoreLifecycleStatus().getState());
 
-        // the registry bootstrap window opened before module building and
-        // only closes on the success path — a mid-bootstrap failure must
-        // leave the phase IN_PROGRESS, never silently COMPLETED
+        // the a-03 rollback closes the registry bootstrap window before
+        // the FAILED mark: phase COMPLETED and the root registry LOCKED —
+        // the manager survives the store-restore because REGISTRY_MANAGER_KEY
+        // is protected from the snapshot diff (the window is closed, not
+        // un-opened)
         LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
-        assertNotNull(registryManager, "The registry manager must be installed before the failing step.");
-        assertEquals(RegistryBootstrapPhase.IN_PROGRESS, registryManager.getBootstrapPhase());
+        assertNotNull(registryManager, "The registry manager must survive the rollback — the window is closed, not un-opened.");
+        assertEquals(RegistryBootstrapPhase.COMPLETED, registryManager.getBootstrapPhase());
+        LxRegistryInt rootRegistry = registryManager.getRootRegistry();
+        assertNotNull(rootRegistry, "The root registry must survive the rollback.");
+        assertEquals(RegistryLockState.LOCKED, rootRegistry.getLockState(), "The root must be LOCKED once the window is closed.");
 
         // a retry after the test reset must bootstrap cleanly — the
         // failed run leaves no poisoned static state behind

@@ -47,6 +47,7 @@ import io.github.dp3510.core.terminal.available_commands.status.NetworkStatusCom
 import io.github.dp3510.core.terminal.available_commands.status.PerfStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.RootProtectionStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.SecurityStatsCommand;
+import io.github.dp3510.core.terminal.available_commands.status.RuntimeResilienceStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.RuntimeStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.VaultStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.TerminalStatsCommand;
@@ -112,8 +113,9 @@ public class CommandSetterModuleTest {
         assertNotNull(result);
         assertTrue(result.getSuccess());
         // 28 built-ins + config-01's "$ term-stats" + the sec-wave
-        // stats commands ($ tok-stats/$ root-stats/$ filelog-stats) = 32
-        assertEquals(32, terminal.placedCommands.size());
+        // stats commands ($ tok-stats/$ root-stats/$ filelog-stats)
+        // + lifecycle-hardening c-01's "$ res-stats" = 33
+        assertEquals(33, terminal.placedCommands.size());
 
         // main
         assertCommandPlaced(terminal, "$ help", HelpCommand.class);
@@ -170,6 +172,9 @@ public class CommandSetterModuleTest {
         assertCommandPlaced(terminal, "$ root-stats", RootProtectionStatsCommand.class);
         assertCommandPlaced(terminal, "$ filelog-stats", FileLoggingStatsCommand.class);
 
+        // status — runtime resilience (lifecycle-hardening c-01)
+        assertCommandPlaced(terminal, "$ res-stats", RuntimeResilienceStatsCommand.class);
+
         // modules & secrets management
         assertCommandPlaced(terminal, "$ env", EnvListCommand.class);
         assertCommandPlaced(terminal, "$ env-var", EnvVarInspectCommand.class);
@@ -186,7 +191,7 @@ public class CommandSetterModuleTest {
 
         new CommandSetterModule().setBuildInCommands(terminal);
 
-        assertEquals(32, terminal.placedCommands.size());
+        assertEquals(33, terminal.placedCommands.size());
 
         // every built-in must declare docs metadata and an explicit
         // fetchInteractiveInput() flag (the LxCommandInt default is false

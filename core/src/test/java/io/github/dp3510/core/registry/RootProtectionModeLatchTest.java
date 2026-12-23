@@ -120,5 +120,20 @@ public class RootProtectionModeLatchTest {
         RegistryManagerModule unlatched = new RegistryManagerModule();
         assertTrue(unlatched.completeBootstrap().getSuccess());
         assertFalse(unlatched.isRootTokenIssuancePermitted());
+
+        // lifecycle-hardening a-04 TERMINATED row: issuance is denied
+        // unconditionally — even under DYNAMIC_ACCESS, "token AND phase
+        // both required" and the terminal phase removes the phase half
+        RegistryManagerModule terminatedDynamic = new RegistryManagerModule();
+        terminatedDynamic.selectProtectionMode(RootProtectionMode.DYNAMIC_ACCESS);
+        assertTrue(terminatedDynamic.completeBootstrap().getSuccess());
+        assertTrue(terminatedDynamic.isRootTokenIssuancePermitted());
+        assertTrue(terminatedDynamic.terminateRegistryManagement().getSuccess());
+        assertFalse(terminatedDynamic.isRootTokenIssuancePermitted());
+
+        RegistryManagerModule terminatedStrict = new RegistryManagerModule();
+        terminatedStrict.selectProtectionMode(RootProtectionMode.STRICT_PROTECTION);
+        assertTrue(terminatedStrict.terminateRegistryManagement().getSuccess());
+        assertFalse(terminatedStrict.isRootTokenIssuancePermitted());
     }
 }

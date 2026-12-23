@@ -10,6 +10,8 @@ import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
 import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -196,12 +198,36 @@ public class OutputTest {
         assertFalse(output.contains("super-secret"));
     }
 
+    // c-08 regression fix — RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED
+    // defaults ON, so ProcessingResult log lines reach System.out on a
+    // daemon thread: a System.setOut capture window races the flush and
+    // a previous test's queued lines can bleed into the next capture.
+    // These two tests pin the SYNCHRONOUS console channel (the pre-c-04
+    // contract) by swapping in a configurations module with the async
+    // console knob off; every other knob keeps the documented default
+    // (17-arg ctor, field order of RuntimeResilienceConfigurationsModule)
+    private static RuntimeResilienceConfigurationsModule syncConsoleConfig() {
+        return new RuntimeResilienceConfigurationsModule(
+            70, 3, 30000L, 85, 4194304L, 0L,
+            true, "",
+            250L, 60000L,
+            false, true,
+            32, 1024, 8192,
+            true, 1024
+        );
+    }
+
     @Test
     public void testProcessingResultDataOutput() {
         PrintStream originalOut = System.out;
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 
+        RuntimeResilienceConfigurationsModule originalConfigurations =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+
         try {
+            ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+            ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, syncConsoleConfig());
             System.setOut(new PrintStream(outputStream));
 
             LinkedHashMap<String, Object> values = new LinkedHashMap<>();
@@ -212,6 +238,9 @@ public class OutputTest {
         }
         finally {
             System.setOut(originalOut);
+            ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+            if (originalConfigurations != null)
+                ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, originalConfigurations);
         }
 
         String output = outputStream.toString(StandardCharsets.UTF_8);
@@ -225,7 +254,12 @@ public class OutputTest {
         PrintStream originalOut = System.out;
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 
+        RuntimeResilienceConfigurationsModule originalConfigurations =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+
         try {
+            ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+            ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, syncConsoleConfig());
             System.setOut(new PrintStream(outputStream));
 
             LinkedHashMap<String, Object> values = new LinkedHashMap<>();
@@ -235,6 +269,9 @@ public class OutputTest {
         }
         finally {
             System.setOut(originalOut);
+            ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+            if (originalConfigurations != null)
+                ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, originalConfigurations);
         }
 
         String output = outputStream.toString(StandardCharsets.UTF_8);

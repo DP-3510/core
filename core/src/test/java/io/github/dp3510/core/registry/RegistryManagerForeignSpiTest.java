@@ -468,6 +468,37 @@ public class RegistryManagerForeignSpiTest {
         }
     }
 
+    // lifecycle-hardening a-04 TERMINATED row: a foreign LxRegistryInt
+    // cannot be entry-frozen (no internal hook) — the manager still
+    // denies its unregister at TERMINATED inside the second
+    // REGISTRIES_LOCK hold, before the generation re-verification and
+    // root/lock evaluation, and counts it as "foreign skipped" in the
+    // terminate sweep
+    @Test
+    public void testForeignUnregisterDeniedAfterTerminate() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+        ForeignRegistry foreign = new ForeignRegistry("terminated-foreign", false);
+        RegistryModule own = new RegistryModule("own-store", false);
+
+        assertTrue(manager.registerRegistry(foreign).getSuccess());
+        assertTrue(manager.registerRegistry(own).getSuccess());
+        assertTrue(manager.completeBootstrap().getSuccess());
+        assertTrue(manager.terminateRegistryManagement().getSuccess());
+
+        // the exact RegistryModule was frozen; the foreign handle was
+        // skipped by the sweep but its registry-set mutations deny
+        assertTrue(own.areMutationsTerminated());
+
+        ProcessingResult<Boolean> unregistered = manager.unregisterRegistry("terminated-foreign");
+        assertFalse(unregistered.getSuccess());
+        assertEquals(LogStatus.WARNING, unregistered.getLogStatus());
+        assertSame(foreign, manager.getRegistry("terminated-foreign"));
+
+        // and no NEW registration is possible either
+        assertFalse(manager.registerRegistry(new RegistryModule("late", false)).getSuccess());
+        assertEquals(LogStatus.WARNING, manager.registerRegistry(new RegistryModule("late-2", false)).getLogStatus());
+    }
+
     // CALLABLES
     private static final class UnregisterCallable implements Callable<ProcessingResult<Boolean>> {
 

@@ -34,6 +34,23 @@ public class RegistryManagerModuleTest {
         assertEquals(RegistryBootstrapPhase.COMPLETED, manager.getBootstrapPhase());
     }
 
+    // lifecycle-hardening a-04 TERMINATED row: the terminal phase is
+    // reachable from COMPLETED, latched, and can never transition back —
+    // completeBootstrap on TERMINATED is rejected like any other
+    // non-IN_PROGRESS phase
+    @Test
+    public void testTerminatedPhaseRejectsCompleteBootstrap() {
+        RegistryManagerModule manager = new RegistryManagerModule();
+        assertTrue(manager.completeBootstrap().getSuccess());
+        assertTrue(manager.terminateRegistryManagement().getSuccess());
+        assertEquals(RegistryBootstrapPhase.TERMINATED, manager.getBootstrapPhase());
+
+        ProcessingResult<RegistryBootstrapPhase> resurrect = manager.completeBootstrap();
+        assertFalse(resurrect.getSuccess());
+        assertEquals(LogStatus.WARNING, resurrect.getLogStatus());
+        assertEquals(RegistryBootstrapPhase.TERMINATED, manager.getBootstrapPhase());
+    }
+
     @Test
     public void testRegistryRegistrationEnumerationAndRequire() {
         RegistryManagerModule manager = new RegistryManagerModule();

@@ -10,6 +10,9 @@ import org.openjdk.jcstress.infra.results.IIII_Result;
 // core
 import io.github.dp3510.core.execution.ExecutionMetricsRegistryModule;
 import io.github.dp3510.core.execution.models.ExecutionMetricsSnapshot;
+import io.github.dp3510.core.execution.models.TaskRun;
+import io.github.dp3510.core.execution.models.TaskRunOutcome;
+import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -227,6 +230,115 @@ public class ExecutionMetricsRegistryStressTest {
             // MAX_TRACKED_SCOPES even while creates race evictions
             r.r1 = trackedScopes <= ExecutionMetricsRegistryModule.MAX_TRACKED_SCOPES
                 && trackedScopes >= 1 ? 0 : 1;
+        }
+
+    }
+
+    // lifecycle-hardening b-07 — stop() (b-03 teardown) racing
+    // recordTaskCompletion. The record path checks the volatile
+    // `stopped` flag before seriesFor, so the only legal
+    // interleavings are: writes admitted BEFORE the flag flip land
+    // normally (bounded by MAX_TRACKED_SCOPES), and every call issued
+    // AFTER the flip takes the quiet success-skip branch — it must
+    // neither throw, nor resurrect a series, nor emit a file line.
+    // A record already past the flag check when stop() clears the
+    // maps may legitimately complete its admitted write (its series
+    // is re-created bounded by the same cap) — that is an in-flight
+    // pre-stop write, not a post-stop record. The arbiter therefore
+    // asserts the hard contract: the tracked-scope bound always holds,
+    // snapshot listing never fails, and a NEW post-stop record call
+    // leaves the tracked count exactly unchanged.
+    // verdict scheme: r.r1 = 0 consistent / 1 violation; r.r2 = stop
+    // success, r.r3/r.r4 = diagnostics
+    @JCStressTest
+    @Outcome(id = "0, .*", expect = ACCEPTABLE,             desc = "Stop-vs-record linearized: tracked scopes stayed within MAX_TRACKED_SCOPES, post-stop records were quiet-skipped without changing the tracked count.")
+    @Outcome(id = "1, .*", expect = ACCEPTABLE_INTERESTING, desc = "Bound or skip violated: tracked scopes exceeded MAX_TRACKED_SCOPES, a post-stop record changed the tracked count, or the snapshot listing failed.")
+    @State
+    public static class StopVersusRecord {
+
+        // see class comment — nested @State classes need their own
+        // quiet-sink install; the enclosing static block never runs
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
+
+        private static final int RECORDS_PER_ACTOR = 300;
+
+        private final ExecutionMetricsRegistryModule registry = registry();
+        private final TaskRun taskRun;
+
+        public StopVersusRecord(
+
+        ) {
+            // workload is never dereferenced by recordTaskCompletion
+            // (it reads only workloadRun.runId + taskRunId), so a
+            // descriptor-only WorkloadRun is sufficient
+            WorkloadRun workloadRun = new WorkloadRun("jcstress-stop-run", null);
+            this.taskRun = new TaskRun("jcstress-stop-task", 0, null, workloadRun);
+        }
+
+        @Actor
+        public void actorStop(
+            IIII_Result r
+        ) {
+            ProcessingResult<Boolean> stop = this.registry.stop();
+            r.r2 = stop != null && Boolean.TRUE.equals(stop.getSuccess()) ? 1 : 0;
+        }
+
+        @Actor
+        public void actorRecord(
+            IIII_Result r
+        ) {
+            for (int i = 0; i < RECORDS_PER_ACTOR; i++)
+                this.registry.recordTaskCompletion(this.taskRun, TaskRunOutcome.COMPLETED, 1_000L, 1L);
+
+            r.r3 = 1;
+        }
+
+        @Arbiter
+        public void arbiter(
+            IIII_Result r
+        ) {
+            ProcessingResult<List<ExecutionMetricsSnapshot>> beforeResult =
+                this.registry.fetchAllMetricsSnapshots();
+
+            if (beforeResult == null
+                || !Boolean.TRUE.equals(beforeResult.getSuccess())
+                || beforeResult.getData() == null) {
+                r.r1 = 1;
+                return;
+            }
+
+            int trackedBefore = beforeResult.getData().size();
+
+            // the hard residency bound must hold under the
+            // create/clear/write interleaving — evictOverflowScopes is
+            // the only thing standing between a stop/record race and
+            // an unbounded map
+            if (trackedBefore > ExecutionMetricsRegistryModule.MAX_TRACKED_SCOPES) {
+                r.r1 = 1;
+                return;
+            }
+
+            // a record issued strictly AFTER stop() returned must be
+            // quiet-skipped: it may not create or resurrect any series,
+            // so the tracked count is frozen from this point on
+            this.registry.recordTaskCompletion(this.taskRun, TaskRunOutcome.COMPLETED, 1_000L, 1L);
+            this.registry.incrementCounter("jcstress.post-stop", 1L);
+
+            ProcessingResult<List<ExecutionMetricsSnapshot>> afterResult =
+                this.registry.fetchAllMetricsSnapshots();
+
+            if (afterResult == null
+                || !Boolean.TRUE.equals(afterResult.getSuccess())
+                || afterResult.getData() == null
+                || afterResult.getData().size() != trackedBefore) {
+                r.r1 = 1;
+                return;
+            }
+
+            r.r4 = trackedBefore;
+            r.r1 = 0;
         }
 
     }

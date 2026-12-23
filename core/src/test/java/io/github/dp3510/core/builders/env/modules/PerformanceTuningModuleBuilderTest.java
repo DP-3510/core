@@ -52,6 +52,7 @@ public class PerformanceTuningModuleBuilderTest {
         assertEquals(25, result.getData().PERF_ADAPTIVE_MAX_STEP_PERCENT);
         assertEquals(30000, result.getData().PERF_ADAPTIVE_COOLDOWN_MS);
         assertEquals(3, result.getData().PERF_ADAPTIVE_STABILIZATION_SAMPLES);
+        assertEquals(30000L, result.getData().PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS);
 
         assertEquals(1000, result.getData().PERF_MONITOR_INTERVAL_MS);
         assertEquals(300, result.getData().PERF_METRICS_HISTORY_WINDOW);
@@ -74,6 +75,7 @@ public class PerformanceTuningModuleBuilderTest {
         values.put("PERF_ADAPTIVE_ENABLED", "true");
         values.put("PERF_ADAPTIVE_HEAP_LOW_PERCENT", "50");
         values.put("PERF_ADAPTIVE_HEAP_HIGH_PERCENT", "90");
+        values.put("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS", "15000");
         values.put("PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED", "true");
         values.put("PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS", "30000");
 
@@ -91,6 +93,7 @@ public class PerformanceTuningModuleBuilderTest {
         assertTrue(result.getData().PERF_ADAPTIVE_ENABLED);
         assertEquals(50, result.getData().PERF_ADAPTIVE_HEAP_LOW_PERCENT);
         assertEquals(90, result.getData().PERF_ADAPTIVE_HEAP_HIGH_PERCENT);
+        assertEquals(15000L, result.getData().PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS);
         assertTrue(result.getData().PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED);
         assertEquals(30000, result.getData().PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS);
     }
@@ -126,6 +129,48 @@ public class PerformanceTuningModuleBuilderTest {
         ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build();
 
         assertFalse(result.getSuccess());
+    }
+
+    // s6 K2 — the scheduling-delay ceiling must stay >= the 100 ms seed
+    @Test
+    public void testAdaptiveMaxSchedulingDelayBelowSeedFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS", "99");
+
+        ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testZeroAdaptiveMaxSchedulingDelayFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS", "0");
+
+        ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testUnparsableAdaptiveMaxSchedulingDelayFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS", "abc");
+
+        ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testAdaptiveMaxSchedulingDelayAtSeedBoundaryPasses() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS", "100");
+
+        ProcessingResult<PerformanceTuningModule> result = new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertTrue(result.getSuccess());
+        assertEquals(100L, result.getData().PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS);
     }
 
     @Test

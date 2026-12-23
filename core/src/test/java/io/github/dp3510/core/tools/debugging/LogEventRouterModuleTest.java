@@ -13,7 +13,12 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -65,6 +70,9 @@ public class LogEventRouterModuleTest {
             assertTrue(this.router.route(event).getSuccess(), "route() must succeed for status [" + statuses[i] + "]");
         }
 
+        // c-04: route sinks dispatch through the async route dispatcher —
+        // await bounded delivery before asserting
+        awaitRouteLines(routeSink, statuses.length);
         assertEquals(statuses.length, routeSink.LINES.size(), "Every routed event must reach the named sink exactly once.");
         // the console sink is the shared LogOutputModule singleton's sink:
         // unrelated ambient log traffic from other threads can land in it,
@@ -85,6 +93,7 @@ public class LogEventRouterModuleTest {
 
         assertTrue(this.router.registerRoute("mat07-ephemeral", routeSink).getSuccess());
         assertTrue(this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-before-unregister", null, null, null, false)).getSuccess());
+        awaitRouteLines(routeSink, 1);
         assertEquals(1, routeSink.LINES.size());
 
         assertTrue(this.router.unregisterRoute("mat07-ephemeral").getSuccess());
@@ -106,6 +115,7 @@ public class LogEventRouterModuleTest {
         assertTrue(this.router.registerRoute("mat07-dup", secondSink).getSuccess());
 
         assertTrue(this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-dup-line", null, null, null, false)).getSuccess());
+        awaitRouteLines(secondSink, 1);
 
         assertEquals(0, firstSink.LINES.size(), "Re-registering a route key must replace the previous sink.");
         assertEquals(1, secondSink.LINES.size());
@@ -136,6 +146,7 @@ public class LogEventRouterModuleTest {
         ProcessingResult<Boolean> result = this.router.route(new LogEvent<>(LogStatus.ERROR, false, "mat07-failure-isolation", null, null, null, false));
 
         assertTrue(result.getSuccess(), "A failing route sink must not fail the route() result.");
+        awaitRouteLines(goodSink, 1);
         assertEquals(1, goodSink.LINES.size(), "The remaining route sinks must still receive the line.");
         assertTrue(goodSink.LINES.get(0).text.contains("mat07-failure-isolation"));
         assertEquals(1, this.console.countMarkerLines("mat07-failure-isolation"), "The console dispatch must be unaffected by the route failure.");
@@ -205,7 +216,360 @@ public class LogEventRouterModuleTest {
         assertEquals(1, this.console.countMarkerLines("mat07-routine-info"), "ROUTINE INFO must print with INFO_OUT_PUT=true regardless of CORE_EVENT_OUT_PUT.");
     }
 
+    // c-04 — async route dispatch: a route sink that blocks must never
+    // stall route() (bounded-time enqueue off OUTPUT_LOCK) nor the
+    // console/file fan-out under OUTPUT_LOCK
+    @Test
+    public void testBlockingRouteSinkDoesNotStallRouteCall() {
+        CountDownLatch sinkEntered = new CountDownLatch(1);
+        CountDownLatch releaseSink = new CountDownLatch(1);
+        AtomicBoolean sinkReceived = new AtomicBoolean(false);
+
+        LxLogSinkInt blockingSink = new LxLogSinkInt() {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream
+            ) {
+            }
+
+            @Override
+            public void print(
+                String output,
+                boolean errorStream,
+                LogStatus logStatus,
+                LogEventCategory category
+            ) {
+                sinkReceived.set(true);
+                sinkEntered.countDown();
+                try {
+                    releaseSink.await(30, TimeUnit.SECONDS);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+
+        assertTrue(this.router.registerRoute("mat07-blocking", blockingSink).getSuccess());
+
+        long startNanos = System.nanoTime();
+        ProcessingResult<Boolean> result = this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-blocking-line", null, null, null, false));
+        long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
+
+        try {
+            assertTrue(result.getSuccess());
+            assertTrue(elapsedMillis < 5000L,
+                "route() must return promptly while a route sink is blocked; took [" + elapsedMillis + "]ms");
+            assertTrue(sinkEntered.await(10, TimeUnit.SECONDS), "the shared route writer never reached the blocking sink");
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("interrupted while waiting for the route writer");
+        }
+        finally {
+            releaseSink.countDown();
+        }
+
+        assertTrue(sinkReceived.get());
+    }
+
+    // c-04 — the hard route-count cap (RUNTIME_RESILIENCE_LOG_MAX_ROUTES)
+    // bounds per-route queue residency: excess registrations are
+    // rejected, counted and reported — never silently queued
+    @Test
+    public void testMaxRoutesCapRejectsExcessRegistrations() {
+        RuntimeResilienceConfigurationsModule original =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+
+        ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+        ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, routeAsyncConfig(3, true));
+
+        try {
+            for (int i = 0; i < 3; i++)
+                assertTrue(this.router.registerRoute("mat07-capped-" + i, new RecordingSink()).getSuccess(),
+                    "route " + i + " within the cap must register");
+
+            ProcessingResult<Boolean> rejected = this.router.registerRoute("mat07-capped-overflow", new RecordingSink());
+            assertFalse(rejected.getSuccess(), "registration beyond RUNTIME_RESILIENCE_LOG_MAX_ROUTES must be rejected");
+
+            // re-registering an EXISTING key replaces, it does not count
+            // against the cap
+            assertTrue(this.router.registerRoute("mat07-capped-0", new RecordingSink()).getSuccess(),
+                "re-registration of an existing route key must succeed at the cap");
+        }
+        finally {
+            ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+            if (original != null)
+                ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, original);
+        }
+    }
+
+    // c-04 — the async escape hatch: with
+    // RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED=false route sinks are
+    // invoked synchronously (off OUTPUT_LOCK) — the documented BC/debug
+    // path
+    @Test
+    public void testRouteAsyncDisabledDeliversSynchronously() {
+        RuntimeResilienceConfigurationsModule original =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+
+        ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+        ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, routeAsyncConfig(32, false));
+
+        try {
+            RecordingSink routeSink = new RecordingSink();
+            assertTrue(this.router.registerRoute("mat07-sync", routeSink).getSuccess());
+
+            assertTrue(this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-sync-line", null, null, null, false)).getSuccess());
+
+            // no await: the disabled toggle delivers inside route()
+            assertEquals(1, routeSink.LINES.size(), "sync route dispatch must deliver before route() returns");
+            assertTrue(routeSink.LINES.get(0).text.contains("mat07-sync-line"));
+        }
+        finally {
+            ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+            if (original != null)
+                ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, original);
+        }
+    }
+
+    // c-04 regression (jcstress LogRouteTableStressTest outcome-3): the
+    // shared writer dequeues an entry and blocks inside sink.print; a
+    // concurrent unregisterRoute bounded drain must NOT overtake the
+    // in-flight write — the per-record writeLock serializes
+    // poll+writeEntry so per-sink FIFO is preserved
+    @Test
+    public void testUnregisterDrainPreservesFifoBehindBlockedWriter() {
+        CountDownLatch writerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        List<String> writtenOrder = new CopyOnWriteArrayList<>();
+
+        LxLogSinkInt gatedSink = new LxLogSinkInt() {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream
+            ) {
+                writerEntered.countDown();
+                try {
+                    // every print funnels here; only the FIRST call
+                    // (the writer's in-flight entry) actually waits —
+                    // the latch is already open for the drain's calls
+                    releaseWriter.await(30, TimeUnit.SECONDS);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                writtenOrder.add(output);
+            }
+        };
+
+        assertTrue(this.router.registerRoute("mat07-fifo", gatedSink).getSuccess());
+
+        for (int i = 0; i < 3; i++)
+            assertTrue(this.router.route(new LogEvent<>(LogStatus.INFO, true, "mat07-fifo-" + i, null, null, null, false)).getSuccess());
+
+        try {
+            assertTrue(writerEntered.await(10, TimeUnit.SECONDS), "the shared route writer never reached the gated sink");
+
+            final AtomicBoolean unregisterDone = new AtomicBoolean(false);
+            Thread unregisterThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    router.unregisterRoute("mat07-fifo");
+                    unregisterDone.set(true);
+                }
+            });
+            unregisterThread.start();
+
+            // give the bounded drain time to reach its writeLock
+            // tryLock behind the writer's in-flight print, then let
+            // the writer finish — the drain must write the tail AFTER
+            // the writer's entry, in queue order
+            Thread.sleep(300);
+            releaseWriter.countDown();
+
+            unregisterThread.join(15000);
+            assertFalse(unregisterThread.isAlive(), "unregisterRoute did not return after the bounded drain.");
+            assertTrue(unregisterDone.get());
+
+            awaitWrittenLines(writtenOrder, 3);
+            assertEquals(3, writtenOrder.size(), "the blocked writer entry plus the two drained tail entries must all be delivered.");
+            assertTrue(writtenOrder.get(0).contains("mat07-fifo-0"), "FIFO violated: expected the writer's entry first, got [" + writtenOrder.get(0) + "]");
+            assertTrue(writtenOrder.get(1).contains("mat07-fifo-1"), "FIFO violated at position 1: [" + writtenOrder.get(1) + "]");
+            assertTrue(writtenOrder.get(2).contains("mat07-fifo-2"), "FIFO violated at position 2: [" + writtenOrder.get(2) + "]");
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("interrupted during the FIFO drain test");
+        }
+        finally {
+            releaseWriter.countDown();
+        }
+    }
+
+    // c-04 regression — the stranded-entry residual: an entry enqueued
+    // onto a route retired BETWEEN the dispatch snapshot and the
+    // bounded offer must be counted as a timeboxed drop, never
+    // stranded silently. capacity=1 keeps the CORE bounded offer
+    // blocked while unregisterRoute retires the record
+    @Test
+    public void testEnqueueOntoRetiredRouteIsCountedNotStranded() {
+        RuntimeResilienceConfigurationsModule original =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+
+        ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+        ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, routeQueueConfig(8000L, 1));
+
+        CountDownLatch writerEntered = new CountDownLatch(1);
+        CountDownLatch releaseWriter = new CountDownLatch(1);
+        List<String> written = new CopyOnWriteArrayList<>();
+
+        LxLogSinkInt gatedSink = new LxLogSinkInt() {
+            @Override
+            public void print(
+                String output,
+                boolean errorStream
+            ) {
+                writerEntered.countDown();
+                try {
+                    releaseWriter.await(30, TimeUnit.SECONDS);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                written.add(output);
+            }
+        };
+
+        try {
+            assertTrue(this.router.registerRoute("mat07-strand", gatedSink).getSuccess());
+
+            long dropsBefore = this.logOutput.getLogSaturationMetrics().getRouteSinkTimeboxedDrops();
+
+            // line 0: dequeued by the writer, which blocks inside print
+            assertTrue(this.router.route(new LogEvent<>(null, LogStatus.INFO, true, "mat07-strand-0", null, null, null, false, LogEventCategory.CORE)).getSuccess());
+            assertTrue(writerEntered.await(10, TimeUnit.SECONDS), "the shared route writer never reached the gated sink");
+
+            // line 1: fills the single queue slot (route() returns only
+            // after the bounded offer completes, so it is queued)
+            assertTrue(this.router.route(new LogEvent<>(null, LogStatus.INFO, true, "mat07-strand-1", null, null, null, false, LogEventCategory.CORE)).getSuccess());
+
+            // line 2 on a producer thread: the CORE bounded offer stays
+            // blocked on the full queue while the route is retired
+            final AtomicBoolean routeDone = new AtomicBoolean(false);
+            Thread producer = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    router.route(new LogEvent<>(null, LogStatus.INFO, true, "mat07-strand-2", null, null, null, false, LogEventCategory.CORE));
+                    routeDone.set(true);
+                }
+            });
+            producer.start();
+
+            // let the offer block, then retire the route: the bounded
+            // drain cannot take the writer's writeLock (stuck print),
+            // counts the queued tail, and the in-flight offer lands on
+            // the retired queue — it must be counted, not stranded
+            Thread.sleep(300);
+            assertTrue(this.router.unregisterRoute("mat07-strand").getSuccess());
+
+            producer.join(15000);
+            assertFalse(producer.isAlive(), "route() did not return after the retired-route drop.");
+            assertTrue(routeDone.get());
+
+            releaseWriter.countDown();
+            awaitWrittenLines(written, 1);
+
+            long dropsAfter = this.logOutput.getLogSaturationMetrics().getRouteSinkTimeboxedDrops();
+            assertTrue(dropsAfter - dropsBefore >= 2,
+                "the queued tail and the in-flight retired-route enqueue must both be counted as timeboxed drops; delta was [" + (dropsAfter - dropsBefore) + "]");
+
+            assertEquals(1, written.size(), "only the writer's in-flight line may reach the sink; the retired tail must be dropped, not written.");
+            assertTrue(written.get(0).contains("mat07-strand-0"), "the sink must contain only the first line, got [" + written.get(0) + "]");
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail("interrupted during the stranded-entry test");
+        }
+        finally {
+            releaseWriter.countDown();
+            ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+            if (original != null)
+                ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, original);
+        }
+    }
+
+    // c-04 support — bounded await for async route-sink deliveries
+    private static void awaitWrittenLines(
+        List<String> lines,
+        int expected
+    ) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        try {
+            while (lines.size() < expected && System.nanoTime() < deadline)
+                Thread.sleep(10);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // c-04 support — builds a configurations module overriding the
+    // route-queue capacity and enqueue timeout; every other field
+    // keeps the documented default (17-arg ctor, field order of
+    // RuntimeResilienceConfigurationsModule)
+    private static RuntimeResilienceConfigurationsModule routeQueueConfig(
+        long enqueueTimeoutMillis,
+        int routeQueueCapacity
+    ) {
+        return new RuntimeResilienceConfigurationsModule(
+            70, 3, 30000L, 85, 4194304L, 0L,
+            true, "",
+            enqueueTimeoutMillis, 60000L,
+            true, true,
+            32, routeQueueCapacity, 8192,
+            true, 1024
+        );
+    }
+
+    // c-04 support — builds a configurations module with only the two
+    // route knobs overridden; every other field keeps the documented
+    // default (17-arg ctor, field order of
+    // RuntimeResilienceConfigurationsModule)
+    private static RuntimeResilienceConfigurationsModule routeAsyncConfig(
+        int maxRoutes,
+        boolean routeAsyncEnabled
+    ) {
+        return new RuntimeResilienceConfigurationsModule(
+            70, 3, 30000L, 85, 4194304L, 0L,
+            true, "",
+            250L, 60000L,
+            true, routeAsyncEnabled,
+            maxRoutes, 1024, 8192,
+            true, 1024
+        );
+    }
+
     // INNER CLASSES
+    // c-04: route sinks are dispatched by the async route dispatcher —
+    // assertions poll the recording sink with a bounded deadline instead
+    // of expecting synchronous delivery inside route()
+    private static void awaitRouteLines(
+        RecordingSink sink,
+        int expected
+    ) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        try {
+            while (sink.LINES.size() < expected && System.nanoTime() < deadline)
+                Thread.sleep(10);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private static final class RecordedLine {
 
         private final String text;

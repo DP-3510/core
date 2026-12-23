@@ -517,6 +517,57 @@ public class AsyncFileLogSinkModuleTest {
         assertFalse(content.contains("async core event"));
     }
 
+    // c-04 — the CORE bounded-offer contract: on a saturated queue a
+    // CORE entry waits at most the configured enqueue timeout
+    // (default 250 ms) and is then dropped COUNTED — never block-forever
+    @Test
+    public void testCoreEntryOnSaturatedQueueDropsAfterBoundedWait() throws Exception {
+        BlockingDelegateFileLogSinkModule delegate = new BlockingDelegateFileLogSinkModule(tempDir, fetchFileLoggingModule());
+        LogSaturationMetrics metrics = new LogSaturationMetrics();
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(delegate, 2, metrics, null);
+
+        // writer takes the seed and parks inside the delegate
+        sink.print("seed", false, LogStatus.MESSAGE, LogEventCategory.ROUTINE);
+        assertTrue(delegate.awaitFirstWrite(5, TimeUnit.SECONDS));
+
+        // fill the remaining capacity entirely with CORE audit entries so
+        // no routine eviction can free space for the probe
+        sink.print("core-fill-0", false, LogStatus.MESSAGE, LogEventCategory.CORE);
+        sink.print("core-fill-1", false, LogStatus.MESSAGE, LogEventCategory.CORE);
+
+        long startNanos = System.nanoTime();
+        sink.print("core-probe", false, LogStatus.MESSAGE, LogEventCategory.CORE);
+        long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
+
+        // bounded wait: the default 250 ms timeout plus generous slack —
+        // the removed queue.put would have blocked until release
+        assertTrue(elapsedMillis < 10000L,
+            "the CORE enqueue must return after the bounded wait, not block; took [" + elapsedMillis + "]ms");
+        assertTrue(metrics.getDroppedCoreTimeout() >= 1,
+            "the saturated CORE drop must be counted; was [" + metrics.getDroppedCoreTimeout() + "]");
+
+        delegate.releaseFirstWrite();
+        sink.close();
+    }
+
+    // c-04 — counter correctness: enqueued/written/dropped attribution
+    // across the shared metrics instance
+    @Test
+    public void testSaturationMetricsCountEnqueuedWrittenAndDrops() throws Exception {
+        LogSaturationMetrics metrics = new LogSaturationMetrics();
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(
+            new FileLogSinkModule(tempDir, fetchFileLoggingModule()), 2, metrics, null);
+
+        sink.print("metric-line-0", false, LogStatus.MESSAGE, LogEventCategory.ROUTINE);
+        sink.print("metric-line-1", false, LogStatus.MESSAGE, LogEventCategory.ROUTINE);
+        sink.close();
+
+        assertTrue(metrics.getEnqueuedTotal() >= 2, "enqueued lines must be counted");
+        assertTrue(metrics.getWrittenTotal() >= 2, "drained lines must be counted as written");
+        assertEquals(0L, metrics.getDroppedCoreTimeout());
+        assertEquals(0L, metrics.getDroppedRoutineTimeout());
+    }
+
     private Thread findWriterThread() {
         for (Thread thread : Thread.getAllStackTraces().keySet()) {
             if ("file-log-writer".equals(thread.getName()) && thread.isAlive())
@@ -552,9 +603,10 @@ public class AsyncFileLogSinkModuleTest {
     }
 
     @Test
-    public void testRoutineOverflowDropsOldestRoutineWhileAuditEventsStillBlock() throws Exception {
+    public void testRoutineOverflowDropsOldestRoutineWhileCoreEntryGetsBoundedDrop() throws Exception {
         BlockingDelegateFileLogSinkModule delegate = new BlockingDelegateFileLogSinkModule(tempDir, fetchFileLoggingModule());
-        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(delegate, 4);
+        LogSaturationMetrics metrics = new LogSaturationMetrics();
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(delegate, 4, metrics, null);
 
         // seed one routine line: the writer takes it and parks inside the
         // delegate's first write, so the bounded queue stays full until
@@ -567,8 +619,10 @@ public class AsyncFileLogSinkModuleTest {
         for (int i = 1; i < 10; i++)
             sink.print("routine-" + i, false, LogStatus.MESSAGE, LogEventCategory.ROUTINE);
 
-        // a CORE audit event on the still-full queue must apply
-        // block-for-space backpressure instead of being dropped
+        // c-04: a CORE audit event on the still-full queue gets the
+        // bounded enqueue wait (RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS,
+        // default 250 ms) and is then dropped COUNTED — the removed
+        // block-forever queue.put under OUTPUT_LOCK was the stall defect
         Thread coreProducer = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -577,28 +631,30 @@ public class AsyncFileLogSinkModuleTest {
         }, "core-log-producer");
         coreProducer.start();
 
-        Thread.sleep(400);
-        assertTrue(coreProducer.isAlive(), "A CORE audit event must block on a full queue rather than be dropped.");
+        coreProducer.join(10000);
+        assertFalse(coreProducer.isAlive(), "A CORE audit event must not block forever on a full queue; the bounded offer must return.");
+        assertTrue(metrics.getDroppedCoreTimeout() >= 1,
+            "the dropped CORE audit line must be counted in droppedCoreTimeout; was [" + metrics.getDroppedCoreTimeout() + "]");
 
         delegate.releaseFirstWrite();
-        coreProducer.join(5000);
-        assertFalse(coreProducer.isAlive(), "The blocked CORE audit event must be enqueued once the writer drains.");
-
         sink.close();
 
         // routine-0 was already taken by the writer; routine-1..5 were
-        // evicted oldest-first; the last four routine lines plus the
-        // drained head survive — bounded memory, surfaced drops
+        // evicted oldest-first; the last four routine lines survive —
+        // bounded memory, surfaced drops; the CORE line was dropped
+        // counted and must NOT appear
         String[] lines = readLogLines();
         assertEquals(5, lines.length, "Expected the blocked head plus the four surviving routine lines; got " + Arrays.toString(lines));
         assertEquals("routine-0", lines[0]);
         assertEquals("routine-9", lines[4]);
+        assertFalse(readLogContent().contains("core-audit-line"), "the saturated CORE line must be dropped, not written");
     }
 
     @Test
     public void testRoutineOverflowNeverEvictsCloseMarker() throws Exception {
         BlockingDelegateFileLogSinkModule delegate = new BlockingDelegateFileLogSinkModule(tempDir, fetchFileLoggingModule());
-        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(delegate, 4);
+        LogSaturationMetrics metrics = new LogSaturationMetrics();
+        AsyncFileLogSinkModule sink = new AsyncFileLogSinkModule(delegate, 4, metrics, null);
 
         // the writer takes the seed line and parks inside the delegate, so
         // the bounded queue stays full until release
@@ -626,8 +682,9 @@ public class AsyncFileLogSinkModuleTest {
         assertEquals(4, queue.size(), "the queue must be completely full");
 
         // a routine producer on the full all-CORE queue must find no
-        // evictable entry — the marker included — and fall back to
-        // block-for-space instead of silently dropping the close sentinel
+        // evictable entry — the marker included — and take the bounded
+        // offer then a COUNTED drop (c-04: the removed all-CORE
+        // queue.put fallback); the marker itself must survive untouched
         AtomicBoolean producerFinished = new AtomicBoolean(false);
         Thread producer = new Thread(new Runnable() {
             @Override
@@ -638,18 +695,16 @@ public class AsyncFileLogSinkModuleTest {
         }, "routine-overflow-marker-probe");
         producer.start();
 
-        Thread.sleep(500);
-        assertTrue(producer.isAlive(), "the routine producer must block: the only non-CORE queued entry is the close marker and it must never be evicted");
-        assertFalse(producerFinished.get());
-
-        // draining frees space; the blocked routine entry lands behind the
-        // marker, the writer consumes the marker and finishes the tail,
-        // then exits — proving the sentinel survived the overflow scan
-        delegate.releaseFirstWrite();
-
         producer.join(10000);
-        assertFalse(producer.isAlive(), "the blocked routine producer did not finish once the writer drained");
+        assertFalse(producer.isAlive(), "the routine producer must not block: the bounded offer replaces the removed all-CORE queue.put fallback");
         assertTrue(producerFinished.get());
+        assertTrue(metrics.getDroppedRoutineTimeout() >= 1,
+            "the dropped routine line must be counted; was [" + metrics.getDroppedRoutineTimeout() + "]");
+
+        // draining frees space; the writer consumes the marker and
+        // finishes the tail, then exits — proving the sentinel survived
+        // the overflow scan
+        delegate.releaseFirstWrite();
 
         writerThread.join(10000);
         assertFalse(writerThread.isAlive(),

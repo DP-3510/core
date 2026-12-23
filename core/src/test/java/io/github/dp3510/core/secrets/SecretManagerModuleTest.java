@@ -3,6 +3,7 @@ package io.github.dp3510.core.secrets;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.security.LxSecretHandleInt;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.Arrays;
@@ -314,5 +315,43 @@ public class SecretManagerModuleTest {
 
         // and the module surface is unaffected by the store gate
         assertEquals('s', secretManager.get("key").getData()[0]);
+    }
+
+    // lifecycle-hardening c-07 — LxSecretStoreInt.openHandle: the handle is
+    // an independent copy (never aliases the stored array), carries the
+    // key as its non-secret id, and destroy() invalidates it without
+    // touching the store
+    @Test
+    public void testOpenHandleReturnsIndependentDestroyableCopy() {
+        LxSecretStoreInt secretManager = new SecretManagerModule();
+        assertTrue(secretManager.put("key", "handle-secret".toCharArray()).getSuccess());
+
+        ProcessingResult<LxSecretHandleInt> handleResult = secretManager.openHandle("key");
+        assertTrue(handleResult.getSuccess());
+
+        LxSecretHandleInt handle = handleResult.getData();
+        assertEquals("key", handle.getSecretId());
+        assertEquals("handle-secret".length(), handle.length());
+        assertFalse(handle.isDestroyed());
+
+        char[] buffer = new char[handle.length()];
+        assertTrue(handle.copyTo(buffer).getSuccess());
+        assertEquals("handle-secret", new String(buffer));
+        Arrays.fill(buffer, '\0');
+
+        assertTrue(handle.destroy().getSuccess());
+        assertTrue(handle.isDestroyed());
+        assertFalse(handle.copyTo(new char[4]).getSuccess());
+
+        // the stored secret is untouched — the handle was a copy
+        assertEquals("handle-secret", new String(secretManager.get("key").getData()));
+        assertTrue(secretManager.exist("key"));
+    }
+
+    @Test
+    public void testOpenHandleFailsForMissingKey() {
+        LxSecretStoreInt secretManager = new SecretManagerModule();
+
+        assertFalse(secretManager.openHandle("missing").getSuccess());
     }
 }

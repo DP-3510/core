@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Scanner;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // core
@@ -21,6 +22,9 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.SecretEnvKeys;
+import io.github.dp3510.core.tools.SecretEnvProbe;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class EditEnvironmentVariableCommandTest {
 
@@ -207,6 +211,83 @@ public class EditEnvironmentVariableCommandTest {
         assertTrue(output.contains("Environment variable [" + TEST_VARIABLE_NAME + "] was updated."));
         assertEquals("prompted-edit-value",
             ModuleManager.getEnvironment().get(TEST_VARIABLE_NAME));
+    }
+
+    // secret-zero s4: editing a declared secret key that lives in the
+    // snapshot (e.g. injected via of()) works end-to-end and never
+    // prints the new value
+    @Test
+    public void testProcessingEditsDeclaredSecretKeyFromSnapshot() {
+        Map<String, String> environmentValues = new HashMap<>();
+        environmentValues.put("NETWORK_MODULE_KEY_STORE_PWD", "env-edit-old-pwd");
+        ModuleManager.setEnvironment(EnvironmentModule.of(environmentValues));
+        installScannerInput("NETWORK_MODULE_KEY_STORE_PWD\nenv-edit-new-secret-pwd\n");
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new EditEnvironmentVariableCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(output.contains("Environment variable [NETWORK_MODULE_KEY_STORE_PWD] was updated."), output);
+        assertFalse(output.contains("env-edit-new-secret-pwd"),
+            "The new secret value must never be printed: " + output);
+        assertEquals("env-edit-new-secret-pwd",
+            ModuleManager.getEnvironment().get("NETWORK_MODULE_KEY_STORE_PWD"));
+        assertTrue(ModuleManager.getEnvironment().isOverridden("NETWORK_MODULE_KEY_STORE_PWD"));
+    }
+
+    // secret-zero s4: a declared secret key present ONLY in the live
+    // source (absent from the snapshot) still counts as "existing" for
+    // env-edit — existEnvironmentVariable consults the live probe — and
+    // the override then serves readSecretCharArray
+    @Test
+    public void testProcessingEditsLiveDeclaredSecretKey() {
+        String liveKey = null;
+        for (String declaredKey : SecretEnvKeys.DECLARED_SECRET_ENV_KEYS) {
+            if (SecretEnvProbe.exists(declaredKey)) {
+                liveKey = declaredKey;
+                break;
+            }
+        }
+        assumeTrue(liveKey != null, "No declared secret env key is set in this process env.");
+
+        // snapshot deliberately lacks the key — only the live probe sees it
+        ModuleManager.setEnvironment(EnvironmentModule.of(new HashMap<String, String>()));
+        ModuleManager.setScanner(null);
+
+        Map<String, String> arguments = new HashMap<>();
+        arguments.put("name", liveKey);
+        arguments.put("value", "env-edit-live-secret-value");
+        TerminalCommandInvocation invocation = new TerminalCommandInvocation(
+            "test-env-edit-live-secret",
+            "env-edit",
+            arguments,
+            true,
+            "$ env-edit " + liveKey + " ***"
+        );
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new EditEnvironmentVariableCommand().processing(invocation);
+            }
+        });
+
+        assertTrue(output.contains("Environment variable [" + liveKey + "] was updated."), output);
+        assertFalse(output.contains("env-edit-live-secret-value"),
+            "The new secret value must never be printed: " + output);
+
+        LxEnvironmentInt updated = ModuleManager.getEnvironment();
+        assertEquals("env-edit-live-secret-value", updated.get(liveKey));
+        assertTrue(updated.isOverridden(liveKey));
+
+        // the override branch of readSecretCharArray serves the new value
+        ProcessingResult<char[]> secret = updated.readSecretCharArray(liveKey);
+        assertTrue(secret.getSuccess(), secret.getMessage());
+        assertEquals("env-edit-live-secret-value", new String(secret.getData()));
+        java.util.Arrays.fill(secret.getData(), '\0');
     }
 
     @Test

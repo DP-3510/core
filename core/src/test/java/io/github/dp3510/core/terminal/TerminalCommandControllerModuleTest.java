@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Scanner;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
 import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.engine.EngineTestFixtures;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
@@ -735,6 +737,212 @@ public class TerminalCommandControllerModuleTest {
 
         assertSame(controller.fetchCommandInputStream(),
             controller.fetchCommandInputStream());
+    }
+
+    // TESTS — c-05 secret input lane
+    @Test
+    public void testSecretInputExpectedLifecycleAndSecretDelivery() throws Exception {
+        TerminalCommandControllerModule controller =
+            new TerminalCommandControllerModule(true);
+
+        final CountDownLatch flagSet = new CountDownLatch(1);
+        final AtomicReference<String> received = new AtomicReference<>();
+        final AtomicBoolean secretExpected = new AtomicBoolean(false);
+
+        LxCommandInt secretReader = new EngineTestFixtures.FakeCommand() {
+            @Override
+            public boolean fetchInteractiveInput() {
+                return true;
+            }
+
+            @Override
+            public boolean fetchSecretInputExpected() {
+                return secretExpected.get();
+            }
+
+            @Override
+            public void consumeSecretInputExpected() {
+                secretExpected.set(false);
+            }
+
+            @Override
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                try {
+                    secretExpected.set(true);
+                    flagSet.countDown();
+                    // the controller installed a fresh Scanner over
+                    // fetchCommandInputStream() at dispatch — the
+                    // secret lane delivers through the same byte stream
+                    received.set(ModuleManager.getScanner().nextLine());
+                }
+                catch (Exception e) {
+                    return ProcessingResult.error(LogStatus.EXCEPTION,
+                        "secret reader failed.", e);
+                }
+                return ProcessingResult.success(
+                    LogStatus.INFO, "secret read done.", true);
+            }
+        };
+
+        TerminalCommandInvocation invocation =
+            invocation("id-secret-reader", "secret-reader");
+        assertTrue(controller.startCommand(invocation, secretReader).getSuccess());
+        assertTrue(flagSet.await(WAIT_MILLIS, TimeUnit.MILLISECONDS));
+
+        // the pending-secret marker is visible to the terminal loop
+        assertTrue(controller.isSecretInputExpected());
+
+        char[] secret = "s3cr3t-value".toCharArray();
+        assertTrue(controller.writeSecretCommandInput(secret).getSuccess());
+
+        // CONSUME-AND-DESTROY: the caller's char[] is all-zero after the
+        // call returns — REQUIRED assertion of the ownership contract
+        for (char c : secret)
+            assertEquals('\0', c);
+
+        // a successful delivery consumed the marker exactly once —
+        // the operator's NEXT line is ordinary input again
+        assertFalse(controller.isSecretInputExpected());
+        assertFalse(secretReader.fetchSecretInputExpected());
+
+        awaitCompleted(controller, invocation);
+        assertEquals("s3cr3t-value", received.get());
+    }
+
+    @Test
+    public void testSecretInputExpectedFalseWithoutActiveCommand() {
+        TerminalCommandControllerModule controller =
+            new TerminalCommandControllerModule(true);
+
+        assertFalse(controller.isSecretInputExpected());
+    }
+
+    @Test
+    public void testSecretInputExpectedFalseForNonSecretCommand() throws Exception {
+        TerminalCommandControllerModule controller =
+            new TerminalCommandControllerModule(true);
+
+        EngineTestFixtures.FakeCommand command =
+            new EngineTestFixtures.FakeCommand().withInteractive(true);
+        TerminalCommandInvocation invocation =
+            invocation("id-plain-interactive", "plain-interactive");
+        assertTrue(controller.startCommand(invocation, command).getSuccess());
+
+        // give the dispatch a moment to install the interactive slot —
+        // either way the default fetchSecretInputExpected() is false
+        long deadline = System.currentTimeMillis() + WAIT_MILLIS;
+        while (!controller.hasActiveInputCommand()
+            && System.currentTimeMillis() < deadline)
+            Thread.sleep(20);
+
+        assertFalse(controller.isSecretInputExpected());
+        assertTrue(controller.waitForActiveCommand(WAIT_MILLIS));
+    }
+
+    @Test
+    public void testWriteSecretCommandInputValidation() {
+        TerminalCommandControllerModule controller =
+            new TerminalCommandControllerModule(true);
+
+        // null input is rejected before any queue work
+        assertFalse(controller.writeSecretCommandInput(null).getSuccess());
+        // no active interactive command → warning error
+        char[] orphan = "s3cr3t".toCharArray();
+        assertFalse(controller.writeSecretCommandInput(orphan).getSuccess());
+        for (char c : orphan)
+            assertEquals('\0', c);
+    }
+
+    @Test
+    public void testRejectedSecretWriteKeepsPendingMarker() throws Exception {
+        TerminalCommandControllerModule controller =
+            new TerminalCommandControllerModule(true);
+
+        final CountDownLatch flagSet = new CountDownLatch(1);
+        final AtomicBoolean secretExpected = new AtomicBoolean(false);
+
+        LxCommandInt blockedSecretReader = new EngineTestFixtures.FakeCommand() {
+            @Override
+            public boolean fetchInteractiveInput() {
+                return true;
+            }
+
+            @Override
+            public boolean fetchSecretInputExpected() {
+                return secretExpected.get();
+            }
+
+            @Override
+            public void consumeSecretInputExpected() {
+                secretExpected.set(false);
+            }
+
+            @Override
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                try {
+                    secretExpected.set(true);
+                    flagSet.countDown();
+                    // blocks until the input stream closes (EOF) — the
+                    // rejection-under-test must not deliver anything
+                    ModuleManager.getScanner().nextLine();
+                }
+                catch (Exception e) {
+                    return ProcessingResult.error(LogStatus.EXCEPTION,
+                        "blocked secret reader ended.", e);
+                }
+                return ProcessingResult.success(
+                    LogStatus.INFO, "blocked secret reader finished.", true);
+            }
+        };
+
+        TerminalCommandInvocation invocation =
+            invocation("id-blocked-secret", "blocked-secret");
+        assertTrue(controller.startCommand(
+            invocation, blockedSecretReader).getSuccess());
+        assertTrue(flagSet.await(WAIT_MILLIS, TimeUnit.MILLISECONDS));
+        assertTrue(controller.isSecretInputExpected());
+
+        // shrink the live-resolved secret max length so an over-length
+        // answer is rejected deterministically BEFORE any queue work —
+        // no lifecycle/global-state manipulation needed
+        RuntimeResilienceConfigurationsModule previousResilience =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+        RuntimeResilienceConfigurationsModule smallSecretConfig =
+            new RuntimeResilienceConfigurationsModule(
+                50, 4, 1000L, 80, 4096L, 250L, true, "", 5000L, 60000L,
+                true, 8);
+        if (!ModuleManager.replaceModule(
+                RuntimeResilienceConfigurationsModule.class, smallSecretConfig))
+            ModuleManager.addModule(
+                RuntimeResilienceConfigurationsModule.class, smallSecretConfig);
+
+        try {
+            char[] rejected = "s3cr3t-over-length".toCharArray();
+            assertFalse(controller.writeSecretCommandInput(rejected).getSuccess());
+            for (char c : rejected)
+                assertEquals('\0', c);
+
+            // a REJECTED write must NOT consume the pending-secret
+            // marker — the operator's retry is still secret-routed
+            assertTrue(blockedSecretReader.fetchSecretInputExpected());
+        }
+        finally {
+            if (previousResilience == null)
+                ModuleManager.removeModule(
+                    RuntimeResilienceConfigurationsModule.class);
+            else
+                ModuleManager.replaceModule(
+                    RuntimeResilienceConfigurationsModule.class,
+                    previousResilience);
+        }
+
+        // release the blocked reader (EOF) so the dispatch completes
+        controller.fetchCommandInputStream().close();
+        assertTrue(controller.awaitCommandCompletion(invocation, WAIT_MILLIS));
     }
 
     // TOOLS

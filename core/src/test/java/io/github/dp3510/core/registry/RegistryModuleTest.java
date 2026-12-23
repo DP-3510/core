@@ -11,18 +11,37 @@ import java.util.concurrent.atomic.AtomicReference;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryEntryInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryMutationGateInt;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
 import io.github.dp3510.core.interfaces.security.LxTokenInt;
+import io.github.dp3510.core.lifecycle.CoreLifecycleMutationGateModule;
+import io.github.dp3510.core.lifecycle.CoreLifecycleState;
+import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class RegistryModuleTest {
+
+    // lifecycle-hardening a-02: the gate tests below drive the shared
+    // lifecycle mirror through the test seam — capture the status this
+    // test instance observed and restore it afterwards so class ordering
+    // cannot leak a terminal state into sibling tests
+    private final CoreLifecycleStatus originalLifecycleStatus = ModuleManager.getCoreLifecycleStatus();
+
+    @AfterEach
+    public void restoreLifecycleStatus() {
+        ModuleManager.setCoreLifecycleStatusForTests(
+            this.originalLifecycleStatus != null ? this.originalLifecycleStatus.getState() : CoreLifecycleState.NOT_STARTED,
+            "registry-module-test-restore"
+        );
+    }
 
     @Test
     public void testTypedEntryLifecycle() {
@@ -624,6 +643,280 @@ public class RegistryModuleTest {
         String reusableKey = "churn-" + (totalRemovals - 1);
         assertTrue(registry.register("churn-owner", reusableKey, "payload-new").getSuccess());
         assertEquals("payload-new", registry.get(reusableKey));
+    }
+
+    // lifecycle-hardening a-02 — store-level mutation gate: once the
+    // core lifecycle latches FAILED/SHUTTING_DOWN/TERMINATED every
+    // typed/keyed register/replace/remove is rejected WARNING inside
+    // MUTATION_LOCK while reads, existence checks, listings and lock
+    // transitions stay open; the CoreLifecycleStatus typed entry is
+    // whitelisted so the terminal marks themselves can still land
+    @Test
+    public void testMutationGateDeniesEntryMutationsInTerminalLifecycleStates() {
+        RegistryModule registry = new RegistryModule("gate-terminal", false);
+        registry.installMutationGate(CoreLifecycleMutationGateModule.INSTANCE);
+
+        CoreLifecycleState[] deniedStates = {
+            CoreLifecycleState.FAILED,
+            CoreLifecycleState.SHUTTING_DOWN,
+            CoreLifecycleState.TERMINATED
+        };
+
+        for (int i = 0; i < deniedStates.length; i++) {
+            CoreLifecycleState state = deniedStates[i];
+            ModuleManager.setCoreLifecycleStatusForTests(state, "gate-" + state.name());
+
+            // the gate check is the FIRST check in every apply* body, so
+            // even a remove of an ABSENT entry reports WARNING (gate
+            // denial), never the ERROR of a missing entry — this pins
+            // the check order
+            ProcessingResult<Boolean> typedRegister = registry.register("gate-owner", String.class, "v-" + state.name());
+            assertFalse(typedRegister.getSuccess(), "typed register must be denied in [" + state.name() + "].");
+            assertEquals(LogStatus.WARNING, typedRegister.getLogStatus());
+
+            ProcessingResult<Boolean> typedReplace = registry.replace("gate-owner", String.class, "v2-" + state.name());
+            assertFalse(typedReplace.getSuccess(), "typed replace must be denied in [" + state.name() + "].");
+            assertEquals(LogStatus.WARNING, typedReplace.getLogStatus());
+
+            ProcessingResult<Boolean> typedRemove = registry.remove(String.class);
+            assertFalse(typedRemove.getSuccess(), "typed remove must be denied in [" + state.name() + "].");
+            assertEquals(LogStatus.WARNING, typedRemove.getLogStatus(), "the gate denial must win over the absent-entry ERROR in [" + state.name() + "].");
+
+            ProcessingResult<Boolean> keyedRegister = registry.register("gate-owner", "key-" + state.name(), "v");
+            assertFalse(keyedRegister.getSuccess(), "keyed register must be denied in [" + state.name() + "].");
+            assertEquals(LogStatus.WARNING, keyedRegister.getLogStatus());
+
+            ProcessingResult<Boolean> keyedReplace = registry.replace("gate-owner", "key-" + state.name(), "v2");
+            assertFalse(keyedReplace.getSuccess(), "keyed replace must be denied in [" + state.name() + "].");
+            assertEquals(LogStatus.WARNING, keyedReplace.getLogStatus());
+
+            ProcessingResult<Boolean> keyedRemove = registry.remove("key-" + state.name());
+            assertFalse(keyedRemove.getSuccess(), "keyed remove must be denied in [" + state.name() + "].");
+            assertEquals(LogStatus.WARNING, keyedRemove.getLogStatus());
+
+            // reads, existence checks and listings are NEVER gated
+            assertNull(registry.get(String.class));
+            assertFalse(registry.exists(String.class));
+            assertFalse(registry.getRegisteredTypes().contains(String.class));
+            assertNull(registry.get("key-" + state.name()));
+            assertFalse(registry.exists("key-" + state.name()));
+            assertFalse(registry.getRegisteredKeys().contains("key-" + state.name()));
+
+            // lock transitions mutate coordination state, not entries —
+            // they stay permitted in every lifecycle state
+            assertTrue(registry.requestLock().getSuccess(), "requestLock must stay permitted in [" + state.name() + "].");
+            assertTrue(registry.requestUnlock().getSuccess(), "requestUnlock must stay permitted in [" + state.name() + "].");
+
+            // the lifecycle-status channel is whitelisted unconditionally
+            // — replace upserts so the repeated typed entry stays legal
+            // across loop iterations
+            assertTrue(registry.replace("gate-owner", CoreLifecycleStatus.class, new CoreLifecycleStatus(state, "gate-status-" + state.name())).getSuccess(),
+                "the CoreLifecycleStatus typed entry must stay writable in [" + state.name() + "].");
+        }
+    }
+
+    @Test
+    public void testMutationGatePermitsEntryMutationsInPreTerminalLifecycleStates() {
+        RegistryModule registry = new RegistryModule("gate-preterminal", false);
+        registry.installMutationGate(CoreLifecycleMutationGateModule.INSTANCE);
+
+        CoreLifecycleState[] permittedStates = {
+            CoreLifecycleState.NOT_STARTED,
+            CoreLifecycleState.BASIC_STARTED,
+            CoreLifecycleState.STARTED
+        };
+
+        for (int i = 0; i < permittedStates.length; i++) {
+            CoreLifecycleState state = permittedStates[i];
+            ModuleManager.setCoreLifecycleStatusForTests(state, "gate-" + state.name());
+
+            assertTrue(registry.register("gate-owner", String.class, "v-" + state.name()).getSuccess(), "typed register must be permitted in [" + state.name() + "].");
+            assertEquals("v-" + state.name(), registry.get(String.class));
+            assertTrue(registry.replace("gate-owner", "key-" + state.name(), "kv").getSuccess(), "keyed replace must be permitted in [" + state.name() + "].");
+            assertEquals("kv", registry.get("key-" + state.name()));
+
+            assertTrue(registry.remove(String.class).getSuccess());
+            assertTrue(registry.remove("key-" + state.name()).getSuccess());
+        }
+    }
+
+    // the gate is opt-in per store: a RegistryModule with NO installed
+    // gate ignores the lifecycle entirely — this is exactly the F1
+    // consumer-store contract (drain-window writes stay legal; terminal
+    // protection for consumer stores is the a-04 terminateMutations
+    // sweep, not this gate)
+    @Test
+    public void testUngatedStoreMutationsIgnoreLifecycleStates() {
+        RegistryModule registry = new RegistryModule("gate-ungated", false);
+
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.SHUTTING_DOWN, "drain-window");
+        assertTrue(registry.register("consumer-owner", "drain-key", "v").getSuccess(), "an ungated store must accept drain-window writes.");
+        assertEquals("v", registry.get("drain-key"));
+
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.TERMINATED, "terminal");
+        assertTrue(registry.replace("consumer-owner", "drain-key", "v2").getSuccess(), "an ungated store stays writable until the a-04 sweep.");
+        assertEquals("v2", registry.get("drain-key"));
+    }
+
+    // installMutationGate single-assignment semantics: first gate wins,
+    // a DIFFERENT second gate is rejected, the SAME instance is an
+    // idempotent no-op and null is refused
+    @Test
+    public void testInstallMutationGateFirstWinsAndRejectsForeignSecondGate() {
+        RegistryModule registry = new RegistryModule("gate-install", false);
+
+        LxRegistryMutationGateInt denyAll = new LxRegistryMutationGateInt() {
+            @Override
+            public boolean permitsEntryMutation(String registryId, Class<?> type, String key) {
+                return false;
+            }
+        };
+        LxRegistryMutationGateInt permitAll = new LxRegistryMutationGateInt() {
+            @Override
+            public boolean permitsEntryMutation(String registryId, Class<?> type, String key) {
+                return true;
+            }
+        };
+
+        registry.installMutationGate(denyAll);
+        assertFalse(registry.register("gate-owner", String.class, "v").getSuccess(), "the installed deny-all gate must deny.");
+
+        registry.installMutationGate(permitAll);
+        assertFalse(registry.register("gate-owner", String.class, "v").getSuccess(), "a different second gate must be rejected — the first gate wins.");
+
+        registry.installMutationGate(denyAll);
+        assertFalse(registry.register("gate-owner", String.class, "v").getSuccess(), "re-installing the same gate instance must be a no-op.");
+
+        registry.installMutationGate(null);
+        assertFalse(registry.register("gate-owner", String.class, "v").getSuccess(), "a null gate install must be refused.");
+    }
+
+    // the additive five-argument constructor installs the gate at
+    // construction time — identical consult semantics to
+    // installMutationGate
+    @Test
+    public void testMutationGateViaConstructor() {
+        RegistryModule registry = new RegistryModule("gate-ctor", false, RegistryLockState.UNLOCKED, null, CoreLifecycleMutationGateModule.INSTANCE);
+
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.FAILED, "ctor-gate");
+        assertFalse(registry.register("gate-owner", String.class, "v").getSuccess());
+        assertFalse(registry.register("gate-owner", "k", "v").getSuccess());
+        assertNull(registry.get(String.class));
+    }
+
+    // batch ops funnel through the same apply* bodies: a gated store
+    // denies the first op and the all-or-nothing rollback leaves the
+    // registry untouched
+    @Test
+    public void testMutationGateDeniesBatchOpsAtomically() {
+        RegistryModule registry = new RegistryModule("gate-batch", false);
+        registry.installMutationGate(CoreLifecycleMutationGateModule.INSTANCE);
+
+        assertTrue(registry.register("seed-owner", "keep", "v-keep").getSuccess());
+
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.TERMINATED, "batch-gate");
+
+        RegistryMutationBatch batch = new RegistryMutationBatch();
+        batch.addKeyedRegister("batch-owner", "new-key", "v-new");
+        batch.addTypedRegister("batch-owner", Integer.class, 1);
+
+        ProcessingResult<Boolean> result = registry.mutateUnlocked(null, batch);
+        assertFalse(result.getSuccess(), "the gated batch must fail at the first op.");
+        assertEquals(LogStatus.WARNING, result.getLogStatus());
+
+        assertNull(registry.get("new-key"), "the denied batch op must not be stored.");
+        assertFalse(registry.exists(Integer.class));
+        assertEquals("v-keep", registry.get("keep"), "pre-existing entries must survive untouched.");
+    }
+
+    // concurrency unit test (a-06 owns the jcstress scenario): a
+    // mutation that starts BEFORE the FAILED latch may succeed, but once
+    // setCoreLifecycleStatus(FAILED) returns, the mirror is latched and
+    // every subsequent mutation on the gated store must be denied —
+    // never a stored entry after the latch
+    @Test
+    public void testMutationRacingFailedLatchNeverStoresAfterLatch() throws Exception {
+        RegistryModule registry = new RegistryModule("gate-race", false);
+        registry.installMutationGate(CoreLifecycleMutationGateModule.INSTANCE);
+
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.STARTED, "race-baseline");
+
+        final CountDownLatch firstDone = new CountDownLatch(1);
+        final CountDownLatch proceed = new CountDownLatch(1);
+        final AtomicReference<ProcessingResult<Boolean>> firstOutcome = new AtomicReference<>();
+        final AtomicInteger postLatchAttempts = new AtomicInteger(0);
+        final AtomicInteger postLatchSuccesses = new AtomicInteger(0);
+
+        Thread mutator = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    // the first mutation completes BEFORE the FAILED
+                    // latch is set — it may legitimately succeed
+                    firstOutcome.set(registry.register("race-owner", "race-key-0", "v0"));
+                    firstDone.countDown();
+                    proceed.await(30L, TimeUnit.SECONDS);
+
+                    for (int i = 1; i <= 20; i++) {
+                        ProcessingResult<Boolean> outcome = registry.register("race-owner", "race-key-" + i, "v" + i);
+                        postLatchAttempts.incrementAndGet();
+                        if (outcome.getSuccess())
+                            postLatchSuccesses.incrementAndGet();
+                    }
+                }
+                catch (Exception ignored) {
+
+                }
+            }
+        });
+        mutator.setDaemon(true);
+        mutator.start();
+
+        assertTrue(firstDone.await(30L, TimeUnit.SECONDS), "the first mutation did not complete");
+
+        // legal forward transition STARTED -> FAILED; the mirror is
+        // updated inside CORE_LIFECYCLE_LOCK before this call returns,
+        // so every gate consult after it must deny
+        ModuleManager.setCoreLifecycleStatus(CoreLifecycleState.FAILED, "race-failed-mark");
+        proceed.countDown();
+        mutator.join(TimeUnit.SECONDS.toMillis(60));
+        assertFalse(mutator.isAlive(), "the mutator thread did not finish");
+
+        assertEquals(20, postLatchAttempts.get(), "every post-latch mutation attempt must have run.");
+        assertEquals(0, postLatchSuccesses.get(), "no mutation may succeed after the FAILED latch.");
+        assertNull(registry.get("race-key-1"), "no post-latch entry may be stored.");
+
+        ProcessingResult<Boolean> first = firstOutcome.get();
+        assertNotNull(first, "the pre-latch mutation must have produced an outcome.");
+        // the pre-latch outcome is either a success (won before the
+        // latch) or a WARNING gate rejection — never an EXCEPTION or a
+        // silently dropped write
+        assertTrue(first.getSuccess() || first.getLogStatus() == LogStatus.WARNING,
+            "the pre-latch mutation outcome must be success or WARNING rejection, got [" + first.getLogStatus() + "]");
+    }
+
+    // lifecycle-hardening a-04: the MUTATIONS_TERMINATED denial is
+    // pinned BEFORE the LOCK_STATE check in every apply* body, so a
+    // terminated+LOCKED store reports the terminal freeze as the denial
+    // reason while lock transitions stay unaffected
+    @Test
+    public void testMutationsTerminatedDenialPrecedesLockStateCheck() {
+        RegistryModule registry = new RegistryModule("terminated-locked", false, RegistryLockState.LOCKED);
+
+        assertFalse(registry.areMutationsTerminated());
+        assertTrue(registry.terminateMutations().getSuccess());
+        assertTrue(registry.areMutationsTerminated());
+
+        ProcessingResult<Boolean> denied = registry.register("o", String.class, "v");
+        assertFalse(denied.getSuccess());
+        assertEquals(LogStatus.WARNING, denied.getLogStatus());
+        assertTrue(denied.getMessage().contains("entry mutations are terminated"),
+            "The terminate freeze must be the denial reason ahead of the LOCKED gate: " + denied.getMessage());
+
+        // lock-state transitions are unaffected by the freeze
+        assertTrue(registry.requestUnlock().getSuccess());
+        assertEquals(RegistryLockState.UNLOCKED, registry.getLockState());
+        assertFalse(registry.register("o", String.class, "v").getSuccess());
     }
 
     // INTERNAL TYPES

@@ -8,14 +8,21 @@ import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
 import io.github.dp3510.core.TestSupport;
+import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleFactoryInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
 import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryEntryInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
+import io.github.dp3510.core.interfaces.registry.RootProtectionMode;
+import io.github.dp3510.core.lifecycle.CoreLifecycleState;
+import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.terminal.TerminalModule;
@@ -504,6 +511,171 @@ public class ModuleManagerModuleTest {
         assertSame(installed, registry.getModule(ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY));
     }
 
+    // lifecycle-hardening a-02 — the three module-domain stores
+    // (MODULE_STORE + builder/factory stores) carry the core lifecycle
+    // mutation gate installed inside ModuleManagerModule's ctor: once
+    // the lifecycle latches FAILED every module mutation path — facade
+    // typed/keyed writes, builder/factory registration and even the raw
+    // store bypass — is denied while reads stay open
+    @Test
+    public void testModuleDomainStoresAreLifecycleGated() {
+        ModuleManagerModule registry = (ModuleManagerModule) ModuleManager.getModuleRegistry();
+
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.NOT_STARTED, "a-02 baseline.");
+
+        try {
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.FAILED, "forced-failed.");
+
+            assertFalse(ModuleManager.addModule(String.class, "a-02-value"), "typed add must be denied after FAILED.");
+            assertFalse(ModuleManager.replaceModule(DebuggingModule.class, new DebuggingModule()), "typed replace must be denied after FAILED.");
+            assertFalse(ModuleManager.removeModule(DebuggingModule.class), "typed remove must be denied after FAILED.");
+            assertFalse(ModuleManager.addAdditionalModule("a-02-keyed", new Object()), "keyed add must be denied after FAILED.");
+            assertFalse(ModuleManager.replaceAdditionalModule("a-02-keyed", new Object()), "keyed replace must be denied after FAILED.");
+            assertFalse(ModuleManager.removeAdditionalModule("a-02-keyed"), "keyed remove must be denied after FAILED.");
+
+            assertFalse(registry.getBuilderRegistry().addBuilder("a-02-builder", new LxBuildableInt<Object>() {
+                @Override
+                public ProcessingResult<Object> build() {
+                    return ProcessingResult.success(LogStatus.INFO, "The a-02 test builder was invoked.");
+                }
+            }), "builder registration must be denied after FAILED — the builder store is module-domain.");
+
+            assertFalse(registry.getModuleFactoryRegistry().addFactory("a-02-factory", new LxModuleFactoryInt<Object>() {
+                @Override
+                public ProcessingResult<Object> create() {
+                    return ProcessingResult.success(LogStatus.INFO, "The a-02 test factory was invoked.");
+                }
+            }), "factory registration must be denied after FAILED — the factory store is module-domain.");
+
+            // the raw MODULE_STORE bypass is covered by the same gate —
+            // getRegistryStore() consumers cannot escape it
+            ProcessingResult<Boolean> directStoreWrite = registry.getRegistryStore().register("a-02-owner", Long.class, 1L);
+            assertFalse(directStoreWrite.getSuccess(), "a direct MODULE_STORE write must be denied after FAILED.");
+            assertEquals(LogStatus.WARNING, directStoreWrite.getLogStatus());
+
+            // reads stay open in the terminal state
+            assertNotNull(ModuleManager.getMainModule());
+            assertNotNull(registry.getBuilderRegistry().getBuilderKeys());
+            assertTrue(registry.getRegistryStore().getRegisteredTypes().contains(MainModule.class));
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
+    // facade honesty (a-02): the facade fast-path is NOT the enforcement
+    // point — the store gate is — but it must suppress the misleading
+    // "was set" success event and skip the wasted store call once the
+    // lifecycle has latched
+    @Test
+    public void testFacadeSettersEmitWarningAndSkipStoreAfterFailedLifecycle() {
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.NOT_STARTED, "a-02 baseline.");
+
+        MainModule seededMainModule = ModuleManager.getMainModule();
+        assertNotNull(seededMainModule);
+
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.FAILED, "forced-failed.");
+
+        try {
+            MainModule foreignMainModule = new MainModule();
+            ModuleManager.setMainModule(foreignMainModule);
+            assertSame(seededMainModule, ModuleManager.getMainModule(), "setMainModule must not store after FAILED.");
+            assertNotSame(foreignMainModule, ModuleManager.getMainModule());
+
+            ProcessingResult<LxEnvironmentInt> envResult = ModuleManager.setEnvironmentVariable("A_02_PROBE", "v");
+            assertFalse(envResult.getSuccess(), "setEnvironmentVariable must report failure after FAILED.");
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
+    // lazy inits share the same fast-path: post-terminal they must not
+    // create the module, must not emit the "was initialized" INFO event,
+    // and the lazy getters must tolerate the skipped init (null back)
+    @Test
+    public void testLazyInitRejectedAfterTerminalLifecycle() {
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.NOT_STARTED, "a-02 baseline.");
+        TestSupport.uninstallFixedRootModule(LxNetworkClientInt.class, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY);
+        assertNull(ModuleManager.getModule(LxNetworkClientInt.class));
+
+        try {
+            // pre-terminal control: the init works while writable
+            ModuleManager.initNetworkClient();
+            assertNotNull(ModuleManager.getModule(LxNetworkClientInt.class), "initNetworkClient must work before the lifecycle latches.");
+
+            TestSupport.uninstallFixedRootModule(LxNetworkClientInt.class, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY);
+            assertNull(ModuleManager.getModule(LxNetworkClientInt.class));
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.TERMINATED, "forced-terminal.");
+
+            ModuleManager.initNetworkClient();
+            assertNull(ModuleManager.getModule(LxNetworkClientInt.class), "initNetworkClient must not store after TERMINATED.");
+            assertNull(ModuleManager.getNetworkClient(), "the lazy getter must tolerate the skipped init and return null.");
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
+    // F1 consumer-store negative test: a RegistryModule registered via
+    // registerConsumerRegistryStore carries NO lifecycle gate — writes
+    // during the SHUTTING_DOWN drain window SUCCEED (mirroring the
+    // drain-finalization inventory: workloadRegistry.remove,
+    // TOKEN_STORE ops, SECRET_STORE useAndClear, COMMAND_REGISTRY ops);
+    // terminal protection for consumer stores is exclusively the a-04
+    // slot-3 terminateMutations sweep
+    @Test
+    public void testConsumerRegistryStoreCarriesNoLifecycleGate() {
+        ModuleManagerModule registry = (ModuleManagerModule) ModuleManager.getModuleRegistry();
+        StubRegistryManager stubManager = new StubRegistryManager();
+        registry.storeFixedRootModule(ModuleManagerModule.REGISTRY_MANAGER_KEY, stubManager);
+
+        try {
+            RegistryModule consumerStore = new RegistryModule("a02-consumer-store", false);
+            ProcessingResult<Boolean> registration = ModuleManager.tryRegisterConsumerRegistryStore(consumerStore);
+            assertTrue(registration.getSuccess(), "the consumer store registration must succeed: " + registration.getMessage());
+            assertSame(consumerStore, stubManager.getRegistry("a02-consumer-store"));
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.SHUTTING_DOWN, "drain-window.");
+            assertTrue(consumerStore.register("consumer-owner", "drain-key", "v").getSuccess(), "consumer store writes must stay legal during the drain window.");
+            assertEquals("v", consumerStore.get("drain-key"));
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.TERMINATED, "terminal.");
+            assertTrue(consumerStore.replace("consumer-owner", "drain-key", "v2").getSuccess(), "consumer stores stay ungated until the a-04 sweep.");
+            assertEquals("v2", consumerStore.get("drain-key"));
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
+    // the discarded registryManager.registerRegistry result is now
+    // propagated: a manager rejection surfaces as this method's error
+    // result instead of a silent success (paired with the a-04 manager
+    // gate which will produce such rejections post-COMPLETED/TERMINATED)
+    @Test
+    public void testTryRegisterConsumerRegistryStorePropagatesManagerRejection() {
+        ModuleManagerModule registry = (ModuleManagerModule) ModuleManager.getModuleRegistry();
+        StubRegistryManager stubManager = new StubRegistryManager();
+        registry.storeFixedRootModule(ModuleManagerModule.REGISTRY_MANAGER_KEY, stubManager);
+
+        try {
+            stubManager.NEXT_REGISTRATION_RESULT = ProcessingResult.error(LogStatus.WARNING, "stub manager rejection.");
+
+            RegistryModule consumerStore = new RegistryModule("a02-rejected-consumer", false);
+            ProcessingResult<Boolean> result = ModuleManager.tryRegisterConsumerRegistryStore(consumerStore);
+
+            assertNotNull(result);
+            assertFalse(result.getSuccess(), "the manager rejection must propagate instead of reporting success.");
+            assertEquals("stub manager rejection.", result.getMessage());
+            assertNull(stubManager.getRegistry("a02-rejected-consumer"), "the rejected store must not be registered.");
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
     // stores one module through a declared fixed-root pair, asserts both
     // the typed and the keyed entry hold it, then restores the pre-test
     // pair so later tests observe the original state
@@ -528,6 +700,81 @@ public class ModuleManagerModuleTest {
             registry.storeFixedRootModule(type, key, typedBefore);
             if (keyedBefore != null && keyedBefore != typedBefore)
                 registry.storeFixedRootModule(key, keyedBefore);
+        }
+    }
+
+    // minimal LxRegistryManagerInt stub for the a-02 consumer-store
+    // tests: an insertion-ordered map behind the contract surface plus a
+    // one-shot configurable registerRegistry outcome so rejection
+    // propagation can be exercised without the real bootstrap manager
+    private static final class StubRegistryManager implements LxRegistryManagerInt {
+
+        private final java.util.Map<String, LxRegistryInt> REGISTRIES = new java.util.LinkedHashMap<>();
+        private ProcessingResult<Boolean> NEXT_REGISTRATION_RESULT = null;
+
+        @Override
+        public ProcessingResult<Boolean> registerRegistry(
+            LxRegistryInt registry
+        ) {
+            if (this.NEXT_REGISTRATION_RESULT != null) {
+                ProcessingResult<Boolean> result = this.NEXT_REGISTRATION_RESULT;
+                this.NEXT_REGISTRATION_RESULT = null;
+                return result;
+            }
+
+            this.REGISTRIES.put(registry.getRegistryId(), registry);
+            return ProcessingResult.success(LogStatus.INFO, "The registry was registered.", true);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> unregisterRegistry(
+            String registryId
+        ) {
+            this.REGISTRIES.remove(registryId);
+            return ProcessingResult.success(LogStatus.INFO, "The registry was unregistered.", true);
+        }
+
+        @Override
+        public LxRegistryInt getRegistry(
+            String registryId
+        ) {
+            return this.REGISTRIES.get(registryId);
+        }
+
+        @Override
+        public ProcessingResult<LxRegistryInt> requireRegistry(
+            String registryId
+        ) {
+            LxRegistryInt registry = getRegistry(registryId);
+            if (registry == null)
+                return ProcessingResult.error(LogStatus.ERROR, "The registry [" + registryId + "] is not registered.");
+
+            return ProcessingResult.success(LogStatus.INFO, "The registry was retrieved.", registry);
+        }
+
+        @Override
+        public Set<String> getRegistryIds() {
+            return new java.util.LinkedHashSet<>(this.REGISTRIES.keySet());
+        }
+
+        @Override
+        public LxRegistryInt getRootRegistry() {
+            return null;
+        }
+
+        @Override
+        public RegistryBootstrapPhase getBootstrapPhase() {
+            return RegistryBootstrapPhase.COMPLETED;
+        }
+
+        @Override
+        public ProcessingResult<RegistryBootstrapPhase> completeBootstrap() {
+            return ProcessingResult.success(LogStatus.INFO, "The bootstrap phase is already completed.", RegistryBootstrapPhase.COMPLETED);
+        }
+
+        @Override
+        public RootProtectionMode getProtectionMode() {
+            return null;
         }
     }
 }

@@ -164,6 +164,18 @@ public class ModulesDefaultsTest {
         assertEquals(ClientsModule.DEFAULT_HTTP_BODY_READER_QUEUE_CAPACITY, result.getData().HTTP_BODY_READER_QUEUE_CAPACITY);
         assertFalse(result.getData().HTTP_BODY_READER_WAIT_ENABLED);
         assertEquals(0, result.getData().HTTP_BODY_READER_WAIT_MILLIS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_PROTOCOLS, result.getData().HTTP_CLIENT_PROTOCOLS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS, result.getData().HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS, result.getData().HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_MAX_REQUESTS, result.getData().HTTP_CLIENT_MAX_REQUESTS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_MAX_REQUESTS_PER_HOST, result.getData().HTTP_CLIENT_MAX_REQUESTS_PER_HOST);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_ASYNC_POOL_SIZE, result.getData().HTTP_CLIENT_ASYNC_POOL_SIZE);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_READ_TIMEOUT_MS, result.getData().HTTP_CLIENT_READ_TIMEOUT_MS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_WRITE_TIMEOUT_MS, result.getData().HTTP_CLIENT_WRITE_TIMEOUT_MS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_CALL_TIMEOUT_MS, result.getData().HTTP_CLIENT_CALL_TIMEOUT_MS);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE, result.getData().HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_REDIRECT_POLICY, result.getData().HTTP_CLIENT_REDIRECT_POLICY);
+        assertEquals(ClientsModule.DEFAULT_HTTP_CLIENT_REQUEST_MAX_BODY_BYTES, result.getData().HTTP_CLIENT_REQUEST_MAX_BODY_BYTES);
     }
 
     // F-28: the bounded body-reader queue knobs are env-configurable
@@ -292,7 +304,7 @@ public class ModulesDefaultsTest {
         values.put("HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS", "100");
         values.put("HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS", "1000");
         values.put("HTTP_REQUESTS_RETRY_JITTER_MS", "25");
-        values.put("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "connect, TLS_HANDSHAKE");
+        values.put("HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES", "connect, TLS_HANDSHAKE, admission");
 
         ProcessingResult<ClientsModule> result = new ClientsModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -301,10 +313,12 @@ public class ModulesDefaultsTest {
         assertEquals(100, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS);
         assertEquals(1000, result.getData().HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS);
         assertEquals(25, result.getData().HTTP_REQUESTS_RETRY_JITTER_MS);
-        // tags are normalized to the lowercase-hyphen NetworkRequestStage form
-        assertEquals(2, result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.size());
+        // tags are normalized to the lowercase-hyphen NetworkRequestStage form;
+        // the additive ADMISSION constant is accepted automatically via values()
+        assertEquals(3, result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.size());
         assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.contains("connect"));
         assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.contains("tls-handshake"));
+        assertTrue(result.getData().HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.contains("admission"));
     }
 
     @Test

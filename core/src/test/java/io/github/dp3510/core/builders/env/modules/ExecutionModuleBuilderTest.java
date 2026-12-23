@@ -23,6 +23,7 @@ public class ExecutionModuleBuilderTest {
         assertEquals(4, result.getData().EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD);
         assertEquals(-1L, result.getData().EXECUTION_MODULE_MAX_CYCLES);
         assertEquals(1024, result.getData().EXECUTION_MODULE_QUEUE_CAPACITY);
+        assertEquals(500L, result.getData().EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS);
         assertEquals(5000L, result.getData().EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
         assertEquals(ExecutionFailurePolicy.FAIL_FAST.ordinal(), result.getData().EXECUTION_MODULE_FAILURE_POLICY);
         assertTrue(result.getData().EXECUTION_MODULE_CANCELLATION_ENABLED);
@@ -46,6 +47,7 @@ public class ExecutionModuleBuilderTest {
         values.put("EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD", "2");
         values.put("EXECUTION_MODULE_MAX_CYCLES", "100");
         values.put("EXECUTION_MODULE_QUEUE_CAPACITY", "256");
+        values.put("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS", "250");
         values.put("EXECUTION_MODULE_SHUTDOWN_DRAIN_MS", "1000");
         values.put("EXECUTION_MODULE_FAILURE_POLICY", "CONTINUE_INDEPENDENT");
         values.put("EXECUTION_MODULE_CANCELLATION_ENABLED", "false");
@@ -67,6 +69,7 @@ public class ExecutionModuleBuilderTest {
         assertEquals(2, result.getData().EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD);
         assertEquals(100L, result.getData().EXECUTION_MODULE_MAX_CYCLES);
         assertEquals(256, result.getData().EXECUTION_MODULE_QUEUE_CAPACITY);
+        assertEquals(250L, result.getData().EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS);
         assertEquals(1000L, result.getData().EXECUTION_MODULE_SHUTDOWN_DRAIN_MS);
         assertEquals(ExecutionFailurePolicy.CONTINUE_INDEPENDENT.ordinal(), result.getData().EXECUTION_MODULE_FAILURE_POLICY);
         assertFalse(result.getData().EXECUTION_MODULE_CANCELLATION_ENABLED);
@@ -186,6 +189,36 @@ public class ExecutionModuleBuilderTest {
     public void testUnparsableBatchOfferTimeoutFails() {
         HashMap<String, String> values = new HashMap<>();
         values.put("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", "abc");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testZeroPriorityAgingStepFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS", "0");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testNegativePriorityAgingStepFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS", "-5");
+
+        ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
+
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testUnparsablePriorityAgingStepFails() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS", "abc");
 
         ProcessingResult<ExecutionModule> result = new ExecutionModuleBuilder(EnvironmentModule.of(values)).build();
 

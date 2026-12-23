@@ -178,9 +178,10 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
         }
     }
 
-    // D2+D3 — force-finalize claims every open slot's outcome FAILED
-    // and suppresses its notification, then emits exactly ONE
-    // onWorkloadFinished(FAILED, "shutdown-drain-exceeded"); a worker
+    // D2+D3 — force-finalize claims every open slot's outcome ABANDONED
+    // (b-04: declared terminal, worker possibly live — never FAILED) and
+    // suppresses its notification, then emits exactly ONE
+    // onWorkloadFinished(ABANDONED, "shutdown-drain-exceeded"); a worker
     // released afterwards exits early / loses both claims — no
     // post-finalize onTaskRunFinished and no second onWorkloadFinished
     @Test
@@ -226,18 +227,18 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
             forceFinalize.setAccessible(true);
             forceFinalize.invoke(manager, activeRun);
 
-            // the slot was claimed FAILED through the atomic path and
+            // the slot was claimed ABANDONED through the atomic path and
             // the per-task consumer notification was claimed WITHOUT
             // firing — D3/ki-09: force-finalize now emits exactly one
-            // FAILED onWorkloadFinished for the straggler run
-            assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome());
-            assertEquals(ExecutionLifecycleState.FAILED, taskRun.getState());
+            // ABANDONED onWorkloadFinished for the straggler run
+            assertEquals(TaskRunOutcome.ABANDONED, taskRun.getOutcome());
+            assertEquals(ExecutionLifecycleState.ABANDONED, taskRun.getState());
             assertEquals("shutdown-drain-exceeded", taskRun.getErrorMessage());
             assertTrue(activeRun.getCompletionLatch().getCount() == 0L, "force-finalize must release the completion latch");
             assertEquals(0, listener.taskFinishedCount.get());
             assertEquals(1, listener.workloadFinishedCount.get(), "force-finalize must emit exactly one onWorkloadFinished");
             assertNotNull(listener.workloadResult);
-            assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+            assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
             assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
 
             // release the straggler — it completes its local COMPLETED
@@ -249,7 +250,7 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
             assertTrue(awaitCounter(remainingTaskRuns, 0, 10L, TimeUnit.SECONDS), "straggler slot was not consumed");
             Thread.sleep(100L);
 
-            assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome(), "straggler must not overwrite the force-finalized outcome");
+            assertEquals(TaskRunOutcome.ABANDONED, taskRun.getOutcome(), "straggler must not overwrite the force-finalized outcome");
             assertEquals(0, listener.taskFinishedCount.get(), "no post-finalize onTaskRunFinished may fire");
             assertEquals(1, listener.workloadFinishedCount.get(), "the straggler must not emit a second onWorkloadFinished");
         }
@@ -261,7 +262,7 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
 
     // D6/ki-12 — bound run models derive getState() from their
     // LifecycleControllerInt: the task run reports RUNNING while the
-    // worker executes and FAILED after force-finalize drives the
+    // worker executes and ABANDONED after force-finalize drives the
     // straggler lifecycle (previously the lifecycle stayed RUNNING
     // forever because only the deleted volatile mirror was written)
     @Test
@@ -315,10 +316,10 @@ public class TaskRunExecutionSupportTerminalOutcomeTest {
             forceFinalize.setAccessible(true);
             forceFinalize.invoke(new ExecutionManagerModule(null, null, null, null), activeRun);
 
-            assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome());
-            assertEquals(ExecutionLifecycleState.FAILED, taskRun.getState(), "force-finalized straggler must report FAILED through the bound lifecycle");
-            assertEquals(ExecutionLifecycleState.FAILED, taskLifecycle.getState());
-            assertEquals(ExecutionLifecycleState.FAILED, run.getState(), "workload run must report FAILED through its bound lifecycle");
+            assertEquals(TaskRunOutcome.ABANDONED, taskRun.getOutcome());
+            assertEquals(ExecutionLifecycleState.ABANDONED, taskRun.getState(), "force-finalized straggler must report ABANDONED through the bound lifecycle");
+            assertEquals(ExecutionLifecycleState.ABANDONED, taskLifecycle.getState());
+            assertEquals(ExecutionLifecycleState.ABANDONED, run.getState(), "workload run must report ABANDONED through its bound lifecycle");
         }
         finally {
             task.release();

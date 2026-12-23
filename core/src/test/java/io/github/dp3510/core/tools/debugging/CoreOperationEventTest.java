@@ -172,8 +172,9 @@ public class CoreOperationEventTest {
     @Test
     public void testCoreOperationKindCoversManagementSurface() {
         // the kind vocabulary must cover every migrated management
-        // surface named by section 03 D7
-        assertEquals(7, CoreOperationKind.values().length);
+        // surface named by section 03 D7 — 8 since a-03 added
+        // BOOTSTRAP_ROLLBACK for the bootstrap-transaction rollback path
+        assertEquals(8, CoreOperationKind.values().length);
         assertNotNull(CoreOperationKind.MODULE_REGISTERED);
         assertNotNull(CoreOperationKind.MODULE_REPLACED);
         assertNotNull(CoreOperationKind.MODULE_REMOVED);
@@ -181,6 +182,7 @@ public class CoreOperationEventTest {
         assertNotNull(CoreOperationKind.LIFECYCLE_STATE_CHANGED);
         assertNotNull(CoreOperationKind.SHUTDOWN_STEP);
         assertNotNull(CoreOperationKind.ROOT_PROTECTION_DENIED);
+        assertNotNull(CoreOperationKind.BOOTSTRAP_ROLLBACK);
     }
 
     // INTERNAL TYPES

@@ -76,11 +76,14 @@ public class TerminalSessionCaptureControllerModuleTest {
         System.out.print("\rprogress-frame-two\r");
         System.out.flush();
 
-        // the euro sign is written byte-by-byte so its UTF-8 sequence is split
-        // across single-byte writes and must be reassembled by the decoder
-        System.out.write(0xE2);
-        System.out.write(0x82);
-        System.out.write(0xAC);
+        // the euro sign is written as ONE byte-array write: separate
+        // single-byte writes are not deterministic under the suite because a
+        // concurrent console writer may interleave bytes between the calls
+        // and break the UTF-8 sequence before the decoder ever sees it (a
+        // real terminal would mojibake identically). the decoder's
+        // split-sequence reassembly is covered hermetically by
+        // testCaptureByteDecoderReassemblesSplitUtf8Sequence
+        System.out.write(new byte[] { (byte) 0xE2, (byte) 0x82, (byte) 0xAC });
         System.out.println(" split-euro-done");
         System.err.println("error-stream-line");
 
@@ -120,6 +123,34 @@ public class TerminalSessionCaptureControllerModuleTest {
         // the original streams are restored when the capture wrapper is stopped
         assertSame(testOutStream, System.out);
         assertSame(testErrStream, System.err);
+    }
+
+    @Test
+    public void testCaptureByteDecoderReassemblesSplitUtf8Sequence() {
+        // hermetic coverage of the split-multibyte reassembly property: the
+        // euro sign's three UTF-8 bytes arrive in separate decode() calls
+        // and must be carried as pending bytes until the sequence completes
+        TerminalSessionCaptureControllerModule.CaptureByteDecoder decoder = new TerminalSessionCaptureControllerModule.CaptureByteDecoder();
+
+        StringBuilder decodedText = new StringBuilder();
+
+        byte[] firstByte = new byte[] { (byte) 0xE2 };
+        byte[] secondByte = new byte[] { (byte) 0x82 };
+        byte[] thirdByte = new byte[] { (byte) 0xAC };
+
+        // an incomplete lead byte decodes to nothing yet and is carried over
+        assertEquals("", decoder.decode(firstByte, 0, firstByte.length, false));
+        assertEquals("", decoder.decode(secondByte, 0, secondByte.length, false));
+
+        // the final continuation byte completes the sequence
+        decodedText.append(decoder.decode(thirdByte, 0, thirdByte.length, false));
+
+        byte[] trailingBytes = " split-euro-done\n".getBytes(StandardCharsets.UTF_8);
+        decodedText.append(decoder.decode(trailingBytes, 0, trailingBytes.length, false));
+        decodedText.append(decoder.decode(new byte[0], 0, 0, true));
+
+        assertNull(decoder.fetchDecodeException());
+        assertEquals("€ split-euro-done\n", decodedText.toString());
     }
 
     @Test

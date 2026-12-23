@@ -413,7 +413,12 @@ public class JvmLivenessSentinelModuleTest {
         assertEquals(0, countThreadsByName(SENTINEL_THREAD_NAME));
     }
 
-    // BOOTSTRAP GATE — an unparsable flag falls back to the default (off)
+    // BOOTSTRAP GATE — an unparsable NEVER_TERMINATE flag fails the
+    // MAIN_MODULE build before the sentinel gate is ever reached:
+    // MainModuleBuilder parses MAIN_MODULE_NEVER_TERMINATE_MODE strictly
+    // at build time (audit B6a), exactly like MAIN_MODULE_FAILSAFE_MODE —
+    // the observable contract is a failed bootstrap with no liveness
+    // thread and no keep-alive terminal
     @Tag("integration")
     @Test
     public void testBootstrapWithUnparsableFlagEngagesNoSentinel() {
@@ -422,10 +427,13 @@ public class JvmLivenessSentinelModuleTest {
 
         ProcessingResult<Boolean> result = bootstrap(values);
 
-        assertTrue(result.getSuccess());
+        assertFalse(result.getSuccess(),
+            "an unparsable NEVER_TERMINATE flag fails the MAIN_MODULE build before the sentinel gate");
         assertFalse(JvmLivenessSentinelModule.isSentinelEngaged(),
-            "an unparsable flag must fall back to off — no sentinel");
+            "a bootstrap that never reaches the sentinel gate must engage nothing");
         assertEquals(0, countThreadsByName(SENTINEL_THREAD_NAME));
+        assertFalse(ModuleManager.isKeepAliveTerminalEngaged());
+        assertNull(ModuleManager.getTerminal());
     }
 
     // BOOTSTRAP GATE — an unparsable FAILSAFE flag never reaches the
@@ -435,8 +443,8 @@ public class JvmLivenessSentinelModuleTest {
     // no sentinel can be engaged. This pins the observable contract —
     // unparsable failsafe input produces a failed bootstrap with no
     // liveness thread and no keep-alive terminal (the unparsable-NT
-    // case above exercises the sentinel gate's own null-safe fallback,
-    // which NT reaches because no earlier builder parses that flag)
+    // case above exercises the identical contract — both flags are
+    // parsed strictly by MainModuleBuilder at build time, audit B6a)
     @Tag("integration")
     @Test
     public void testBootstrapWithUnparsableFailsafeFlagEngagesNoSentinel() {

@@ -181,12 +181,14 @@ public class ExecutionModuleTest {
             false,
             30000L,
             64,
-            0L
+            0L,
+            512
         );
 
         assertTrue(module.ARE_SET);
         assertEquals(64, module.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY);
         assertEquals(0L, module.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS);
+        assertEquals(512, module.EXECUTION_MODULE_ABANDONED_RUNS_MAX);
     }
 
     @Test

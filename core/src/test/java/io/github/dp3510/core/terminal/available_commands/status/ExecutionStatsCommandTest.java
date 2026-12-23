@@ -210,8 +210,10 @@ public class ExecutionStatsCommandTest {
         assertTrue(output.contains("EXECUTION_MODULE_ARE_SET"));
         assertTrue(output.contains("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY"));
         assertTrue(output.contains("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS"));
+        assertTrue(output.contains("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS"));
         assertTrue(output.contains("1024"));
         assertTrue(output.contains("30000"));
+        assertTrue(output.contains("500"));
     }
 
     @Test
@@ -234,7 +236,9 @@ public class ExecutionStatsCommandTest {
             false,                      // EXECUTION_MODULE_PERMIT_WAIT_ENABLED
             30000L,                     // EXECUTION_MODULE_PERMIT_WAIT_MILLIS
             777,                        // EXECUTION_MODULE_BATCH_QUEUE_CAPACITY
-            1234L                       // EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS
+            1234L,                      // EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS
+            555,                        // EXECUTION_MODULE_ABANDONED_RUNS_MAX
+            250L                        // EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS (s6)
         );
         ModuleManager.setExecutionModule(configured);
 
@@ -250,5 +254,25 @@ public class ExecutionStatsCommandTest {
         assertTrue(output.contains("=== Execution configuration"));
         assertTrue(output.contains("777"));
         assertTrue(output.contains("1234"));
+        assertTrue(output.contains("250"));
+    }
+
+    @Test
+    public void testProcessingPrintsAdaptiveDelayCounterRows() {
+        // s5/s6 — the SCHEDULING_DELAY observability counters render as
+        // MISSING rows when no worker pool is registered (same
+        // degradation style as the other pool readings)
+        ModuleManager.removeModule(WorkerPoolInt.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(output.contains("ADAPTIVE_DELAYED_TASKS"));
+        assertTrue(output.contains("ADAPTIVE_DELAY_NANOS"));
+        assertTrue(output.contains("MISSING"));
     }
 }

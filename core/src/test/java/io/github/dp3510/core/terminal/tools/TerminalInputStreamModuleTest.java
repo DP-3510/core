@@ -1405,4 +1405,223 @@ public class TerminalInputStreamModuleTest {
             harness.close();
         }
     }
+
+    // TESTS — secret-zero s3 late-flag routing (pushed volatile snapshot)
+
+    @Test
+    public void testSecretSnapshotSubmitMaskEchoesDeliversUtf8BytesAndSetsMarker() throws Exception {
+        EditorHarness harness = new EditorHarness();
+        TerminalInputStreamModule inputStream = harness.fetchInputStream();
+
+        try {
+            harness.awaitPrompt();
+            inputStream.setSecretInputExpectedSnapshot(true);
+            harness.type("s3cr3t-välue");
+            assertTrue(harness.awaitOutputSuffix("> s3cr3t-välue", 3000));
+
+            // isolate the SUBMIT echo: the live keystroke echo above is
+            // the accepted input-buffer residual; the submitted-line
+            // echo must be mask glyphs only
+            harness.resetOutput();
+            harness.type("\n");
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            // UTF-8 round-trip through the char[]→byte[] pendingLine
+            // path proves non-ASCII secrets survive the no-String lane
+            assertEquals("s3cr3t-välue", harness.fetchSubmittedLines().get(0));
+
+            // the submit echo is prompt + one '*' per logical char
+            // (12 chars) — the secret content never reaches scrollback
+            assertTrue(harness.awaitOutputContains("************", 3000));
+            String submitEcho = harness.fetchOutput();
+            assertFalse(submitEcho.contains("s3cr3t"), submitEcho);
+            assertFalse(submitEcho.contains("välue"), submitEcho);
+
+            // consume-once marker: true once for THIS line, then false
+            assertTrue(inputStream.consumeLastLineSecretMarker());
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testSecretSnapshotLineIsNeverStoredInHistory() throws Exception {
+        EditorHarness harness = new EditorHarness();
+        TerminalInputStreamModule inputStream = harness.fetchInputStream();
+
+        try {
+            harness.awaitPrompt();
+            inputStream.setSecretInputExpectedSnapshot(true);
+            harness.type("topsecret\n");
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+
+            // drop the snapshot (the publisher would republish false
+            // once the flag clears) so the next line commits normally
+            inputStream.setSecretInputExpectedSnapshot(false);
+            harness.type("visible-cmd\n");
+            assertTrue(harness.awaitSubmittedCount(2, 3000));
+
+            // history must contain ONLY "visible-cmd": two Up recalls
+            // clamp on it — if the secret had been stored, two recalls
+            // would land on "topsecret" and resubmit it instead
+            harness.type("\u001B[A\u001B[A\n");
+            assertTrue(harness.awaitSubmittedCount(3, 3000));
+            assertEquals("visible-cmd", harness.fetchSubmittedLines().get(2));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testSecretSnapshotDollarPrefixedLinesAreNotDiverted() throws Exception {
+        EditorHarness harness = new EditorHarness();
+        TerminalInputStreamModule inputStream = harness.fetchInputStream();
+
+        try {
+            harness.awaitPrompt();
+            inputStream.setSecretInputExpectedSnapshot(true);
+
+            // '$' escape hatch FIRST — trim-parity (chars <= U+0020
+            // skipped): '$'-first-char AND whitespace-then-'$' both
+            // commit through the normal branch, marker stays false
+            harness.type("$ help\n");
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("$ help", harness.fetchSubmittedLines().get(0));
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+
+            harness.type("   $ interrupt\n");
+            assertTrue(harness.awaitSubmittedCount(2, 3000));
+            assertEquals("   $ interrupt", harness.fetchSubmittedLines().get(1));
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testSecretSnapshotLeadingWhitespaceLineIsStillDiverted() throws Exception {
+        EditorHarness harness = new EditorHarness();
+        TerminalInputStreamModule inputStream = harness.fetchInputStream();
+
+        try {
+            harness.awaitPrompt();
+            inputStream.setSecretInputExpectedSnapshot(true);
+
+            // trim-parity cuts BOTH ways: leading spaces do NOT trigger
+            // the '$' escape (first non-space char isn't '$'), so the
+            // line diverts like any other secret answer
+            harness.type("   hidden\n");
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("   hidden", harness.fetchSubmittedLines().get(0));
+            assertTrue(inputStream.consumeLastLineSecretMarker());
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testSecretSnapshotFalseLeavesSubmitPathUnchanged() throws Exception {
+        EditorHarness harness = new EditorHarness();
+        TerminalInputStreamModule inputStream = harness.fetchInputStream();
+
+        try {
+            harness.awaitPrompt();
+            // default snapshot is false — the normal branch is
+            // byte-identical: verbatim echo, history stored, marker false
+            harness.type("plain-cmd\n");
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("plain-cmd", harness.fetchSubmittedLines().get(0));
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+            assertTrue(harness.awaitOutputContains("plain-cmd", 3000));
+
+            // the line IS in history — recalling it resubmits it
+            harness.type("\u001B[A\n");
+            assertTrue(harness.awaitSubmittedCount(2, 3000));
+            assertEquals("plain-cmd", harness.fetchSubmittedLines().get(1));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testSecretSnapshotContinuationFragmentsMaskEchoedAndOperatorPadSkipped() throws Exception {
+        EditorHarness harness = new EditorHarness();
+        TerminalInputStreamModule inputStream = harness.fetchInputStream();
+
+        try {
+            harness.awaitPrompt();
+            inputStream.setSecretInputExpectedSnapshot(true);
+
+            // fragment ends in &&\ — on the secret path the &&-pad MUST
+            // be skipped or it would corrupt the value; the fragment
+            // echo is mask glyphs (the live BUFFER redraw is the
+            // accepted input-buffer residual)
+            harness.type("s3&&\\");
+            assertTrue(harness.awaitOutputSuffix("> s3&&\\", 3000));
+            harness.resetOutput();
+            harness.type("\n");
+
+            // fragment commit echo: prompt + 5 mask glyphs (the span
+            // includes the trailing backslash)
+            assertTrue(harness.awaitOutputContains("*****", 3000));
+            harness.pauseMillis(200);
+
+            harness.type("cr3t");
+            assertTrue(harness.awaitOutputSuffix("> s3&&cr3t", 3000));
+
+            // isolate the final submit echo: BUFFER is cleared before
+            // the redraw, so the post-submit output holds ONLY the
+            // mask-glyph fragment echo and footer geometry
+            harness.resetOutput();
+            harness.type("\n");
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            // logical line joined WITHOUT the && space-pad: "s3&&cr3t"
+            assertEquals("s3&&cr3t", harness.fetchSubmittedLines().get(0));
+
+            String submitEcho = harness.fetchOutput();
+            assertTrue(submitEcho.contains("****"), submitEcho);
+            assertFalse(submitEcho.contains("cr3t"), submitEcho);
+            assertFalse(submitEcho.contains("s3&&"), submitEcho);
+
+            assertTrue(inputStream.consumeLastLineSecretMarker());
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testSecretMarkerIsSetPerSubmitAndConsumedOnce() throws Exception {
+        EditorHarness harness = new EditorHarness();
+        TerminalInputStreamModule inputStream = harness.fetchInputStream();
+
+        try {
+            harness.awaitPrompt();
+            inputStream.setSecretInputExpectedSnapshot(true);
+
+            // every diverted submit sets the marker; every consume
+            // returns it exactly once — no staleness across lines
+            harness.type("first-secret\n");
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertTrue(inputStream.consumeLastLineSecretMarker());
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+
+            harness.type("second-secret\n");
+            assertTrue(harness.awaitSubmittedCount(2, 3000));
+            assertTrue(inputStream.consumeLastLineSecretMarker());
+            assertFalse(inputStream.consumeLastLineSecretMarker());
+        }
+        finally {
+            harness.close();
+        }
+    }
 }

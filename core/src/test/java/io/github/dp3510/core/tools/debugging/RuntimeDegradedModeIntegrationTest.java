@@ -64,6 +64,7 @@ import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -96,12 +97,14 @@ public class RuntimeDegradedModeIntegrationTest {
     @BeforeEach
     public void backupDegradedState() {
         this.originalReporter = RuntimeDegradedModeModule.emergencyReporter;
+        MemoryReserveModule.resetForTests();
         ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
     @AfterEach
     public void restoreDegradedState() {
         RuntimeDegradedModeModule.emergencyReporter = this.originalReporter;
+        MemoryReserveModule.resetForTests();
         ModuleManager.resetOutOfMemoryDetectedForTests();
 
         for (int i = 0; i < this.CREATED_POOLS.size(); i++)
@@ -148,10 +151,13 @@ public class RuntimeDegradedModeIntegrationTest {
         assertTrue(ModuleManager.isOutOfMemoryDetected(), "the permit-gate OOM must flip the degraded flag");
         assertEquals(1, reporter.fetchReportCount(), "the gate OOM must produce exactly one emergency report");
 
-        // the pool still accepts and executes work — the worker survived
+        // lifecycle-hardening c-03: while the gate OOM has the runtime in
+        // EMERGENCY the admission gate rejects new workload submits —
+        // the worker thread survived, but new work is shed until the
+        // degraded state recovers
         final CountDownLatch secondRan = new CountDownLatch(1);
 
-        assertTrue(pool.submit(new ExecutionTask(
+        assertFalse(pool.submit(new ExecutionTask(
             "mat09e-oom-owner-2",
             "mat09e-post-oom-task",
             new Runnable() {
@@ -160,8 +166,24 @@ public class RuntimeDegradedModeIntegrationTest {
                     secondRan.countDown();
                 }
             }
+        )).getSuccess(), "EMERGENCY admission must reject the post-OOM submit");
+
+        // simulate recovery — the test-scoped reset restores the
+        // degraded controller to NORMAL; the pool must then accept and
+        // run work again, proving the worker survived the gate OOM
+        ModuleManager.resetOutOfMemoryDetectedForTests();
+
+        assertTrue(pool.submit(new ExecutionTask(
+            "mat09e-oom-owner-3",
+            "mat09e-post-recovery-task",
+            new Runnable() {
+                @Override
+                public void run() {
+                    secondRan.countDown();
+                }
+            }
         )).getSuccess());
-        assertTrue(secondRan.await(10L, TimeUnit.SECONDS), "the worker pool must keep running after the gate OOM");
+        assertTrue(secondRan.await(10L, TimeUnit.SECONDS), "the worker pool must keep running after the gate OOM and recovery");
     }
 
     // OOMs at DIFFERENT hot sites share the one-shot report bound: a
@@ -206,23 +228,49 @@ public class RuntimeDegradedModeIntegrationTest {
         assertEquals(1, reporter.fetchReportCount(), "only the FIRST OOM may reach the reporter");
 
         // hot site 3: permit-gate OOM on a real worker pool — still no
-        // second report while the task runs and the worker survives
+        // second report while the task runs and the worker survives.
+        // lifecycle-hardening c-03: the runtime is already EMERGENCY at
+        // this point, so the admission gate would reject the submit
+        // before it ever reaches the permit gate — the documented
+        // RUNTIME_RESILIENCE_ADMISSION_ENABLED=false escape hatch keeps
+        // this leg exercising the OOM hot site itself (the shed guards
+        // and the single-report bound are unaffected by admission)
         OomOncePermitPool pool = new OomOncePermitPool(new ExecutionModule());
         this.CREATED_POOLS.add(pool);
 
-        final CountDownLatch gateTaskRan = new CountDownLatch(1);
+        RuntimeResilienceConfigurationsModule previousConfigurations =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+        RuntimeResilienceConfigurationsModule admissionDisabled =
+            new RuntimeResilienceConfigurationsModule(
+                70, 3, 30000L, 85, 4194304L,
+                0L, false, "",
+                250L, 60000L, true, 1024
+            );
 
-        assertTrue(pool.submit(new ExecutionTask(
-            "mat09e-cross-site-owner",
-            "mat09e-cross-site-oom-task",
-            new Runnable() {
-                @Override
-                public void run() {
-                    gateTaskRan.countDown();
+        if (!ModuleManager.replaceModule(RuntimeResilienceConfigurationsModule.class, admissionDisabled))
+            ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, admissionDisabled);
+
+        try {
+            final CountDownLatch gateTaskRan = new CountDownLatch(1);
+
+            assertTrue(pool.submit(new ExecutionTask(
+                "mat09e-cross-site-owner",
+                "mat09e-cross-site-oom-task",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        gateTaskRan.countDown();
+                    }
                 }
-            }
-        )).getSuccess());
-        assertTrue(gateTaskRan.await(10L, TimeUnit.SECONDS));
+            )).getSuccess());
+            assertTrue(gateTaskRan.await(10L, TimeUnit.SECONDS));
+        }
+        finally {
+            if (previousConfigurations != null)
+                ModuleManager.replaceModule(RuntimeResilienceConfigurationsModule.class, previousConfigurations);
+            else
+                ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+        }
 
         // the gate OOM is reported BEFORE task.run() inside
         // runSubmittedTask, so the latch already orders the assertion —
@@ -255,6 +303,23 @@ public class RuntimeDegradedModeIntegrationTest {
         RecordingProgressController controller = new RecordingProgressController();
         ModuleFaultSupport.installProgressController(controller);
 
+        // lifecycle-hardening c-03: EMERGENCY admission would reject the
+        // run outright — this leg's subject is the shed guards, so the
+        // documented ADMISSION_ENABLED=false escape hatch keeps the run
+        // admissible while degraded (progress shedding is driven by the
+        // degraded flag, not the admission policy)
+        RuntimeResilienceConfigurationsModule previousConfigurations =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+        RuntimeResilienceConfigurationsModule admissionDisabled =
+            new RuntimeResilienceConfigurationsModule(
+                70, 3, 30000L, 85, 4194304L,
+                0L, false, "",
+                250L, 60000L, true, 1024
+            );
+
+        if (!ModuleManager.replaceModule(RuntimeResilienceConfigurationsModule.class, admissionDisabled))
+            ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, admissionDisabled);
+
         try {
             ShedWorkload shedWorkload = new ShedWorkload("wl-shed-progress");
             shedWorkload.addTask(new ThrowingTask("shed-progress-task"));
@@ -282,11 +347,61 @@ public class RuntimeDegradedModeIntegrationTest {
             ModuleManager.resetOutOfMemoryDetectedForTests();
             ModuleFaultSupport.restoreProgressController(originalController);
 
+            if (previousConfigurations != null)
+                ModuleManager.replaceModule(RuntimeResilienceConfigurationsModule.class, previousConfigurations);
+            else
+                ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+
             if (originalExecutionModule == null)
                 ModuleManager.setExecutionModule(new ExecutionModule());
             else
                 ModuleManager.setExecutionModule(originalExecutionModule);
         }
+    }
+
+    // lifecycle-hardening c-02 — the preallocated emergency reserve is
+    // released exactly once on the FIRST OOM across distinct hot sites:
+    // a held reserve is dropped before the single bounded report runs,
+    // and the second task-run OOM returns the fallback without touching
+    // the release path again
+    @Test
+    public void testFirstOutOfMemoryAcrossHotSitesReleasesReserveExactlyOnce() {
+        MemoryReserveModule.installReserveForTests(new byte[32 * 1024]);
+        assertTrue(MemoryReserveModule.isReserveHeld(), "the test reserve must be held before the first OOM");
+
+        CountingReporter reporter = new CountingReporter();
+        RuntimeDegradedModeModule.emergencyReporter = reporter;
+
+        // two OOM-throwing task runs — distinct hot sites sharing the
+        // one-shot report bound, same shape as the cross-site test above
+        for (int i = 0; i < 2; i++) {
+            WorkloadRun run = new WorkloadRun("run-reserve-oom-" + i, new ShedWorkload("wl-reserve-oom-" + i));
+
+            ThrowingTask oomTask = new ThrowingTask("reserve-oom-task-" + i);
+            oomTask.setFaultPolicy(FaultPolicy.always().asError(new Supplier<Error>() {
+                @Override
+                public Error get() {
+                    return new OutOfMemoryError("injected-reserve-oom");
+                }
+            }));
+
+            TaskRun taskRun = new TaskRun("task-run-reserve-oom-" + i, 0, oomTask, run);
+            taskRun.setContext(new ShedTaskContext("wl-reserve-oom-" + i, "reserve-oom-task-" + i));
+            taskRun.setCancellationToken(null);
+            run.addTaskRun(taskRun);
+
+            AtomicInteger remainingTaskRuns = new AtomicInteger(1);
+            TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, remainingTaskRuns);
+
+            assertEquals(0, remainingTaskRuns.get(), "the slot counter must be released exactly once");
+            assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome());
+        }
+
+        assertFalse(MemoryReserveModule.isReserveHeld(), "the first OOM must release the reserve");
+        assertEquals(1L, MemoryReserveModule.fetchSuccessfulReleaseCount(),
+            "the reserve must be released exactly once across the OOM hot sites");
+        assertEquals(1, reporter.fetchReportCount(), "only the first OOM may reach the reporter");
+        assertTrue(ModuleManager.isOutOfMemoryDetected());
     }
 
     // the terminal input loop's OOM catch (TerminalModule ~L377):
@@ -323,6 +438,24 @@ public class RuntimeDegradedModeIntegrationTest {
         InputStream originalInput = System.in;
         TerminalModule terminal = new TerminalModule(true);
         final CountDownLatch commandRan = new CountDownLatch(1);
+
+        // lifecycle-hardening c-03: after the injected OOM the runtime is
+        // EMERGENCY and non-control-plane commands are admission-rejected.
+        // This leg's subject is loop survival, so the test command is
+        // classified control-plane through the documented
+        // RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS extension —
+        // the input line AND the dispatch both stay admissible
+        RuntimeResilienceConfigurationsModule previousConfigurations =
+            ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
+        RuntimeResilienceConfigurationsModule controlPlaneExtended =
+            new RuntimeResilienceConfigurationsModule(
+                70, 3, 30000L, 85, 4194304L,
+                0L, true, "mat09e-oom-survive",
+                250L, 60000L, true, 1024
+            );
+
+        if (!ModuleManager.replaceModule(RuntimeResilienceConfigurationsModule.class, controlPlaneExtended))
+            ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, controlPlaneExtended);
 
         try {
             terminal.placeCommand("$ mat09e-oom-survive", new LxCommandInt() {
@@ -370,6 +503,11 @@ public class RuntimeDegradedModeIntegrationTest {
             terminalOutput.close();
             terminal.stopAndWait(2000);
             ModuleManager.setFileLoggingControllerModule(null);
+
+            if (previousConfigurations != null)
+                ModuleManager.replaceModule(RuntimeResilienceConfigurationsModule.class, previousConfigurations);
+            else
+                ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
         }
     }
 

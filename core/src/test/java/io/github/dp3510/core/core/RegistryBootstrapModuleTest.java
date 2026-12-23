@@ -475,6 +475,27 @@ public class RegistryBootstrapModuleTest {
         assertEquals(RegistryBootstrapModule.ROOT_REGISTRY_ID, result.getData().getScope().getTargetSecurityId());
     }
 
+    // lifecycle-hardening a-04 TERMINATED row: after the registry
+    // management freeze the bootstrap completion can never run — the
+    // protection-mode latch inside completeBootstrap is rejected first,
+    // so phase, mode, root lock and registry set all stay untouched
+    @Test
+    public void testCompleteBootstrapRejectedAfterRegistryManagementTerminated() {
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess());
+
+        LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
+        assertTrue(registryManager instanceof RegistryManagerModule);
+        assertTrue(((RegistryManagerModule) registryManager).terminateRegistryManagement().getSuccess());
+        assertEquals(RegistryBootstrapPhase.TERMINATED, registryManager.getBootstrapPhase());
+
+        ProcessingResult<RegistryBootstrapPhase> completed = registryBootstrap.completeBootstrap();
+        assertFalse(completed.getSuccess(), "completeBootstrap must be rejected on a TERMINATED manager.");
+        assertEquals(RegistryBootstrapPhase.TERMINATED, registryManager.getBootstrapPhase());
+        assertNull(registryManager.getProtectionMode(), "A terminated manager must not latch a protection mode.");
+        assertNotNull(registryManager.getRootRegistry(), "Reads stay open after termination.");
+    }
+
     @Test
     public void testRepeatedStarterRunsKeepCompletedPhase() {
         ProcessingResult<Boolean> first = CoreBootstrapModule.builder()

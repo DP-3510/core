@@ -13,11 +13,15 @@ import org.openjdk.jcstress.annotations.Outcome;
 import org.openjdk.jcstress.annotations.State;
 import org.openjdk.jcstress.infra.results.IIII_Result;
 // core
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
 import io.github.dp3510.core.tools.debugging.AsyncFileLogSinkModule;
 import io.github.dp3510.core.tools.debugging.FileLogSinkModule;
 import io.github.dp3510.core.tools.debugging.LogEventCategory;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
+import io.github.dp3510.core.tools.debugging.LogOverflowPolicies;
+import io.github.dp3510.core.tools.debugging.LogSaturationMetrics;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // sdk
@@ -172,6 +176,44 @@ public class AsyncFileLogSinkStressTest {
                 return false;
 
             previous = index;
+        }
+
+        return true;
+    }
+
+    // mixed-prefix variant of strictlyIncreasingInRange for the
+    // two-producer scenario: every recorded line must be a well-formed
+    // '<c|r>-<i>' line and each prefix's indices must be strictly
+    // increasing (one FIFO queue, two producers — interleaving across
+    // prefixes is legal, reorder/dupe within a prefix is not)
+    private static boolean mixedIncreasingInRange(
+        List<String> lines,
+        int maxIndex
+    ) {
+        int previousCore = -1;
+        int previousRoutine = -1;
+
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            char prefix = line == null || line.isEmpty() ? '?' : line.charAt(0);
+
+            if (prefix != 'c' && prefix != 'r')
+                return false;
+
+            int index = lineIndex(line, prefix);
+            if (index < 0 || index >= maxIndex)
+                return false;
+
+            if (prefix == 'c') {
+                if (index <= previousCore)
+                    return false;
+                previousCore = index;
+            }
+            else {
+                if (index <= previousRoutine)
+                    return false;
+                previousRoutine = index;
+            }
         }
 
         return true;
@@ -357,6 +399,130 @@ public class AsyncFileLogSinkStressTest {
             if (lines.size() > OFFER_COUNT
                 || !strictlyIncreasingInRange(lines, 'q', OFFER_COUNT)) {
                 r.r1 = lines.size() > OFFER_COUNT ? 2 : 1;
+                return;
+            }
+
+            r.r1 = 0;
+        }
+
+    }
+
+    // 4 — lifecycle-hardening c-08 scenario 1 re-verification: the c-04
+    // bounded-offer rewrite changed the enqueue/eviction timing, so the
+    // print-vs-close protocol is re-proven under SATURATION with BOTH
+    // categories live: a tiny queue (8) + slow delegate keeps every
+    // offer on the overflow path — CORE lines take the bounded-offer
+    // wait then a COUNTED drop, ROUTINE lines evict-oldest then bounded
+    // offer — while close() places its marker through the new
+    // bounded-offer + counted-eviction path. The seeded
+    // RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS=5ms keeps the bounded
+    // waits short enough for stress iterations (the production default
+    // is 250 ms — far too slow inside jcstress). Invariants:
+    //   - print() never throws and never blocks unboundedly (the
+    //     actors completing at all proves the removed queue.put
+    //     block-forever path stays gone)
+    //   - the queue never exceeds capacity (LinkedBlockingQueue bound)
+    //   - counters stay monotonic and consistent: every written line
+    //     was enqueued, every drop kind is counted
+    //   - CLOSE_MARKER is never evicted: close() always returns and
+    //     the delegate sees exactly one close — the writer always
+    //     reaches the marker and exits
+    //   - drained lines stay a per-producer strictly increasing
+    //     subsequence (FIFO per queue, drops legal, reorder/dupe not)
+    // verdict scheme: r.r1 = 0 consistent / 1..N violation class
+    @JCStressTest
+    @Outcome(id = "0, .*", expect = ACCEPTABLE,             desc = "Saturated bounded-offer drain is per-producer strictly increasing; close completed exactly once; counters consistent.")
+    @Outcome(id = "1, .*", expect = ACCEPTABLE_INTERESTING, desc = "Drain order violated: a recorded line is malformed, out of range, duplicated or out of FIFO order.")
+    @Outcome(id = "2, .*", expect = ACCEPTABLE_INTERESTING, desc = "More lines drained than offered — phantom content reached the delegate.")
+    @Outcome(id = "3, .*", expect = ACCEPTABLE_INTERESTING, desc = "Close protocol violated: delegate close count is not exactly one (marker lost or double close).")
+    @Outcome(id = "4, .*", expect = ACCEPTABLE_INTERESTING, desc = "Saturation counters inconsistent: written exceeds enqueued or a counter went negative.")
+    @State
+    public static class CoreBoundedOfferVsClose {
+
+        // see class comment — nested @State classes need their own
+        // quiet-sink install; the enclosing static block never runs
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+
+            // shrink the bounded-offer wait so saturated enqueues drop
+            // in milliseconds instead of the 250 ms production default;
+            // addModule-then-replace keeps the seed idempotent across
+            // forks that already carry the module
+            RuntimeResilienceConfigurationsModule stressConfigurations =
+                new RuntimeResilienceConfigurationsModule(
+                    70, 3, 30000L, 85, 0L, 0L, true, "",
+                    5L, 60000L, true, true, 32, 1024, 8192, true, 1024);
+
+            if (!ModuleManager.addModule(RuntimeResilienceConfigurationsModule.class, stressConfigurations))
+                ModuleManager.replaceModule(RuntimeResilienceConfigurationsModule.class, stressConfigurations);
+        }
+
+        private static final int OFFER_COUNT = 30;
+
+        private final CountingFileSink delegate = new CountingFileSink(2L);
+        private final LogSaturationMetrics metrics = new LogSaturationMetrics();
+        private final AsyncFileLogSinkModule sink =
+            new AsyncFileLogSinkModule(this.delegate, 8, this.metrics, LogOverflowPolicies.DEFAULT_RESOLVER);
+
+        @Actor
+        public void coreProducer(
+            IIII_Result r
+        ) {
+            for (int i = 0; i < OFFER_COUNT; i++) {
+                this.sink.print(lineFor('c', i), false,
+                    LogStatus.CORE, LogEventCategory.CORE);
+            }
+        }
+
+        @Actor
+        public void routineProducer(
+            IIII_Result r
+        ) {
+            for (int i = 0; i < OFFER_COUNT; i++) {
+                this.sink.print(lineFor('r', i), false,
+                    LogStatus.INFO, LogEventCategory.ROUTINE);
+            }
+        }
+
+        @Actor
+        public void closer(
+            IIII_Result r
+        ) {
+            this.sink.close();
+        }
+
+        @Arbiter
+        public void arbiter(
+            IIII_Result r
+        ) {
+            // throttle iterations like RoutineOverflowEvictionRace:
+            // every counted drop emits a throttled stream-failure
+            // diagnostic that jcstress records into the result blob
+            try {
+                Thread.sleep(1L);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+
+            List<String> lines = this.delegate.snapshotLines();
+
+            if (lines.size() > OFFER_COUNT * 2
+                || !mixedIncreasingInRange(lines, OFFER_COUNT)) {
+                r.r1 = lines.size() > OFFER_COUNT * 2 ? 2 : 1;
+                return;
+            }
+
+            if (this.delegate.closeCount.get() != 1) {
+                r.r1 = 3;
+                return;
+            }
+
+            // counter consistency: every line the writer drained was
+            // accepted through an enqueue outcome; drops of every kind
+            // are counted and none of the counters may go negative
+            if (this.metrics.getWrittenTotal() > this.metrics.getEnqueuedTotal()) {
+                r.r1 = 4;
                 return;
             }
 

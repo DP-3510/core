@@ -142,6 +142,12 @@ public class PerfStatsCommandTest {
         assertTrue(output.contains("UPTIME_MS"));
         assertTrue(output.contains("AVAILABLE_PROCESSORS"));
         assertTrue(output.contains("PROCESS_RSS_BYTES"));
+
+        // s6 — the effective PERF_* tuning dump (absent module -> defaults)
+        assertTrue(output.contains("=== Performance tuning (effective)"));
+        assertTrue(output.contains("PERF_MODULE_ARE_SET"));
+        assertTrue(output.contains("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS"));
+        assertTrue(output.contains("PERF_HEAP_CRITICAL_PERCENT"));
     }
 
     @Test

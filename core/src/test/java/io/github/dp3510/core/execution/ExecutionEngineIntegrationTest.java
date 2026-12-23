@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
+import io.github.dp3510.core.execution.models.AbandonedRunRecord;
 import io.github.dp3510.core.execution.models.DataStrategyType;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
@@ -380,44 +381,92 @@ public class ExecutionEngineIntegrationTest {
         assertTrue(shutdownElapsedMillis < 5000L, "shutdown drain must stay bounded, took [" + shutdownElapsedMillis + "] ms.");
 
         assertTrue(manager.awaitTermination(5000L).getData());
-        assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
 
-        // force-finalize contract (D3/ki-09): the consumer listener IS
-        // notified exactly once with the synthesized FAILED result and
-        // the run slot is already released
+        // b-05 — force-finalize drops the run from activeRuns but the
+        // bounded abandoned registry keeps it observable: the snapshot
+        // list merges exactly one ABANDONED entry (declared terminal,
+        // worker possibly still live — NOT a claim of physical
+        // termination) and fetchAbandonedRuns exposes the audit record
+        List<WorkloadStateSnapshot> abandonedStates = manager.fetchWorkloadStates().getData();
+        assertEquals(1, abandonedStates.size());
+        assertEquals(runResult.getData(), abandonedStates.get(0).getRunId());
+        assertEquals(ExecutionLifecycleState.ABANDONED, abandonedStates.get(0).getState());
+        assertTrue(abandonedStates.get(0).isTerminal());
+        assertEquals("shutdown-drain-exceeded", abandonedStates.get(0).getReason());
+
+        ProcessingResult<List<AbandonedRunRecord>> abandonedRunsResult = manager.fetchAbandonedRuns();
+        assertTrue(abandonedRunsResult.getSuccess());
+        assertEquals(1, abandonedRunsResult.getData().size());
+
+        AbandonedRunRecord abandonedRecord = abandonedRunsResult.getData().get(0);
+        assertEquals(runResult.getData(), abandonedRecord.getWorkloadRunId());
+        assertEquals("shutdown-drain-exceeded", abandonedRecord.getAbandonReason());
+        assertEquals(1, abandonedRecord.getDeclaredOpenTaskSlots(), "the live straggler slot must be declared open");
+
+        // force-finalize contract (D3/ki-09 + b-04): the consumer listener
+        // IS notified exactly once with the synthesized ABANDONED result —
+        // declared terminal, worker possibly still live — and the run
+        // slot is already released
         assertEquals(1, listener.workloadFinishedCount.get(), "force-finalize must emit exactly one onWorkloadFinished");
         assertNotNull(listener.workloadResult);
-        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
         assertEquals("shutdown-drain-exceeded", listener.workloadResult.getErrorMessage());
 
-        // progress audit — workload bar finalized FAILED, the orphaned
-        // straggler task bar finalized INTERRUPTED
+        // progress audit — workload bar finalized INTERRUPTED (ABANDONED
+        // is not FAILED), the orphaned straggler task bar finalized
+        // INTERRUPTED
         List<FakeProgressSession> sessions = progressController.getSessions();
         assertTrue(sessions.size() >= 2, "expected workload + task progress sessions, found [" + sessions.size() + "]");
 
-        boolean sawFailedWorkloadBar = false;
+        boolean sawInterruptedWorkloadBar = false;
         boolean sawInterruptedTaskBar = false;
 
         for (int i = 0; i < sessions.size(); i++) {
             FakeProgressSession session = sessions.get(i);
 
-            if (session.getName().startsWith("workload-") && "completeFailed".equals(session.getFinalMethod()))
-                sawFailedWorkloadBar = true;
+            if (session.getName().startsWith("workload-") && "completeInterrupted".equals(session.getFinalMethod()))
+                sawInterruptedWorkloadBar = true;
 
             if (session.getName().startsWith("task-") && "completeInterrupted".equals(session.getFinalMethod()))
                 sawInterruptedTaskBar = true;
         }
 
-        assertTrue(sawFailedWorkloadBar, "workload progress must finalize failed on drain-exceeded.");
+        assertTrue(sawInterruptedWorkloadBar, "workload progress must finalize interrupted on drain-exceeded (ABANDONED is not FAILED).");
         assertTrue(sawInterruptedTaskBar, "straggler task progress must finalize interrupted.");
 
         // let the straggler actually finish — its late completion must not
         // resurrect the run or emit a second onWorkloadFinished
         assertTrue(straggler.getFinishedLatch().await(6L, TimeUnit.SECONDS), "straggler task never finished");
+
+        // b-05 — the zombie's late outcome lands on the abandoned record
+        // as append-only audit (the worker thread records it after
+        // processTask returns, so poll briefly); it must NEVER re-fire
+        // onTaskRunFinished/onWorkloadFinished
+        long auditDeadlineMillis = System.currentTimeMillis() + 5000L;
+        while (abandonedRecord.getLateArrivalCount() < 1 && System.currentTimeMillis() < auditDeadlineMillis)
+            Thread.sleep(25L);
+
+        assertEquals(1, abandonedRecord.getLateArrivalCount(), "the straggler's late completion must be audited exactly once");
+        assertTrue(abandonedRecord.isWorkerObservedComplete(), "declaredOpenTaskSlots=1 and one late arrival must complete the worker observation");
+        assertEquals(1, abandonedRecord.getLateOutcomes().size());
+        // the zombie worker's honest late observation is CANCELLED, not
+        // COMPLETED: requestGlobalShutdown cancelled the run token within
+        // the first drain window, so TaskRunExecutionSupport maps the
+        // straggler's successful processTask return to CANCELLED
+        // (isCancelled(token) after finish). The first-wins recorded
+        // outcome stays ABANDONED — declared terminal, worker live
+        assertEquals(TaskRunOutcome.CANCELLED, abandonedRecord.getLateOutcomes().get(0).getObservedOutcome());
+        assertEquals(TaskRunOutcome.ABANDONED, abandonedRecord.getLateOutcomes().get(0).getRecordedOutcome());
+
         Thread.sleep(250L);
 
         assertEquals(1, listener.workloadFinishedCount.get(), "late straggler completion must not emit a duplicate workload notification.");
-        assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
+
+        // the ABANDONED snapshot stays observable until registry eviction —
+        // the run is declared terminal, not erased
+        List<WorkloadStateSnapshot> finalStates = manager.fetchWorkloadStates().getData();
+        assertEquals(1, finalStates.size());
+        assertEquals(ExecutionLifecycleState.ABANDONED, finalStates.get(0).getState());
     }
 
     // HELPERS — private
