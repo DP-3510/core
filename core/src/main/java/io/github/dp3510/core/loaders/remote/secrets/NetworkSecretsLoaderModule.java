@@ -1,8 +1,8 @@
 package io.github.dp3510.core.loaders.remote.secrets;
 // java
 import java.net.http.HttpClient;
+import java.util.List;
 // mvn
-import tools.jackson.databind.JsonNode;
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -12,12 +12,17 @@ import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
+import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsEntriesInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.RemoteSecretEntry;
 
 public class NetworkSecretsLoaderModule implements LxExecutableInt {
 
-    private ProcessingResult<JsonNode> fetchSecrets(LxSecretStoreInt secretManager) {
-        VaultServerAdapterModule vaultServerAdapter = new VaultServerAdapterModule();
+    // secret-zero s1: fetches through the entries contract — the Vault
+    // response is parsed as wipeable char[] entries end-to-end; no
+    // JsonNode/asString/String intermediates exist in this path
+    private ProcessingResult<List<RemoteSecretEntry>> fetchSecretEntries(LxSecretStoreInt secretManager) {
+        LxRemoteSecretsEntriesInt vaultServerAdapter = new VaultServerAdapterModule();
 
         HttpClient customHttpClient = ModuleManager.getCustomHttpClient();
         HttpClient defaultHttpClient = ModuleManager.getDefaultHttpClient();
@@ -59,13 +64,24 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
             clientCount++;
         }
 
+        // SEC-A6 residual risk (documented, not "fixed"): when the
+        // trust-every-one client is queued, the Vault token
+        // (NTW_VAULT_SECRET_TOKEN) and the returned keystore/truststore
+        // passwords traverse a TLS channel that accepts ANY certificate —
+        // a network MITM can impersonate Vault and steal both the token
+        // and the secrets. The fallback exists for legacy/intranet Vault
+        // endpoints; it is OFF by default (ClientsModule
+        // TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=false) and every
+        // successful fetch through it emits a LogStatus.SECURITY line
+        // below so the exposure is never silent.
+
         if (clientCount == 0)
             return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because no HTTP client is available.");
 
-        ProcessingResult<JsonNode> fetchSecretResult = null;
+        ProcessingResult<List<RemoteSecretEntry>> fetchSecretResult = null;
 
         for (int i = 0; i < clientCount; i++) {
-            fetchSecretResult = vaultServerAdapter.fetchSecrets(httpClients[i], secretManager, "NTW_VAULT_SECRET_PATH", "NTW_VAULT_SECRET_TOKEN");
+            fetchSecretResult = vaultServerAdapter.fetchSecretEntries(httpClients[i], secretManager, "NTW_VAULT_SECRET_PATH", "NTW_VAULT_SECRET_TOKEN");
 
             if (fetchSecretResult.getSuccess()) {
                 if ("TRUST_EVERY_ONE_HTTP_CLIENT".equals(clientNames[i]))
@@ -91,52 +107,64 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         return false;
     }
 
-    // validates the [/data/data] node only; the JsonNode stays method-local in
-    // execute() so the secret-bearing Vault response never outlives the call
-    private ProcessingResult<Boolean> readResponse(JsonNode dataNode) {
-        try {
-            if (dataNode == null || dataNode.isMissingNode()) {
-                return ProcessingResult.error(LogStatus.ERROR, "The Vault response does not contain the [/data/data] node.");
-            }
+    // last matching entry wins — mirrors the legacy JsonNode
+    // duplicate-key semantics; returns null when the key is absent
+    private RemoteSecretEntry findSecretEntry(
+        List<RemoteSecretEntry> entries,
+        String key
+    ) {
+        RemoteSecretEntry found = null;
 
-            return ProcessingResult.success(LogStatus.INFO, "The Vault response contains secret data.", true);
+        for (RemoteSecretEntry entry : entries) {
+            if (entry != null && key.equals(entry.key()))
+                found = entry;
         }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the response from Vault.", e);
-        }
+
+        return found;
     }
 
-    private String requireText(JsonNode node, String key) {
-        JsonNode value = node.get(key);
-        if (value == null || value.isNull() || value.asString().isEmpty()) {
-            ProcessingResult.error(LogStatus.ERROR, "Missing secret [" + key + "] in the Vault response.");
-            return null;
-        }
-        return value.asString();
-    }
-
-    // stores every Vault secret and reports failure per key; when a later put
-    // fails, the secrets stored by the earlier puts are removed again so no
-    // partial state remains — Vault coordinates are deleted by execute() only
-    // after this method reports success
-    private ProcessingResult<Boolean> putSecrets(
-        JsonNode dataNode
+    // stores every Vault secret entry and reports failure per key; when a
+    // later put fails, the secrets stored by the earlier puts are removed
+    // again so no partial state remains — Vault coordinates are deleted by
+    // execute() only after this method reports success. EVERY entry's
+    // char[] is wiped in finally — including unused/extra entries —
+    // because put() stores a defensive copy and the entry arrays are
+    // caller-owned wipeable material (secret-zero s1: no JsonNode/String
+    // intermediates exist in this path)
+    private ProcessingResult<Boolean> storeSecretEntries(
+        List<RemoteSecretEntry> entries
     ) {
         try {
             LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
 
-            String keyStorePassword = requireText(dataNode, "KEY_STORE_PWD");
-            String trustStorePassword = requireText(dataNode, "TRUST_STORE_PWD");
+            RemoteSecretEntry keyStoreEntry = findSecretEntry(entries, "KEY_STORE_PWD");
+            RemoteSecretEntry trustStoreEntry = findSecretEntry(entries, "TRUST_STORE_PWD");
 
-            if (keyStorePassword == null || trustStorePassword == null)
+            // an absent entry, a wiped entry or an empty value all map to
+            // the legacy requireText rejection — empty secrets are never
+            // stored
+            boolean keyStoreMissing = keyStoreEntry == null
+                || keyStoreEntry.secret() == null
+                || keyStoreEntry.secret().length == 0;
+            boolean trustStoreMissing = trustStoreEntry == null
+                || trustStoreEntry.secret() == null
+                || trustStoreEntry.secret().length == 0;
+
+            if (keyStoreMissing)
+                ProcessingResult.error(LogStatus.ERROR, "Missing secret [KEY_STORE_PWD] in the Vault response.");
+
+            if (trustStoreMissing)
+                ProcessingResult.error(LogStatus.ERROR, "Missing secret [TRUST_STORE_PWD] in the Vault response.");
+
+            if (keyStoreMissing || trustStoreMissing)
                 return ProcessingResult.error(LogStatus.ERROR, "Failed to store network secrets because the Vault response is incomplete.");
 
-            ProcessingResult<Boolean> putKeyStoreResult = secretManager.put("KEY_STORE_PWD", keyStorePassword.toCharArray());
+            ProcessingResult<Boolean> putKeyStoreResult = secretManager.put("KEY_STORE_PWD", keyStoreEntry.secret());
 
             if (!putKeyStoreResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Failed to store the network secret [KEY_STORE_PWD].");
 
-            ProcessingResult<Boolean> putTrustStoreResult = secretManager.put("TRUST_STORE_PWD", trustStorePassword.toCharArray());
+            ProcessingResult<Boolean> putTrustStoreResult = secretManager.put("TRUST_STORE_PWD", trustStoreEntry.secret());
 
             if (!putTrustStoreResult.getSuccess()) {
                 // best-effort rollback of the secret stored by the first put
@@ -152,6 +180,17 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while storing network secrets.", e);
+        }
+        finally {
+            // wipe EVERY entry — used, unused and extra — the secret
+            // store kept defensive copies, so zeroing the entry arrays
+            // never touches stored state
+            if (entries != null) {
+                for (RemoteSecretEntry entry : entries) {
+                    if (entry != null)
+                        entry.wipe();
+                }
+            }
         }
     }
 
@@ -175,17 +214,23 @@ public class NetworkSecretsLoaderModule implements LxExecutableInt {
             if (!secretManager.exist("NTW_VAULT_SECRET_PATH") || !secretManager.exist("NTW_VAULT_SECRET_TOKEN"))
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because Vault coordinates are missing.");
 
-            ProcessingResult<JsonNode> fetchSecretResult = fetchSecrets(secretManager);
+            ProcessingResult<List<RemoteSecretEntry>> fetchSecretResult = fetchSecretEntries(secretManager);
 
             if (!fetchSecretResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the Vault request failed.");
 
-            ProcessingResult<Boolean> readResponseResult = readResponse(fetchSecretResult.getData());
-            if (!readResponseResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the Vault response is invalid.");
+            List<RemoteSecretEntry> entries = fetchSecretResult.getData();
 
-            ProcessingResult<Boolean> putSecretsResult = putSecrets(fetchSecretResult.getData());
-            if (!putSecretsResult.getSuccess())
+            if (entries == null) {
+                // [/data/data] absent — the same two-step diagnostics the
+                // JsonNode path produced (missing-node error, then the
+                // invalid-response wrapper)
+                ProcessingResult.error(LogStatus.ERROR, "The Vault response does not contain the [/data/data] node.");
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because the Vault response is invalid.");
+            }
+
+            ProcessingResult<Boolean> storeSecretEntriesResult = storeSecretEntries(entries);
+            if (!storeSecretEntriesResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot load remote network secrets because storing them failed.");
 
             secretManager.remove("NTW_VAULT_SECRET_PATH");

@@ -136,4 +136,38 @@ public class SecretScrubberTest {
         assertEquals("https://api.example.com/data?token=<redacted>&page=2",
             SecretScrubber.scrub("https://api.example.com/data?token=abc123&page=2"));
     }
+
+    // c-06 — mightContainSecret fast path: trigger characters and
+    // auth-scheme keywords gate the regex passes; clean text returns
+    // the SAME instance so hot callers can compare by reference
+    @Test
+    public void testMightContainSecretTriggerCoverage() {
+        assertFalse(SecretScrubber.mightContainSecret(null));
+        assertFalse(SecretScrubber.mightContainSecret(""));
+        assertFalse(SecretScrubber.mightContainSecret("plain log line without triggers"));
+        assertTrue(SecretScrubber.mightContainSecret("key=value"));
+        assertTrue(SecretScrubber.mightContainSecret("key: value"));
+        assertTrue(SecretScrubber.mightContainSecret("token%3Dabc"));
+        assertTrue(SecretScrubber.mightContainSecret("http://user@host"));
+        assertTrue(SecretScrubber.mightContainSecret("Bearer abc"));
+        assertTrue(SecretScrubber.mightContainSecret("failed BASIC auth"));
+    }
+
+    @Test
+    public void testScrubReturnsSameInstanceWithoutTriggers() {
+        String clean = "module started and ready";
+        assertSame(clean, SecretScrubber.scrub(clean));
+        // trigger present but no sensitive pair — a NEW equal string is
+        // acceptable here (the interceptor compares by equals too)
+        String benignPairs = "retries=3 host=db.internal";
+        assertEquals(benignPairs, SecretScrubber.scrub(benignPairs));
+    }
+
+    @Test
+    public void testScrubIsIdempotentOnRedactedOutput() {
+        String once = SecretScrubber.scrub("password=\"hunter2\" token=abc123");
+        assertEquals(once, SecretScrubber.scrub(once));
+        assertFalse(SecretScrubber.scrub(once).contains("hunter2"));
+        assertFalse(SecretScrubber.scrub(once).contains("abc123"));
+    }
 }

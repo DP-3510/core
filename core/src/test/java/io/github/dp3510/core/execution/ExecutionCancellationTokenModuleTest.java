@@ -366,6 +366,51 @@ public class ExecutionCancellationTokenModuleTest {
         assertFalse(this.module.createChildToken((LxCancellationTokenInt) null, "x").getSuccess());
     }
 
+    @Test
+    public void testCheckpointHooksAreBoundedAndUnregisterable() {
+        ExecutionCancellationToken token = new ExecutionCancellationToken("hooked", null);
+
+        // fill the hook list to the declared bound with no-op hooks
+        List<LxCancellationCheckpointInt> noOpHooks = new ArrayList<>();
+        for (int i = 0; i < ExecutionCancellationToken.MAX_CHECKPOINT_HOOKS; i++) {
+            LxCancellationCheckpointInt noOpHook = new LxCancellationCheckpointInt() {
+                @Override
+                public void onCheckpoint(String location) {
+                }
+            };
+            token.registerCheckpoint(noOpHook);
+            noOpHooks.add(noOpHook);
+        }
+
+        // registrations past the bound are rejected: the hook never runs
+        final AtomicLong rejectedHookCalls = new AtomicLong(0);
+        LxCancellationCheckpointInt rejectedHook = new LxCancellationCheckpointInt() {
+            @Override
+            public void onCheckpoint(String location) {
+                rejectedHookCalls.incrementAndGet();
+            }
+        };
+        token.registerCheckpoint(rejectedHook);
+        token.checkpoint("bounded-check");
+        assertEquals(0, rejectedHookCalls.get(), "A hook registered past MAX_CHECKPOINT_HOOKS must never run.");
+
+        // unregister releases a slot; a previously rejected hook can then
+        // be registered and fires on the next checkpoint
+        assertTrue(token.unregisterCheckpoint(noOpHooks.get(0)));
+        token.registerCheckpoint(rejectedHook);
+        token.checkpoint("after-unregister");
+        assertEquals(1, rejectedHookCalls.get());
+
+        // unregister is identity-based, null-safe, and actually removes
+        // the hook from the hot path
+        assertTrue(token.unregisterCheckpoint(rejectedHook));
+        token.checkpoint("after-second-unregister");
+        assertEquals(1, rejectedHookCalls.get(), "An unregistered hook must not run on later checkpoints.");
+
+        assertFalse(token.unregisterCheckpoint(noOpHooks.get(0)));
+        assertFalse(token.unregisterCheckpoint(null));
+    }
+
     // TOOLS
     private long readCheckpointVersion(
         ExecutionCancellationToken token

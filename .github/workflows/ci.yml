@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, main-dev]
   pull_request:
-    branches: [main, dev]
+    branches: [main, main-dev]
   # mat-10b (D27): weekly vulnerability scan. The schedule only runs the
   # vulnerability-scan job — verify/docs skip schedule events below.
   schedule:
@@ -45,14 +45,20 @@ jobs:
             git diff --check "$base_sha...HEAD"
           fi
 
-      - name: Set up Java 21
+      - name: Set up Java 27
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '27'
           cache: maven
 
       - name: Build and test
+        # JAPICMP_BASELINE_REQUIRED=1 (audit B4): the japicmp baseline must
+        # resolve and build — an empty current-jar diff is never acceptable
+        # on CI. The baseline defaults to HEAD~1 until the first stable tag
+        # exists; afterwards pin JAPICMP_BASELINE_REF to the last release tag.
+        env:
+          JAPICMP_BASELINE_REQUIRED: '1'
         run: mvn -B -ntp -f core/pom.xml clean verify
 
       - name: Upload coverage report
@@ -134,7 +140,7 @@ jobs:
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
-      - name: Set up Java 21
+      - name: Set up Java 27
         # The Maven dep-check lane runs only on schedule/dispatch (never
         # on pull_request) and only when the NVD_API_KEY repo secret
         # exists — dependency-check-maven 13.x fails without it.
@@ -142,7 +148,7 @@ jobs:
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '27'
           cache: maven
 
       - name: OWASP dependency-check scan

@@ -494,6 +494,24 @@ public class Output {
     }
 
 
+    /**
+     * Name-keyword heuristic for secret redaction (SEC-B1): returns
+     * {@code true} when the variable/field name contains a recognized
+     * secret keyword (password, pwd, token, secret, credential(s),
+     * privatekey, apikey, accesskey — camelCase/snake_case/kebab aware).
+     *
+     * <p><b>Known limitation (documented, accepted):</b> this is a NAME
+     * heuristic only — a secret VALUE stored under a name without a
+     * keyword (e.g. {@code "foo"}, {@code "value1"}, positional args)
+     * prints VERBATIM. Consumers that print potentially secret material
+     * MUST name secret-bearing variables/fields with a keyword from the
+     * list above (or annotate fields with {@code @Sensitive}) — there is
+     * no value-based detection. Names ending in {@code count} are
+     * deliberately exempt (counters are never secrets).
+     *
+     * @param value the candidate variable/field/section name
+     * @return {@code true} when the name looks secret-bearing
+     */
     public static boolean isSensitiveName(
         String value
     ) {

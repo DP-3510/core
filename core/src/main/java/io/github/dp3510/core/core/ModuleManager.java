@@ -9,6 +9,7 @@ import java.util.Set;
 import tools.jackson.databind.ObjectMapper;
 // own
 import io.github.dp3510.core.modules.*;
+import io.github.dp3510.core.execution.AdaptiveDirectiveApplierModule;
 import io.github.dp3510.core.execution.AppActivityControllerModule;
 import io.github.dp3510.core.execution.BatchDistributionStrategyModule;
 import io.github.dp3510.core.execution.CopyPerTaskDataStrategyModule;
@@ -32,6 +33,7 @@ import io.github.dp3510.core.execution.spi.ExecutionStrategyInt;
 import io.github.dp3510.core.execution.spi.TaskSchedulerInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
+import io.github.dp3510.core.interfaces.execution.LxAdaptiveRuntimeStateInt;
 import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
 import io.github.dp3510.core.interfaces.execution.LxDataStrategyInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
@@ -47,17 +49,26 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
 import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.terminal.LxSecretInputInt;
+import io.github.dp3510.core.terminal.tools.SecretInputModule;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
+import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
+import io.github.dp3510.core.interfaces.execution.LxAdmissionPolicyInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.lifecycle.JvmLivenessSentinelModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.tools.SecretEnvKeys;
+import io.github.dp3510.core.tools.SecretEnvProbe;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
 import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
 import io.github.dp3510.core.tools.debugging.CoreOperationKind;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
+import io.github.dp3510.core.tools.debugging.MemoryReserveModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.execution.DefaultAdmissionPolicyModule;
+import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeControllerModule;
 import io.github.dp3510.core.tools.performance.PerformanceMonitorModule;
 import io.github.dp3510.core.tools.network.NetworkRequestSenderModule;
 import io.github.dp3510.core.tools.progress.TerminalProgressControllerModule;
@@ -83,6 +94,17 @@ public class ModuleManager {
 
     public static LxModuleRegistryInt getModuleRegistry() {
         return registry();
+    }
+
+    // lifecycle teardown walk (b-02): non-building peek at the module
+    // registry — returns the ModuleManagerModule instance only when it
+    // was already created; null means no registry exists, so the
+    // shutdown teardown walk is a no-op. Unlike getModuleRegistry()
+    // this NEVER lazily constructs ModuleManagerModule during JVM exit,
+    // where the ctor's seedDefaults() writes would hit the
+    // SHUTTING_DOWN mutation gate anyway
+    public static ModuleManagerModule peekModuleRegistry() {
+        return REGISTRY;
     }
 
     public static BuilderRegistry getBuilderRegistry() {
@@ -122,17 +144,39 @@ public class ModuleManager {
     // is not open, the store carries the root flag, or the store id is
     // already registered; the check+register pair runs under the store's
     // own monitor so concurrent first-uses cannot double-register (a lost
-    // race degrades to the manager's rejection log, never to a wrong store)
+    // race degrades to the manager's rejection log, never to a wrong store).
+    //
+    // COLLISION CONTRACT (audit L1/S6): the void signature is kept for BC —
+    // callers that need the outcome must use tryRegisterConsumerRegistryStore,
+    // which returns a ProcessingResult. A DIFFERENT store instance already
+    // occupying the same registry id loses the race: the registered store
+    // wins, the collision is logged at SECURITY level, and the caller's
+    // store is NOT registered. Consumers fetching shared modules should
+    // prefer the typed requireAdditionalModule(key, Class) accessor over
+    // the raw-Object getAdditionalModules(key) cast.
     public static void registerConsumerRegistryStore(
+        LxRegistryInt registryStore
+    ) {
+        tryRegisterConsumerRegistryStore(registryStore);
+    }
+
+    // result-returning variant of registerConsumerRegistryStore: SUCCESS
+    // when the store is registered or already present (idempotent re-use of
+    // the same instance), FAILURE with a SECURITY log on a foreign-instance
+    // id collision; null/root stores and a closed bootstrap window report
+    // success-without-registration semantics via a WARNING-free skip — they
+    // return success because there is nothing to register, matching the
+    // historical no-op contract
+    public static ProcessingResult<Boolean> tryRegisterConsumerRegistryStore(
         LxRegistryInt registryStore
     ) {
         try {
             if (registryStore == null || registryStore.isRoot())
-                return;
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store registration was skipped.", true);
 
             LxRegistryManagerInt registryManager = getRegistryManager();
             if (registryManager == null)
-                return;
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store registration was skipped because the registry bootstrap manager is not open.", true);
 
             synchronized (registryStore) {
                 LxRegistryInt existingStore = registryManager.getRegistry(registryStore.getRegistryId());
@@ -145,16 +189,31 @@ public class ModuleManager {
                     // SECURITY instead of silently dropping the caller's
                     // store (the void signature is kept for BC)
                     if (existingStore != registryStore)
-                        ProcessingResult.error(LogStatus.SECURITY, "Registry id [" + registryStore.getRegistryId() + "] collision: a different registry store instance is already registered.");
+                        return ProcessingResult.error(LogStatus.SECURITY, "Registry id [" + registryStore.getRegistryId() + "] collision: a different registry store instance is already registered.");
 
-                    return;
+                    return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store is already registered.", true);
                 }
 
-                registryManager.registerRegistry(registryStore);
+                // lifecycle-hardening a-02 (C-2 follow-up): the manager's
+                // registerRegistry result was previously discarded — a
+                // post-COMPLETED/TERMINATED rejection (a-04 manager gate)
+                // or any other denial was silently reported as success.
+                // The rejection is now propagated as this method's error
+                // result; consumer stores themselves carry NO lifecycle
+                // gate (F1 ruling — drain-window writes are legitimate),
+                // so this propagation is the only new behavior here
+                ProcessingResult<Boolean> registration = registryManager.registerRegistry(registryStore);
+
+                if (registration == null || !Boolean.TRUE.equals(registration.getSuccess()))
+                    return registration != null
+                        ? registration
+                        : ProcessingResult.error(LogStatus.ERROR, "The consumer registry store [" + registryStore.getRegistryId() + "] registration was rejected by the registry manager.");
+
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The consumer registry store was registered.", true);
             }
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the consumer registry store.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the consumer registry store.", e);
         }
     }
 
@@ -171,6 +230,33 @@ public class ModuleManager {
         if (JvmLivenessSentinelModule.isSentinelEngaged())
             JvmLivenessSentinelModule.resetForTests();
 
+        // mirror reset BEFORE the registry reset (lifecycle-hardening
+        // a-02): registry().resetForTests() reseeds through
+        // applySeedBatch -> the gated apply* bodies, which consult this
+        // mirror — a terminal state left by the previous test would deny
+        // every seed op and leave an EMPTY registry behind. The mirror
+        // write stays under CORE_LIFECYCLE_LOCK like the sanctioned
+        // writers so the write domain remains uniform and a racing gate
+        // read can never observe a torn mirror/store pair
+        synchronized (CORE_LIFECYCLE_LOCK) {
+            CORE_LIFECYCLE_STATE_MIRROR = CoreLifecycleState.NOT_STARTED;
+        }
+
+        // lifecycle-hardening c-01: stop the seeded degraded-mode probe
+        // BEFORE the registry wipe — resetForTests() reseeds a fresh
+        // controller and an unstopped probe would leak a daemon thread
+        // per reset (bounded join, interrupt wakes the sleep at once)
+        LxDegradedModeInt degradedMode = getDegradedMode();
+        if (degradedMode instanceof RuntimeDegradedModeControllerModule controller)
+            controller.stop();
+
+        // lifecycle-hardening c-02: release and clear the committed
+        // emergency memory reserve + its statics before the registry
+        // wipe so a bootstrap that ran initialize() does not leak a
+        // held reserve (or a stale "already initialized" latch) into
+        // the next test's fresh registry
+        MemoryReserveModule.resetForTests();
+
         registry().resetForTests();
 
         APP_VERSION = "not-set";
@@ -186,6 +272,15 @@ public class ModuleManager {
     // setOutOfMemoryDetected is mark-only (audit F44).
     public static void resetOutOfMemoryDetectedForTests() {
         OUT_OF_MEMORY_DETECTED = false;
+
+        // lifecycle-hardening c-01: also restore the degraded-state
+        // controller to NORMAL/epoch 0 so tests can simulate a recovered
+        // runtime mid-test; the probe keeps running on the seeded
+        // instance. Foreign LxDegradedModeInt implementations have no
+        // test-reset contract — documented bound
+        LxDegradedModeInt degradedMode = getDegradedMode();
+        if (degradedMode instanceof RuntimeDegradedModeControllerModule controller)
+            controller.resetForTests();
     }
 
     // Degraded-mode flag (ki-10 / D4): set on the first caught
@@ -199,13 +294,26 @@ public class ModuleManager {
     private static volatile boolean OUT_OF_MEMORY_DETECTED = false;
 
         // Getters
+    // lifecycle-hardening c-01: derived read — when the degraded-mode
+    // controller module is registered the state machine is authoritative
+    // (state != NORMAL, i.e. PRESSURE or EMERGENCY both shed); before
+    // module wiring completes the legacy volatile boolean is the
+    // zero-cost fallback so shed guards keep working
     public static boolean isOutOfMemoryDetected() {
+        LxDegradedModeInt degradedMode = getDegradedMode();
+        if (degradedMode != null)
+            return degradedMode.isDegraded();
+
         return OUT_OF_MEMORY_DETECTED;
     }
 
         // Setters
     // mark-only by contract: true latches the degraded flag, false is
-    // ignored — a JVM that survived an OutOfMemoryError stays degraded
+    // ignored — a JVM that survived an OutOfMemoryError stays degraded.
+    // c-01: a true write also routes into the controller's EMERGENCY
+    // latch (upward transitionTo — allocation happens on this rare
+    // manual path, never on the OOM hot path which uses the
+    // allocation-free tryLatchEmergency inside RuntimeDegradedModeModule)
     public static void setOutOfMemoryDetected(
         boolean outOfMemoryDetected
     ) {
@@ -213,6 +321,10 @@ public class ModuleManager {
             return;
 
         OUT_OF_MEMORY_DETECTED = true;
+
+        LxDegradedModeInt degradedMode = getDegradedMode();
+        if (degradedMode != null)
+            degradedMode.transitionTo(RuntimeDegradedState.EMERGENCY, "manual degraded-mode latch via ModuleManager.setOutOfMemoryDetected");
     }
 
     // Sticky terminal-session markers (failsafe-survivable-modes):
@@ -270,6 +382,9 @@ public class ModuleManager {
         if (environment == null)
             return;
 
+        if (rejectModuleWriteOnTerminalLifecycle("The ENVIRONMENT module set", CoreOperationKind.MODULE_REPLACED, LxEnvironmentInt.class.getName()))
+            return;
+
         storeModule(LxEnvironmentInt.class, environment);
 
         emitModuleEvent(
@@ -292,7 +407,19 @@ public class ModuleManager {
         if (environment == null)
             return false;
 
-        return environment.asMap().containsKey(key);
+        if (environment.asMap().containsKey(key))
+            return true;
+
+        // secret-zero s4: EnvironmentModule.system() excludes declared
+        // secret keys from its snapshot, so asMap() alone reports them
+        // absent even though the live process env still provides them.
+        // Runtime overrides already land in asMap() and are covered
+        // above; the probe decides live-source existence without ever
+        // materializing the value.
+        if (SecretEnvKeys.DECLARED_SECRET_ENV_KEYS.contains(key))
+            return SecretEnvProbe.exists(key);
+
+        return false;
     }
 
     public static synchronized ProcessingResult<LxEnvironmentInt> setEnvironmentVariable(
@@ -309,6 +436,9 @@ public class ModuleManager {
             LxEnvironmentInt environment = getModule(LxEnvironmentInt.class);
             if (environment == null)
                 return ProcessingResult.error(LogStatus.ERROR, "The ENVIRONMENT module is not registered.");
+
+            if (rejectModuleWriteOnTerminalLifecycle("The environment variable set [" + key + "]", CoreOperationKind.MODULE_REPLACED, LxEnvironmentInt.class.getName()))
+                return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "Cannot set environment variable [" + key + "]: the core lifecycle does not permit module mutations.");
 
             LxEnvironmentInt updatedEnvironment = environment.with(key, value);
             storeModule(LxEnvironmentInt.class, updatedEnvironment);
@@ -360,47 +490,77 @@ public class ModuleManager {
 
         // Setters
     public static void setMainModule(MainModule mainModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The MAIN_MODULE module set", CoreOperationKind.MODULE_REPLACED, MainModule.class.getName()))
+            return;
+
         storeModule(MainModule.class, mainModule);
         emitModuleEvent(true, LogStatus.INFO, "The MAIN_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, MainModule.class.getName(), null);
     }
     public static void setDebuggingModule(DebuggingModule debuggingModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The DEBUGGING_MODULE module set", CoreOperationKind.MODULE_REPLACED, DebuggingModule.class.getName()))
+            return;
+
         storeModule(DebuggingModule.class, debuggingModule);
         emitModuleEvent(true, LogStatus.INFO, "The DEBUGGING_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, DebuggingModule.class.getName(), null);
     }
     public static void setFileLoggingModule(FileLoggingModule fileLoggingModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The FILE_LOGGING_MODULE module set", CoreOperationKind.MODULE_REPLACED, FileLoggingModule.class.getName()))
+            return;
+
         storeModule(FileLoggingModule.class, fileLoggingModule);
         emitModuleEvent(true, LogStatus.INFO, "The FILE_LOGGING_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, FileLoggingModule.class.getName(), null);
     }
     public static void setFileLoggingControllerModule(FileLoggingControllerModule fileLoggingController) {
+        if (rejectModuleWriteOnTerminalLifecycle("The FILE_LOGGING_CONTROLLER module set", CoreOperationKind.MODULE_REPLACED, FileLoggingControllerModule.class.getName()))
+            return;
+
         storeModule(FileLoggingControllerModule.class, fileLoggingController);
         emitModuleEvent(true, LogStatus.INFO, "The FILE_LOGGING_CONTROLLER module was set.", CoreOperationKind.MODULE_REPLACED, FileLoggingControllerModule.class.getName(), null);
     }
 
     public static void setNetworkModule(NetworkModule networkModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The NETWORK_MODULE module set", CoreOperationKind.MODULE_REPLACED, NetworkModule.class.getName()))
+            return;
+
         storeModule(NetworkModule.class, networkModule);
         emitModuleEvent(true, LogStatus.INFO, "The NETWORK_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, NetworkModule.class.getName(), null);
     }
     public static void setVaultModule(VaultModule vaultModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The VAULT_MODULE module set", CoreOperationKind.MODULE_REPLACED, VaultModule.class.getName()))
+            return;
+
         storeModule(VaultModule.class, vaultModule);
         emitModuleEvent(true, LogStatus.INFO, "The VAULT_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, VaultModule.class.getName(), null);
     }
 
     public static void setClientsModule(ClientsModule clientsModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The CLIENTS_MODULE module set", CoreOperationKind.MODULE_REPLACED, ClientsModule.class.getName()))
+            return;
+
         storeModule(ClientsModule.class, clientsModule);
         emitModuleEvent(true, LogStatus.INFO, "The CLIENTS_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, ClientsModule.class.getName(), null);
     }
 
     public static void setPerformanceModule(PerformanceModule performanceModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The PERFORMANCE_MODULE module set", CoreOperationKind.MODULE_REPLACED, PerformanceModule.class.getName()))
+            return;
+
         storeModule(PerformanceModule.class, performanceModule);
         emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, PerformanceModule.class.getName(), null);
     }
 
     public static void setPerformanceTuningModule(PerformanceTuningModule performanceTuningModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The PERFORMANCE_TUNING_MODULE module set", CoreOperationKind.MODULE_REPLACED, PerformanceTuningModule.class.getName()))
+            return;
+
         storeModule(PerformanceTuningModule.class, performanceTuningModule);
         emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_TUNING_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, PerformanceTuningModule.class.getName(), null);
     }
 
     public static void setExecutionModule(ExecutionModule executionModule) {
+        if (rejectModuleWriteOnTerminalLifecycle("The EXECUTION_MODULE module set", CoreOperationKind.MODULE_REPLACED, ExecutionModule.class.getName()))
+            return;
+
         storeModule(ExecutionModule.class, executionModule);
         emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_MODULE module was set.", CoreOperationKind.MODULE_REPLACED, ExecutionModule.class.getName(), null);
     }
@@ -408,8 +568,74 @@ public class ModuleManager {
     // Lifecycle
     private static final Object CORE_LIFECYCLE_LOCK = new Object();
 
+    // Allocation-free lifecycle-state MIRROR (lifecycle-hardening a-01):
+    // written only while holding CORE_LIFECYCLE_LOCK by the sanctioned
+    // lifecycle writers (setCoreLifecycleStatus,
+    // setCoreLifecycleStatusForTests) and reset by resetForTests();
+    // read lock-free by registry mutation gates inside a store's
+    // MUTATION_LOCK, where re-entering the module store would recurse on
+    // the same monitor. This is a MIRROR, not the source of truth —
+    // getCoreLifecycleStatus() (the registry entry) remains
+    // authoritative. Divergence bound: a foreign writer storing a
+    // CoreLifecycleStatus entry directly through MODULE_STORE bypasses
+    // the mirror — acceptable because the store is composition-root
+    // trusted and every sanctioned writer goes through this facade.
+    private static volatile CoreLifecycleState CORE_LIFECYCLE_STATE_MIRROR = CoreLifecycleState.NOT_STARTED;
+
     public static CoreLifecycleStatus getCoreLifecycleStatus() {
         return getModule(CoreLifecycleStatus.class);
+    }
+
+    // Lock-free mirror read for mutation gates: returns
+    // CORE_LIFECYCLE_STATE_MIRROR, NOT the registry entry — see the field
+    // javadoc for the divergence bound
+    public static CoreLifecycleState getCoreLifecycleState() {
+        return CORE_LIFECYCLE_STATE_MIRROR;
+    }
+
+    // lifecycle-hardening a-02 facade fast-path: true while the core
+    // lifecycle still permits module-domain mutations — NOT_STARTED,
+    // BASIC_STARTED and STARTED. FAILED, SHUTTING_DOWN and TERMINATED
+    // latch the module stores' mutation gate (installed on
+    // MODULE_STORE + the builder/factory stores inside
+    // ModuleManagerModule's ctor), so every facade write below would be
+    // denied at the store anyway; the facade check exists for HONEST
+    // REPORTING — it suppresses the misleading "was set/initialized"
+    // success event and skips wasted work. Reads (getModule,
+    // existModule, getAdditionalModules, require*) are NEVER gated, and
+    // the store-level gate inside MUTATION_LOCK remains the authoritative
+    // enforcement point — a lost race between this check and the store
+    // degrades to the store's WARNING rejection
+    private static boolean isModuleRegistryWritable() {
+        CoreLifecycleState state = getCoreLifecycleState();
+
+        return state == null
+            || state == CoreLifecycleState.NOT_STARTED
+            || state == CoreLifecycleState.BASIC_STARTED
+            || state == CoreLifecycleState.STARTED;
+    }
+
+    // emits the single WARNING rejection event for a facade write that
+    // the latched lifecycle forbids; returns true when the caller must
+    // bail out WITHOUT touching the store. Never constructs a
+    // ProcessingResult — facade setters stay void/event-based
+    private static boolean rejectModuleWriteOnTerminalLifecycle(
+        String action,
+        CoreOperationKind kind,
+        String subject
+    ) {
+        if (isModuleRegistryWritable())
+            return false;
+
+        emitModuleEvent(
+            false,
+            LogStatus.WARNING,
+            action + " was rejected: the core lifecycle [" + getCoreLifecycleState() + "] does not permit module mutations.",
+            kind,
+            subject,
+            null
+        );
+        return true;
     }
 
     public static void setCoreLifecycleStatus(
@@ -431,6 +657,21 @@ public class ModuleManager {
                 ProcessingResult.error(LogStatus.ERROR, "Cannot transition the core lifecycle from [" + currentState.name() + "] to [" + effectiveState.name() + "].");
                 return;
             }
+
+            // mirror update BEFORE storeModule, inside the same
+            // CORE_LIFECYCLE_LOCK hold: storeModule acquires+releases the
+            // store's MUTATION_LOCK internally, so writing the mirror
+            // after it would leave a window where the terminal status is
+            // committed but the mirror still reads the pre-terminal state
+            // — a concurrent gate check on another store would then
+            // PERMIT a mutation that must be denied (TOCTOU, audit
+            // area-3). Deny-early is the safe direction: a mirror that
+            // briefly reads a NEWER state than the store is conservative
+            // (it can only over-deny a racing pre-terminal writer, never
+            // under-deny a terminal one), and the store write immediately
+            // follows inside the same monitor hold so the divergence is
+            // bounded to nanoseconds on the trusted composition-root path
+            CORE_LIFECYCLE_STATE_MIRROR = effectiveState;
 
             storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(effectiveState, message));
         }
@@ -458,7 +699,17 @@ public class ModuleManager {
         CoreLifecycleState state,
         String message
     ) {
-        storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(state, message));
+        // store + mirror under the same CORE_LIFECYCLE_LOCK so the pair is
+        // atomic against a concurrent production writer; validation is
+        // bypassed by contract (test-scoped restore of an arbitrary state)
+        synchronized (CORE_LIFECYCLE_LOCK) {
+            // mirror BEFORE store for the same deny-early rationale as
+            // setCoreLifecycleStatus: no stale-read window where the
+            // stored status is terminal but the mirror still permits
+            CORE_LIFECYCLE_STATE_MIRROR = state == null ? CoreLifecycleState.NOT_STARTED : state;
+
+            storeModule(CoreLifecycleStatus.class, new CoreLifecycleStatus(state, message));
+        }
     }
 
     // F45 transition contract (audit-remediation-c mm-1): the lifecycle
@@ -601,6 +852,57 @@ public class ModuleManager {
         return getModule(LxSecretStoreInt.class);
     }
 
+    // Secret input lane (lifecycle-hardening c-05): the seeded
+    // LxSecretInputInt typed module — replaceable through the standard
+    // typed-module replaceModule path so L1/L2 can substitute their own
+    // masked reader; absent-module default is a shared SecretInputModule
+    // instance so the lane can never silently turn off (same fail-safe
+    // pattern as getAdmissionPolicy)
+    private static final LxSecretInputInt SECRET_INPUT_DEFAULT =
+        new SecretInputModule();
+
+    public static LxSecretInputInt getSecretInput() {
+        LxSecretInputInt secretInput = getModule(LxSecretInputInt.class);
+        return secretInput != null ? secretInput : SECRET_INPUT_DEFAULT;
+    }
+
+    // Degraded mode (lifecycle-hardening c-01): the seeded
+    // LxDegradedModeInt typed module — replaceable through the standard
+    // typed-module replaceModule path so L1/L2 can substitute their own
+    // policy; null only when a consumer removed the entry (shed guards
+    // then fall back to the legacy OUT_OF_MEMORY_DETECTED boolean)
+    public static LxDegradedModeInt getDegradedMode() {
+        return getModule(LxDegradedModeInt.class);
+    }
+
+    // Admission policy (lifecycle-hardening c-03): the seeded
+    // LxAdmissionPolicyInt typed module — replaceable through the
+    // standard typed-module replaceModule path so L1/L2 can substitute
+    // their own policy. Absent-module default is the DEFAULT policy
+    // (fail-safe — never permissive-null): a removed entry still
+    // yields a working DefaultAdmissionPolicyModule so admission can
+    // never silently turn off
+    private static final LxAdmissionPolicyInt ADMISSION_POLICY_DEFAULT =
+        new DefaultAdmissionPolicyModule();
+
+    public static LxAdmissionPolicyInt getAdmissionPolicy() {
+        LxAdmissionPolicyInt policy = getModule(LxAdmissionPolicyInt.class);
+        return policy != null ? policy : ADMISSION_POLICY_DEFAULT;
+    }
+
+    // Runtime-resilience configurations (lifecycle-hardening c-01):
+    // the shared RUNTIME_RESILIENCE_* knob module built by
+    // RuntimeResilienceConfigurationsModuleBuilder during basic-module
+    // build; absent-module default reproduces the hardcoded values
+    // exactly (shared immutable instance — never null)
+    private static final RuntimeResilienceConfigurationsModule RUNTIME_RESILIENCE_CONFIGURATIONS_DEFAULT =
+        new RuntimeResilienceConfigurationsModule();
+
+    public static RuntimeResilienceConfigurationsModule getRuntimeResilienceConfigurations() {
+        RuntimeResilienceConfigurationsModule configurations = getModule(RuntimeResilienceConfigurationsModule.class);
+        return configurations != null ? configurations : RUNTIME_RESILIENCE_CONFIGURATIONS_DEFAULT;
+    }
+
     // Security — token manager (sec-04): the seeded LxTokenManagerInt
     // typed module; replaceable through the standard typed-module
     // replaceModule path like any other seeded module (Q-4), null only
@@ -637,6 +939,9 @@ public class ModuleManager {
     public static void setNetworkClient(
         LxNetworkClientInt networkClient
     ) {
+        if (rejectModuleWriteOnTerminalLifecycle("The NETWORK_CLIENT module set", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY))
+            return;
+
         registry().storeFixedRootModule(LxNetworkClientInt.class, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, networkClient);
 
         emitModuleEvent(true, LogStatus.INFO, "The NETWORK_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, null);
@@ -644,6 +949,9 @@ public class ModuleManager {
 
     public static void initNetworkClient() {
         if (getModule(LxNetworkClientInt.class) != null)
+            return;
+
+        if (rejectModuleWriteOnTerminalLifecycle("The NETWORK_CLIENT module initialization", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY))
             return;
 
         boolean wasInitialized = false;
@@ -656,7 +964,10 @@ public class ModuleManager {
             }
         }
 
-        if (wasInitialized)
+        // a-02: re-check before emitting — a lifecycle latch racing the
+        // store leaves wasInitialized true with the entry still absent,
+        // and the store's WARNING rejection already reported the denial
+        if (wasInitialized && getModule(LxNetworkClientInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The NETWORK_CLIENT module was initialized.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.NETWORK_REQUEST_SENDER_KEY, null);
     }
 
@@ -693,42 +1004,89 @@ public class ModuleManager {
 
         // Setters
     public static void setObjectMapper(ObjectMapper objectMapper) {
+        if (rejectModuleWriteOnTerminalLifecycle("The OBJECT_MAPPER module set", CoreOperationKind.MODULE_REPLACED, ObjectMapper.class.getName()))
+            return;
+
         storeModule(ObjectMapper.class, objectMapper);
 
         emitModuleEvent(true, LogStatus.INFO, "OBJECT_MAPPER was set.", CoreOperationKind.MODULE_REPLACED, ObjectMapper.class.getName(), null);
     }
     public static void setScanner(Scanner scanner) {
+        if (rejectModuleWriteOnTerminalLifecycle("The SCANNER module set", CoreOperationKind.MODULE_REPLACED, Scanner.class.getName()))
+            return;
+
         storeModule(Scanner.class, scanner);
 
         emitModuleEvent(true, LogStatus.INFO, "SCANNER was set.", CoreOperationKind.MODULE_REPLACED, Scanner.class.getName(), null);
     }
 
     public static void setCustomHttpClient(HttpClient customHttpClient) {
+        // okhttp-http-clients s6: delegates to replaceCustomHttpClient and
+        // DISCARDS the displaced client — the setter contract stays a bare
+        // swap + event so tests and runtime code can install/restore stub
+        // or shared clients without killing them; shutdown of a displaced
+        // client lives ONLY in ModuleBuilderControllerModule.placeHttpClient
+        replaceCustomHttpClient(customHttpClient);
+    }
+
+    // okhttp-http-clients s6: swap-and-return variant of the HTTP client
+    // setters — emits the same MODULE_REPLACED event, performs the same
+    // atomic swap through the synchronized HttpClientModules.replace*,
+    // and returns the DISPLACED client (null when the slot was empty, the
+    // holder module is absent, or the lifecycle gate rejected the write).
+    // Callers that own rebuild semantics (placeHttpClient) shut the
+    // returned client down; every other caller should use the plain
+    // setter and drop the reference.
+    public static HttpClient replaceCustomHttpClient(HttpClient customHttpClient) {
+        // a-02: these setters mutate the HttpClientModules POJO rather
+        // than the store, so the store gate cannot see them — the facade
+        // check is their only lifecycle guard
+        if (rejectModuleWriteOnTerminalLifecycle("The CUSTOM_HTTP_CLIENT module set", CoreOperationKind.MODULE_REPLACED, "CUSTOM_HTTP_CLIENT"))
+            return null;
+
         emitModuleEvent(true, LogStatus.INFO, "The CUSTOM_HTTP_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, "CUSTOM_HTTP_CLIENT", null);
 
         ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
         if (httpClientModules == null)
-            return;
+            return null;
 
-        httpClientModules.setCustomHttpClient(customHttpClient);
+        return httpClientModules.replaceCustomHttpClient(customHttpClient);
     }
     public static void setDefaultHttpClient(HttpClient defaultHttpClient) {
+        // see setCustomHttpClient: swap + event only, displaced client is
+        // intentionally NOT shut down on this path
+        replaceDefaultHttpClient(defaultHttpClient);
+    }
+
+    public static HttpClient replaceDefaultHttpClient(HttpClient defaultHttpClient) {
+        if (rejectModuleWriteOnTerminalLifecycle("The DEFAULT_HTTP_CLIENT module set", CoreOperationKind.MODULE_REPLACED, "DEFAULT_HTTP_CLIENT"))
+            return null;
+
         emitModuleEvent(true, LogStatus.INFO, "The DEFAULT_HTTP_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, "DEFAULT_HTTP_CLIENT", null);
 
         ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
         if (httpClientModules == null)
-            return;
+            return null;
 
-        httpClientModules.setDefaultHttpClient(defaultHttpClient);
+        return httpClientModules.replaceDefaultHttpClient(defaultHttpClient);
     }
     public static void setTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) {
+        // see setCustomHttpClient: swap + event only, displaced client is
+        // intentionally NOT shut down on this path
+        replaceTrustEveryOneHttpClient(trustEveryOneHttpClient);
+    }
+
+    public static HttpClient replaceTrustEveryOneHttpClient(HttpClient trustEveryOneHttpClient) {
+        if (rejectModuleWriteOnTerminalLifecycle("The TRUST_EVERY_ONE_HTTP_CLIENT module set", CoreOperationKind.MODULE_REPLACED, "TRUST_EVERY_ONE_HTTP_CLIENT"))
+            return null;
+
         emitModuleEvent(true, LogStatus.INFO, "The TRUST_EVERY_ONE_HTTP_CLIENT module was set.", CoreOperationKind.MODULE_REPLACED, "TRUST_EVERY_ONE_HTTP_CLIENT", null);
 
         ModuleManagerModule.HttpClientModules httpClientModules = getModule(ModuleManagerModule.HttpClientModules.class);
         if (httpClientModules == null)
-            return;
+            return null;
 
-        httpClientModules.setTrustEveryOneHttpClient(trustEveryOneHttpClient);
+        return httpClientModules.replaceTrustEveryOneHttpClient(trustEveryOneHttpClient);
     }
 
     // Terminal progress
@@ -739,6 +1097,9 @@ public class ModuleManager {
     public static void setTerminalProgressController(
         LxProgressControllerInt terminalProgressController
     ) {
+        if (rejectModuleWriteOnTerminalLifecycle("The TERMINAL_PROGRESS_CONTROLLER module set", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY))
+            return;
+
         // LxProgressControllerInt is a fixed-root type: the typed and keyed
         // entries must be written atomically through the 3-arg fixed-root store
         registry().storeFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, terminalProgressController);
@@ -750,6 +1111,9 @@ public class ModuleManager {
         if (getModule(LxProgressControllerInt.class) != null)
             return;
 
+        if (rejectModuleWriteOnTerminalLifecycle("The TERMINAL_PROGRESS_CONTROLLER module initialization", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY))
+            return;
+
         boolean wasInitialized = false;
         synchronized (ModuleManager.class) {
             if (getModule(LxProgressControllerInt.class) == null) {
@@ -759,7 +1123,7 @@ public class ModuleManager {
             }
         }
 
-        if (wasInitialized)
+        if (wasInitialized && getModule(LxProgressControllerInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The TERMINAL_PROGRESS_CONTROLLER module was initialized.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY, null);
     }
 
@@ -771,6 +1135,9 @@ public class ModuleManager {
     public static void setPerformanceMonitor(
         LxPerformanceMonitorInt performanceMonitor
     ) {
+        if (rejectModuleWriteOnTerminalLifecycle("The PERFORMANCE_MONITOR module set", CoreOperationKind.MODULE_REPLACED, LxPerformanceMonitorInt.class.getName()))
+            return;
+
         storeModule(LxPerformanceMonitorInt.class, performanceMonitor);
 
         emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_MONITOR module was set.", CoreOperationKind.MODULE_REPLACED, LxPerformanceMonitorInt.class.getName(), null);
@@ -778,6 +1145,9 @@ public class ModuleManager {
 
     public static void initPerformanceMonitor() {
         if (getModule(LxPerformanceMonitorInt.class) != null)
+            return;
+
+        if (rejectModuleWriteOnTerminalLifecycle("The PERFORMANCE_MONITOR module initialization", CoreOperationKind.MODULE_REGISTERED, LxPerformanceMonitorInt.class.getName()))
             return;
 
         boolean wasInitialized = false;
@@ -788,7 +1158,7 @@ public class ModuleManager {
             }
         }
 
-        if (wasInitialized)
+        if (wasInitialized && getModule(LxPerformanceMonitorInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The PERFORMANCE_MONITOR module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxPerformanceMonitorInt.class.getName(), null);
     }
 
@@ -799,6 +1169,13 @@ public class ModuleManager {
 
     public static LxPerformanceConstraintsInt getPerformanceConstraints() {
         return getModule(LxPerformanceConstraintsInt.class);
+    }
+
+    // Applied adaptive directives read seam (adaptive-policy-targets s1) —
+    // quiet getModule, may return null before initWorkerPool runs; consumers
+    // treat absence as "unconstrained" (pre-initiative behavior)
+    public static LxAdaptiveRuntimeStateInt getAdaptiveRuntimeState() {
+        return getModule(LxAdaptiveRuntimeStateInt.class);
     }
 
     // App activity
@@ -815,6 +1192,9 @@ public class ModuleManager {
         if (getModule(LxAppActivityInt.class) != null)
             return;
 
+        if (rejectModuleWriteOnTerminalLifecycle("The APP_ACTIVITY module initialization", CoreOperationKind.MODULE_REGISTERED, LxAppActivityInt.class.getName()))
+            return;
+
         AppActivityControllerModule appActivityController = null;
 
         synchronized (ModuleManager.class) {
@@ -824,7 +1204,11 @@ public class ModuleManager {
             }
         }
 
-        if (appActivityController != null) {
+        // a-02: start()+emit only when OUR instance actually landed in
+        // the store — a lifecycle latch racing the write leaves the
+        // entry absent (the store already reported its WARNING denial)
+        // and an unstored controller must never be started
+        if (appActivityController != null && getModule(LxAppActivityInt.class) == appActivityController) {
             appActivityController.start();
             emitModuleEvent(true, LogStatus.INFO, "The APP_ACTIVITY module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxAppActivityInt.class.getName(), null);
         }
@@ -842,6 +1226,9 @@ public class ModuleManager {
 
     public static void initExecutionMetrics() {
         if (getModule(LxExecutionMetricsInt.class) != null)
+            return;
+
+        if (rejectModuleWriteOnTerminalLifecycle("The EXECUTION_METRICS module initialization", CoreOperationKind.MODULE_REGISTERED, LxExecutionMetricsInt.class.getName()))
             return;
 
         // ExecutionModule values are pushed into the registry at init so the
@@ -866,7 +1253,7 @@ public class ModuleManager {
             }
         }
 
-        if (executionMetricsRegistry != null)
+        if (executionMetricsRegistry != null && getModule(LxExecutionMetricsInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_METRICS module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxExecutionMetricsInt.class.getName(), null);
     }
 
@@ -886,6 +1273,9 @@ public class ModuleManager {
         if (getModule(LxCancellationTokenInt.class) != null)
             return;
 
+        if (rejectModuleWriteOnTerminalLifecycle("The EXECUTION_CANCELLATION_TOKEN module initialization", CoreOperationKind.MODULE_REGISTERED, LxCancellationTokenInt.class.getName()))
+            return;
+
         ExecutionCancellationTokenModule cancellationToken = null;
 
         synchronized (ModuleManager.class) {
@@ -898,7 +1288,7 @@ public class ModuleManager {
             }
         }
 
-        if (cancellationToken != null)
+        if (cancellationToken != null && getModule(LxCancellationTokenInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_CANCELLATION_TOKEN module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxCancellationTokenInt.class.getName(), null);
     }
 
@@ -918,22 +1308,6 @@ public class ModuleManager {
             initExecutionManager();
 
         return getModule(LxExecutionManagerInt.class);
-    }
-
-    // DANGEROUS USE — deprecated internal wiring surface (audit F43):
-    // the raw WorkerPoolInt lets callers bypass workload validation,
-    // submit arbitrary tasks or shutdown the whole pool. Consumers must
-    // go through the execution manager SPI instead
-    // (ModuleManager.getExecutionManager() -> LxExecutionManagerInt);
-    // this accessor stays only for the engine's own wiring and
-    // backward compatibility — do not call it from new code
-    @Deprecated
-    public static WorkerPoolInt getExecutionWorkerPool() {
-        WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
-        if (workerPool == null)
-            initWorkerPool();
-
-        return getModule(WorkerPoolInt.class);
     }
 
     public static ExecutionSchedulerInt getExecutionScheduler() {
@@ -962,32 +1336,63 @@ public class ModuleManager {
 
         // Inits
     public static void initWorkerPool() {
-        if (getModule(WorkerPoolInt.class) != null)
+        // prod-audit L-2: the worker-pool slot and the adaptive-applier
+        // slot are INDEPENDENT — a foreign WorkerPoolInt pre-registered
+        // by an embedding must not silently disarm the whole adaptive
+        // directive pipeline, so each slot gets-or-inits on its own and
+        // the fast-path return requires BOTH to be satisfied
+        if (getModule(WorkerPoolInt.class) != null && getModule(LxAdaptiveRuntimeStateInt.class) != null)
             return;
 
-        // constructed outside the monitor — the ctor resolves ExecutionModule
-        // and perf constraints and logs ProcessingResults
-        ExecutionWorkerPoolModule workerPool = new ExecutionWorkerPoolModule();
-        boolean wasInitialized = false;
+        if (rejectModuleWriteOnTerminalLifecycle("The EXECUTION_WORKER_POOL module initialization", CoreOperationKind.MODULE_REGISTERED, WorkerPoolInt.class.getName()))
+            return;
+
+        // constructed outside the monitor — the pool ctor resolves
+        // ExecutionModule and perf constraints and logs ProcessingResults;
+        // only the slots still absent are built (a present slot's
+        // instance is never replaced here — foreign registrations win)
+        ExecutionWorkerPoolModule workerPool = getModule(WorkerPoolInt.class) == null ? new ExecutionWorkerPoolModule() : null;
+        // adaptive-policy-targets s1 — the directive applier is the sole
+        // LxAdaptiveDirectiveConsumerInt and the only writer of applied
+        // directive state; its ctor is trivial (no ModuleManager reads, no
+        // logging) so it is constructed outside the monitor exactly like
+        // the pool, then dual-stored inside the same guarded block
+        AdaptiveDirectiveApplierModule adaptiveApplier = getModule(LxAdaptiveRuntimeStateInt.class) == null ? new AdaptiveDirectiveApplierModule() : null;
+        boolean wasPoolInitialized = false;
+        boolean wasApplierInitialized = false;
 
         synchronized (ModuleManager.class) {
-            if (getModule(WorkerPoolInt.class) == null) {
+            if (workerPool != null && getModule(WorkerPoolInt.class) == null) {
                 storeModule(WorkerPoolInt.class, workerPool);
                 storeModule(ExecutionWorkerPoolModule.class, workerPool);
-                wasInitialized = true;
+                wasPoolInitialized = true;
+            }
+
+            if (adaptiveApplier != null && getModule(LxAdaptiveRuntimeStateInt.class) == null) {
+                // typed read seam for every effect path + concrete lookup
+                // for tests/diagnostics — same instance
+                storeModule(LxAdaptiveRuntimeStateInt.class, adaptiveApplier);
+                storeModule(AdaptiveDirectiveApplierModule.class, adaptiveApplier);
+                wasApplierInitialized = true;
             }
         }
 
-        if (wasInitialized)
+        if (wasPoolInitialized && getModule(WorkerPoolInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_WORKER_POOL module was initialized.", CoreOperationKind.MODULE_REGISTERED, WorkerPoolInt.class.getName(), null);
+
+        if (wasApplierInitialized && getModule(LxAdaptiveRuntimeStateInt.class) != null)
+            emitModuleEvent(true, LogStatus.INFO, "The ADAPTIVE_DIRECTIVE_APPLIER module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxAdaptiveRuntimeStateInt.class.getName(), null);
     }
 
     public static void initExecutionScheduler() {
         if (getModule(ExecutionSchedulerInt.class) != null)
             return;
 
-        // get-or-init through the non-deprecated wiring path — the public
-        // getExecutionWorkerPool() accessor is deprecated for consumers
+        if (rejectModuleWriteOnTerminalLifecycle("The EXECUTION_SCHEDULER module initialization", CoreOperationKind.MODULE_REGISTERED, ExecutionSchedulerInt.class.getName()))
+            return;
+
+        // get-or-init the worker pool through the module registry directly —
+        // consumers must go through LxExecutionManagerInt, never the raw pool
         initWorkerPool();
         WorkerPoolInt workerPool = getModule(WorkerPoolInt.class);
 
@@ -1017,12 +1422,15 @@ public class ModuleManager {
             }
         }
 
-        if (wasInitialized)
+        if (wasInitialized && getModule(ExecutionSchedulerInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_SCHEDULER module was initialized.", CoreOperationKind.MODULE_REGISTERED, ExecutionSchedulerInt.class.getName(), null);
     }
 
     public static void initCycleController() {
         if (getModule(CycleControllerInt.class) != null)
+            return;
+
+        if (rejectModuleWriteOnTerminalLifecycle("The CYCLE_CONTROLLER module initialization", CoreOperationKind.MODULE_REGISTERED, CycleControllerInt.class.getName()))
             return;
 
         // one strategy module per DataStrategyType — the cycle controller
@@ -1044,12 +1452,15 @@ public class ModuleManager {
             }
         }
 
-        if (wasInitialized)
+        if (wasInitialized && getModule(CycleControllerInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The CYCLE_CONTROLLER module was initialized.", CoreOperationKind.MODULE_REGISTERED, CycleControllerInt.class.getName(), null);
     }
 
     public static void initExecutionResolver() {
         if (getModule(ConfigurationResolverInt.class) != null)
+            return;
+
+        if (rejectModuleWriteOnTerminalLifecycle("The EXECUTION_RESOLVER module initialization", CoreOperationKind.MODULE_REGISTERED, ConfigurationResolverInt.class.getName()))
             return;
 
         ExecutionProfileResolverModule configurationResolver = new ExecutionProfileResolverModule();
@@ -1063,12 +1474,15 @@ public class ModuleManager {
             }
         }
 
-        if (wasInitialized)
+        if (wasInitialized && getModule(ConfigurationResolverInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_RESOLVER module was initialized.", CoreOperationKind.MODULE_REGISTERED, ConfigurationResolverInt.class.getName(), null);
     }
 
     public static void initExecutionManager() {
         if (getModule(LxExecutionManagerInt.class) != null)
+            return;
+
+        if (rejectModuleWriteOnTerminalLifecycle("The EXECUTION_MANAGER module initialization", CoreOperationKind.MODULE_REGISTERED, LxExecutionManagerInt.class.getName()))
             return;
 
         // dependency order: pool -> scheduler (needs pool) -> cycle
@@ -1106,7 +1520,7 @@ public class ModuleManager {
             }
         }
 
-        if (wasInitialized)
+        if (wasInitialized && getModule(LxExecutionManagerInt.class) != null)
             emitModuleEvent(true, LogStatus.INFO, "The EXECUTION_MANAGER module was initialized.", CoreOperationKind.MODULE_REGISTERED, LxExecutionManagerInt.class.getName(), null);
     }
 
@@ -1123,14 +1537,18 @@ public class ModuleManager {
         public static void setTerminal(
             TerminalModule terminal
         ) {
+            if (rejectModuleWriteOnTerminalLifecycle("The TERMINAL module set", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.TERMINAL_KEY))
+                return;
+
             registry().storeFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY, terminal);
 
             emitModuleEvent(true, LogStatus.MESSAGE, "The TERMINAL module was set.", CoreOperationKind.MODULE_REPLACED, ModuleManagerModule.TERMINAL_KEY, null);
         }
 
         // daemon by default: the interactive input loop must not pin JVM
-        // exit on its own; hosts that need the terminal to keep the JVM
-        // alive call initTerminal(false) explicitly
+        // exit on its own; keep-alive paths use
+        // initTerminalForKeepAlive(false) — the sanctioned post-terminal
+        // install — while regular post-terminal initTerminal stays gated
         public static void initTerminal() {
             initTerminal(true);
         }
@@ -1141,13 +1559,58 @@ public class ModuleManager {
             if (getModule(TerminalModule.class) != null)
                 return;
 
+            if (rejectModuleWriteOnTerminalLifecycle("The TERMINAL module initialization", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_KEY))
+                return;
+
+            initTerminalStore(daemonThread);
+        }
+
+        // lifecycle-hardening a-02 survivable-modes seam: the SANCTIONED
+        // post-terminal terminal install used exclusively by
+        // TerminalKeepAliveModule.ensureNonDaemonTerminalAlive (failsafe
+        // bootstrap-failure keep-alive, NEVER_TERMINATE engagement,
+        // shutdown-suppression re-invoke). It deliberately skips the
+        // facade fast-path rejection because those approved modes exist
+        // precisely to keep a working operator terminal alive AFTER the
+        // lifecycle latches FAILED/SHUTTING_DOWN; the store-level gate
+        // remains the authoritative check and whitelists ONLY the
+        // TERMINAL fixed-root pair, so this path can never smuggle any
+        // other module mutation past the lifecycle denial. Regular
+        // initTerminal callers stay gated — post-terminal initialization
+        // is still rejected for them
+        public static void initTerminalForKeepAlive(
+            boolean daemonThread
+        ) {
+            if (getModule(TerminalModule.class) != null)
+                return;
+
+            initTerminalStore(daemonThread);
+        }
+
+        // shared check-and-store body of initTerminal /
+        // initTerminalForKeepAlive; construction and the registration
+        // event run OUTSIDE synchronized(ModuleManager.class) — same
+        // discipline as initExecutionManager above: the monitor guards
+        // only the check-and-store pair so module construction and event
+        // emission (which can log) never execute inside the class
+        // monitor. A racing loser simply discards its unused instance;
+        // TerminalModule construction starts no threads, so the
+        // discarded instance has no side effects to leak.
+        private static void initTerminalStore(
+            boolean daemonThread
+        ) {
+            TerminalModule terminal = new TerminalModule(daemonThread);
+            boolean wasInitialized = false;
+
             synchronized (ModuleManager.class) {
                 if (getModule(TerminalModule.class) == null) {
-                    emitModuleEvent(true, LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_KEY, null);
-                    TerminalModule terminal = new TerminalModule(daemonThread);
                     registry().storeFixedRootModule(TerminalModule.class, ModuleManagerModule.TERMINAL_KEY, terminal);
+                    wasInitialized = true;
                 }
             }
+
+            if (wasInitialized && getModule(TerminalModule.class) != null)
+                emitModuleEvent(true, LogStatus.MESSAGE, "The TERMINAL module was initialized. Wait until it is enabled.", CoreOperationKind.MODULE_REGISTERED, ModuleManagerModule.TERMINAL_KEY, null);
         }
 
     // Tools

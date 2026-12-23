@@ -358,4 +358,4 @@ public class KlinesTask implements LxTaskInt, LxTaskProcessorInt {
   `CONTINUE_INDEPENDENT` or `RETRY_ONCE` globally to change that — see
   [multi-task-and-cancellation.md](../multi-task-and-cancellation.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

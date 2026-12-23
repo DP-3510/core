@@ -34,17 +34,17 @@ public class ProgressModuleWiringTest {
 
         TerminalFooterLine footerLine = buildLine(250);
 
-        // effectiveWidth = min(max(250 - 1, 71), 120) = 120 without config
-        assertEquals(120, footerLine.getAllocatedVisibleWidth());
+        // effectiveWidth = min(max(250 - 1, 71), 360) = 249 without config
+        assertEquals(249, footerLine.getAllocatedVisibleWidth());
     }
 
     @Test
     public void testConfiguredMaxLineWidthIsHonored() {
         ProgressModule progressModule = new ProgressModule(
-            80,
+            240,
             13,
             71,
-            200,
+            500,
             24,
             48,
             500,
@@ -52,12 +52,12 @@ public class ProgressModuleWiringTest {
         );
         assertTrue(ModuleManager.addModule(ProgressModule.class, progressModule));
 
-        TerminalFooterLine footerLine = buildLine(250);
+        TerminalFooterLine footerLine = buildLine(600);
 
-        // effectiveWidth = min(max(250 - 1, 71), 200) = 199 with config;
-        // the plain text can exceed the effective width by a cell, so the
-        // assertion is that the configured cap lifted the line past the
-        // built-in MAX_LINE_WIDTH of 120 — impossible without the module
+        // effectiveWidth = min(max(600 - 1, 71), 500) = 500 with config;
+        // the built-in MAX_LINE_WIDTH of 360 would have capped the line far
+        // below this, so only the configured knob explains the width
+        assertEquals(500, footerLine.getAllocatedVisibleWidth());
         assertTrue(footerLine.getAllocatedVisibleWidth() > TerminalProgressLineBuilderModule.MAX_LINE_WIDTH,
             "The configured TERMINAL_PROGRESS_MAX_LINE_WIDTH must lift the rendered line past the built-in cap. Actual width: [" + footerLine.getAllocatedVisibleWidth() + "]");
     }

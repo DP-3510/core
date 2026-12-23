@@ -69,4 +69,4 @@ paths relative to the date-session directory (e.g. `tasks/fetch-klines.perf.log`
 - [reference/configuration/variables/file-logging/](../../reference/configuration/variables/file-logging/) —
   `FILE_LOGGING_TASK_LOGS_ENABLED.md` and `FILE_LOGGING_TASKS_DIRECTORY_NAME.md` contract pages
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

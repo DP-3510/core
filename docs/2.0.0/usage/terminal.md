@@ -1,24 +1,233 @@
 # Terminal usage
 
-## Asynchronous execution
+## Command line syntax
 
-Terminal commands run through `TerminalCommandControllerModule` on separate command threads. The input loop remains available while command output is being produced.
+The terminal prompt is `> `. Pressing Enter submits one logical command line; the line
+editor (enhanced console mode) provides cursor movement, history recall and `Tab`
+completion — see [Line editing](#line-editing) below.
 
-## Command types
+A leading `$` is an optional cosmetic sigil, not a requirement: `help`, `$ help` and
+`$help` all invoke the same command. Command names are bare lowercase kebab-case
+(`[a-z0-9][a-z0-9-]*`); `placeCommand`/`replaceCommand` normalize a single leading `$`
+before validating, so registrations such as `"$ env-var"` and lookups such as
+`"env-var"` resolve identically. Command and argument matching is case-insensitive.
 
-- `LxCommandInt` — terminal command contract (`void processing()` plus the `execute()` bridge);
-- `LxNonInteractiveCommandInt` — command that does not consume interactive input and may run while another command is active;
-- `LxInterruptibleCommandInt` — command with a custom cooperative interruption hook;
-- `LxCommandControllerInt` — replaceable command scheduling/controlling boundary.
+Input is tokenized on whitespace runs — there is **no quoting or escaping**. Arguments
+bind to the command's declared argument specs in these forms:
 
-## Interactive input
+```text
+$ env-var --name MY_VAR        # long flag + separate value
+$ env-var --name=MY_VAR        # long flag + inline value
+$ env-var MY_VAR               # bare token fills a positional spec in declaration order
+$ env-edit MY_VAR new-value    # multiple positionals bind in declaration order
+```
 
-Input typed without `$` is routed to the active input-consuming command. When no input-consuming
-command is active, input empty after trimming prints exactly `Input is empty.` and non-empty trimmed
-input without `$` prints exactly `Input must start with [$] to invoke a terminal command.` Input beginning with `$` always takes
-the terminal-command path through `TerminalModule.invokeCommand(...)`; an unknown name reports
-`The terminal command [<normalized-name>] does not exist.` as a warning. Terminal history stores only
-`$ ...` commands, not interactive input values.
+Commands may also declare short aliases per argument (`-n value`, `-n=value`); none of
+the core built-ins declare aliases today, but the form is part of the grammar.
+Unknown flags, missing values, positional overflow and missing required arguments are
+rejected with a parse error before dispatch.
+
+### Meta flags
+
+Three meta flags are recognized on every command line, in any position of a segment
+(before the name, between arguments, or at the end):
+
+| Flag | Effect |
+| --- | --- |
+| `-y` | Pre-approves the segment — the approval prompt is skipped entirely. |
+| `--help` | Prints the command's full documentation inline and skips dispatch (and approval) for that segment. Only `--help` exists — there is no `-h`. |
+| `--change-args` | Patches supplied arguments before dispatch; consumes the following tokens as `--arg value` / `--arg=value` / `-a value` pairs (validated against the command's declared args) and never self-approves. |
+
+Two limitations to know:
+
+- A meta-flag token cannot be used as a **space-separated** argument value —
+  `env-edit --value -y` extracts `-y` as the approval flag instead of a value. Use the
+  inline form (`--value=-y`) when a value literally equals a meta-flag token.
+- The `--` end-of-flags separator is **not** supported. A positional value that begins
+  with `-` cannot be passed on the command line; run the command bare and let its
+  interactive prompt ask for the value instead.
+
+`cmd --help` suppresses argument-validation errors for that segment: `help --bogus`-style
+input still prints the documentation rather than a parse error.
+
+## Command chains
+
+Multiple commands can be chained on one line with the whitespace-separated atomic
+tokens `&&` and `&&*`:
+
+```text
+$ clear && gc
+$ rb-modules &&* term-stats
+```
+
+- `&&` runs the next segment **only if the previous command reported success**
+  (its `ProcessingResult` data was `true`); a failed, declined or interrupted
+  predecessor skips every following `&&` segment.
+- `&&*` always runs the next segment regardless of the predecessor's outcome.
+- Both operators are sequential — segments run one at a time on a dedicated chain
+  thread; nothing runs in parallel.
+- The operators must be standalone tokens: `cmd1&&cmd2` is a single token and fails
+  validation. Write `cmd1 && cmd2`.
+- Each segment is parsed, approved and dispatched independently — a bad segment does
+  not prevent `&&*` successors from running.
+- Chains are capped at `TERMINAL_MAX_CHAIN_SEGMENTS` segments (default 16) and
+  `TERMINAL_MAX_SEGMENT_TOKENS` tokens per segment (default 64).
+- **Programmatic/degraded execution:** `TerminalChainExecutorModule.execute(chain)`
+  called without collected approvals (the null-approvals path) never prompts — a
+  segment dispatches only when it was already marked approved or carries an empty
+  argument map; every other segment is marked NOT-RUN and `&&` gating treats it as
+  not-successful. Interactive `$`-line chains always collect approvals up front, so
+  this only affects consumers driving the executor API directly.
+
+## Line continuation
+
+End a line with a trailing `\` and press Enter to continue on the next line; the
+backslash and newline are removed and editing continues under the same `> ` prompt.
+
+```text
+$ env-edit --name MY_VAR \
+> --value s3cr3t
+```
+
+- In enhanced mode the `\` must be the **last character** of the buffer — a `\`
+  followed by a space is a literal backslash, and a mid-line `\` is an ordinary
+  character.
+- Joining removes the backslash-newline **without adding a space**
+  (`loa\`⏎`d-data` becomes `load-data`). Keep `\` at a whitespace boundary
+  (`... --name MY_VAR \`) for predictable results — and note that simple mode joins
+  fragments with a space instead, so a mid-token continuation can produce different
+  tokenization there.
+- When the accumulated line ends in a bare `&&` or `&&*` operator, one space is
+  inserted automatically so the next fragment cannot glue onto the operator.
+- In simple mode (no line editor) the input loop performs the same join: any
+  submitted line ending in `\` (trailing whitespace tolerated) accumulates until a
+  line without it arrives.
+
+## Approval flow
+
+Commands that declare arguments require approval **only when arguments are actually
+supplied** on the command line:
+
+- `env-var` (bare) needs no approval — the command prompts interactively for the
+  variable name, and interactive prompting is itself user consent.
+- `env-var MY_VAR` supplies an argument, so the approval prompt appears unless `-y`
+  was given.
+- `-y` anywhere in the segment (`$ -y env-var MY_VAR`, `env-var MY_VAR -y`) skips the
+  prompt for that segment.
+- A segment that resolves to `--help` or a rejected meta-flag outcome is never
+  prompted.
+- `--change-args` on the command line with **zero** patch pairs is inert: it
+  continues unchanged and no approval is triggered by the flag itself. At the
+  approval prompt a bare `--change-args` answer is **rejected** — at least one
+  `--arg value` / `--arg=value` / `-a value` pair is required.
+
+When approval is required the prompt renders the command name, an arguments table
+(values of args declared `sensitive` are masked as `***`) and
+`Approve [y/N/--change-args ...]?`. Answers:
+
+| Answer | Effect |
+| --- | --- |
+| `y` / `yes` | Approve and dispatch. |
+| `n` / `no` / `q` / empty | Decline — the segment does not run; `&&*` successors still do. |
+| `--change-args --arg value ...` | Patch the supplied arguments (same pair syntax as the command line, re-validated against the declared args), then re-render and re-prompt. A successful edit never approves by itself. |
+| anything else | Counts as an invalid attempt; after `TERMINAL_APPROVAL_MAX_ATTEMPTS` (default 3) invalid answers the invocation is declined. Closed input (EOF) declines immediately. |
+
+`-y` is **not** a valid answer at the prompt — it belongs on the command line.
+Approval answers are never stored in line history, and sensitive values inside
+`--change-args` answers are masked before they reach the session log.
+
+## Interactive commands and the input slot
+
+Some commands read interactive input (pickers, prompts). Only **one** interactive
+command may hold the input slot at a time:
+
+- While an interactive command is active, every line **not** starting with `$` is
+  delivered to it verbatim as an answer — it is never parsed as a command, so prompt
+  answers can contain anything, including text that looks like a command.
+- A `$`-prefixed line bypasses the guard and still dispatches as a command — this is
+  the escape hatch (e.g. `$ interrupt` while a command waits for input). While the
+  slot is held, bare command names are unreachable: they are consumed as answers.
+- Interactive answers and approval answers are excluded from line history.
+- The `fetchInteractiveInput()` interface default is `false` (since the 2.0.0
+  BC break): commands that read stdin **must** override it to `true` to occupy the
+  single interactive slot; commands that never read stdin inherit the safe default.
+
+## Line editing
+
+Enhanced console mode (a real TTY) provides a character editor:
+
+- `←`/`→` move the cursor, `Home`/`End` jump to line bounds, `Delete` removes the
+  character under the cursor, `Backspace` deletes before it.
+- `Ctrl+A` / `Ctrl+E` move to start/end, `Ctrl+U` clears before the cursor,
+  `Ctrl+C` clears the whole line.
+- `↑`/`↓` recall history (see below).
+- `Tab` completes the current token (see below).
+- Modified arrow keys (e.g. `Shift+←`) are not supported; their escape-sequence
+  tail may be inserted as literal characters — a known limitation.
+
+### History
+
+Every non-empty logical line is stored **as typed** — bare commands, `$`-prefixed
+aliases and `&&`/`&&*` chains alike — except consecutive duplicates and lines
+submitted while an interactive command or an approval prompt is active. `↑`/`↓`
+recall entries newest-first; the buffer cap is `TERMINAL_HISTORY_MAX_SIZE`
+(default 100). History is in-memory for the session; the session capture file
+already persists submitted input verbatim.
+
+### Tab completion
+
+`Tab` completes the token under the cursor:
+
+- At command position (start of line, or right after `&&`/`&&*`) it completes
+  registered command names, showing each command's short description.
+- After a resolvable command name it completes that command's declared argument
+  flags (`--name` plus any declared aliases) and the registered meta-flag tokens.
+- Argument **values** are never completed.
+- Matching ignores a leading `$` sigil and letter case. When candidates share a
+  common prefix longer than the typed token the token is extended; a unique exact
+  match appends a trailing space; otherwise up to `TERMINAL_COMPLETION_MAX_ROWS`
+  candidate rows (default 8) are listed above the input row with a `… +N more`
+  overflow line, bounded internally by `TERMINAL_COMPLETION_MAX_CANDIDATES`
+  (default 64).
+
+## Simple mode
+
+When no interactive console is available (piped stdin, `System.console() == null`)
+the terminal falls back to a plain `Scanner` reader: commands, chains, `\`
+continuation and the approval flow all work identically, but the line editor is
+absent — no `Tab` completion, no history recall, no cursor editing and no
+per-fragment continuation echo. Approval prompts still render and read plain input.
+
+## Configuration
+
+All terminal editor/engine knobs are `TERMINAL_*` environment variables resolved at
+startup (all-or-nothing; invalid values fail configuration):
+
+| Env var | Default | Controls |
+| --- | --- | --- |
+| `TERMINAL_HISTORY_MAX_SIZE` | 100 | Line-history cap. |
+| `TERMINAL_COMPLETION_MAX_ROWS` | 8 | Candidate rows shown per `Tab` list. |
+| `TERMINAL_COMPLETION_MAX_CANDIDATES` | 64 | Internal bound on completion candidates. |
+| `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` | 100 | Grace window for split escape sequences (arrows, `Tab`-adjacent keys). |
+| `TERMINAL_MAX_CHAIN_SEGMENTS` | 16 | Maximum `&&`/`&&*` segments per line. |
+| `TERMINAL_MAX_SEGMENT_TOKENS` | 64 | Maximum tokens per chain segment. |
+| `TERMINAL_APPROVAL_MAX_ATTEMPTS` | 3 | Invalid approval answers before decline. |
+| `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | 300000 | Per-segment completion wait inside a chain. |
+| `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | 64 | Bound on the invocation tracking map. |
+| `TERMINAL_MAX_CONCURRENT_COMMANDS` | 32 | Process-wide cap on in-flight command + `&&`-chain threads (fail-fast permit gate). |
+
+The existing `TERMINAL_PROGRESS_*` knobs (progress bar geometry, blink period) are
+unchanged and reported alongside these.
+
+```text
+$ term-stats
+```
+
+prints every effective `TERMINAL_*` value — the ten knobs above plus all
+`TERMINAL_PROGRESS_*` values — with module registration state and `ARE_SET` flags,
+so env-resolved values can be told apart from built-in defaults. The concurrency
+cap is the one knob the gate (`TerminalConcurrencyGateModule`) also re-reads live
+per dispatch, so an `$ env-edit` reaches it without a module rebuild.
 
 ## Interruption
 
@@ -26,16 +235,67 @@ the terminal-command path through `TerminalModule.invokeCommand(...)`; an unknow
 $ interrupt
 ```
 
-Interrupts the active input-consuming/exclusive command thread and returns the terminal to command input. Java interruption is cooperative: command loops must check interruption or handle `InterruptedException`.
+Interrupts the active input-consuming/exclusive command thread and returns the
+terminal to command input. Java interruption is cooperative: command loops must
+check interruption or handle `InterruptedException`. `$ interrupt` also works while
+an interactive command holds the input slot, because the `$` prefix bypasses the
+interactive-input guard.
+
+## Asynchronous execution
+
+Terminal commands run through `TerminalCommandControllerModule` on separate command
+threads; chained segments run sequentially on a dedicated chain thread. The input
+loop remains available while command output is being produced — new input is read
+and queued normally while a command executes.
+
+## Command types
+
+- `LxCommandInt` — the terminal command contract:
+  `processing(TerminalCommandInvocation) → ProcessingResult<Boolean>`; the boolean
+  data is the truthful success signal that gates `&&` successors.
+  `fetchInteractiveInput()` (default `false`; interactive commands opt in with `true`) declares whether the command may read
+  the single interactive input slot; `fetchCommandDocs()` declares the name, group,
+  description, argument specs and examples used by `$ help`, `--help` and `Tab`
+  completion.
+- `LxTerminalMetaFlagInt` — meta-flag contract (`-y`, `--help`, `--change-args` are
+  the built-ins; upper layers can register their own via `placeMetaFlag`).
+- `LxCommandControllerInt` — replaceable command scheduling/controlling boundary.
+
+The former `LxNonInteractiveCommandInt` and `LxInterruptibleCommandInt` marker
+interfaces were removed: non-interactive behavior is now
+`fetchInteractiveInput() == false`, and interruption is the standard cooperative
+`Thread.interrupt()` path.
 
 ## Programmatic invocation
 
 ```java
-terminal.invokeCommand("$ rtm-stats");
+terminal.invokeCommand(
+    new TerminalCommandInvocation(
+        "my-invocation", "rtm-stats",
+        java.util.Map.of(), true, "rtm-stats"));
 terminal.interruptActiveCommand();
 ```
 
-`invokeCommand` is asynchronous and is the intended foundation for future REST/control-plane command invocation.
+`invokeCommand(TerminalCommandInvocation)` is a **trusted programmatic bypass**: it
+dispatches the invocation exactly as given — it never parses a command line and
+never runs the approval flow. Approval gates only typed input routed through the
+terminal input loop. `TerminalCommandInvocation.EMPTY` serves no-arg callers such as
+the legacy `execute()` bridge.
+
+`invokeCommand` is asynchronous and is the intended foundation for future
+REST/control-plane command invocation.
+
+## Help
+
+```text
+$ help            # registry-driven listing grouped by docs group
+$ help env-var    # full documentation of one command
+$ env-var --help  # same rendering via the --help meta flag
+```
+
+The listing enumerates every registered command — including commands registered by
+upper layers — grouped as Main → Status → Modules & secrets management →
+Application, alphabetical within each group.
 
 ## Progress output
 
@@ -51,10 +311,24 @@ cases:
   command and `$ interrupt` produces the correct red interrupted final state without changing the
   interruption mechanics.
 
-In enhanced terminal mode the recomposed console footer holds the `> ` input row, the live progress
-row above it, and an optional performance metrics row above the progress row; pre-terminal bootstrap
-frames are best-effort transient output; simple/non-TTY mode shows no live
-frames — on completion the final bar is printed directly to standard output as a single colored line
+In enhanced terminal mode the console footer is a fixed-order live region anchored at the bottom of
+the screen; every change erases all drawn rows and rewrites them in one atomic batch:
+
+```text
+  ┌─ scrollback: log lines, committed final bars, submitted commands ─┐
+  │  metrics row          (optional — $ prf-stats)                   │
+  │  progress rows        (footer block, root→leaf)                  │
+  │  TAB-completion rows  (transient candidate list)                 │
+  │  > input row          (prompt + buffer)                          │
+  └─ bottom edge ────────────────────────────────────────────────────┘
+```
+
+The row order is a hard invariant — **metrics → progress → completion → input** — composed by the
+single redraw path of the line editor; the erase geometry counts every drawn row (including input
+rows wrapped by the terminal width) so scrollback is never corrupted. This is a continuously
+recomposed footer adjacent to input, not a pinned terminal scroll region. Pre-terminal bootstrap
+frames are best-effort transient output and simple/non-TTY mode has no live hierarchy at all — on
+completion the final bar is printed directly to standard output as a single colored line
 while the `ProcessingResult` message carries only the stats. File logs always strip ANSI colors, and when
 file logging is enabled the session mirror records console output and submitted input — see
 [../components/FileLogging.md](../components/FileLogging.md) and

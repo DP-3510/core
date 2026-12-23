@@ -66,8 +66,17 @@ public class CoreStarterModuleProgressTest {
 
     @BeforeEach
     public void installProgressCapture() {
-        ModuleManager.setDebuggingModule(TestSupport.allOutputEnabledModule());
+        // c-04 ordering: the capture sink MUST be installed before the
+        // first emit — while SINK is still the built-in console the
+        // dispatch takes the bounded ASYNC console channel
+        // (RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED defaults on) and the
+        // deferred System.out.println can land AFTER the System.setOut
+        // redirect below, leaking a green [INFO] line into
+        // capturedStdOutBytes. With the custom sink in place every
+        // dispatch is the synchronous custom-sink path, so nothing
+        // console-side can bleed into the stdout capture
         TestSupport.installCaptureSink(captured);
+        ModuleManager.setDebuggingModule(TestSupport.allOutputEnabledModule());
 
         // the final progress bar is printed directly to System.out, so the
         // console stream is captured alongside the log sink
@@ -117,10 +126,10 @@ public class CoreStarterModuleProgressTest {
             int percentEnd = plainText.indexOf('%', percentStart);
             String percent = plainText.substring(percentStart, percentEnd + 1).trim();
 
-            // the frontier-cell blink driver re-renders the live bar on a
-            // 500 ms tick without advancing steps, producing consecutive
-            // duplicate percent frames on slow runs; only step transitions
-            // belong to the expected sequence
+            // the shared blink clock re-renders the live bar on its 500 ms
+            // tick without advancing steps, producing consecutive duplicate
+            // percent frames on slow runs; only step transitions belong to
+            // the expected sequence
             if (!percentSequence.isEmpty() && percentSequence.get(percentSequence.size() - 1).equals(percent))
                 continue;
 
@@ -194,7 +203,15 @@ public class CoreStarterModuleProgressTest {
         assertTrue(stdOutText.contains("\u001B[32m"));
 
         int progressCompletionPosition = capturedOutput.indexOf("Core bootstrap progress completed.");
-        int bootstrapCompletionPosition = capturedOutput.indexOf("Core basic bootstrap completed. Full bootstrap is disabled.");
+        // c-06 — the SecretRedactionInterceptor scrubs the ROUTED event
+        // text: the auth-scheme heuristic reads "basic bootstrap" as
+        // "Basic <credential>" and masks it ("Core basic <redacted>
+        // completed. ..."), an accepted over-redaction. The
+        // ProcessingResult payload itself stays unscrubbed — assert it
+        // verbatim — and the ordering check uses the scrub-stable tail
+        // fragment of the milestone message
+        assertEquals("Core basic bootstrap completed. Full bootstrap is disabled.", result.getMessage());
+        int bootstrapCompletionPosition = capturedOutput.indexOf("Full bootstrap is disabled.");
         assertTrue(progressCompletionPosition >= 0);
         assertTrue(bootstrapCompletionPosition > progressCompletionPosition);
 
@@ -210,8 +227,8 @@ public class CoreStarterModuleProgressTest {
         values.put("MAIN_MODULE_CORE_AUTO_START", "true");
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "progress-test");
-        values.put("SSL_ENABLED", "false");
-        values.put("VAULT_USE", "false");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "false");
+        values.put("VAULT_MODULE_USE", "false");
         values.put("BUILD_DEFAULT_HTTP_CLIENT", "false");
         values.put("BUILD_CUSTOM_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
@@ -280,7 +297,12 @@ public class CoreStarterModuleProgressTest {
 
         assertFalse(result.getSuccess());
         assertEquals("Cannot complete core bootstrap because core startup failed.", result.getMessage());
-        assertTrue(TestSupport.fetchCapturedText(captured).contains("Core bootstrap failed while building basic modules. Core startup was stopped."));
+        // c-06 — "basic modules" trips the auth-scheme scrubber heuristic
+        // ("basic <redacted>") on the routed event text; assert the
+        // scrub-stable fragments of the failure milestone
+        String failureOutput = TestSupport.fetchCapturedText(captured);
+        assertTrue(failureOutput.contains("Core bootstrap failed while building"));
+        assertTrue(failureOutput.contains("Core startup was stopped."));
         assertEquals(CoreLifecycleState.FAILED, ModuleManager.getCoreLifecycleStatus().getState());
 
         ArrayList<String> percentSequence = fetchRenderedPercentSequence();

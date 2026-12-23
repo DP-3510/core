@@ -28,7 +28,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * <p>{@link #getInterceptorId()} is an identity/diagnostics key, NOT an
  * ordering key: chain order is defined by the pipeline wiring (for
  * example registration order or an external comparator owned by the
- * pipeline implementation).
+ * pipeline implementation). The built-in
+ * {@code io.github.dp3510.core.tools.security.SecretRedactionInterceptor}
+ * is always the FIRST stage — {@code LogOutputModule} registers it in
+ * its constructor before any embedder interceptor can be added, so
+ * every later interceptor observes the already secret-scrubbed event
+ * (lifecycle-hardening c-06).
  *
  * <p>Interceptors MUST NOT generate new log events themselves (directly
  * or through {@code ProcessingResult}): recursive emission would

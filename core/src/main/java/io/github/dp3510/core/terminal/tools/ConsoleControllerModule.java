@@ -19,6 +19,11 @@ public class ConsoleControllerModule {
     // VARIABLES
     private static final String INPUT_PROMPT = "> ";
 
+    // PS2 parity with INPUT_PROMPT (line-editor.md §2.4 / assumption
+    // A-editor-3): same glyph by default, exposed as a separate method
+    // so the continuation echo and the live input row can be told apart
+    private static final String CONTINUATION_PROMPT = "> ";
+
     // the live footer lease is shared by all console controller instances because
     // the underlying console is process-wide; only the owning session may render
     // or commit the footer, and the lease is held until the final commit finishes
@@ -40,7 +45,9 @@ public class ConsoleControllerModule {
     private final TerminalWidthProbeModule TERMINAL_WIDTH_PROBE;
 
     private String savedConsoleMode;
-    private int terminalWidth;
+    // volatile: refreshTerminalWidth() may be invoked on demand from any
+    // thread while fetchTerminalWidth() readers run under the console lock
+    private volatile int terminalWidth;
     private boolean rawModeEnabled;
     private volatile boolean consoleStreamsInstalled;
     private volatile boolean waitingForCommand;
@@ -69,13 +76,29 @@ public class ConsoleControllerModule {
         InputStream originalIn,
         int terminalWidth
     ) {
+        this(originalOut, originalErr, originalIn, terminalWidth, null);
+    }
+
+    // package-private probe seam: tests inject a stubbed
+    // TerminalWidthProbeModule so refreshTerminalWidth() is deterministic
+    // without a real TTY; null keeps the executor-backed default
+    @SuppressWarnings("this-escape")
+    ConsoleControllerModule(
+        PrintStream originalOut,
+        PrintStream originalErr,
+        InputStream originalIn,
+        int terminalWidth,
+        TerminalWidthProbeModule terminalWidthProbe
+    ) {
         this.ORIGINAL_OUT = originalOut;
         this.ORIGINAL_ERR = originalErr;
         this.ORIGINAL_IN = originalIn;
 
         this.TERMINAL_INPUT_STREAM = new TerminalInputStreamModule(this, originalIn);
         this.STTY_COMMAND_EXECUTOR = new SttyCommandExecutorModule();
-        this.TERMINAL_WIDTH_PROBE = new TerminalWidthProbeModule(this.STTY_COMMAND_EXECUTOR);
+        this.TERMINAL_WIDTH_PROBE = terminalWidthProbe != null
+            ? terminalWidthProbe
+            : new TerminalWidthProbeModule(this.STTY_COMMAND_EXECUTOR);
 
         this.savedConsoleMode = "not-set";
         this.terminalWidth = terminalWidth < 1 ? 80 : terminalWidth;
@@ -100,6 +123,7 @@ public class ConsoleControllerModule {
     // GETTERS
     public TerminalInputStreamModule fetchTerminalInputStream() { return this.TERMINAL_INPUT_STREAM; }
     public String fetchInputPrompt() { return INPUT_PROMPT; }
+    public String fetchContinuationPrompt() { return CONTINUATION_PROMPT; }
     public int fetchTerminalWidth() { return this.terminalWidth; }
     public boolean fetchWaitingForCommand() { return this.waitingForCommand; }
     public boolean fetchConsoleStreamsInstalled() { return this.consoleStreamsInstalled; }
@@ -892,6 +916,30 @@ public class ConsoleControllerModule {
 
     private ProcessingResult<Integer> readTerminalWidth() {
         return TERMINAL_WIDTH_PROBE.processing();
+    }
+
+    // on-demand terminal width re-probe (`stty size`): there is no SIGWINCH
+    // hook — hosts that detect a resize (or poll on a timer) call this so
+    // erase geometry, footer-line width validation and progress layout track
+    // the new width. A failure keeps the previous width untouched. When the
+    // width actually changes and a footer is drawn, the footer is repainted
+    // under the console lock so stale row counts never survive a resize
+    public ProcessingResult<Integer> refreshTerminalWidth() {
+        ProcessingResult<Integer> widthResult = TERMINAL_WIDTH_PROBE.processing();
+        if (!widthResult.getSuccess() || widthResult.getData() == null)
+            return widthResult;
+
+        int refreshedWidth = widthResult.getData();
+
+        synchronized (this) {
+            boolean widthChanged = this.terminalWidth != refreshedWidth;
+            this.terminalWidth = refreshedWidth;
+
+            if (widthChanged && TERMINAL_INPUT_STREAM.fetchFooterBlockDrawn())
+                TERMINAL_INPUT_STREAM.repaintFooterUnderLock();
+        }
+
+        return ProcessingResult.success(LogStatus.INFO, "The terminal width was refreshed.", refreshedWidth);
     }
 
     private void removeConsoleRestoreHook() {

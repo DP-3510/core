@@ -1,6 +1,7 @@
 package io.github.dp3510.core.builders.env.modules;
 // java
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 // spring
@@ -33,6 +34,20 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
     private static final long DEFAULT_MAX_RESPONSE_BODY_BYTES = ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES;
     private static final long DEFAULT_AGGREGATE_MAX_BODY_BYTES = ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES;
     private static final String DEFAULT_TLS_VERSION = "TLSv1.3";
+
+    // shared OkHttp transport knob defaults — single source is ClientsModule
+    private static final String DEFAULT_HTTP_CLIENT_PROTOCOLS = ClientsModule.DEFAULT_HTTP_CLIENT_PROTOCOLS;
+    private static final long DEFAULT_HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS = ClientsModule.DEFAULT_HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS;
+    private static final long DEFAULT_HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS = ClientsModule.DEFAULT_HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS;
+    private static final long DEFAULT_HTTP_CLIENT_MAX_REQUESTS = ClientsModule.DEFAULT_HTTP_CLIENT_MAX_REQUESTS;
+    private static final long DEFAULT_HTTP_CLIENT_MAX_REQUESTS_PER_HOST = ClientsModule.DEFAULT_HTTP_CLIENT_MAX_REQUESTS_PER_HOST;
+    private static final long DEFAULT_HTTP_CLIENT_ASYNC_POOL_SIZE = ClientsModule.DEFAULT_HTTP_CLIENT_ASYNC_POOL_SIZE;
+    private static final long DEFAULT_HTTP_CLIENT_READ_TIMEOUT_MS = ClientsModule.DEFAULT_HTTP_CLIENT_READ_TIMEOUT_MS;
+    private static final long DEFAULT_HTTP_CLIENT_WRITE_TIMEOUT_MS = ClientsModule.DEFAULT_HTTP_CLIENT_WRITE_TIMEOUT_MS;
+    private static final long DEFAULT_HTTP_CLIENT_CALL_TIMEOUT_MS = ClientsModule.DEFAULT_HTTP_CLIENT_CALL_TIMEOUT_MS;
+    private static final boolean DEFAULT_HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE = ClientsModule.DEFAULT_HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE;
+    private static final String DEFAULT_HTTP_CLIENT_REDIRECT_POLICY = ClientsModule.DEFAULT_HTTP_CLIENT_REDIRECT_POLICY;
+    private static final long DEFAULT_HTTP_CLIENT_REQUEST_MAX_BODY_BYTES = ClientsModule.DEFAULT_HTTP_CLIENT_REQUEST_MAX_BODY_BYTES;
 
     private boolean isSupportedTlsVersion(
         String tlsVersion
@@ -114,6 +129,71 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         }
     }
 
+    // HTTP_CLIENT_PROTOCOLS: comma-separated allowlist; each token must be
+    // "h2" or "http/1.1" (case-insensitive). Duplicates are removed keeping
+    // first-seen order and the canonical lowercase spelling is stored
+    // comma-joined; the result is never empty.
+    private String parseHttpClientProtocols(
+        String value
+    ) {
+        try {
+            if (value == null || value.isBlank()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_PROTOCOLS] must not be empty.");
+                return null;
+            }
+
+            String[] tokens = value.split(",");
+            LinkedHashSet<String> protocols = new LinkedHashSet<>();
+            for (int i = 0; i < tokens.length; i++) {
+                String token = tokens[i].trim().toLowerCase();
+                if (token.isEmpty())
+                    continue;
+
+                if (!"h2".equals(token) && !"http/1.1".equals(token)) {
+                    ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_PROTOCOLS] contains an unsupported protocol [" + token + "]. Allowed values are [h2] and [http/1.1].");
+                    return null;
+                }
+
+                protocols.add(token);
+            }
+
+            if (protocols.isEmpty()) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_PROTOCOLS] must not be empty.");
+                return null;
+            }
+
+            return String.join(",", protocols);
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing variable [HTTP_CLIENT_PROTOCOLS].", e);
+            return null;
+        }
+    }
+
+    // HTTP_CLIENT_REDIRECT_POLICY: case-insensitive allowlist stored
+    // uppercase as NEVER/NORMAL/ALWAYS
+    private String parseHttpClientRedirectPolicy(
+        String value
+    ) {
+        try {
+            if (value == null) {
+                ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_REDIRECT_POLICY] must not be null.");
+                return null;
+            }
+
+            String normalized = value.trim().toUpperCase();
+            if ("NEVER".equals(normalized) || "NORMAL".equals(normalized) || "ALWAYS".equals(normalized))
+                return normalized;
+
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_REDIRECT_POLICY] must be one of [NEVER], [NORMAL] or [ALWAYS].");
+            return null;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing variable [HTTP_CLIENT_REDIRECT_POLICY].", e);
+            return null;
+        }
+    }
+
     private ClientsModule tryToBuild() {
 
         ProcessingResult<Boolean> isCustomResult = environment.parseBoolean("CLIENTS_MODULE_IS_CUSTOM", true);
@@ -189,6 +269,39 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         environment.parseBoolean("HTTP_BODY_READER_WAIT_ENABLED", false);
         ProcessingResult<Long> httpBodyReaderWaitMillisResult =
         environment.parseLong("HTTP_BODY_READER_WAIT_MILLIS", 0);
+        // lifecycle-hardening b-03: bounded drain budget for the shared
+        // body-reader executor shutdown; default 5000 ms
+        ProcessingResult<Long> httpBodyReaderShutdownDrainMsResult =
+        environment.parseLong("HTTP_BODY_READER_SHUTDOWN_DRAIN_MS", ClientsModule.DEFAULT_HTTP_BODY_READER_SHUTDOWN_DRAIN_MS);
+
+        // SECTION: shared OkHttp transport knobs (HTTP_CLIENT_*)
+        ProcessingResult<String> httpClientProtocolsResult =
+        environment.parseString("HTTP_CLIENT_PROTOCOLS", DEFAULT_HTTP_CLIENT_PROTOCOLS);
+        ProcessingResult<Long> httpClientConnectionPoolMaxIdleConnectionsResult =
+        environment.parseLong("HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS", DEFAULT_HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS);
+        // keepAliveDuration is positive-only: OkHttp's ConnectionPool rejects
+        // <= 0 (verified on okhttp-jvm 5.5.1); disable idle reuse via
+        // HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS=0
+        ProcessingResult<Long> httpClientConnectionPoolKeepAliveDurationMsResult =
+        environment.parseLong("HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS", DEFAULT_HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS);
+        ProcessingResult<Long> httpClientMaxRequestsResult =
+        environment.parseLong("HTTP_CLIENT_MAX_REQUESTS", DEFAULT_HTTP_CLIENT_MAX_REQUESTS);
+        ProcessingResult<Long> httpClientMaxRequestsPerHostResult =
+        environment.parseLong("HTTP_CLIENT_MAX_REQUESTS_PER_HOST", DEFAULT_HTTP_CLIENT_MAX_REQUESTS_PER_HOST);
+        ProcessingResult<Long> httpClientAsyncPoolSizeResult =
+        environment.parseLong("HTTP_CLIENT_ASYNC_POOL_SIZE", DEFAULT_HTTP_CLIENT_ASYNC_POOL_SIZE);
+        ProcessingResult<Long> httpClientReadTimeoutMsResult =
+        environment.parseLong("HTTP_CLIENT_READ_TIMEOUT_MS", DEFAULT_HTTP_CLIENT_READ_TIMEOUT_MS);
+        ProcessingResult<Long> httpClientWriteTimeoutMsResult =
+        environment.parseLong("HTTP_CLIENT_WRITE_TIMEOUT_MS", DEFAULT_HTTP_CLIENT_WRITE_TIMEOUT_MS);
+        ProcessingResult<Long> httpClientCallTimeoutMsResult =
+        environment.parseLong("HTTP_CLIENT_CALL_TIMEOUT_MS", DEFAULT_HTTP_CLIENT_CALL_TIMEOUT_MS);
+        ProcessingResult<Boolean> httpClientRetryOnConnectionFailureResult =
+        environment.parseBoolean("HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE", DEFAULT_HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE);
+        ProcessingResult<String> httpClientRedirectPolicyResult =
+        environment.parseString("HTTP_CLIENT_REDIRECT_POLICY", DEFAULT_HTTP_CLIENT_REDIRECT_POLICY);
+        ProcessingResult<Long> httpClientRequestMaxBodyBytesResult =
+        environment.parseLong("HTTP_CLIENT_REQUEST_MAX_BODY_BYTES", DEFAULT_HTTP_CLIENT_REQUEST_MAX_BODY_BYTES);
 
         if (!customHttpClientConnectionTimeOutMsResult.getSuccess() ||
             !customHttpClientTlsVersionResult.getSuccess() ||
@@ -219,7 +332,21 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
             !httpBodyReaderPoolSizeResult.getSuccess() ||
             !httpBodyReaderQueueCapacityResult.getSuccess() ||
             !httpBodyReaderWaitEnabledResult.getSuccess() ||
-            !httpBodyReaderWaitMillisResult.getSuccess()
+            !httpBodyReaderWaitMillisResult.getSuccess() ||
+            !httpBodyReaderShutdownDrainMsResult.getSuccess() ||
+
+            !httpClientProtocolsResult.getSuccess() ||
+            !httpClientConnectionPoolMaxIdleConnectionsResult.getSuccess() ||
+            !httpClientConnectionPoolKeepAliveDurationMsResult.getSuccess() ||
+            !httpClientMaxRequestsResult.getSuccess() ||
+            !httpClientMaxRequestsPerHostResult.getSuccess() ||
+            !httpClientAsyncPoolSizeResult.getSuccess() ||
+            !httpClientReadTimeoutMsResult.getSuccess() ||
+            !httpClientWriteTimeoutMsResult.getSuccess() ||
+            !httpClientCallTimeoutMsResult.getSuccess() ||
+            !httpClientRetryOnConnectionFailureResult.getSuccess() ||
+            !httpClientRedirectPolicyResult.getSuccess() ||
+            !httpClientRequestMaxBodyBytesResult.getSuccess()
         )
             return null;
 
@@ -254,6 +381,64 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         }
         if (!validateNonNegativeLong("HTTP_BODY_READER_WAIT_MILLIS", httpBodyReaderWaitMillisResult.getData()))
             return null;
+        if (!validateNonNegativeLong("HTTP_BODY_READER_SHUTDOWN_DRAIN_MS", httpBodyReaderShutdownDrainMsResult.getData()))
+            return null;
+
+        // SECTION: shared OkHttp transport knob validation
+        // maxIdleConnections 0 disables idle connection reuse (OkHttp accepts
+        // it); keepAliveDuration is positive-only because OkHttp's
+        // ConnectionPool rejects <= 0 — disable idle reuse via maxIdle=0
+        if (!validateNonNegativeLong("HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS", httpClientConnectionPoolMaxIdleConnectionsResult.getData()))
+            return null;
+        if (httpClientConnectionPoolMaxIdleConnectionsResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
+        if (!validatePositiveLong("HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS", httpClientConnectionPoolKeepAliveDurationMsResult.getData()))
+            return null;
+        if (!validatePositiveLong("HTTP_CLIENT_MAX_REQUESTS", httpClientMaxRequestsResult.getData()))
+            return null;
+        if (httpClientMaxRequestsResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_MAX_REQUESTS] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
+        if (!validatePositiveLong("HTTP_CLIENT_MAX_REQUESTS_PER_HOST", httpClientMaxRequestsPerHostResult.getData()))
+            return null;
+        if (httpClientMaxRequestsPerHostResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_MAX_REQUESTS_PER_HOST] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
+        if (!validatePositiveLong("HTTP_CLIENT_ASYNC_POOL_SIZE", httpClientAsyncPoolSizeResult.getData()))
+            return null;
+        if (httpClientAsyncPoolSizeResult.getData() > 1024) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_ASYNC_POOL_SIZE] must not exceed [1024].");
+            return null;
+        }
+        // OkHttp timeout millis are int-bounded internally; 0 disables
+        if (!validateNonNegativeLong("HTTP_CLIENT_READ_TIMEOUT_MS", httpClientReadTimeoutMsResult.getData()))
+            return null;
+        if (httpClientReadTimeoutMsResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_READ_TIMEOUT_MS] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
+        if (!validateNonNegativeLong("HTTP_CLIENT_WRITE_TIMEOUT_MS", httpClientWriteTimeoutMsResult.getData()))
+            return null;
+        if (httpClientWriteTimeoutMsResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_WRITE_TIMEOUT_MS] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
+        if (!validateNonNegativeLong("HTTP_CLIENT_CALL_TIMEOUT_MS", httpClientCallTimeoutMsResult.getData()))
+            return null;
+        if (httpClientCallTimeoutMsResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_CALL_TIMEOUT_MS] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
+        if (!validatePositiveLong("HTTP_CLIENT_REQUEST_MAX_BODY_BYTES", httpClientRequestMaxBodyBytesResult.getData()))
+            return null;
+        if (httpClientRequestMaxBodyBytesResult.getData() > Integer.MAX_VALUE) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [HTTP_CLIENT_REQUEST_MAX_BODY_BYTES] must not exceed [" + Integer.MAX_VALUE + "].");
+            return null;
+        }
 
         if (!validateTlsVersion("CUSTOM_HTTP_CLIENT_TLS_VERSION", customHttpClientTlsVersionResult.getData()))
             return null;
@@ -265,6 +450,16 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
         Set<String> retryableFailureStages =
         parseRetryableFailureStages(httpRequestsRetryableFailureStagesResult.getData());
         if (retryableFailureStages == null)
+            return null;
+
+        String httpClientProtocols =
+        parseHttpClientProtocols(httpClientProtocolsResult.getData());
+        if (httpClientProtocols == null)
+            return null;
+
+        String httpClientRedirectPolicy =
+        parseHttpClientRedirectPolicy(httpClientRedirectPolicyResult.getData());
+        if (httpClientRedirectPolicy == null)
             return null;
 
         return new ClientsModule(
@@ -302,7 +497,22 @@ public class ClientsModuleBuilder implements LxBuildableInt<ClientsModule> {
 
             (int) httpBodyReaderQueueCapacityResult.getData().longValue(),
             httpBodyReaderWaitEnabledResult.getData(),
-            httpBodyReaderWaitMillisResult.getData()
+            httpBodyReaderWaitMillisResult.getData(),
+
+            httpClientProtocols,
+            httpClientConnectionPoolMaxIdleConnectionsResult.getData(),
+            httpClientConnectionPoolKeepAliveDurationMsResult.getData(),
+            httpClientMaxRequestsResult.getData(),
+            httpClientMaxRequestsPerHostResult.getData(),
+            httpClientAsyncPoolSizeResult.getData(),
+            httpClientReadTimeoutMsResult.getData(),
+            httpClientWriteTimeoutMsResult.getData(),
+            httpClientCallTimeoutMsResult.getData(),
+            httpClientRetryOnConnectionFailureResult.getData(),
+            httpClientRedirectPolicy,
+            httpClientRequestMaxBodyBytesResult.getData(),
+
+            httpBodyReaderShutdownDrainMsResult.getData()
         );
     }
 

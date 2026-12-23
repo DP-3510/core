@@ -48,4 +48,4 @@ export EXECUTION_MODULE_MAX_CYCLES=10000
 
 - [core/execution/configuration.md](../../../../core/execution/configuration.md) — `LxCycleConfigurationInt` aspect
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -8,6 +8,8 @@ import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityListenerInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -18,7 +20,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // registry and two notification paths: the prompt synchronous notify on the
 // request* command path and the daemon app-activity-watchdog poll that catches
 // direct flag writes by legacy/consumer code
-public class AppActivityControllerModule implements LxAppActivityInt, LxStartableInt, LxStoppableInt {
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk stops the app-activity watchdog and releases listener
+// registrations on NON-exiting shutdowns. teardownOrder +5 places the
+// stop AFTER ExecutionManagerModule (-1) so the manager's unsubscribe
+// lands while the subscription map is still live.
+public class AppActivityControllerModule implements LxAppActivityInt, LxStartableInt, LxStoppableInt, LxTeardownInt {
 
     // VARIABLES
     public static final long DEFAULT_WATCH_INTERVAL_MILLIS = 250;
@@ -211,22 +218,61 @@ public class AppActivityControllerModule implements LxAppActivityInt, LxStartabl
             Thread watchdogSnapshot = null;
 
             synchronized (WATCHDOG_LOCK) {
-                if (!this.watchdogRunning)
-                    return ProcessingResult.error(LogStatus.WARNING, "Cannot stop the app-activity watchdog because it is not running.");
-
-                this.watchdogRunning = false;
-                watchdogSnapshot = this.watchdogThread;
-                this.watchdogThread = null;
+                // lifecycle-hardening b-03: already-stopped is a clean
+                // no-op under the re-entrant LxTeardownInt contract —
+                // the walk may invoke stop() after an explicit step
+                // already ran it, and a never-started watchdog simply
+                // yields a null snapshot
+                if (this.watchdogRunning) {
+                    this.watchdogRunning = false;
+                    watchdogSnapshot = this.watchdogThread;
+                    this.watchdogThread = null;
+                }
             }
 
-            if (watchdogSnapshot != null)
+            if (watchdogSnapshot != null) {
                 watchdogSnapshot.interrupt();
+
+                // bounded join: the watchdog sleeps in
+                // WATCH_INTERVAL_MILLIS slices and exits on interrupt;
+                // 2x the configured interval + slack, never an
+                // unbounded wait (LxTeardownInt contract)
+                try {
+                    watchdogSnapshot.join(Math.max(1000L, this.WATCH_INTERVAL_MILLIS * 2L + 500L));
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            // lifecycle-hardening b-03: release listener registrations
+            // deterministically on EVERY call — the execution manager
+            // unsubscribes itself earlier in the walk (teardownOrder
+            // -1 < +5); any remaining consumer listeners are dead
+            // weight on a non-exiting shutdown, and a repeated clear
+            // is a harmless no-op
+            this.LISTENERS.clear();
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The app-activity watchdog was stopped.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while stopping the app-activity watchdog.", e);
         }
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: app-activity is
+    // core infrastructure; teardownOrder +5 runs the watchdog/listener
+    // release AFTER ExecutionManagerModule (-1, whose unsubscribe must
+    // land on a live subscription map) and BEFORE the progress/terminal
+    // surfaces
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return 5;
     }
 
     // OTHER

@@ -96,4 +96,4 @@ export FILE_LOGGING_EXCEPTION_OUT_PUT=true
 - Review what was produced with `$ log-sessions` / `$ log-audit` — see
   [log-sessions-audit.md](log-sessions-audit.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

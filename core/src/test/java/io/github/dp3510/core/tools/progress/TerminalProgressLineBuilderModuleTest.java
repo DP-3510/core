@@ -394,15 +394,30 @@ public class TerminalProgressLineBuilderModuleTest {
     }
 
     @Test
-    public void testTerminalWidthTwoHundredCapsAtMaxLineWidth() {
+    public void testTerminalWidthTwoHundredGrowsBarUnderTripledBudget() {
         TerminalFooterLine footerLine = buildLine(buildPercentState(0, TerminalProgressStatus.RUNNING, false), 200);
 
-        // effectiveWidth caps at MAX_LINE_WIDTH = 120: description 48, bar gets 19 cells
-        assertEquals(120, footerLine.getVisibleWidth());
-        assertTrue(footerLine.getPlainText().contains("[" + repeatDots(19) + "]"));
+        // effectiveWidth = min(200 - 1, MAX_LINE_WIDTH 360) = 199: the
+        // description stays at the 48-char cap and the bar grows to 98
+        // cells, roughly 5x the 18 cells the former 120 cap allowed
+        assertEquals(199, footerLine.getVisibleWidth());
+        assertTrue(footerLine.getPlainText().contains("[" + repeatDots(98) + "]"));
         assertTrue(footerLine.getPlainText().endsWith(repeatChars(' ', 48)));
         assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
         assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 200));
+    }
+
+    @Test
+    public void testTerminalWidthFourHundredCapsAtMaxLineWidth() {
+        TerminalFooterLine footerLine = buildLine(buildPercentState(0, TerminalProgressStatus.RUNNING, false), 400);
+
+        // effectiveWidth caps at MAX_LINE_WIDTH = 360: description 48, bar
+        // keeps 259 cells — the tripled budget still bounds very wide probes
+        assertEquals(360, footerLine.getVisibleWidth());
+        assertTrue(footerLine.getPlainText().contains("[" + repeatDots(259) + "]"));
+        assertTrue(footerLine.getPlainText().endsWith(repeatChars(' ', 48)));
+        assertTrue(TerminalFooterLineValidator.validateStructure(footerLine));
+        assertTrue(TerminalFooterLineValidator.validateWidth(footerLine, 400));
     }
 
     @Test
@@ -412,7 +427,13 @@ public class TerminalProgressLineBuilderModuleTest {
         TerminalProgressStatus[] statuses = {TerminalProgressStatus.RUNNING, TerminalProgressStatus.COMPLETED, TerminalProgressStatus.FAILED};
 
         for (int widthIndex = 0; widthIndex < widths.length; widthIndex++) {
-            int expectedWidth = widths[widthIndex] == 200 ? 120 : widths[widthIndex] - 1;
+            // effectiveWidth = clamp(terminalWidth - WRAP_SAFETY_MARGIN,
+            // MIN_LINE_WIDTH, MAX_LINE_WIDTH); derived from the public
+            // constants so the expectation tracks the tripled budget
+            int expectedWidth = Math.min(
+                Math.max(widths[widthIndex] - TerminalProgressLineBuilderModule.WRAP_SAFETY_MARGIN, TerminalProgressLineBuilderModule.MIN_LINE_WIDTH),
+                TerminalProgressLineBuilderModule.MAX_LINE_WIDTH
+            );
 
             for (int percentIndex = 0; percentIndex < percents.length; percentIndex++) {
                 for (int statusIndex = 0; statusIndex < statuses.length; statusIndex++) {

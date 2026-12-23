@@ -160,6 +160,127 @@ public class TokenManagerStressTest {
 
     }
 
+    // lifecycle-hardening b-07 — stop() (b-03 shutdown secret sweep)
+    // vs issueToken/validateToken. TOKEN_LOCK serializes the sweep
+    // and every locked token operation, so the race must linearize
+    // into exactly one of two legal outcomes:
+    //   fully-before: the issuance commits ACTIVE, then the sweep
+    //     wipes the record master + issued-handle copy — post-stop
+    //     validateToken MUST fail closed and the handle secret MUST
+    //     report cleared (no partial wipe is observable)
+    //   fully-after: the issuance observes STOPPED and fails fast
+    //     with "manager-stopped" — nothing is minted into a wiped
+    //     store
+    // A third actor validates a PRE-ISSUED token concurrently: its
+    // outcome is legitimately either success (linearized before the
+    // wipe) or failure (linearized after) — both are covered by the
+    // same TOKEN_LOCK linearization and neither is a verdict input.
+    // The arbiter runs strictly after stop() returned, so every
+    // committed record is wiped by then — a surviving validatable
+    // token or an uncleared handle secret is a partial-wipe violation.
+    // verdict scheme: r.r1 = 0 consistent / 1 violation; r.r2 = stop
+    // success, r.r3 = issue success (diagnostic), r.r4 = pre-issued
+    // validate success (diagnostic — both values legal)
+    @JCStressTest
+    @Outcome(id = "0, .*", expect = ACCEPTABLE,             desc = "Stop-vs-issue linearized cleanly: committed tokens are fully wiped (validate fails closed, handle secret cleared) and post-stop issuance fails fast.")
+    @Outcome(id = "1, .*", expect = ACCEPTABLE_INTERESTING, desc = "Partial wipe or resurrection: a committed token still validates post-stop, its handle secret is not cleared, or post-stop issuance succeeded.")
+    @State
+    public static class StopVsIssue {
+
+        // see IssueAtLimit — nested @State classes need their own
+        // quiet-sink install; the enclosing static block never runs
+        static {
+            LogOutputModule.getInstance().setSink(JcstressQuietSink.INSTANCE);
+        }
+
+        private static final String TYPE_ID = "jcstress-stop-type";
+        private static final String TARGET = "jcstress-target";
+
+        private final TokenManagerModule manager = new TokenManagerModule();
+        private final LxTokenScopeInt scope = new TokenScopeModule(TARGET, Collections.singleton(SecurityOperationKind.READ));
+        private final LxTokenInt preIssued;
+
+        private volatile LxTokenInt racedHandle;
+        private volatile boolean racedIssueSucceeded;
+
+        public StopVsIssue(
+
+        ) {
+            this.manager.registerTokenType(new StressTokenType(TYPE_ID, 8, 16, null, false));
+
+            // committed BEFORE the race: actor3's validate linearizes
+            // either before the wipe (success) or after (fail closed)
+            ProcessingResult<LxTokenInt> preIssue = this.manager.issueToken(TYPE_ID, "owner-pre", this.scope);
+
+            if (!preIssue.getSuccess() || preIssue.getData() == null)
+                throw new IllegalStateException("jcstress pre-issue failed: " + preIssue.getMessage());
+
+            this.preIssued = preIssue.getData();
+        }
+
+        @Actor
+        public void actorStop(
+            IIII_Result r
+        ) {
+            r.r2 = this.manager.stop().getSuccess() ? 1 : 0;
+        }
+
+        @Actor
+        public void actorIssue(
+            IIII_Result r
+        ) {
+            ProcessingResult<LxTokenInt> issue = this.manager.issueToken(TYPE_ID, "owner-raced", this.scope);
+            this.racedIssueSucceeded = issue != null && Boolean.TRUE.equals(issue.getSuccess());
+            this.racedHandle = this.racedIssueSucceeded ? issue.getData() : null;
+            r.r3 = this.racedIssueSucceeded ? 1 : 0;
+        }
+
+        @Actor
+        public void actorValidate(
+            IIII_Result r
+        ) {
+            // legal either way — recorded for diagnostics only
+            r.r4 = this.manager.validateToken(this.preIssued, SecurityOperationKind.READ, TARGET).getSuccess() ? 1 : 0;
+        }
+
+        @Arbiter
+        public void arbiter(
+            IIII_Result r
+        ) {
+            boolean consistent = true;
+
+            // the arbiter runs after actorStop returned, so the sweep
+            // has completed: every committed record is wiped. A raced
+            // issuance that succeeded must be fully wiped — validation
+            // fails closed AND the issued handle's defensive copy is
+            // cleared; a surviving validatable token or uncleared
+            // secret is a partial-wipe violation
+            if (this.racedIssueSucceeded && this.racedHandle != null) {
+                boolean stillValidates = this.manager.validateToken(this.racedHandle, SecurityOperationKind.READ, TARGET).getSuccess();
+                boolean secretCleared = this.racedHandle.getSecret() != null && this.racedHandle.getSecret().isCleared();
+
+                if (stillValidates || !secretCleared)
+                    consistent = false;
+            }
+
+            // the pre-issued token's record is wiped too — validation
+            // must now fail closed regardless of actorValidate's
+            // linearization point
+            if (this.manager.validateToken(this.preIssued, SecurityOperationKind.READ, TARGET).getSuccess())
+                consistent = false;
+
+            // post-stop issuance must fail fast — nothing may be minted
+            // into a wiped store
+            ProcessingResult<LxTokenInt> lateIssue = this.manager.issueToken(TYPE_ID, "owner-late", this.scope);
+
+            if (lateIssue != null && Boolean.TRUE.equals(lateIssue.getSuccess()))
+                consistent = false;
+
+            r.r1 = consistent ? 0 : 1;
+        }
+
+    }
+
     // stress token type: same shape as the surefire test doubles —
     // configurable issuance policy, permissive scope validation and
     // usage policy

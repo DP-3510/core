@@ -4,8 +4,11 @@ package io.github.dp3510.core.execution;
 import java.util.ArrayList;
 import java.util.List;
 // mvn
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // core
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.BatchDistributionMode;
 import io.github.dp3510.core.execution.models.DataStrategyType;
 import io.github.dp3510.core.execution.models.ExecutionDefaults;
@@ -17,6 +20,7 @@ import io.github.dp3510.core.interfaces.configuration.LxBatchConfigurationInt;
 import io.github.dp3510.core.interfaces.configuration.LxCancellationConfigurationInt;
 import io.github.dp3510.core.interfaces.configuration.LxConcurrencyConfigurationInt;
 import io.github.dp3510.core.interfaces.configuration.LxCycleConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxAdaptiveRuntimeStateInt;
 import io.github.dp3510.core.interfaces.execution.LxCycleTerminationConditionInt;
 import io.github.dp3510.core.interfaces.configuration.LxDataConfigurationInt;
 import io.github.dp3510.core.interfaces.execution.LxDataSourceInt;
@@ -41,6 +45,23 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ExecutionProfileResolverModuleTest {
 
     private final ConfigurationResolverInt resolver = new ExecutionProfileResolverModule();
+    private LxAdaptiveRuntimeStateInt originalAdaptiveRuntimeState;
+
+    // adaptive-directive seam (s10): capture/restore whatever
+    // LxAdaptiveRuntimeStateInt the shared ModuleManager registry holds
+    // so directive fixtures can never leak into unrelated tests
+    @BeforeEach
+    public void captureAdaptiveRuntimeState() {
+        this.originalAdaptiveRuntimeState = ModuleManager.getModule(LxAdaptiveRuntimeStateInt.class);
+    }
+
+    @AfterEach
+    public void restoreAdaptiveRuntimeState() {
+        if (this.originalAdaptiveRuntimeState == null)
+            ModuleManager.removeModule(LxAdaptiveRuntimeStateInt.class);
+        else
+            ModuleManager.getModuleRegistry().storeModule(LxAdaptiveRuntimeStateInt.class, this.originalAdaptiveRuntimeState);
+    }
 
     // DETERMINISM — same inputs produce equal profiles (§4.8)
     @Test
@@ -317,6 +338,124 @@ public class ExecutionProfileResolverModuleTest {
     public void testNullArgsRejected() {
         assertFalse(this.resolver.resolve(null, new FakeTask("t", null), new ExecutionModule(), null).getSuccess());
         assertFalse(this.resolver.resolve(new FakeWorkload("wl", null), null, new ExecutionModule(), null).getSuccess());
+    }
+
+    // ADAPTIVE BATCH_SIZE (s10) — configured==0 (unbounded / DEFAULT
+    // 0) takes the applied directive value verbatim
+    @Test
+    public void testAdaptiveBatchSizeAppliesWhenConfiguredUnbounded() {
+        FakeAdaptiveRuntimeState adaptive = new FakeAdaptiveRuntimeState();
+        adaptive.setBatchSizeItems(64);
+        ModuleManager.getModuleRegistry().storeModule(LxAdaptiveRuntimeStateInt.class, adaptive);
+
+        // no batch aspect anywhere -> configured batchSize resolves to
+        // ExecutionDefaults.DEFAULT_BATCH_SIZE == 0 (unbounded)
+        ProcessingResult<LxExecutionProfileInt> result = this.resolver.resolve(new FakeWorkload("wl-adp0", null), new FakeTask("task-adp0", null), new ExecutionModule(), null);
+
+        assertTrue(result.getSuccess());
+        assertEquals(64, result.getData().getBatchSize());
+    }
+
+    // ADAPTIVE BATCH_SIZE (s10) — min-clamp: a REDUCE directive below
+    // the configured bound shrinks the profile; a RELAX directive above
+    // it can never raise the configured bound
+    @Test
+    public void testAdaptiveBatchSizeMinClampsConfiguredBound() {
+        FakeAdaptiveRuntimeState adaptive = new FakeAdaptiveRuntimeState();
+        ModuleManager.getModuleRegistry().storeModule(LxAdaptiveRuntimeStateInt.class, adaptive);
+
+        FakeConfiguration taskConfig = new FakeConfiguration();
+        taskConfig.setBatch(batchAspect(100, 0, null, true));
+        FakeTask task = new FakeTask("task-adp-min", taskConfig);
+        FakeWorkload workload = new FakeWorkload("wl-adp-min", null);
+
+        // REDUCE: directive 25 < configured 100 -> effective 25
+        adaptive.setBatchSizeItems(25);
+        ProcessingResult<LxExecutionProfileInt> reduced = this.resolver.resolve(workload, task, new ExecutionModule(), null);
+        assertTrue(reduced.getSuccess());
+        assertEquals(25, reduced.getData().getBatchSize());
+
+        // RELAX: directive 500 > configured 100 -> effective stays 100
+        adaptive.setBatchSizeItems(500);
+        ProcessingResult<LxExecutionProfileInt> relaxed = this.resolver.resolve(workload, task, new ExecutionModule(), null);
+        assertTrue(relaxed.getSuccess());
+        assertEquals(100, relaxed.getData().getBatchSize());
+
+        // directive equal to the configured bound -> unchanged
+        adaptive.setBatchSizeItems(100);
+        ProcessingResult<LxExecutionProfileInt> equal = this.resolver.resolve(workload, task, new ExecutionModule(), null);
+        assertTrue(equal.getSuccess());
+        assertEquals(100, equal.getData().getBatchSize());
+    }
+
+    // ADAPTIVE BATCH_SIZE (s10) — <=0 sentinel and absent module leave
+    // the configured value untouched, including configured==0 staying 0
+    @Test
+    public void testAdaptiveBatchSizeSentinelAndAbsentModuleAreNoops() {
+        FakeConfiguration taskConfig = new FakeConfiguration();
+        taskConfig.setBatch(batchAspect(42, 0, null, true));
+        FakeTask boundedTask = new FakeTask("task-adp-noop", taskConfig);
+        FakeTask unboundedTask = new FakeTask("task-adp-noop0", null);
+        FakeWorkload workload = new FakeWorkload("wl-adp-noop", null);
+
+        // absent module entirely -> configured values stand
+        ModuleManager.removeModule(LxAdaptiveRuntimeStateInt.class);
+        assertEquals(42, this.resolver.resolve(workload, boundedTask, new ExecutionModule(), null).getData().getBatchSize());
+        assertEquals(0, this.resolver.resolve(workload, unboundedTask, new ExecutionModule(), null).getData().getBatchSize());
+
+        // <=0 sentinels -> configured values stand
+        FakeAdaptiveRuntimeState adaptive = new FakeAdaptiveRuntimeState();
+        ModuleManager.getModuleRegistry().storeModule(LxAdaptiveRuntimeStateInt.class, adaptive);
+
+        adaptive.setBatchSizeItems(0);
+        assertEquals(42, this.resolver.resolve(workload, boundedTask, new ExecutionModule(), null).getData().getBatchSize());
+        assertEquals(0, this.resolver.resolve(workload, unboundedTask, new ExecutionModule(), null).getData().getBatchSize());
+
+        adaptive.setBatchSizeItems(-7);
+        assertEquals(42, this.resolver.resolve(workload, boundedTask, new ExecutionModule(), null).getData().getBatchSize());
+        assertEquals(0, this.resolver.resolve(workload, unboundedTask, new ExecutionModule(), null).getData().getBatchSize());
+    }
+
+    // ADAPTIVE BATCH_SIZE (s10) — subsequent-resolutions-only: the
+    // directive is read at resolution time, so a changed directive
+    // affects the NEXT resolve while the already-issued profile keeps
+    // its immutable value
+    @Test
+    public void testAdaptiveBatchSizeAffectsSubsequentResolutionsOnly() {
+        FakeAdaptiveRuntimeState adaptive = new FakeAdaptiveRuntimeState();
+        adaptive.setBatchSizeItems(10);
+        ModuleManager.getModuleRegistry().storeModule(LxAdaptiveRuntimeStateInt.class, adaptive);
+
+        FakeWorkload workload = new FakeWorkload("wl-adp-seq", null);
+        FakeTask task = new FakeTask("task-adp-seq", null);
+
+        LxExecutionProfileInt first = this.resolver.resolve(workload, task, new ExecutionModule(), null).getData();
+        assertEquals(10, first.getBatchSize());
+
+        adaptive.setBatchSizeItems(33);
+        LxExecutionProfileInt second = this.resolver.resolve(workload, task, new ExecutionModule(), null).getData();
+
+        assertEquals(33, second.getBatchSize());
+        // the first profile is immutable — it still carries 10
+        assertEquals(10, first.getBatchSize());
+        assertNotEquals(first, second);
+    }
+
+    // ADAPTIVE BATCH_SIZE (s10) — fail-safe: a throwing state getter
+    // degrades to unconstrained instead of failing the resolution
+    @Test
+    public void testAdaptiveBatchSizeGetterFailureIsFailSafe() {
+        FakeAdaptiveRuntimeState adaptive = new FakeAdaptiveRuntimeState();
+        adaptive.setThrowOnBatchSizeRead(true);
+        ModuleManager.getModuleRegistry().storeModule(LxAdaptiveRuntimeStateInt.class, adaptive);
+
+        FakeConfiguration taskConfig = new FakeConfiguration();
+        taskConfig.setBatch(batchAspect(42, 0, null, true));
+
+        ProcessingResult<LxExecutionProfileInt> result = this.resolver.resolve(new FakeWorkload("wl-adp-fail", null), new FakeTask("task-adp-fail", taskConfig), new ExecutionModule(), null);
+
+        assertTrue(result.getSuccess());
+        assertEquals(42, result.getData().getBatchSize());
     }
 
     // TOOLS — fixtures
@@ -679,6 +818,35 @@ public class ExecutionProfileResolverModuleTest {
         public int getReservedCores() { return this.reservedCores; }
         @Override
         public int getDefaultWorkerPriority() { return this.defaultWorkerPriority; }
+    }
+
+    // FAKE ADAPTIVE RUNTIME STATE — only getBatchSizeItems is meaningful;
+    // every other getter returns the unconstrained sentinel; the throw
+    // flag exercises the resolver's fail-safe lookup path
+    private static class FakeAdaptiveRuntimeState implements LxAdaptiveRuntimeStateInt {
+
+        private volatile int batchSizeItems;
+        private volatile boolean throwOnBatchSizeRead;
+
+        private void setBatchSizeItems(int batchSizeItems) { this.batchSizeItems = batchSizeItems; }
+        private void setThrowOnBatchSizeRead(boolean throwOnBatchSizeRead) { this.throwOnBatchSizeRead = throwOnBatchSizeRead; }
+
+        @Override
+        public int getConcurrencyCeiling() { return 0; }
+        @Override
+        public int getWorkerPriorityLevel() { return 0; }
+        @Override
+        public int getSchedulingDelayMillis() { return 0; }
+        @Override
+        public int getMemoryThresholdHeapPercent() { return 0; }
+        @Override
+        public int getBatchSizeItems() {
+            if (this.throwOnBatchSizeRead)
+                throw new IllegalStateException("simulated consumer getter failure");
+            return this.batchSizeItems;
+        }
+        @Override
+        public long getAppliedDirectiveVersion() { return 0L; }
     }
 
     // FAKE DATA SOURCE — opaque consumer dataset

@@ -6,7 +6,7 @@ copy-paste verified against this repository — the same commands CI runs in
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and
 [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
-Core is a **Java 21 library** (the L0 runtime layer), not a standalone
+Core is a **Java 27 library** (the L0 runtime layer), not a standalone
 application. The Maven project lives in the `core/` child directory of the clone
 root; all commands run from the clone root unless noted otherwise.
 
@@ -14,7 +14,7 @@ root; all commands run from the clone root unless noted otherwise.
 
 | Requirement | Version | Enforced by |
 |-------------|---------|-------------|
-| JDK | Java 21 (`[21,22)` per the Maven enforcer) | `core/pom.xml` `enforce-build-requirements` |
+| JDK | Java 27 (`[27,)` per the Maven enforcer) | `core/pom.xml` `enforce-build-requirements` |
 | Maven | 3.8 or newer | `core/pom.xml` `enforce-build-requirements` |
 | Node.js | 22 | only needed for the documentation checks below |
 
@@ -82,23 +82,23 @@ Core is a library — there is no `core` server to start. To see it run, either:
   as a dependency and bootstrap it; the worked example lives in
   [`docs/2.0.0/getting-started.md`](../guides/getting-started.md) (minimal
   `CoreBootstrapModule.builder()...start()` entry point).
-- **Deploy through the Docker template.** `docker/java-21/` is a reusable
+- **Deploy through the Docker template.** `docker/java-27/` is a reusable
   template for a consuming application's container — copy each
   `*.env.example` to its real `*.env` counterpart before editing (see §6).
   Expectations and copy commands:
-  [expl/docker/java-21-template-expectations.md](../../expl/docker/java-21-template-expectations.md)
-  and [guides/integration/docker-java-21.md](../guides/integration/docker-java-21.md).
+  [expl/docker/java-27-template-expectations.md](../../expl/docker/java-27-template-expectations.md)
+  and [guides/integration/docker-java-27.md](../guides/integration/docker-java-27.md).
 
 ## 6. Configure
 
 Runtime configuration is environment-variable driven: the `builders/env/*`
 parsers read process environment variables with defaults from
 `modules/*Module.java`. The complete knob list with real defaults is the
-[configuration reference](../reference/configuration/README.md) (152 variables);
+[configuration reference](../reference/configuration/README.md) (196 variables);
 the Docker env-file workflow is:
 
 ```bash
-cd docker/java-21
+cd docker/java-27
 for file in core-env/*.env.example; do
     cp "$file" "${file%.example}"
 done
@@ -156,11 +156,11 @@ subsystem pages, [templates/subsystem-page.md](../templates/subsystem-page.md)
 
 - [versioning.md](versioning.md) — how this documentation tree is versioned
 - [README.md](../README.md) — documentation index and reading order
-- [reference/configuration/README.md](../reference/configuration/README.md) — all 152 env knobs with real defaults
+- [reference/configuration/README.md](../reference/configuration/README.md) — all 196 env knobs with real defaults
 - [core/environment-and-module-builders.md](../core/environment-and-module-builders.md) — the builder pattern behind §6
 - [guides/getting-started.md](../guides/getting-started.md) — consumer quickstart
 - [RELEASING.md](../../RELEASING.md) — maintainer-only release process (not part of contributing)
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-23

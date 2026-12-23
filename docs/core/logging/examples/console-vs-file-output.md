@@ -109,4 +109,4 @@ export FILE_LOGGING_EXCEPTION_OUT_PUT=true
   task-log settings) restart file logging — see
   [FileLogging.md](../FileLogging.md#rebuild-behavior--rb-modules).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

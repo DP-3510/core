@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class RuntimeStatusCommandTest {
 
@@ -33,6 +34,17 @@ public class RuntimeStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        RuntimeStatusCommand command = new RuntimeStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs live core runtime status.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testRuntimeStatsCommandIsRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -44,7 +56,7 @@ public class RuntimeStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new RuntimeStatusCommand().processing();
+                new RuntimeStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

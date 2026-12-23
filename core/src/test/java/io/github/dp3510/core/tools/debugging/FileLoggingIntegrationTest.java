@@ -920,6 +920,40 @@ public class FileLoggingIntegrationTest {
     }
 
     @Test
+    public void testNotSetBaseDirectoryRefusesStart() {
+        // audit B5: a programmatically built module can bypass the builder's
+        // validation and carry the literal "not-set" sentinel; start() must
+        // refuse instead of creating a "not-set" directory in the cwd
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true,
+            "not-set",
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+
+        FileLoggingControllerModule controller = new FileLoggingControllerModule(fileLoggingModule);
+        ProcessingResult<Boolean> startResult = controller.start();
+
+        assertFalse(startResult.getSuccess());
+        assertNotNull(startResult.getMessage());
+        assertTrue(startResult.getMessage().contains("FILE_LOGGING_BASE_DIRECTORY"));
+        assertNull(controller.getRunDirectory());
+        assertFalse(controller.isRunning());
+        // no literal "not-set" directory may have been created
+        assertFalse(Files.exists(Path.of("not-set")));
+    }
+
+    @Test
     public void testInvalidTasksDirectoryNameFailsValidation() {
         HashMap<String, String> values = new HashMap<>();
         values.put("FILE_LOGGING_ENABLED", "true");

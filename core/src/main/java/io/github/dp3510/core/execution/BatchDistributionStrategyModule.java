@@ -16,6 +16,8 @@ import io.github.dp3510.core.execution.spi.BatchDistributorInt;
 import io.github.dp3510.core.execution.spi.ExecutionStrategyInt;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadContextInt;
+import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -31,6 +33,26 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
 
     // VARIABLES
+    // batch-distributor residency bound (audit H3): the hand-off queue is
+    // capped so a fast LxBatchGeneratorInt producer can never grow the
+    // backlog to O(dataset). The bounds are formalized on ExecutionModule
+    // (EXECUTION_MODULE_BATCH_QUEUE_CAPACITY default 1024 queued batches,
+    // EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS default 30000 ms; <= 0
+    // blocks until space frees, still memory-bounded) and parsed once at
+    // bootstrap by ExecutionModuleBuilder from the env names below —
+    // the distributor resolves the latched module lazily per run with
+    // absent-module defaults, never a live env read. Overflow policy:
+    // block-with-timeout — a full queue makes the producer wait for a
+    // worker instead of failing the run or dropping data; on timeout
+    // offerBatch fails fast so the producer can abort/retry explicitly.
+    // The env-name constants stay public for consumers that document or
+    // preset the variables; the DEFAULT_* constants mirror the
+    // ExecutionModule no-arg defaults.
+    public static final String ENV_BATCH_QUEUE_CAPACITY = "EXECUTION_MODULE_BATCH_QUEUE_CAPACITY";
+    public static final String ENV_BATCH_OFFER_TIMEOUT_MS = "EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS";
+    public static final int DEFAULT_BATCH_QUEUE_CAPACITY = 1024;
+    public static final long DEFAULT_BATCH_OFFER_TIMEOUT_MS = 30000L;
+
     private final WorkerPoolInt workerPool;
 
     // CONSTRUCTORS
@@ -52,7 +74,27 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
     // workload execution, never shared across runs
     public BatchDistributorInt createBatchDistributor() {
         try {
-            return new WorkloadBatchDistributor();
+            ExecutionModule executionModule = resolveExecutionModule();
+
+            return createBatchDistributor(
+                executionModule.EXECUTION_MODULE_BATCH_QUEUE_CAPACITY,
+                executionModule.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS
+            );
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while creating batch distributor.", e);
+            return null;
+        }
+    }
+
+    // explicit-bound seam for tests and embedded consumers; the public
+    // no-arg path resolves the bounds from the registered ExecutionModule
+    BatchDistributorInt createBatchDistributor(
+        int queueCapacity,
+        long offerTimeoutMillis
+    ) {
+        try {
+            return new WorkloadBatchDistributor(queueCapacity, offerTimeoutMillis);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while creating batch distributor.", e);
@@ -164,8 +206,11 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
         }
     }
 
-    // work-conserving BatchDistributorInt implementation — unbounded
-    // LinkedBlockingQueue hand-off; finish() is idempotent, takeBatch drains
+    // work-conserving BatchDistributorInt implementation — bounded
+    // LinkedBlockingQueue hand-off (capacity + offer timeout resolved
+    // from the ExecutionModule batch bounds, see the class comment for
+    // the declared overflow policy); finish() is idempotent, takeBatch
+    // drains
     // remaining batches after finish and only then reports the terminal
     // drained error; a take that times out while the distributor is still
     // open reports a timeout error so the caller can re-check cancellation
@@ -173,15 +218,18 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
 
         // VARIABLES
         private final BlockingQueue<Object> batches;
+        private final long offerTimeoutMillis;
         private final AtomicBoolean finished;
         private final AtomicInteger offeredCount;
         private final AtomicInteger takenCount;
 
         // CONSTRUCTORS
         private WorkloadBatchDistributor(
-
+            int queueCapacity,
+            long offerTimeoutMillis
         ) {
-            this.batches = new LinkedBlockingQueue<>();
+            this.batches = new LinkedBlockingQueue<>(Math.max(1, queueCapacity));
+            this.offerTimeoutMillis = offerTimeoutMillis;
             this.finished = new AtomicBoolean(false);
             this.offeredCount = new AtomicInteger(0);
             this.takenCount = new AtomicInteger(0);
@@ -201,10 +249,30 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
                 if (this.finished.get())
                     return ProcessingResult.error(LogStatus.ERROR, "Cannot offer batch, the distributor is finished.");
 
-                this.batches.offer(batch);
+                // declared overflow policy — block-with-timeout: the
+                // producer waits for a worker to free queue space instead
+                // of growing RAM without bound; offerTimeoutMillis <= 0
+                // blocks until space frees (still queue-bounded), a
+                // positive timeout fails fast on expiry, and an interrupt
+                // restores the flag and reports an error
+                boolean accepted;
+                if (this.offerTimeoutMillis > 0)
+                    accepted = this.batches.offer(batch, this.offerTimeoutMillis, TimeUnit.MILLISECONDS);
+                else {
+                    this.batches.put(batch);
+                    accepted = true;
+                }
+
+                if (!accepted)
+                    return ProcessingResult.error(LogStatus.WARNING, "Cannot offer batch, the batch queue stayed full for [" + this.offerTimeoutMillis + "] ms; workers are not draining fast enough.");
+
                 this.offeredCount.incrementAndGet();
 
                 return ProcessingResult.success(true);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return ProcessingResult.error(LogStatus.WARNING, "Batch offer was interrupted while waiting for queue space.", e);
             }
             catch (Exception e) {
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while offering batch.", e);
@@ -259,6 +327,26 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
             catch (Exception e) {
                 return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finishing batch distributor.", e);
             }
+        }
+    }
+
+    // TOOLS — lazy ExecutionModule resolution per distributor creation
+    // (same absent-module-defaults pattern as ExecutionWorkerPoolModule):
+    // the registered module wins, an absent registry entry or a failed
+    // lookup falls back to a fresh default instance so distributor
+    // creation can never fail on configuration alone
+    private static ExecutionModule resolveExecutionModule() {
+        try {
+            ExecutionModule registered = ModuleManager.getExecutionModule();
+
+            if (registered != null)
+                return registered;
+
+            return new ExecutionModule();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the execution module for batch distribution; using defaults.", e);
+            return new ExecutionModule();
         }
     }
 }

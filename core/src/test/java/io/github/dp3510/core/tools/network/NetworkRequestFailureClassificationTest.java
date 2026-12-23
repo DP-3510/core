@@ -1,6 +1,7 @@
 package io.github.dp3510.core.tools.network;
 // java
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.PortUnreachableException;
@@ -18,6 +19,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLHandshakeException;
 // mvn
@@ -490,6 +492,165 @@ public class NetworkRequestFailureClassificationTest {
         assertTrue(sendResult.getMessage().contains("attempt [3/3]"), sendResult.getMessage());
     }
 
+    // s5 OkHttp sender taxonomy — the adapter's package-private markers map
+    // to their dedicated stages; the markers are same-package types so the
+    // test constructs them directly
+    @Test
+    public void testResponseBodyReadMarkerIsClassifiedAsBodyRead() {
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(
+        new HttpResponseBodyReadException("unexpected end of stream", new java.io.EOFException("unexpected end of stream")), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        String message = sendResult.getMessage();
+        assertTrue(message.contains("[body-read]"), message);
+        assertTrue(message.contains("HttpResponseBodyReadException"), message);
+    }
+
+    @Test
+    public void testResponseBodyCapMarkerIsLocalCauseAtBodyRead() {
+        // the adapter wraps the per-response cap rejection in the same
+        // marker; the limit text survives and the local guard reports as a
+        // Local cause like the JDK streaming path did
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(
+        new HttpResponseBodyReadException("The response body exceeded the maximum allowed size of [1048576] bytes."), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        String message = sendResult.getMessage();
+        assertTrue(message.contains("[body-read]"), message);
+        assertTrue(message.contains("Local cause"), message);
+        assertTrue(message.contains("maximum allowed size"), message);
+    }
+
+    @Test
+    public void testAdmissionSaturatedIsClassifiedAsAdmission() {
+        // the OkHttp adapter's bounded sendAsync queue rejects with this
+        // marker BEFORE the Call is enqueued — provably pre-send, so it is a
+        // Local cause at the dedicated [admission] stage
+        HttpClientAdmissionSaturatedException saturated = new HttpClientAdmissionSaturatedException(
+        "HTTP client async admission is saturated.",
+        new RejectedExecutionException("The async admission bound [64] is fully in use."));
+
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(saturated, 1000);
+
+        assertFalse(sendResult.getSuccess());
+        String message = sendResult.getMessage();
+        assertTrue(message.contains("[admission]"), message);
+        assertTrue(message.contains("Local cause"), message);
+        assertTrue(message.contains("HttpClientAdmissionSaturatedException"), message);
+    }
+
+    // s5: OkHttp's AsyncTimeout/call-timeout signal is
+    // InterruptedIOException("timeout"); only that signature (or a
+    // SocketTimeoutException/TimeoutException cause) classifies as TIMEOUT
+    @Test
+    public void testInterruptedIoTimeoutMessageIsClassifiedAsTimeout() {
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(new InterruptedIOException("timeout"), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        String message = sendResult.getMessage();
+        assertTrue(message.contains("[timeout]"), message);
+        assertTrue(message.contains("InterruptedIOException"), message);
+    }
+
+    @Test
+    public void testInterruptedIoWithSocketTimeoutCauseIsClassifiedAsTimeout() {
+        InterruptedIOException interrupted = new InterruptedIOException("interrupted while reading the response");
+        interrupted.initCause(new SocketTimeoutException("Read timed out"));
+
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(interrupted, 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertTrue(sendResult.getMessage().contains("[timeout]"), sendResult.getMessage());
+    }
+
+    @Test
+    public void testInterruptedIoWithTimeoutExceptionCauseIsClassifiedAsTimeout() {
+        InterruptedIOException interrupted = new InterruptedIOException("call timed out");
+        interrupted.initCause(new java.util.concurrent.TimeoutException("deadline exceeded"));
+
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(interrupted, 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertTrue(sendResult.getMessage().contains("[timeout]"), sendResult.getMessage());
+    }
+
+    // negative: every OTHER InterruptedIOException is ambiguous — dispatcher
+    // pool exhaustion mid-flight or a torn-down transport — and must NOT
+    // classify as TIMEOUT; it stays unmatched at the context stage
+    @Test
+    public void testInterruptedIoExecutorRejectionStaysUnmatched() {
+        InterruptedIOException rejected = new InterruptedIOException("executor rejected");
+        rejected.initCause(new RejectedExecutionException("queue full"));
+
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(rejected, 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertEquals(LogStatus.ERROR, sendResult.getLogStatus());
+        assertTrue(sendResult.getMessage().contains("[unknown]"), sendResult.getMessage());
+        assertTrue(sendResult.getMessage().contains("InterruptedIOException"), sendResult.getMessage());
+    }
+
+    @Test
+    public void testInterruptedIoSocketClosedStaysUnmatched() {
+        ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(new InterruptedIOException("socket closed"), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertTrue(sendResult.getMessage().contains("[unknown]"), sendResult.getMessage());
+        assertTrue(sendResult.getMessage().contains("InterruptedIOException"), sendResult.getMessage());
+    }
+
+    // s5: java.net.SocketException is explicitly PINNED unmatched — the
+    // specific subtypes (SocketTimeoutException, ConnectException,
+    // NoRouteToHostException, PortUnreachableException) are claimed by
+    // earlier clauses, but the generic type itself carries no stage
+    @Test
+    public void testSocketClosedAndBrokenPipeStayUnmatched() {
+        for (String socketMessage : new String[] {"Socket closed", "Broken pipe"}) {
+            ProcessingResult<HttpResponse<String>> sendResult = sendWithFailure(new SocketException(socketMessage), 1000);
+
+            assertFalse(sendResult.getSuccess());
+            String message = sendResult.getMessage();
+            assertTrue(message.contains("[unknown]"), message);
+            assertTrue(message.contains("SocketException: " + socketMessage), message);
+        }
+    }
+
+    // s5: the admission rejection is provably pre-send, so a non-idempotent
+    // POST retries it ONLY under the HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS
+    // opt-in — the same rule as DNS/CONNECT/TLS
+    @Test
+    public void testAdmissionSaturatedPostRetriesWhenNonIdempotentOptInEnabled() {
+        ModuleManager.setClientsModule(retryClientsModuleWithNonIdempotentOptIn(true));
+
+        HttpRequest request = postRequest();
+        ScriptedHttpClient client = ScriptedHttpClient.alwaysFailing(admissionSaturatedFailure());
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(client, 3, 0);
+
+        ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertEquals(3, client.sendCount(), "an opted-in POST must retry the provably pre-send admission rejection until exhaustion");
+        assertTrue(sendResult.getMessage().contains("[admission]"), sendResult.getMessage());
+        assertTrue(sendResult.getMessage().contains("attempt [3/3]"), sendResult.getMessage());
+    }
+
+    @Test
+    public void testAdmissionSaturatedPostIsNotRetriedByDefault() {
+        // retryClientsModule delegates with HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS=false
+        ModuleManager.setClientsModule(retryClientsModule(0, 0, 0, 0, null));
+
+        HttpRequest request = postRequest();
+        ScriptedHttpClient client = ScriptedHttpClient.alwaysFailing(admissionSaturatedFailure());
+        NetworkRequestSenderModule sender = new NetworkRequestSenderModule(client, 3, 0);
+
+        ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 1000);
+
+        assertFalse(sendResult.getSuccess());
+        assertEquals(1, client.sendCount(), "a non-idempotent POST must not retry without the env opt-in");
+        assertTrue(sendResult.getMessage().contains("[admission]"), sendResult.getMessage());
+        assertTrue(sendResult.getMessage().contains("attempt [1/1]"), sendResult.getMessage());
+    }
+
     // ki-04 (D11): a non-default fixed delay from CLIENTS_MODULE env config is
     // slept between attempts (two sleeps for three attempts)
     @Test
@@ -548,6 +709,36 @@ public class NetworkRequestFailureClassificationTest {
         true, true, false,
         retryDelayMs, retryBackoffBaseMs, retryBackoffMaxMs, retryJitterMs, retryableStages,
         ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES);
+    }
+
+    // s5 variant carrying the non-idempotent retry opt-in; same historical
+    // values for every other knob (mirrors NetworkRequestSenderAuditRemediationTest)
+    private ClientsModule retryClientsModuleWithNonIdempotentOptIn(
+        boolean retryNonIdempotentMethods
+    ) {
+        return new ClientsModule(
+        5000, "TLSv1.3", false,
+        5000, "TLSv1.3", true,
+        5000, "TLSv1.3", false,
+        30000, ClientsModule.DEFAULT_HTTP_RESPONSE_MAX_BODY_BYTES,
+        true, true, false,
+        0, 0, 0, 0, null,
+        ClientsModule.DEFAULT_HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES,
+        false,
+        retryNonIdempotentMethods,
+        ClientsModule.DEFAULT_HTTP_BODY_READER_POOL_SIZE);
+    }
+
+    private HttpRequest postRequest() {
+        return HttpRequest.newBuilder(TEST_URI)
+        .POST(HttpRequest.BodyPublishers.ofString("payload"))
+        .build();
+    }
+
+    private HttpClientAdmissionSaturatedException admissionSaturatedFailure() {
+        return new HttpClientAdmissionSaturatedException(
+        "HTTP client async admission is saturated.",
+        new RejectedExecutionException("The async admission bound [64] is fully in use."));
     }
 
     // TOOLS

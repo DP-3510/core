@@ -28,7 +28,7 @@ By default the request sender retries only idempotent methods, because a retry
 after a timeout or a lost response can duplicate a non-idempotent operation on
 the server (payments, orders, state changes). With this flag set to `true`,
 non-idempotent methods become retryable **only for provably pre-send failure
-stages** (`dns-resolve`, `connect`, `tls-handshake`) — failures where the
+stages** (`dns-resolve`, `connect`, `tls-handshake`, `admission`) — failures where the
 request could not have reached the server. Ambiguous post-send failures
 (timeouts, body-read errors, unknown) are still never retried for
 non-idempotent methods even with the opt-in.
@@ -55,4 +55,4 @@ export HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS=true
 - [HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) — stage allowlist applied on top of the method gate
 - [HTTP_REQUESTS_TIME_OUT_MS.md](HTTP_REQUESTS_TIME_OUT_MS.md) — per-attempt request timeout
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-23

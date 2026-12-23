@@ -1,10 +1,6 @@
 package io.github.dp3510.core.tools.debugging;
 // java
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.Map;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
@@ -19,19 +15,22 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // ProcessingResult.printOutput + LogOutputModule.print — event
 // formatting (timestamp header, colored status prefix, stack trace,
 // Output.format data expansion), error-stream derivation from LogStatus
-// (ERROR/EXCEPTION/SECURITY), OUTPUT_LOCK serialization and sink
-// dispatch — so the routed line stays byte-identical to the pre-pipeline
-// output
+// (ERROR/EXCEPTION/SECURITY), OUTPUT_LOCK serialization of the built-in
+// console/file fan-out and dispatch to registered route sinks — so the
+// routed line stays byte-identical to the pre-pipeline output
 //
-// dispatch: the built-in console route re-checks the per-status console
-// toggle (the old consoleOutput flag) and the built-in file route
-// delegates to the registered FILE_SINK whose own gating decides
-// visibility, exactly like before; registerRoute/unregisterRoute bind
-// ADDITIONAL named sinks that receive the same formatted line under the
-// same OUTPUT_LOCK hold. sink failures go through
-// LogOutputModule.printStreamFailure — the dedicated reporter bypass —
-// never back through ProcessingResult (deadlock rule, see the
-// LogOutputModule lock-order comment)
+// dispatch (lifecycle-hardening c-04): the built-in console/file routes
+// stay serialized under OUTPUT_LOCK via LogOutputModule.dispatchLocked
+// (ordering preserved for the primary channels); ADDITIONAL named
+// route sinks moved OFF the lock into AsyncLogRouteDispatcher — one
+// shared daemon writer + per-route bounded sub-queues (per-sink FIFO
+// preserved, unordered relative to console — documented BC change on
+// LxLogSinkInt). route() therefore returns promptly even when a route
+// sink blocks; when RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED=false
+// the dispatcher falls back to synchronous sink.print, still off-lock.
+// sink failures go through LogOutputModule.printStreamFailure /
+// reportThrottledStreamFailure — the dedicated reporter bypass — never
+// back through ProcessingResult (deadlock rule)
 //
 // stage results are quiet (*WithoutOutput fabrics): routing is pipeline
 // plumbing, and an emitting result would re-enter the pipeline
@@ -53,59 +52,41 @@ public class LogEventRouterModule implements LxLogRouterInt {
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
 
     private final LogOutputModule logOutput;
-    private final Object ROUTES_LOCK;
-    private final Map<String, LxLogSinkInt> routes;
+    private final AsyncLogRouteDispatcher routeDispatcher;
 
     // CONSTRUCTORS
     public LogEventRouterModule(
         LogOutputModule logOutput
     ) {
         this.logOutput = logOutput;
-        this.ROUTES_LOCK = new Object();
-        this.routes = new LinkedHashMap<>();
+        this.routeDispatcher = new AsyncLogRouteDispatcher(logOutput);
     }
 
-    // LxLogRouterInt
+    // LxLogRouterInt — route-table operations delegate to the async
+    // dispatcher, which owns the bounded per-route queues, the shared
+    // writer, the max-routes cap and the drain-on-unregister contract
     @Override
     public ProcessingResult<Boolean> registerRoute(
         String routeKey,
         LxLogSinkInt sink
     ) {
-        try {
-            if (routeKey == null || routeKey.isEmpty())
-                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [routeKey] is null or empty.");
-
-            if (sink == null)
-                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [sink] is null.");
-
-            synchronized (ROUTES_LOCK) {
-                routes.put(routeKey, sink);
-            }
-
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Log route [" + routeKey + "] was registered.", true);
-        }
-        catch (Exception e) {
-            return ProcessingResult.errorWithoutOutput(LogStatus.EXCEPTION, "Exception while registering the log route [" + routeKey + "].", e);
-        }
+        return routeDispatcher.registerRoute(routeKey, sink);
     }
 
     @Override
     public ProcessingResult<Boolean> unregisterRoute(
         String routeKey
     ) {
-        try {
-            if (routeKey == null || routeKey.isEmpty())
-                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Variable [routeKey] is null or empty.");
+        return routeDispatcher.unregisterRoute(routeKey);
+    }
 
-            synchronized (ROUTES_LOCK) {
-                routes.remove(routeKey);
-            }
-
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Log route [" + routeKey + "] was unregistered.", true);
-        }
-        catch (Exception e) {
-            return ProcessingResult.errorWithoutOutput(LogStatus.EXCEPTION, "Exception while unregistering the log route [" + routeKey + "].", e);
-        }
+    // INTERNAL — package-private dispatcher accessor for the b-03
+    // shutdown path: LogOutputModule stops the async route dispatch
+    // through this seam; the router itself stays LxLogRouterInt-only
+    // (the walk reaches it via the LogOutputTeardownModule adapter,
+    // never through the registry)
+    AsyncLogRouteDispatcher getRouteDispatcher() {
+        return this.routeDispatcher;
     }
 
     @Override
@@ -127,27 +108,16 @@ public class LogEventRouterModule implements LxLogRouterInt {
             boolean consoleOutput = LogEventProcessorModule.isConsoleOutputEnabled(logStatus)
                 && (category != LogEventCategory.CORE || isCoreEventConsoleOutputEnabled());
 
-            // OUTPUT_LOCK serializes every sink write exactly like the
-            // pre-pipeline print(); ROUTES_LOCK is only taken to snapshot
-            // the route table, so the lock order stays OUTPUT_LOCK ->
-            // ROUTES_LOCK and registerRoute (ROUTES_LOCK only) can never
-            // join a cycle
+            // OUTPUT_LOCK serializes the built-in console/file fan-out
+            // exactly like the pre-pipeline print(); additional route
+            // sinks are dispatched AFTER the lock is released through the
+            // bounded async dispatcher — user sink code can never hold
+            // or wait on OUTPUT_LOCK (c-04 lock-discipline fix)
             synchronized (logOutput.getOutputLock()) {
                 logOutput.dispatchLocked(outputLine, errorStream, logStatus, consoleOutput, category);
-
-                ArrayList<LxLogSinkInt> additionalSinks = fetchAdditionalSinks();
-                for (int i = 0; i < additionalSinks.size(); i++) {
-                    try {
-                        additionalSinks.get(i).print(outputLine, errorStream, logStatus, category);
-                    }
-                    catch (Exception e) {
-                        // sink failures bypass ProcessingResult through the
-                        // dedicated reporter thread (deadlock rule); one bad
-                        // route never loses the line in the remaining routes
-                        logOutput.printStreamFailure("Log route sink failed while writing the log line: " + e.getClass().getSimpleName() + ": " + e.getMessage());
-                    }
-                }
             }
+
+            routeDispatcher.dispatchAll(outputLine, errorStream, logStatus, category);
 
             return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Log event was routed.", true);
         }
@@ -222,17 +192,5 @@ public class LogEventRouterModule implements LxLogRouterInt {
             return new DebuggingModule();
 
         return debuggingModule;
-    }
-
-    private ArrayList<LxLogSinkInt> fetchAdditionalSinks() {
-        ArrayList<LxLogSinkInt> additionalSinks = new ArrayList<>();
-
-        synchronized (ROUTES_LOCK) {
-            Iterator<Map.Entry<String, LxLogSinkInt>> iterator = routes.entrySet().iterator();
-            while (iterator.hasNext())
-                additionalSinks.add(iterator.next().getValue());
-        }
-
-        return additionalSinks;
     }
 }

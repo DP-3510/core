@@ -18,74 +18,79 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import static org.junit.jupiter.api.Assertions.*;
 
 // mat-09d leg 7 — Error-path probe at the CoreStarterModule.processing
-// seam. The outer catch is `catch (Exception e)` only, so an Error
-// thrown anywhere inside the bootstrap sequence — environment reads in
-// the basic-modules build or the additional-modules build — escapes
-// processing() entirely: no ProcessingResult is produced, the
-// CoreLifecycleState.FAILED write inside the catch never runs, and the
-// bootstrap progress session is never completed (ki-16 theme).
-// Two legs pin the CURRENT contract at two different bootstrap depths.
+// seam, UPDATED for lifecycle-hardening a-03: the outer catch is now
+// `catch (Throwable)` so an Error thrown anywhere inside the bootstrap
+// sequence — environment reads in the basic-modules build or the
+// additional-modules build — is CONTAINED: the bootstrap transaction
+// rolls back, the lifecycle is marked FAILED and an honest failure
+// ProcessingResult is returned instead of the Error escaping with the
+// registry window left open and no FAILED mark (the mat-09d defect this
+// step fixes). Two legs pin the contract at two different bootstrap
+// depths.
 @Tag("integration")
 public class CoreStarterBootstrapErrorTest {
 
     @BeforeEach
     public void resetRegistryBefore() {
         ModuleManager.resetForTests();
+        BootstrapTransactionModule.resetForTests();
     }
 
     @AfterEach
     public void resetRegistryAfter() {
         ModuleManager.resetForTests();
+        BootstrapTransactionModule.resetForTests();
     }
 
     // EARLY LEG — the environment throws Error while the basic modules
-    // builder reads MAIN_MODULE_APP_NAME; the Error must escape
-    // processing() because every catch on the path is Exception-only
+    // builder reads MAIN_MODULE_APP_NAME; the Error must be caught by
+    // the Throwable boundary, rolled back and reported as a failure
+    // result with the lifecycle FAILED
     @Test
-    public void testEnvironmentErrorDuringBasicModulesEscapesProcessing() {
+    public void testEnvironmentErrorDuringBasicModulesIsContainedAndReported() {
         FaultingEnvironment environment = new FaultingEnvironment(baseValues(true), "MAIN_MODULE_APP_NAME");
 
-        StackOverflowError thrown = null;
+        ProcessingResult<Boolean> result = null;
         try {
-            new CoreStarterModule("mat09d-bootstrap-error-early", environment).processingWithResult();
+            result = new CoreStarterModule("mat09d-bootstrap-error-early", environment).processingWithResult();
         }
-        catch (StackOverflowError e) {
-            thrown = e;
+        catch (Throwable t) {
+            fail("an Error inside the bootstrap must be contained by the a-03 Throwable boundary, got escaped [" + t + "]");
         }
 
-        assertNotNull(thrown, "an Error inside the bootstrap must escape processing() — catch (Exception) cannot see it");
-        assertEquals("bootstrap-env-error", thrown.getMessage());
-        assertLifecycleNotFailed("the catch (Exception) block that writes FAILED must never run on the Error path");
+        assertNotNull(result, "the contained Error path must still return a ProcessingResult");
+        assertFalse(result.getSuccess(), "the contained Error must surface as a failed bootstrap result");
+        assertLifecycleFailed("the a-03 failure path must mark the lifecycle FAILED after rollback");
     }
 
-    // LATE LEG — the same Error raised on TLS_VERSION, which is only read
+    // LATE LEG — the same Error raised on NETWORK_MODULE_TLS_VERSION, which is only read
     // while building the additional modules (mat-07 pins that step deep
-    // into the sequence); the Error still escapes processing() unchanged
+    // into the sequence); the Error is still contained and reported
     @Test
-    public void testEnvironmentErrorDuringAdditionalModulesEscapesProcessing() {
-        FaultingEnvironment environment = new FaultingEnvironment(baseValues(true), "TLS_VERSION");
+    public void testEnvironmentErrorDuringAdditionalModulesIsContainedAndReported() {
+        FaultingEnvironment environment = new FaultingEnvironment(baseValues(true), "NETWORK_MODULE_TLS_VERSION");
 
-        StackOverflowError thrown = null;
+        ProcessingResult<Boolean> result = null;
         try {
-            new CoreStarterModule("mat09d-bootstrap-error-late", environment).processingWithResult();
+            result = new CoreStarterModule("mat09d-bootstrap-error-late", environment).processingWithResult();
         }
-        catch (StackOverflowError e) {
-            thrown = e;
+        catch (Throwable t) {
+            fail("an Error deep in the bootstrap must be contained by the a-03 Throwable boundary, got escaped [" + t + "]");
         }
 
-        assertNotNull(thrown, "an Error deep in the bootstrap must escape processing() — catch (Exception) cannot see it");
-        assertEquals("bootstrap-env-error", thrown.getMessage());
-        assertLifecycleNotFailed("the catch (Exception) block that writes FAILED must never run on the Error path");
+        assertNotNull(result, "the contained Error path must still return a ProcessingResult");
+        assertFalse(result.getSuccess(), "the contained Error must surface as a failed bootstrap result");
+        assertLifecycleFailed("the a-03 failure path must mark the lifecycle FAILED after rollback");
     }
 
     // CONTROL — the identical environment with no fault key returns a
     // normal failed ProcessingResult, proving the harness itself reaches
-    // the builders (an invalid TLS_VERSION fails inside "building
+    // the builders (an invalid NETWORK_MODULE_TLS_VERSION fails inside "building
     // additional modules" per the mat-07 characterization)
     @Test
     public void testSameEnvironmentWithoutFaultReturnsErrorResult() {
         Map<String, String> values = baseValues(true);
-        values.put("TLS_VERSION", "TLSv1.0");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.0");
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "mat09d-bootstrap-control",
@@ -105,24 +110,22 @@ public class CoreStarterBootstrapErrorTest {
         values.put("MAIN_MODULE_CORE_AUTO_START", String.valueOf(autoStart));
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "mat09d-bootstrap-error-test");
-        values.put("SSL_ENABLED", "false");
-        values.put("VAULT_USE", "false");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "false");
+        values.put("VAULT_MODULE_USE", "false");
         values.put("BUILD_DEFAULT_HTTP_CLIENT", "false");
         values.put("BUILD_CUSTOM_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
-        values.put("TLS_VERSION", "TLSv1.3");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.3");
         return values;
     }
 
-    private static void assertLifecycleNotFailed(
+    private static void assertLifecycleFailed(
         String message
     ) {
         CoreLifecycleStatus status = ModuleManager.getCoreLifecycleStatus();
 
-        if (status == null)
-            return;
-
-        assertNotEquals(CoreLifecycleState.FAILED, status.getState(), message);
+        assertNotNull(status, message);
+        assertEquals(CoreLifecycleState.FAILED, status.getState(), message);
     }
 
     // LxEnvironmentInt decorator: delegates every read to a wrapped

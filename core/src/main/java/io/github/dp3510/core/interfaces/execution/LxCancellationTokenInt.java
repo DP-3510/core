@@ -63,7 +63,17 @@ public interface LxCancellationTokenInt {
      * @param interruptThreads {@code true} escalates via
      *        {@link Thread#interrupt()} on tracked threads — for long ops
      *        stuck in I/O; cooperative polling remains the primary
-     *        mechanism
+     *        mechanism. Escalation can only reach threads registered on
+     *        the engine's own token implementation: foreign
+     *        {@code LxCancellationTokenInt} implementations expose no
+     *        thread-tracking contract, so their workers degrade to
+     *        cooperative-cancel-only (the execution manager logs a
+     *        once-per-run degraded WARNING and counts
+     *        {@code execution.cancellation.escalation.degraded} when it
+     *        detects this at abandon-escalation time). Interrupting a
+     *        tracked thread also interrupts every ANCESTOR token's
+     *        tracked set — engine token trees share worker threads by
+     *        design
      * @return {@code true} when the cancellation state was applied
      */
     public ProcessingResult<Boolean> requestCancellation(

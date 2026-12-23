@@ -50,4 +50,4 @@ scheduler module):
 [ExecutionStrategies](ExecutionStrategies.md). Selection rules are documented in
 [batch-and-data-strategies.md](batch-and-data-strategies.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-17

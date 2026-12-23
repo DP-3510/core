@@ -10,7 +10,7 @@ The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
 per-variable directory index is [../README.md](../README.md). Consumers:
 `TerminalProgressLineBuilderModule` layout resolvers,
-`TerminalProgressModule` blink-period resolution, and
+`TerminalProgressBlinkClockModule` blink-period resolution (shared process-wide clock), and
 `TerminalProgressDisplayControllerModule` visible-row capping.
 
 Controls only user-facing layout/rendering knobs; the derived layout
@@ -22,10 +22,10 @@ because they are layout math, not operator tuning.
 | Variable | Default | File |
 |----------|---------|------|
 | `TERMINAL_PROGRESS_IS_CUSTOM` | `true` | [TERMINAL_PROGRESS_IS_CUSTOM.md](TERMINAL_PROGRESS_IS_CUSTOM.md) |
-| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | `80` | [TERMINAL_PROGRESS_DEFAULT_WIDTH.md](TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
+| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | `240` | [TERMINAL_PROGRESS_DEFAULT_WIDTH.md](TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_WIDTH` | `13` | [TERMINAL_PROGRESS_MIN_WIDTH.md](TERMINAL_PROGRESS_MIN_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | `71` | [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
-| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | `120` | [TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | `360` | [TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
 | `TERMINAL_PROGRESS_NAME_MAX_LENGTH` | `24` | [TERMINAL_PROGRESS_NAME_MAX_LENGTH.md](TERMINAL_PROGRESS_NAME_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH` | `48` | [TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md](TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_BLINK_PERIOD_MS` | `500` | [TERMINAL_PROGRESS_BLINK_PERIOD_MS.md](TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) |
@@ -42,4 +42,4 @@ Phase-1 bootstrap.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-22

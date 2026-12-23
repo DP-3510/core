@@ -45,6 +45,14 @@ public class PerformanceTuningModule implements LxConfigurableInt {
     public final int PERF_ADAPTIVE_MAX_STEP_PERCENT;
     public final long PERF_ADAPTIVE_COOLDOWN_MS;
     public final int PERF_ADAPTIVE_STABILIZATION_SAMPLES;
+    // adaptive-policy-targets s6 (K2) — upper bound (ms) for adaptive
+    // SCHEDULING_DELAY suggestions AND the applied clamp: the engine
+    // emission ceiling AND AdaptiveDirectiveApplierModule's apply/read
+    // clamp both read this single source of truth. Read live per
+    // evaluation/emission via the LxPerformanceConstraintsInt contract,
+    // so a performance-tuning-module rebuild takes effect without a
+    // restart (builder gate: >= 100 = SCHEDULING_DELAY_SEED_MILLIS)
+    public final long PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS;
 
     // MONITORING / METRICS PERSISTENCE
     public final long PERF_MONITOR_INTERVAL_MS;
@@ -90,6 +98,7 @@ public class PerformanceTuningModule implements LxConfigurableInt {
         this.PERF_ADAPTIVE_MAX_STEP_PERCENT = 25;
         this.PERF_ADAPTIVE_COOLDOWN_MS = 30000;
         this.PERF_ADAPTIVE_STABILIZATION_SAMPLES = 3;
+        this.PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS = 30000L;
 
         this.PERF_MONITOR_INTERVAL_MS = 1000;
         this.PERF_METRICS_HISTORY_WINDOW = 300;
@@ -142,6 +151,99 @@ public class PerformanceTuningModule implements LxConfigurableInt {
         boolean PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED,
         long PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS
     ) {
+        // s6 K2 appended last so every pre-existing signature keeps
+        // compiling unchanged (BC) — delegates with the 30000 ms default
+        this(
+            PERF_MAX_REAL_CORES,
+            PERF_RESERVED_CORES,
+            PERF_MAX_WORKER_THREADS,
+            PERF_DEFAULT_WORKER_PRIORITY,
+
+            PERF_HEAP_WARNING_PERCENT,
+            PERF_HEAP_CRITICAL_PERCENT,
+            PERF_NON_HEAP_WARNING_BYTES,
+            PERF_DIRECT_MEMORY_WARNING_BYTES,
+            PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS,
+            PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC,
+
+            PERF_CLEANUP_AFTER_BATCH,
+            PERF_CLEANUP_AFTER_TASK,
+            PERF_CLEANUP_AFTER_CYCLE,
+            PERF_CLEANUP_HEAP_PERCENT_THRESHOLD,
+            PERF_EXPLICIT_GC_ENABLED,
+            PERF_TEMP_RESOURCE_SWEEP_ENABLED,
+
+            PERF_GC_MONITOR_ENABLED,
+            PERF_GC_NOTIFICATION_ENABLED,
+            PERF_GC_AUTO_REQUEST_ENABLED,
+            PERF_GC_AUTO_REQUEST_HEAP_PERCENT,
+            PERF_GC_REQUEST_COOLDOWN_MS,
+            PERF_GC_REQUEST_MAX_PER_WINDOW,
+            PERF_GC_PAUSE_WARNING_MS,
+
+            PERF_ADAPTIVE_ENABLED,
+            PERF_ADAPTIVE_CHECK_INTERVAL_MS,
+            PERF_ADAPTIVE_HEAP_HIGH_PERCENT,
+            PERF_ADAPTIVE_HEAP_LOW_PERCENT,
+            PERF_ADAPTIVE_MAX_STEP_PERCENT,
+            PERF_ADAPTIVE_COOLDOWN_MS,
+            PERF_ADAPTIVE_STABILIZATION_SAMPLES,
+            30000L,
+
+            PERF_MONITOR_INTERVAL_MS,
+            PERF_METRICS_HISTORY_WINDOW,
+            PERF_WORKLOAD_METRICS_ENABLED,
+            PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED,
+            PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS
+        );
+    }
+
+    // new fullest ctor — s6 appended PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS
+    // after PERF_ADAPTIVE_STABILIZATION_SAMPLES (ADAPTIVE block order);
+    // the previous signature above delegates with the 30000 ms default (BC)
+    public PerformanceTuningModule(
+        int PERF_MAX_REAL_CORES,
+        int PERF_RESERVED_CORES,
+        int PERF_MAX_WORKER_THREADS,
+        int PERF_DEFAULT_WORKER_PRIORITY,
+
+        int PERF_HEAP_WARNING_PERCENT,
+        int PERF_HEAP_CRITICAL_PERCENT,
+        long PERF_NON_HEAP_WARNING_BYTES,
+        long PERF_DIRECT_MEMORY_WARNING_BYTES,
+        long PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS,
+        long PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC,
+
+        boolean PERF_CLEANUP_AFTER_BATCH,
+        boolean PERF_CLEANUP_AFTER_TASK,
+        boolean PERF_CLEANUP_AFTER_CYCLE,
+        int PERF_CLEANUP_HEAP_PERCENT_THRESHOLD,
+        boolean PERF_EXPLICIT_GC_ENABLED,
+        boolean PERF_TEMP_RESOURCE_SWEEP_ENABLED,
+
+        boolean PERF_GC_MONITOR_ENABLED,
+        boolean PERF_GC_NOTIFICATION_ENABLED,
+        boolean PERF_GC_AUTO_REQUEST_ENABLED,
+        int PERF_GC_AUTO_REQUEST_HEAP_PERCENT,
+        long PERF_GC_REQUEST_COOLDOWN_MS,
+        int PERF_GC_REQUEST_MAX_PER_WINDOW,
+        long PERF_GC_PAUSE_WARNING_MS,
+
+        boolean PERF_ADAPTIVE_ENABLED,
+        long PERF_ADAPTIVE_CHECK_INTERVAL_MS,
+        int PERF_ADAPTIVE_HEAP_HIGH_PERCENT,
+        int PERF_ADAPTIVE_HEAP_LOW_PERCENT,
+        int PERF_ADAPTIVE_MAX_STEP_PERCENT,
+        long PERF_ADAPTIVE_COOLDOWN_MS,
+        int PERF_ADAPTIVE_STABILIZATION_SAMPLES,
+        long PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS,
+
+        long PERF_MONITOR_INTERVAL_MS,
+        int PERF_METRICS_HISTORY_WINDOW,
+        boolean PERF_WORKLOAD_METRICS_ENABLED,
+        boolean PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED,
+        long PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS
+    ) {
         this.PERF_MAX_REAL_CORES = PERF_MAX_REAL_CORES;
         this.PERF_RESERVED_CORES = PERF_RESERVED_CORES;
         this.PERF_MAX_WORKER_THREADS = PERF_MAX_WORKER_THREADS;
@@ -176,6 +278,7 @@ public class PerformanceTuningModule implements LxConfigurableInt {
         this.PERF_ADAPTIVE_MAX_STEP_PERCENT = PERF_ADAPTIVE_MAX_STEP_PERCENT;
         this.PERF_ADAPTIVE_COOLDOWN_MS = PERF_ADAPTIVE_COOLDOWN_MS;
         this.PERF_ADAPTIVE_STABILIZATION_SAMPLES = PERF_ADAPTIVE_STABILIZATION_SAMPLES;
+        this.PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS = PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS;
 
         this.PERF_MONITOR_INTERVAL_MS = PERF_MONITOR_INTERVAL_MS;
         this.PERF_METRICS_HISTORY_WINDOW = PERF_METRICS_HISTORY_WINDOW;

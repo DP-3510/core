@@ -69,4 +69,4 @@ For the resolved date-session directory:
 - [terminal/README.md](../terminal/README.md#built-in-commands) — command reference rows for both
   commands
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

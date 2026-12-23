@@ -144,8 +144,29 @@ public interface LxExecutionManagerInt {
     public ProcessingResult<Map<String, WorkloadStateSnapshot>> fetchWorkloadStateMap(); // unmodifiable runId->snapshot map, same tracked-run retention
     public ProcessingResult<Boolean> awaitTermination(long timeoutMillis);
     public ProcessingResult<String> addRunListener(String workloadRunId, LxExecutionListenerInt listener);
+    public default ProcessingResult<List<AbandonedRunRecord>> fetchAbandonedRuns();   // default: empty success list — BC-safe for foreign impls
 }
 ```
+
+`fetchAbandonedRuns()` (lifecycle-hardening b-05) exposes the bounded audit of
+force-finalized (`ABANDONED`) runs — abandon reason/timestamps, declared open
+worker-bound slots, an uncapped late-arrival count plus a bounded
+`MAX_LATE_OUTCOMES_PER_RUN = 16` forensic sample, and
+`isWorkerObservedComplete()`. It is a **default** method returning an empty
+success list so foreign `LxExecutionManagerInt` implementations keep compiling;
+`ExecutionManagerModule` overrides it. Retention is bounded by
+`EXECUTION_MODULE_ABANDONED_RUNS_MAX` (default `1024`; `0` disables, `-1` is an
+explicit unbounded-residency opt-in, overflow evicts oldest-by-`abandonedAtNanos`).
+
+`WorkloadStateSnapshot` gained three trailing fields —
+`cancelRequestedAtNanos`, `cancelAcknowledgedAtNanos`,
+`lastCheckpointLocation` — distinguishing requested vs acknowledged
+cancellation (`0` ack = "requested, never engine-observed"). The outcome enums
+`ExecutionLifecycleState`, `TaskRunOutcome`, `WorkloadOutcome` gained
+`ABANDONED` — "declared terminal while the worker may still run" — for
+force-finalize paths (see
+[multi-task-and-cancellation.md](../../core/execution/multi-task-and-cancellation.md)
+and [contracts.md](../../core/execution/contracts.md#workloadstatesnapshot)).
 
 **Usage** — the canonical flow from `ExecutionEngineIntegrationTest.java`:
 
@@ -325,6 +346,131 @@ Injected through the contexts; records consumer counters/timers aggregated
 into the per-workload/task metrics registry. Writes are quiet-path operations
 — never flood logs.
 
+## `LxAdaptiveRuntimeStateInt` — applied adaptive directives (read-only)
+
+```java
+public interface LxAdaptiveRuntimeStateInt {
+    public int getConcurrencyCeiling();            // <=0 = unconstrained
+    public int getWorkerPriorityLevel();           // 1..10; <=0 = default lane
+    public int getSchedulingDelayMillis();         // <=0 = no added delay
+    public int getMemoryThresholdHeapPercent();    // 1..100; <=0 = disarmed
+    public int getBatchSizeItems();                // <=0 = unconstrained; resolver clamps at resolution
+    public long getAppliedDirectiveVersion();      // monotonic accepted-application counter
+}
+```
+
+Implemented by `AdaptiveDirectiveApplierModule` (execution plane,
+`core/execution/`), registered by `ModuleManager.initWorkerPool` under both
+this contract and the concrete class; fetched via
+`ModuleManager.getAdaptiveRuntimeState()` or quiet
+`getModule(LxAdaptiveRuntimeStateInt.class)` lookups — never through the
+concrete class. It is the read surface every adaptive effect path consumes:
+the worker pool (live concurrency ceiling `min()`-ed into
+`resolveLiveCeiling`, queue-lane priority stamped at submit, per-task
+scheduling-delay preamble) and `MemoryManagerModule`'s MEMORY_THRESHOLD
+consult. Every getter is a single volatile/atomic read —
+allocation-free, never throws, `<= 0` sentinel for unconstrained/expired;
+expiry is evaluated at read time. Exactly one writer exists (the applier),
+so readers need no locking. See
+[core/performance/adaptive-policy.md](../../core/performance/adaptive-policy.md).
+
+## Admission control (c-03)
+
+```java
+public interface LxAdmissionPolicyInt {
+    public String getPolicyId();
+    public AdmissionDecision evaluate(AdmissionContext context);
+    public default AdmissionDecision evaluateWithDefer(AdmissionContext context); // default: evaluate()
+    public ProcessingResult<Boolean> getLastPolicyFailure();   // throttled failure surface
+}
+```
+
+Point-in-time admission verdict consulted BEFORE any queue slot, thread, or
+dispatch is allocated — the runtime stops *accepting* work while degraded or
+shutting down instead of every producer discovering exhaustion inside the
+worker pool. Implemented by `DefaultAdmissionPolicyModule` (`execution/`),
+seeded as a typed module and fetched via `ModuleManager.getAdmissionPolicy()`;
+L1/L2 substitute their own policy through `ModuleManager.replaceModule`.
+Consumer-facing walkthrough:
+[core/execution/admission-control.md](../../core/execution/admission-control.md).
+
+**Contract discipline:** `evaluate`/`evaluateWithDefer` MUST be
+allocation-free, never log, never do I/O, and never throw into the caller —
+they are safe to call under heap exhaustion on every submit/dispatch path.
+`ADMIT` is a shared singleton; every rejection is a per-kind preallocated
+`AdmissionRejection` singleton, so even EMERGENCY-path rejects allocate
+nothing. Callers that must surface a `ProcessingResult` error build it at
+their own boundary (the rare path). `evaluateWithDefer` is identical except a
+PRESSURE verdict may wait up to
+`RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS` for recovery — the wait
+sleeps on the calling thread with no lock held and re-reads volatile state
+every ≤100 ms poll tick.
+
+### `AdmissionContext` — immutable decision input
+
+```java
+public final class AdmissionContext {
+    public static final String WORK_KIND_WORKLOAD = "WORKLOAD";
+    public static final String WORK_KIND_TERMINAL_COMMAND = "TERMINAL_COMMAND";
+    public static final String WORK_KIND_NETWORK_REQUEST = "NETWORK_REQUEST";
+    public static final String WORK_KIND_INTERNAL = "INTERNAL";
+
+    public static AdmissionContext snapshot(String workKind, String workId, boolean controlPlane);
+    public RuntimeDegradedState getDegradedState();
+    public CoreLifecycleState   getLifecycleState();
+    public String   getWorkKind();
+    public String   getWorkId();
+    public boolean  isControlPlane();
+}
+```
+
+Built via `snapshot(...)` at the gate call site (one small allocation per
+decision input — the allocation-free guarantee covers the DECISION path).
+`snapshot` resolves the degraded state live: absent degraded module → the
+legacy `isOutOfMemoryDetected()` fallback; a throwing `getState()` →
+EMERGENCY (fail toward shedding). `controlPlane` is caller-side classification
+only — never command-supplied metadata.
+
+### `AdmissionDecision` — verdict + rejection taxonomy
+
+```java
+public abstract class AdmissionDecision {
+    public static final AdmissionDecision ADMIT;   // the ONLY admit value — compare with == or isAdmitted()
+    public boolean isAdmitted();
+    public RejectionKind getRejectionKind();        // null for ADMIT
+    public String getRejectionReason();             // constant string; null for ADMIT
+
+    public enum RejectionKind { DEGRADED, SHUTTING_DOWN, POLICY, DEFER_TIMEOUT, INTERRUPTED }
+
+    public static final class AdmissionRejection extends AdmissionDecision {
+        public static final AdmissionRejection DEGRADED;
+        public static final AdmissionRejection SHUTTING_DOWN;
+        public static final AdmissionRejection POLICY;
+        public static final AdmissionRejection DEFER_TIMEOUT;
+        public static final AdmissionRejection INTERRUPTED;
+    }
+}
+```
+
+`DEGRADED` = degraded state or non-accepting lifecycle;
+`SHUTTING_DOWN` = lifecycle `SHUTTING_DOWN`/`TERMINATED`/`FAILED`;
+`POLICY` = the policy itself failed (fail-closed for non-control-plane work);
+`DEFER_TIMEOUT` = bounded PRESSURE defer elapsed; `INTERRUPTED` = caller
+interrupted while deferring. Every rejection is a per-kind singleton.
+
+**Gates (where admission is consulted):** `ExecutionWorkerPoolModule.submit`
+(WORKLOAD, defer — evaluated before queue acceptance, outside the acceptance
+monitor), `ExecutionManagerModule.runWorkload` (WORKLOAD, defer),
+`TerminalCommandControllerModule.startCommand` (TERMINAL_COMMAND, no defer —
+control-plane resolved from the command id via `ControlPlaneCommandIds`), and
+`CommandInputStreamModule.writeLine`/`writeSecret` (input lane; `writeSecret`
+bypasses degraded admission as control-plane input but still rejects under
+`TERMINATED`/`FAILED`). `NetworkRequestSenderModule` is exempt by design —
+bootstrap-time fetches run while lifecycle is `BASIC_STARTED`.
+ADMIT-then-state-flip is legal: admission is a point-in-time snapshot, not a
+lease. Policies must not call back into `WorkerPoolInt`, `ModuleManager`
+mutation paths, or logging while evaluating.
+
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-23

@@ -108,4 +108,4 @@ Detailed object-type examples are documented in
 Interfaces such as `LxAppStarterInt` and `LxCommandInt` define small reusable contracts, but they
 are only one part of the layer model. Most Lx modules are ordinary concrete classes. See
 [Core interfaces and upper-layer examples](interfaces.md).
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -45,6 +45,7 @@ Status
   [$ mod-stats]   shows all keys in the additional modules map.
   [$ exe-stats]   outputs execution metrics stats.
   [$ exe-status]  outputs live execution workload states.
+  [$ term-stats]  outputs every effective TERMINAL_* configuration value.
   [$ log-sessions]  lists auditable root log-session directories.
   [$ log-audit]     interactively picks a log session and audits its log files.
 
@@ -186,10 +187,19 @@ path). `$ ld-ntw-sec` and `$ rm-sec` manage the secret store — see
 
 ## 6. Input rules worth remembering
 
-- Input without `$` goes to the active input-consuming command; empty trimmed
-  input prints `Input is empty.`; non-empty input without `$` prints
-  `Input must start with [$] to invoke a terminal command.`
-- An unknown command reports `The terminal command [<name>] does not exist.`
+- Bare names work: `help` and `$ help` resolve identically (one leading `$` is a
+  cosmetic sigil); command names normalize to lowercase kebab keys. Input that is
+  not a command and not consumed by an active interactive command prints
+  `Input must start with a registered command name.` (empty trimmed input prints
+  `Input is empty.`); a mid-chain segment whose command is unregistered fails with
+  `chain segment [i/n] <name> failed: command is not registered.` — see
+  [Terminal usage](../terminal.md).
+- Lines may chain with `&&` (run next only on success) and `&&*` (run regardless);
+  `-y` auto-approves supplied arguments, `--help` prints command docs,
+  `--opt` prints a short argument summary and `--change-args` re-prompts
+  argument approval. (The
+  `The terminal command [<name>] does not exist.` warning only appears on the
+  programmatic `invokeCommand` path.)
 - Commands run on separate command threads; `$ interrupt` is cooperative —
   see [Terminal usage](../terminal.md#interruption).
 
@@ -206,4 +216,4 @@ path). `$ ld-ntw-sec` and `$ rm-sec` manage the secret store — see
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-22

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class AllStatusCommandTest {
 
@@ -33,6 +34,17 @@ public class AllStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        AllStatusCommand command = new AllStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs all modules.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testAllStatsCommandIsRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -44,7 +56,7 @@ public class AllStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new AllStatusCommand().processing();
+                new AllStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

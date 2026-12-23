@@ -16,6 +16,7 @@ import java.nio.channels.UnresolvedAddressException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.HashSet;
@@ -43,19 +44,29 @@ import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.tools.progress.TerminalProgressState;
 
 // fixed-root universal egress module; stage vocabulary for classified failures is
-// NetworkRequestStage (VALIDATION, DNS_RESOLVE, CONNECT, TLS_HANDSHAKE,
+// NetworkRequestStage (VALIDATION, ADMISSION, DNS_RESOLVE, CONNECT, TLS_HANDSHAKE,
 // REQUEST_WRITE, RESPONSE_HEADERS, BODY_READ, TIMEOUT, INTERRUPTED, UNKNOWN).
-// Stage inference is documented on the enum: java.net.http exposes no granular
-// phase hooks, so stages are inferred from the exception type plus the
-// operational context (send window vs body-read window); ambiguous cases are
-// reported at the caller's context stage ([unknown] for the send window,
-// [body-read] for the body window)
+// Stage inference is documented on the enum: neither java.net.http nor the
+// OkHttpHttpClientImpl adapter exposes granular phase hooks, so stages are
+// inferred from the exception type plus the operational context (send window
+// vs body-read window); ambiguous cases are reported at the caller's context
+// stage ([unknown] for the send window, [body-read] for the body window).
+// The OkHttp adapter surfaces java.net exception types through the same
+// java.net.http facade, plus two package-private markers:
+// HttpClientAdmissionSaturatedException (bounded sendAsync admission
+// rejected BEFORE the call was enqueued — provably pre-send, mapped to
+// [admission]) and HttpResponseBodyReadException (ANY post-header body
+// materialization failure — transport read errors and per-response/aggregate
+// cap rejections — mapped to [body-read], restoring the stage the JDK
+// streaming path produced).
 //
 // TRUST BOUNDARY (B-EXCEPTION-ECHO / SEC-002): the consolidated final failure
 // result embeds the deepest cause's getMessage() (see classifyFailure) and is
@@ -73,7 +84,29 @@ import io.github.dp3510.core.tools.progress.TerminalProgressState;
 // ExceptionDiagnostics prints raw chain messages; scrubbing arbitrary
 // exception text cannot be
 // exhaustive, so the boundary is still documented rather than fully filtered.
-public class NetworkRequestSenderModule implements LxNetworkClientInt {
+//
+// ADMISSION-CONTROL EXEMPTION (lifecycle-hardening c-03, documented
+// per spec): this module deliberately does NOT consult
+// LxAdmissionPolicyInt. Two reasons: (1) bootstrap-time fetches —
+// Vault secret retrieval and any L2 bootstrap HTTP — run while the
+// lifecycle is BASIC_STARTED, a state where workload admission is
+// owned by planner-A's bootstrap gating, not the degraded-state
+// policy; and (2) EMERGENCY can only be latched POST-bootstrap (the
+// first OOM or an explicit report), by which point in-flight fetches
+// are legitimately admitted work finishing under the c-01 contract
+// ("in-flight work continues to completion"). Gating NEW sends here
+// would also block operator recovery fetches (e.g. a manual Vault
+// pull) precisely when the runtime is degraded. The WORKLOAD/
+// NETWORK_REQUEST shed happens at the workload-submit and
+// worker-pool-submit gates instead; if a future embedder needs
+// per-request egress shedding it can wrap LxNetworkClientInt.
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk releases the lazily created body-reader executor on
+// NON-exiting shutdowns — the module has no close hook of its own and
+// the daemon readers would otherwise survive in-process. Post-stop
+// resolveBodyReaderExecutor() returns null (never recreates) and
+// readStreamBody already maps that to a clean BODY_READ error.
+public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardownInt {
 
     // requests carrying this header address a secret store (Vault): the URI
     // path embeds the secret-store coordinate, so it is redacted from every
@@ -114,6 +147,17 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
     // published before bodyReaderExecutor inside the creation lock so a
     // reader that observes the executor also observes its semaphore
     private volatile Semaphore bodyReaderQueuePermits;
+
+    // lifecycle-hardening b-03: CAS latch set by stop() BEFORE the
+    // executor snapshot/shutdown; resolveBodyReaderExecutor() checks it
+    // first (and again inside the creation lock) so a stopped sender can
+    // never hand out — or lazily recreate — a body-reader executor
+    private final AtomicBoolean STOPPED = new AtomicBoolean(false);
+
+    // bounded second await after shutdownNow() interrupts queued/daemon
+    // readers; short by design — interrupted in-flight stream reads
+    // surface as BODY_READ failures to their senders' callers
+    private static final long BODY_READER_POST_INTERRUPT_AWAIT_MILLIS = 1000L;
 
     // retry timing fields use -1 as "not configured": an explicitly passed
     // non-negative value always wins, while unset values fall back to the
@@ -337,15 +381,18 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         || "TRACE".equalsIgnoreCase(method);
     }
 
-    // stages that prove the request bytes never left this JVM: a DNS, connect
-    // or TLS failure means nothing was sent, so even a non-idempotent retry
-    // cannot duplicate a server-side effect
+    // stages that prove the request bytes never left this JVM: a DNS, connect,
+    // TLS or adapter-admission failure means nothing was sent, so even a
+    // non-idempotent retry cannot duplicate a server-side effect. ADMISSION
+    // qualifies because the OkHttp adapter rejects saturated sendAsync calls
+    // before the Call is even enqueued — the rejection is provably local
     private boolean isDefinitelyPreSendStage(
         NetworkRequestStage stage
     ) {
         return stage == NetworkRequestStage.DNS_RESOLVE
         || stage == NetworkRequestStage.CONNECT
-        || stage == NetworkRequestStage.TLS_HANDSHAKE;
+        || stage == NetworkRequestStage.TLS_HANDSHAKE
+        || stage == NetworkRequestStage.ADMISSION;
     }
 
     // BUG-002 (F-02): per-send retry gate on top of the stage allowlist —
@@ -756,14 +803,26 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         causeDescription + ". " + retryNote;
     }
 
-    // local causes are produced by this JVM (interrupt, local get() deadline);
-    // remote causes come from the network stack or the peer
+    // local causes are produced by this JVM (interrupt, local get() deadline,
+    // adapter admission saturation); remote causes come from the network
+    // stack or the peer
     private String describeCause(
         Throwable matched
     ) {
         if (matched instanceof InterruptedException
-        || matched instanceof TimeoutException)
+        || matched instanceof TimeoutException
+        || matched instanceof HttpClientAdmissionSaturatedException)
             return "Local cause";
+
+        // the adapter's body marker wraps BOTH transport read errors (remote)
+        // and the per-response/aggregate cap rejections (local guards — the
+        // same "Local cause" the JDK streaming path reported for them); the
+        // cap messages carry the shared "The response body exceeded" prefix
+        if (matched instanceof HttpResponseBodyReadException) {
+            String message = matched.getMessage();
+            if (message != null && message.startsWith("The response body exceeded"))
+                return "Local cause";
+        }
 
         return "Remote cause";
     }
@@ -787,6 +846,32 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         || throwable instanceof SocketTimeoutException)
             return NetworkRequestStage.TIMEOUT;
 
+        // OkHttp timeout signal: the adapter's per-request call timeout and
+        // OkHttp's AsyncTimeout surface as InterruptedIOException("timeout")
+        // or an InterruptedIOException caused by SocketTimeoutException/
+        // TimeoutException. EVERY OTHER InterruptedIOException — "executor
+        // rejected", "socket closed", or any non-"timeout" message — is
+        // ambiguous (dispatcher pool exhaustion mid-flight, torn-down
+        // transport) and stays unmatched at the caller's context stage;
+        // returning null lets the cause-chain walk continue below it.
+        // SocketTimeoutException is an InterruptedIOException subtype but
+        // is already claimed by the clause above, so this check can never
+        // shadow it
+        if (throwable instanceof InterruptedIOException
+        && isOkHttpTimeoutSignal(throwable))
+            return NetworkRequestStage.TIMEOUT;
+
+        // OkHttpHttpClientImpl markers (same package): the admission
+        // rejection is provably pre-send — the request never left this JVM
+        if (throwable instanceof HttpClientAdmissionSaturatedException)
+            return NetworkRequestStage.ADMISSION;
+
+        // ANY post-header body-materialization failure inside the adapter —
+        // transport read errors AND per-response/aggregate cap rejections —
+        // restores the [body-read] stage the JDK streaming path produced
+        if (throwable instanceof HttpResponseBodyReadException)
+            return NetworkRequestStage.BODY_READ;
+
         if (throwable instanceof UnknownHostException
         || throwable instanceof UnresolvedAddressException)
             return NetworkRequestStage.DNS_RESOLVE;
@@ -809,10 +894,65 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         || throwable instanceof PortUnreachableException)
             return NetworkRequestStage.CONNECT;
 
-        // remaining IOException subtypes (EOFException, ProtocolException,
-        // CharConversionException, SocketException, ClosedChannelException, ...) carry
-        // no stage of their own: they are reported at the caller's context stage
+        // remaining IOException subtypes carry no stage of their own and are
+        // reported at the caller's context stage: java.io.EOFException and
+        // java.net.ProtocolException (premature close / malformed stream),
+        // java.net.SocketException ("Connection reset", "Socket closed",
+        // "Broken pipe" — explicitly PINNED unmatched; its specific subtypes
+        // SocketTimeoutException/ConnectException/NoRouteToHostException/
+        // PortUnreachableException are claimed by the earlier clauses and
+        // must never be shadowed by a future generic SocketException rule),
+        // ClosedChannelException, and the OkHttp-internal StreamResetException
+        // wrapped in IOException (HTTP/2 stream reset is ambiguous about how
+        // much of the request reached the peer)
         return null;
+    }
+
+    // OkHttp timeout signature check for an InterruptedIOException: true
+    // only when the message is "timeout" (OkHttp's AsyncTimeout/call-timeout
+    // marker) or the cause chain carries SocketTimeoutException/
+    // TimeoutException; every other InterruptedIOException is ambiguous and
+    // must NOT classify as TIMEOUT
+    private boolean isOkHttpTimeoutSignal(
+        Throwable throwable
+    ) {
+        try {
+            String message = throwable.getMessage();
+            if (message != null && "timeout".equalsIgnoreCase(message.trim()))
+                return true;
+
+            return hasTimeoutCause(throwable);
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the failure for the OkHttp timeout signal.", e);
+            return false;
+        }
+    }
+
+    // walks the cause chain below [throwable] (depth-capped like the
+    // classifyFailure walk) looking for the OkHttp timeout signature:
+    // SocketTimeoutException or java.util.concurrent.TimeoutException
+    private boolean hasTimeoutCause(
+        Throwable throwable
+    ) {
+        try {
+            Throwable current = throwable == null ? null : throwable.getCause();
+            int depth = 0;
+            while (current != null && depth < 8) {
+                if (current instanceof SocketTimeoutException
+                || current instanceof TimeoutException)
+                    return true;
+
+                current = current.getCause();
+                depth++;
+            }
+
+            return false;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the failure cause chain for a timeout cause.", e);
+            return false;
+        }
     }
 
     // walks the cause chain below [throwable] (depth-capped like the
@@ -1400,16 +1540,48 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
         }
     }
 
+    // lifecycle-hardening b-03: shutdown drain budget for the body-reader
+    // executor; same resolution contract as the sibling knobs — a missing
+    // module, an unset module or a non-positive value falls back to the
+    // 5000 ms framework default (ClientsModule.DEFAULT_HTTP_BODY_READER_
+    // SHUTDOWN_DRAIN_MS)
+    private long resolveBodyReaderShutdownDrainMillis() {
+        try {
+            ClientsModule clientsModule = ModuleManager.getClientsModule();
+            if (clientsModule == null || !clientsModule.ARE_SET || clientsModule.HTTP_BODY_READER_SHUTDOWN_DRAIN_MS <= 0)
+                return ClientsModule.DEFAULT_HTTP_BODY_READER_SHUTDOWN_DRAIN_MS;
+
+            return clientsModule.HTTP_BODY_READER_SHUTDOWN_DRAIN_MS;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP body reader shutdown drain timeout.", e);
+            return ClientsModule.DEFAULT_HTTP_BODY_READER_SHUTDOWN_DRAIN_MS;
+        }
+    }
+
     // BUG-004 (F-02): lazily creates the single shared bounded pool on first
     // stream read; double-checked locking keeps concurrent first sends on one
-    // executor, and a shutdown executor is replaced defensively
+    // executor, and a shutdown executor is replaced defensively.
+    // lifecycle-hardening b-03: once STOPPED is set this returns null —
+    // the stopped flag wins over the isShutdown()-recreate branch so a
+    // torn-down sender can never resurrect the pool; readStreamBody maps
+    // null to a clean BODY_READ error
     private ThreadPoolExecutor resolveBodyReaderExecutor() {
         try {
+            if (this.STOPPED.get())
+                return null;
+
             ThreadPoolExecutor executor = this.bodyReaderExecutor;
             if (executor != null && !executor.isShutdown())
                 return executor;
 
             synchronized (this) {
+                // re-check under the creation lock: stop() clears the
+                // published fields under the same monitor, so a stopped
+                // module can never hand out or recreate an executor
+                if (this.STOPPED.get())
+                    return null;
+
                 executor = this.bodyReaderExecutor;
                 if (executor == null || executor.isShutdown()) {
                     int poolSize = resolveBodyReaderPoolSize();
@@ -1465,6 +1637,100 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt {
             });
         executor.allowCoreThreadTimeOut(true);
         return executor;
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: the network sender
+    // is core infrastructure every producer shares; teardownOrder 0 keeps
+    // it inside the default CORE_INFRA band (the walk's LIFO tie-break
+    // already stops late-registered producers first)
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return 0;
+    }
+
+    // lifecycle-hardening b-03 — shutdown teardown: releases the lazily
+    // created body-reader executor. The STOPPED CAS makes the method
+    // re-entrant/idempotent — only the first caller performs teardown.
+    // Drain budget comes from HTTP_BODY_READER_SHUTDOWN_DRAIN_MS
+    // (ClientsModule, default 5000 ms): shutdown() stops new submissions,
+    // awaitTermination drains in-flight readers, and on timeout
+    // shutdownNow() interrupts the daemon readers followed by a short
+    // second await. An interrupted mid-read stream surfaces as a
+    // BODY_READ failure to its sender's caller — acceptable at shutdown
+    // and reported as a WARNING, never silent. The published executor +
+    // permits fields are cleared under the creation monitor AFTER the
+    // shutdown completes so resolveBodyReaderExecutor() can never hand
+    // out a dead executor; the STOPPED re-check inside that monitor is
+    // what actually blocks recreation. A never-created executor is a
+    // success no-op.
+    @Override
+    public ProcessingResult<Boolean> stop() {
+        if (!this.STOPPED.compareAndSet(false, true))
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The network request sender was already stopped.", true);
+
+        ThreadPoolExecutor executor;
+        synchronized (this) {
+            executor = this.bodyReaderExecutor;
+        }
+
+        if (executor == null) {
+            synchronized (this) {
+                this.bodyReaderExecutor = null;
+                this.bodyReaderQueuePermits = null;
+            }
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The network request sender stopped; no body reader executor was created.", true);
+        }
+
+        boolean terminated = false;
+        boolean interrupted = false;
+        try {
+            executor.shutdown();
+            long drainMillis = resolveBodyReaderShutdownDrainMillis();
+            terminated = executor.awaitTermination(drainMillis, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            interrupted = true;
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while draining the HTTP body reader executor.", e);
+        }
+
+        if (!terminated) {
+            try {
+                executor.shutdownNow();
+                executor.awaitTermination(BODY_READER_POST_INTERRUPT_AWAIT_MILLIS, TimeUnit.MILLISECONDS);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            catch (RuntimeException e) {
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while interrupting the HTTP body reader executor.", e);
+            }
+        }
+
+        synchronized (this) {
+            // clear only if the published executor is still the one this
+            // stop() drained — resolveBodyReaderExecutor() cannot recreate
+            // post-STOPPED, so this is a defensive identity check
+            if (this.bodyReaderExecutor == executor) {
+                this.bodyReaderExecutor = null;
+                this.bodyReaderQueuePermits = null;
+            }
+        }
+
+        if (!terminated)
+            return ProcessingResult.success(LogStatus.WARNING, "The network request sender stopped; the body reader drain budget elapsed and queued readers were interrupted.", true);
+
+        if (interrupted)
+            return ProcessingResult.success(LogStatus.WARNING, "The network request sender stopped; the body reader drain was interrupted.", true);
+
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The network request sender stopped; the body reader executor was released.", true);
     }
 
     // F-28: a saturated body-reader queue is an expected-under-load

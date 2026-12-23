@@ -12,31 +12,40 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.RegistryBootstrapModule;
 import io.github.dp3510.core.execution.models.WorkloadStateSnapshot;
 import io.github.dp3510.core.fault.ModuleFaultSupport;
 import io.github.dp3510.core.interfaces.execution.LxExecutionListenerInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 // mat-09d leg 3 — registry-mutation-during-shutdown CHARACTERIZATION.
-// B-REGISTRY-MUTATION-DURING-SHUTDOWN is D9-scoped design; this test pins
-// the CURRENT contract, it does not assert a fix:
-//   - the module registry (ModuleManagerModule MODULE_STORE) stays
-//     writable while ShutdownControllerModule.shutdown drains — keyed
-//     add/replace/remove and typed replace/remove all succeed mid-drain;
+// Updated for lifecycle-hardening a-02: the module registry
+// (ModuleManagerModule MODULE_STORE) is now LIFECYCLE-GATED — once the
+// shutdown sequence latches SHUTTING_DOWN (before the drain) every
+// module-domain mutation is denied with WARNING while reads stay open.
+// This test pins the gated contract:
+//   - keyed add/replace/remove and typed replace/remove attempted while
+//     ShutdownControllerModule.shutdown drains are REJECTED — the store
+//     is not LOCKed, the lifecycle gate denies them;
 //   - the in-flight shutdown is unaffected: drainExecutionWorkloads
 //     fetches LxExecutionManagerInt/ExecutionModule once at sequence
-//     start, so removing or replacing them mid-drain changes nothing
-//     for the running sequence;
+//     start, and the denied mutations change nothing for the running
+//     sequence anyway;
 //   - the shutdown itself writes CoreLifecycleStatus into the same
-//     registry after the drain (markLifecycleStatus), so registry
-//     mutation during shutdown is already part of the designed flow.
+//     registry after the drain (markLifecycleStatus) — whitelisted by
+//     the gate in every lifecycle state, so the lifecycle machine can
+//     still record SHUTTING_DOWN and TERMINATED.
 // Determinism: the fake manager parks inside requestGlobalShutdown on
-// latches; every mutation happens while the drain is provably blocked.
+// latches; every mutation happens while the drain is provably blocked
+// and the SHUTTING_DOWN mark is already latched.
 @Tag("concurrency")
 public class ShutdownRegistryMutationCharacterizationTest {
 
@@ -61,10 +70,11 @@ public class ShutdownRegistryMutationCharacterizationTest {
     }
 
     // keyed + typed registry mutations executed while the shutdown
-    // drain is blocked must all succeed (the store is not LOCKed during
-    // shutdown) and must not disturb the in-flight sequence
+    // drain is blocked must all be REJECTED by the a-02 lifecycle gate
+    // (SHUTTING_DOWN is already latched) and must not disturb the
+    // in-flight sequence; reads stay open throughout
     @Test
-    public void testRegistryMutationsDuringBlockedDrainSucceedAndShutdownCompletes() throws Exception {
+    public void testRegistryMutationsDuringBlockedDrainAreDeniedAndShutdownCompletes() throws Exception {
         assertTrue(ModuleManager.addAdditionalModule(PROBE_KEY, "probe-v1"));
 
         LatchDrainManager drainManager = new LatchDrainManager(this.handlerEvents);
@@ -87,17 +97,22 @@ public class ShutdownRegistryMutationCharacterizationTest {
         // requestGlobalShutdown and parked on the release latch
         assertTrue(drainManager.awaitEntered(10L, TimeUnit.SECONDS), "shutdown never reached the execution drain");
 
-        // keyed mutations while the drain is blocked
-        assertTrue(ModuleManager.replaceAdditionalModule(PROBE_KEY, "probe-v2"), "keyed replace during drain must succeed");
-        assertEquals("probe-v2", ModuleManager.getAdditionalModules(PROBE_KEY));
-        assertTrue(ModuleManager.removeAdditionalModule(PROBE_KEY), "keyed remove during drain must succeed");
-        assertNull(ModuleManager.getAdditionalModules(PROBE_KEY));
+        // keyed mutations while the drain is blocked — the a-02
+        // lifecycle gate denies them (SHUTTING_DOWN latched); the
+        // stored value is untouched and reads stay open
+        assertFalse(ModuleManager.replaceAdditionalModule(PROBE_KEY, "probe-v2"), "keyed replace during drain must be denied by the lifecycle gate");
+        assertEquals("probe-v1", ModuleManager.getAdditionalModules(PROBE_KEY), "the denied replace must not change the stored value");
+        assertFalse(ModuleManager.addAdditionalModule(PROBE_KEY + "-late", "probe-late"), "keyed add during drain must be denied by the lifecycle gate");
+        assertNull(ModuleManager.getAdditionalModules(PROBE_KEY + "-late"));
+        assertFalse(ModuleManager.removeAdditionalModule(PROBE_KEY), "keyed remove during drain must be denied by the lifecycle gate");
+        assertEquals("probe-v1", ModuleManager.getAdditionalModules(PROBE_KEY), "the denied remove must not change the stored value");
 
         // typed mutation while the drain is blocked — the drain already
-        // holds the manager reference, so the swap cannot affect it
+        // holds the manager reference, and the gate denies the write
+        // anyway, so the swap cannot affect it
         LxExecutionManagerInt replacement = new LatchDrainManager(this.handlerEvents);
-        assertTrue(ModuleManager.replaceModule(LxExecutionManagerInt.class, replacement), "typed replace during drain must succeed");
-        assertSame(replacement, ModuleManager.getModule(LxExecutionManagerInt.class));
+        assertFalse(ModuleManager.replaceModule(LxExecutionManagerInt.class, replacement), "typed replace during drain must be denied by the lifecycle gate");
+        assertSame(drainManager, ModuleManager.getModule(LxExecutionManagerInt.class), "the denied replace must leave the original manager registered");
 
         drainManager.release();
         shutdownThread.join(15000L);
@@ -109,19 +124,25 @@ public class ShutdownRegistryMutationCharacterizationTest {
         assertEquals(1, drainManager.drainCalls.get(), "the drain must have run exactly once");
         assertTrue(this.handlerEvents.contains("handler-exit"), "the exit handler must still run as the last step");
 
+        // post-completion the lifecycle is TERMINATED — the gate still
+        // denies module mutations while reads stay open
+        assertFalse(ModuleManager.removeAdditionalModule(PROBE_KEY), "keyed remove after TERMINATED must be denied");
+        assertEquals("probe-v1", ModuleManager.getAdditionalModules(PROBE_KEY));
+        assertSame(drainManager, ModuleManager.getModule(LxExecutionManagerInt.class));
+
         // a second shutdown call returns the stored result — the
-        // sequence never re-executes even though the registry changed
+        // sequence never re-executes even though the registry was probed
         ProcessingResult<Boolean> second = ShutdownControllerModule.shutdown(0);
         assertSame(result, second, "the completed shutdown result must be returned verbatim");
         assertEquals(1, drainManager.drainCalls.get(), "the drain must not re-run on a repeated shutdown");
     }
 
-    // removing the execution manager from the registry mid-drain does
-    // not affect the in-flight shutdown — the reference was fetched
-    // before the drain call — but the removal itself is honored
-    // immediately afterwards (characterization of fetch-once semantics)
+    // removing the execution manager from the registry mid-drain is now
+    // DENIED by the a-02 lifecycle gate — the removal attempt changes
+    // nothing for the in-flight shutdown (which holds the manager
+    // reference anyway) and the entry survives intact
     @Test
-    public void testManagerRemovalDuringDrainDoesNotAffectInFlightShutdown() throws Exception {
+    public void testManagerRemovalDuringDrainIsDeniedAndDoesNotAffectInFlightShutdown() throws Exception {
         LatchDrainManager drainManager = new LatchDrainManager(this.handlerEvents);
         ModuleFaultSupport.installTyped(LxExecutionManagerInt.class, drainManager);
 
@@ -140,11 +161,12 @@ public class ShutdownRegistryMutationCharacterizationTest {
 
         assertTrue(drainManager.awaitEntered(10L, TimeUnit.SECONDS), "shutdown never reached the execution drain");
 
-        // typed remove while the drain is blocked — drainExecutionWorkloads
-        // already resolved the manager instance, so the removal is a
-        // registry-state change only, never a drain abort
-        assertTrue(ModuleManager.removeModule(LxExecutionManagerInt.class), "typed remove during drain must succeed");
-        assertNull(ModuleManager.getModule(LxExecutionManagerInt.class));
+        // typed remove while the drain is blocked — denied by the
+        // lifecycle gate; drainExecutionWorkloads already resolved the
+        // manager instance, so even a successful removal would have been
+        // a registry-state change only, never a drain abort
+        assertFalse(ModuleManager.removeModule(LxExecutionManagerInt.class), "typed remove during drain must be denied by the lifecycle gate");
+        assertSame(drainManager, ModuleManager.getModule(LxExecutionManagerInt.class), "the denied remove must leave the manager registered");
 
         drainManager.release();
         shutdownThread.join(15000L);
@@ -155,6 +177,68 @@ public class ShutdownRegistryMutationCharacterizationTest {
         assertTrue(result.getSuccess(), "the in-flight shutdown must complete on the stale manager reference, got [" + (result == null ? "null" : result.getMessage()) + "]");
         assertEquals(1, drainManager.drainCalls.get(), "the drain must have run exactly once on the pre-removal reference");
         assertTrue(this.handlerEvents.contains("handler-exit"));
+    }
+
+    // lifecycle-hardening a-05 — the registry freeze at shutdown slot-3:
+    // consumer-store writes DURING the blocked drain still land (the
+    // freeze has not run yet — drain-window writes are legitimate), and
+    // once the sequence passes slot-3 every RegistryModule entry
+    // mutation is permanently denied while reads stay live
+    @Test
+    public void testConsumerRegistryWritesLandDuringDrainAndFreezeAfterSlot3() throws Exception {
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess(), "registry bootstrap must open the manager.");
+
+        LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
+        assertNotNull(registryManager);
+
+        RegistryModule consumerStore = new RegistryModule("mat09d-consumer-store", false);
+        assertTrue(registryManager.registerRegistry(consumerStore).getSuccess());
+        assertTrue(consumerStore.register("mat09d", "pre-drain", "v").getSuccess());
+
+        LatchDrainManager drainManager = new LatchDrainManager(this.handlerEvents);
+        ModuleFaultSupport.installTyped(LxExecutionManagerInt.class, drainManager);
+
+        RecordingShutdownHandler handler = new RecordingShutdownHandler(this.handlerEvents);
+        ShutdownControllerModule.setShutdownHandler(handler);
+
+        AtomicReference<ProcessingResult<Boolean>> shutdownResult = new AtomicReference<>();
+        Thread shutdownThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                shutdownResult.set(ShutdownControllerModule.shutdown(0));
+            }
+        }, "mat09d-freeze-shutdown-thread");
+        shutdownThread.setDaemon(true);
+        shutdownThread.start();
+
+        // deterministic rendezvous: the drain is parked — slot-3 has
+        // NOT run, so the consumer store is still mutable
+        assertTrue(drainManager.awaitEntered(10L, TimeUnit.SECONDS), "shutdown never reached the execution drain");
+        assertFalse(consumerStore.areMutationsTerminated(), "the consumer store must not be frozen while the drain is blocked.");
+        assertTrue(consumerStore.register("mat09d", "drain-window", "v").getSuccess(), "a consumer-store write during the drain window must land.");
+        assertEquals("v", consumerStore.get("drain-window"));
+
+        drainManager.release();
+        shutdownThread.join(15000L);
+        assertFalse(shutdownThread.isAlive(), "shutdown did not complete after the drain was released");
+
+        ProcessingResult<Boolean> result = shutdownResult.get();
+        assertNotNull(result);
+        assertTrue(result.getSuccess(), "the shutdown sequence must complete, got [" + (result == null ? "null" : result.getMessage()) + "]");
+        assertTrue(this.handlerEvents.contains("handler-exit"), "the exit handler must still run as the last step");
+
+        // post-slot-3: the freeze denied every entry mutation on the
+        // consumer store and latched the manager TERMINATED; reads stay
+        // live and the drain-window write is still readable
+        assertEquals(RegistryBootstrapPhase.TERMINATED, registryManager.getBootstrapPhase());
+        assertTrue(consumerStore.areMutationsTerminated());
+        assertFalse(consumerStore.register("mat09d", "post-freeze", "v").getSuccess());
+        assertFalse(consumerStore.replace("mat09d", "drain-window", "v2").getSuccess());
+        assertFalse(consumerStore.remove("drain-window").getSuccess());
+        assertEquals("v", consumerStore.get("drain-window"));
+        assertNotNull(registryManager.getRegistry("mat09d-consumer-store"));
+        assertFalse(registryManager.registerRegistry(new RegistryModule("mat09d-late", false)).getSuccess());
     }
 
     // SUPPORT

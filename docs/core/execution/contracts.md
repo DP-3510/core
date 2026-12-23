@@ -261,13 +261,13 @@ listener exceptions are caught, logged via
 throwing listener must not kill the pool thread or mask the run outcome.
 Register via `LxExecutionManagerInt.addRunListener(workloadRunIdOrWorkloadId, listener)`.
 Every built run reaches exactly one `onWorkloadFinished` — including runs
-force-finalized by shutdown drain (`FAILED`, `shutdown-drain-exceeded` — the
+force-finalized by shutdown drain (`ABANDONED`, `shutdown-drain-exceeded` — the
 shutdown path forces that outcome on still-open slots) and runs rejected at
 admission — while per-task `onTaskRunFinished` stays suppressed for
 post-finalize stragglers. Exactly-once holds, but the delivered result is
 whichever outcome wins the shared `WorkloadRun.tryClaimFinishedNotification`
 CAS, so a concurrently completing straggler can deliver the
-honestly-aggregated result instead of the synthesized `FAILED`/
+honestly-aggregated result instead of the synthesized `ABANDONED`/
 `shutdown-drain-exceeded` outcome (see
 [multi-task-and-cancellation.md](multi-task-and-cancellation.md#drain-and-shutdown-behavior)
 and [operations/known-issues.md](../../operations/known-issues.md)).
@@ -275,20 +275,34 @@ and [operations/known-issues.md](../../operations/known-issues.md)).
 ### Result snapshots (`execution/models/` — data carriers, not `Int` contracts)
 
 `TaskRunResult`: `workloadRunId`, `workloadId`, `taskRunId`, `taskId`,
-`taskIndex`, `outcome` (`TaskRunOutcome`: `COMPLETED|FAILED|CANCELLED|TERMINATED`),
+`taskIndex`, `outcome` (`TaskRunOutcome`: `COMPLETED|FAILED|CANCELLED|TERMINATED|ABANDONED`),
 `durationNanos`, `itemsProcessed`, `errorMessage`, `failureResultSummary`.
 
 `WorkloadRunResult`: `workloadRunId`, `workloadId`, `outcome`
-(`WorkloadOutcome`: `COMPLETED|FAILED|CANCELLED|TERMINATED`), `durationNanos`,
+(`WorkloadOutcome`: `COMPLETED|FAILED|CANCELLED|TERMINATED|ABANDONED`), `durationNanos`,
 `totalTasks`, `completedTasks`, `failedTasks`, `cancelledTasks`,
 `itemsProcessed`, `errorMessage`.
 
 ### `WorkloadStateSnapshot`
 
 Immutable lifecycle snapshot (`runId`, `state`, `reason`, `createdAtNanos`,
-`stateChangedAtNanos`, `finishedAtNanos`) returned by
-`fetchWorkloadStates()`; `isTerminal()` is true for `COMPLETED`, `STOPPED`,
-`FAILED`.
+`stateChangedAtNanos`, `finishedAtNanos`, `cancelRequestedAtNanos`,
+`cancelAcknowledgedAtNanos`, `lastCheckpointLocation`) returned by
+`fetchWorkloadStates()`/`fetchWorkloadStateMap()`. `isTerminal()` is true for
+`COMPLETED`, `STOPPED`, `FAILED`, `ABANDONED`.
+
+Cancellation vocabulary (b-06): `cancelRequestedAtNanos > 0` means a
+cooperative cancel was requested (state `STOP_REQUESTED`);
+`cancelAcknowledgedAtNanos > 0` means the engine observed the token at a
+checkpoint/poll — `0` with a request stamp means "still cancelling or a
+foreign token the engine cannot observe". `lastCheckpointLocation` is the last
+checkpoint location recorded on the observing token (`null` when none ran).
+The first acknowledgement hops the lifecycle `STOP_REQUESTED → STOPPING`
+(`cancel-acknowledged`) via `LifecycleControllerInt.recordCancellationObservation`.
+`ABANDONED` (in `ExecutionLifecycleState`, `TaskRunOutcome`,
+`WorkloadOutcome`) means "declared terminal while the worker may still run" —
+reachable from `REGISTERED`/`READY`/`RUNNING`/`STOP_REQUESTED`/`STOPPING`,
+itself terminal.
 
 **State-track authority:** `fetchWorkloadStates()` snapshots — driven by the
 validated `LifecycleControllerModule` transition table — are the authoritative
@@ -316,6 +330,8 @@ Obtained via `ModuleManager.getExecutionManager()` (lazy-initialized; see
 | `requestWorkloadCancellation(String workloadRunId, String reason)` | cooperative cancellation of one run — accepts a workload **run id** or a workload id; propagates to the workload token and all task tokens; reports that cancellation was *requested* (the opt-in `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` watchdog finalizes unresponsive runs asynchronously — see [multi-task-and-cancellation.md](multi-task-and-cancellation.md#abandon-watchdog-opt-in)) |
 | `requestGlobalShutdown(long drainTimeoutMillis)` | idempotent global drain: `STOP_REQUESTED` on every active run → cooperative token cancel → bounded wait → interrupt escalation for stragglers → worker-pool shutdown; never hangs past the drain + escalation budget |
 | `fetchWorkloadStates()` | immutable `WorkloadStateSnapshot` list of currently tracked runs |
+| `fetchWorkloadStateMap()` | same snapshots keyed by workload run id in an unmodifiable map; identical tracked-run retention |
+| `fetchAbandonedRuns()` | **default method** returning an empty success list — source-compatible for foreign implementations; the engine overrides it with the bounded `AbandonedRunRecord` audit (abandon reason/timestamps, declared open worker-bound slots, uncapped late-arrival count + bounded `MAX_LATE_OUTCOMES_PER_RUN = 16` forensic sample, `isWorkerObservedComplete()`); bounded by `EXECUTION_MODULE_ABANDONED_RUNS_MAX` |
 | `fetchWorkloadStateMap()` | same snapshots keyed by workload run id in an unmodifiable snapshot map; identical tracked-run retention — finalized runs drop out |
 | `awaitTermination(long timeoutMillis)` | blocks until every active run is terminal or the timeout elapses |
 | `addRunListener(String workloadRunId, LxExecutionListenerInt)` | consumer observability hook; `workloadRunId` accepts an active run id **or** a registered workload id (applies to every run of that workload); returns the target id |
@@ -337,4 +353,17 @@ must not block — implementations set flags / cancel tokens. The execution
 manager subscribes internally: deactivation cancels every active workload's
 token. See [multi-task-and-cancellation.md](multi-task-and-cancellation.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+## Shutdown teardown roles — `LxTeardownInt` / `TeardownOwnership`
+
+`interfaces/lifecycle/` adds the teardown contract the shutdown sequence
+walks (see [bootstrap/ShutdownControllerModule.md](../bootstrap/ShutdownControllerModule.md)):
+`LxTeardownInt` extends `LxStoppableInt` with `teardownOwnership()`
+(`TeardownOwnership`: `APP`, `CORE_INFRA`, `EXTERNAL`) and `teardownOrder()`
+(default `0`). The walk stops `APP` before `CORE_INFRA`, `teardownOrder()`
+ascending, reverse registration (LIFO) within a class, `EXTERNAL`
+audit-only; a plain `LxStoppableInt` runs as `CORE_INFRA`/`0` with a one-time
+WARNING. `stop()` is now contractual: idempotent, re-entrant, non-blocking.
+
+---
+
+**Last verified:** 2.0.0 — 2026-12-23

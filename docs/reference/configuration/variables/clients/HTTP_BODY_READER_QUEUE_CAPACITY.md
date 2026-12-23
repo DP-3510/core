@@ -58,4 +58,4 @@ export HTTP_BODY_READER_QUEUE_CAPACITY=512
 - [HTTP_BODY_READER_WAIT_MILLIS.md](HTTP_BODY_READER_WAIT_MILLIS.md) — backpressure wait timeout
 - [HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md](HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md) — aggregate body budget
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

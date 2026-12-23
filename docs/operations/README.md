@@ -14,4 +14,4 @@ Task-oriented consumer guides (bootstrap, configuration, execution, logging, per
 under [guides/](../guides/); the breaking-change reference is
 [guides/migration.md](../guides/migration.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

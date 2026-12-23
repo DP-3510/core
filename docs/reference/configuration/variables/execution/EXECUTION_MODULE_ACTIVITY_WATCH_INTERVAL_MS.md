@@ -50,4 +50,4 @@ export EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS=100
 - [main/MAIN_MODULE_IS_APP_ACTIVE.md](../main/MAIN_MODULE_IS_APP_ACTIVE.md) — the flag being watched
 - [core/execution/multi-task-and-cancellation.md](../../../../core/execution/multi-task-and-cancellation.md#is_app_active-propagation) — propagation paths
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

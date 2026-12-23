@@ -376,7 +376,7 @@ public class ModulesIsCustomFlagTest {
         ProcessingResult<ProgressModule> result = new ProgressModuleBuilder(EnvironmentModule.of(values)).build();
 
         assertTrue(result.getSuccess());
-        assertEquals(80, result.getData().TERMINAL_PROGRESS_DEFAULT_WIDTH);
+        assertEquals(240, result.getData().TERMINAL_PROGRESS_DEFAULT_WIDTH);
         assertEquals(8, result.getData().TERMINAL_PROGRESS_MAX_VISIBLE_ROWS);
     }
 
@@ -453,8 +453,8 @@ public class ModulesIsCustomFlagTest {
         HashMap<String, String> values = new HashMap<>();
         values.put("NETWORK_MODULE_IS_CUSTOM", "false");
         values.put("MAIN_MODULE_APP_PORT", "9090");
-        values.put("TLS_VERSION", "TLSv1.2");
-        values.put("SSL_CONTEXT_NAME", "custom-ctx");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.2");
+        values.put("NETWORK_MODULE_SSL_CONTEXT_NAME", "custom-ctx");
 
         ProcessingResult<NetworkModule> result = new NetworkModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -469,8 +469,8 @@ public class ModulesIsCustomFlagTest {
         HashMap<String, String> values = new HashMap<>();
         values.put("NETWORK_MODULE_IS_CUSTOM", "true");
         values.put("MAIN_MODULE_APP_PORT", "9090");
-        values.put("TLS_VERSION", "TLSv1.2");
-        values.put("SSL_CONTEXT_NAME", "custom-ctx");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.2");
+        values.put("NETWORK_MODULE_SSL_CONTEXT_NAME", "custom-ctx");
 
         ProcessingResult<NetworkModule> result = new NetworkModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -495,10 +495,10 @@ public class ModulesIsCustomFlagTest {
     public void testVaultModuleIsCustomFalseIgnoresCustomEnv() {
         HashMap<String, String> values = new HashMap<>();
         values.put("VAULT_MODULE_IS_CUSTOM", "false");
-        values.put("VAULT_USE", "true");
-        values.put("VAULT_HOST", "vault.local");
-        values.put("VAULT_PORT", "8300");
-        values.put("VAULT_PROTOCOL", "http");
+        values.put("VAULT_MODULE_USE", "true");
+        values.put("VAULT_MODULE_HOST", "vault.local");
+        values.put("VAULT_MODULE_PORT", "8300");
+        values.put("VAULT_MODULE_PROTOCOL", "http");
 
         ProcessingResult<VaultModule> result = new VaultModuleBuilder(EnvironmentModule.of(values)).build();
 
@@ -513,10 +513,10 @@ public class ModulesIsCustomFlagTest {
     public void testVaultModuleIsCustomTrueHonorsCustomEnv() {
         HashMap<String, String> values = new HashMap<>();
         values.put("VAULT_MODULE_IS_CUSTOM", "true");
-        values.put("VAULT_USE", "true");
-        values.put("VAULT_HOST", "vault.local");
-        values.put("VAULT_PORT", "8300");
-        values.put("VAULT_PROTOCOL", "http");
+        values.put("VAULT_MODULE_USE", "true");
+        values.put("VAULT_MODULE_HOST", "vault.local");
+        values.put("VAULT_MODULE_PORT", "8300");
+        values.put("VAULT_MODULE_PROTOCOL", "http");
 
         ProcessingResult<VaultModule> result = new VaultModuleBuilder(EnvironmentModule.of(values)).build();
 

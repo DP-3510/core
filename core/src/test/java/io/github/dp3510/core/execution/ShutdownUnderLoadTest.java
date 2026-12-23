@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.RegistryBootstrapModule;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
@@ -37,11 +39,16 @@ import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
+import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
+import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.lifecycle.ShutdownControllerModule;
 import io.github.dp3510.core.lifecycle.ShutdownHandler;
 import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -96,6 +103,16 @@ public class ShutdownUnderLoadTest {
     @AfterEach
     public void restoreRuntimeState() {
         ShutdownControllerModule.resetToDefault();
+
+        // the real shutdown sequence's teardown walk stops EVERY
+        // registered LxTeardownInt/LxStoppableInt module — including the
+        // seeded shared SecretManagerModule/TokenManagerModule whose
+        // stop() is irreversible (STOPPED latches forever). Tests 1-2 do
+        // not reset inside the test body, so without this reseed a later
+        // class (e.g. ColdStartBootstrapTest) would observe a dead
+        // secret store; resetForTests restores the post-seed baseline
+        // before the per-slot restores below re-apply the originals
+        ModuleManager.resetForTests();
 
         for (int i = 0; i < this.createdPools.size(); i++)
             this.createdPools.get(i).shutdown(1000L);
@@ -158,7 +175,7 @@ public class ShutdownUnderLoadTest {
             }
             else {
                 stragglerFinished++;
-                assertEquals(WorkloadOutcome.FAILED, workloadResult.getOutcome(), "straggler workload [" + i + "] must finalize FAILED.");
+                assertEquals(WorkloadOutcome.ABANDONED, workloadResult.getOutcome(), "straggler workload [" + i + "] must finalize ABANDONED (b-04 — declared terminal, worker possibly live).");
                 assertEquals("shutdown-drain-exceeded", workloadResult.getErrorMessage());
                 assertEquals(0, listener.getTaskFinishedCount(), "the force-finalized straggler task [" + i + "] notification is suppressed.");
             }
@@ -168,7 +185,14 @@ public class ShutdownUnderLoadTest {
         assertEquals(engine.stragglerCount, stragglerFinished);
 
         assertEquals(0, engine.manager.getActiveRunCount(), "no run may stay tracked after the drain.");
-        assertTrue(engine.manager.fetchWorkloadStates().getData().isEmpty());
+        // b-05 — force-finalized stragglers stay observable as ABANDONED
+        // snapshots through the bounded abandoned-run registry (active
+        // runs are empty; only the abandoned audit entries remain)
+        List<io.github.dp3510.core.execution.models.WorkloadStateSnapshot> postShutdownStates = engine.manager.fetchWorkloadStates().getData();
+        assertEquals(engine.stragglerCount, postShutdownStates.size(), "only the abandoned stragglers may remain observable after the drain.");
+
+        for (int i = 0; i < postShutdownStates.size(); i++)
+            assertEquals(io.github.dp3510.core.execution.models.ExecutionLifecycleState.ABANDONED, postShutdownStates.get(i).getState());
         assertTrue(engine.manager.awaitTermination(5000L).getData());
         assertFalse(ModuleManager.isOutOfMemoryDetected(), "shutdown under load must not trip the degraded-mode flag.");
 
@@ -272,12 +296,171 @@ public class ShutdownUnderLoadTest {
         assertTrue(awaitNoWorkerThreads(10000L), "execution-worker-* threads survived the pool shutdown.");
     }
 
+    // lifecycle-hardening a-05 — drain-window registry writes under
+    // load: with a real registry manager + consumer store installed,
+    // every cooperatively-cancelled task performs a consumer-store
+    // write DURING the drain (before the slot-3 freeze) and the write
+    // MUST succeed; after the sequence the store is frozen, the manager
+    // is TERMINATED and reads stay live
+    @Test
+    public void testShutdownUnderLoadDrainWindowRegistryWritesLandBeforeFreeze() throws Exception {
+        // hermetic registry state: drop any manager/store a previous
+        // class may have left, then re-install the progress controller
+        // the @BeforeEach probe registered (resetForTests reseeds a
+        // fresh MODULE_STORE)
+        ModuleManager.resetForTests();
+        ModuleFaultSupport.installProgressController(new RecordingProgressController());
+
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess(), "registry bootstrap must open the manager.");
+
+        LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
+        assertNotNull(registryManager);
+
+        RegistryModule drainStore = new RegistryModule("load-drain-store", false);
+        assertTrue(registryManager.registerRegistry(drainStore).getSuccess());
+        assertTrue(drainStore.register("load-drain", "pre-drain", "v").getSuccess());
+
+        try {
+            LoadedEngine engine = startLoadedEngine(drainStore);
+
+            ProcessingResult<Boolean> shutdownResult = ShutdownControllerModule.shutdown(0);
+
+            assertTrue(shutdownResult.getSuccess(), shutdownResult.getMessage());
+            assertEquals(1, engine.monitor.stopCount.get(), "the monitor stop step must run exactly once.");
+            assertEquals(0, engine.monitor.activeRunsAtStop, "the execution drain must complete before the performance monitor stops.");
+            assertEquals(1, engine.handlerExitCount.get(), "the exit handler must run exactly once.");
+
+            // every cooperatively-cancelled task wrote to the consumer
+            // store DURING the drain — the slot-3 freeze had not run
+            // yet, so all writes landed
+            assertEquals(engine.cooperativeCount, engine.drainWriteResults.size(),
+            "every cooperative task must attempt its drain-window registry write exactly once.");
+            for (int i = 0; i < engine.drainWriteResults.size(); i++)
+                assertEquals("true", engine.drainWriteResults.get(i), "drain-window consumer-store write [" + i + "] must succeed.");
+
+            // post-slot-3 freeze: entry mutations denied, reads live,
+            // manager TERMINATED — the drain itself was unaffected
+            assertEquals(RegistryBootstrapPhase.TERMINATED, registryManager.getBootstrapPhase());
+            assertTrue(drainStore.areMutationsTerminated());
+            assertFalse(drainStore.register("load-drain", "post-freeze", "v").getSuccess());
+            assertFalse(drainStore.remove("pre-drain").getSuccess());
+            assertEquals("v", drainStore.get("pre-drain"));
+            assertFalse(registryManager.registerRegistry(new RegistryModule("load-late-store", false)).getSuccess());
+            assertNotNull(registryManager.getRegistry("load-drain-store"));
+
+            engine.releaseAll();
+            assertTrue(engine.awaitStragglersFinished(AWAIT_BOUND_SECONDS), "straggler tasks never released.");
+            assertTrue(awaitNoWorkerThreads(10000L), "execution-worker-* threads survived the pool shutdown.");
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
+    // lifecycle-hardening b-07 — the full post-b-02 sequence under
+    // load: drain -> teardown walk -> registry freeze -> logging.
+    // Two LxTeardownInt probes are registered as keyed modules so the
+    // walk discovers and stops them while workloads are in flight;
+    // each probe records whether consumer-store mutations were already
+    // terminated at stop() time — they must observe FALSE (the walk
+    // runs BEFORE the slot-3 freeze) while the post-shutdown store is
+    // frozen. Also asserts the walk's APP-before-CORE_INFRA ordering,
+    // exactly-once probe stops, drain-first monitor ordering and the
+    // exit handler — the no-deadlock/all-stops-invoked contract.
+    @Test
+    public void testShutdownUnderLoadTeardownWalkStopsCandidatesBeforeFreeze() throws Exception {
+        ModuleManager.resetForTests();
+        ModuleFaultSupport.installProgressController(new RecordingProgressController());
+
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess(), "registry bootstrap must open the manager.");
+
+        LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
+        assertNotNull(registryManager);
+
+        RegistryModule drainStore = new RegistryModule("walk-drain-store", false);
+        assertTrue(registryManager.registerRegistry(drainStore).getSuccess());
+        assertTrue(drainStore.register("walk-drain", "pre-drain", "v").getSuccess());
+
+        List<String> walkEvents = new CopyOnWriteArrayList<>();
+        FreezeProbeModule appProbe = new FreezeProbeModule("app-probe", TeardownOwnership.APP, 0, drainStore, walkEvents);
+        FreezeProbeModule infraProbe = new FreezeProbeModule("infra-probe", TeardownOwnership.CORE_INFRA, 5, drainStore, walkEvents);
+
+        assertTrue(ModuleManager.addAdditionalModule("walk-probe-app", appProbe));
+        assertTrue(ModuleManager.addAdditionalModule("walk-probe-infra", infraProbe));
+
+        try {
+            LoadedEngine engine = startLoadedEngine(drainStore);
+
+            ProcessingResult<Boolean> shutdownResult = ShutdownControllerModule.shutdown(0);
+
+            assertTrue(shutdownResult.getSuccess(), shutdownResult.getMessage());
+
+            // drain -> walk -> freeze -> logging ordering evidence:
+            // the monitor stop step still runs strictly after the
+            // execution drain and the exit handler fires exactly once
+            assertEquals(1, engine.monitor.stopCount.get(), "the monitor stop step must run exactly once.");
+            assertEquals(0, engine.monitor.activeRunsAtStop, "the execution drain must complete before the performance monitor stops.");
+            assertEquals(1, engine.handlerExitCount.get(), "the exit handler must run exactly once.");
+
+            // the walk invoked BOTH candidates exactly once — no
+            // deadlock, no skipped stop under load
+            assertEquals(1, appProbe.stopCount.get(), "the APP teardown probe must be stopped exactly once.");
+            assertEquals(1, infraProbe.stopCount.get(), "the CORE_INFRA teardown probe must be stopped exactly once.");
+
+            // walk BEFORE freeze: at stop() time the consumer store was
+            // still mutable — the slot-3 freeze had not run yet
+            assertFalse(appProbe.mutationsTerminatedAtStop.get(),
+                "the APP probe must observe the registry unfrozen — the teardown walk precedes the freeze slot.");
+            assertFalse(infraProbe.mutationsTerminatedAtStop.get(),
+                "the CORE_INFRA probe must observe the registry unfrozen — the teardown walk precedes the freeze slot.");
+
+            // APP candidates stop before CORE_INFRA candidates
+            int appIndex = walkEvents.indexOf("app-probe");
+            int infraIndex = walkEvents.indexOf("infra-probe");
+            assertTrue(appIndex >= 0 && infraIndex >= 0 && appIndex < infraIndex,
+                "APP teardown candidates must stop before CORE_INFRA candidates; events [" + walkEvents + "]");
+
+            // post-freeze truth: the consumer store is frozen and the
+            // manager TERMINATED — identical to the a-05 contract
+            assertEquals(RegistryBootstrapPhase.TERMINATED, registryManager.getBootstrapPhase());
+            assertTrue(drainStore.areMutationsTerminated());
+            assertFalse(drainStore.register("walk-drain", "post-freeze", "v").getSuccess());
+            assertEquals("v", drainStore.get("pre-drain"));
+
+            // every cooperative task's drain-window write still landed
+            // — the freeze did not retroactively deny drain traffic
+            assertEquals(engine.cooperativeCount, engine.drainWriteResults.size(),
+                "every cooperative task must attempt its drain-window registry write exactly once.");
+            for (int i = 0; i < engine.drainWriteResults.size(); i++)
+                assertEquals("true", engine.drainWriteResults.get(i), "drain-window consumer-store write [" + i + "] must succeed.");
+
+            engine.releaseAll();
+            assertTrue(engine.awaitStragglersFinished(AWAIT_BOUND_SECONDS), "straggler tasks never released.");
+            assertTrue(awaitNoWorkerThreads(10000L), "execution-worker-* threads survived the pool shutdown.");
+        }
+        finally {
+            ModuleManager.removeAdditionalModule("walk-probe-app");
+            ModuleManager.removeAdditionalModule("walk-probe-infra");
+            ModuleManager.resetForTests();
+        }
+    }
+
     // HELPERS — private
     // builds the real engine composition (worker pool + scheduler + cycle
     // controller + resolver + manager) with N latch-gated workloads
-    // already dispatched and in flight; returns the fixture for the test
+    // already dispatched and in flight; returns the fixture for the test.
+    // drainProbeStore (a-05, nullable) arms the cooperative tasks'
+    // drain-window registry-write probe
     private LoadedEngine startLoadedEngine(
 
+    ) throws Exception {
+        return startLoadedEngine(null);
+    }
+
+    private LoadedEngine startLoadedEngine(
+        RegistryModule drainProbeStore
     ) throws Exception {
         int processors = Runtime.getRuntime().availableProcessors();
         int workloadCount = Math.min(MAX_LOAD_WORKLOADS, Math.max(2, processors));
@@ -358,7 +541,7 @@ public class ShutdownUnderLoadTest {
             LxTaskInt task;
 
             if (i < cooperativeCount) {
-                CooperativeLoadTask cooperative = new CooperativeLoadTask(workloadId + "-task", engine.allEntered, engine.releaseAll);
+                CooperativeLoadTask cooperative = new CooperativeLoadTask(workloadId + "-task", engine.allEntered, engine.releaseAll, drainProbeStore, engine.drainWriteResults);
                 engine.cooperativeTasks.add(cooperative);
                 task = cooperative;
             }
@@ -428,6 +611,10 @@ public class ShutdownUnderLoadTest {
         public int workloadCount;
         public int cooperativeCount;
         public int stragglerCount;
+        // a-05 drain-window probe: one "true"/"false" entry per
+        // cooperative task recording whether its consumer-store write
+        // during the drain succeeded (slot-3 freeze must not have run)
+        public final List<String> drainWriteResults = new CopyOnWriteArrayList<>();
 
         public void releaseAll(
 
@@ -519,15 +706,29 @@ public class ShutdownUnderLoadTest {
         private final String taskId;
         private final CountDownLatch allEntered;
         private final CountDownLatch releaseAll;
+        private final RegistryModule drainProbeStore;
+        private final List<String> drainWriteResults;
 
         public CooperativeLoadTask(
             String taskId,
             CountDownLatch allEntered,
             CountDownLatch releaseAll
         ) {
+            this(taskId, allEntered, releaseAll, null, null);
+        }
+
+        public CooperativeLoadTask(
+            String taskId,
+            CountDownLatch allEntered,
+            CountDownLatch releaseAll,
+            RegistryModule drainProbeStore,
+            List<String> drainWriteResults
+        ) {
             this.taskId = taskId;
             this.allEntered = allEntered;
             this.releaseAll = releaseAll;
+            this.drainProbeStore = drainProbeStore;
+            this.drainWriteResults = drainWriteResults;
         }
 
         @Override
@@ -548,8 +749,19 @@ public class ShutdownUnderLoadTest {
             try {
                 while (true) {
                     if (context.getTaskCancellationToken() != null
-                    && !context.getTaskCancellationToken().checkpoint("cooperative-load-task"))
+                    && !context.getTaskCancellationToken().checkpoint("cooperative-load-task")) {
+                        // a-05 drain-window probe: the cooperative
+                        // cancel runs INSIDE the drain, before the
+                        // slot-3 registry freeze — a consumer-store
+                        // write here must succeed; the result is
+                        // recorded for the post-shutdown assertion
+                        if (this.drainProbeStore != null && this.drainWriteResults != null) {
+                            ProcessingResult<Boolean> writeResult = this.drainProbeStore.replace("load-drain", "write-" + this.taskId, this.taskId);
+                            this.drainWriteResults.add(String.valueOf(writeResult != null && Boolean.TRUE.equals(writeResult.getSuccess())));
+                        }
+
                         return ProcessingResult.error(LogStatus.WARNING, "cancelled during load wait.");
+                    }
 
                     if (this.releaseAll.await(50L, TimeUnit.MILLISECONDS))
                         return ProcessingResult.success(true);
@@ -627,6 +839,49 @@ public class ShutdownUnderLoadTest {
             this.finishedLatch.countDown();
             return ProcessingResult.success(true);
         }
+    }
+
+    // SUPPORT — b-07 teardown-walk probe: an LxTeardownInt keyed-module
+    // candidate that records its stop() invocation and whether the
+    // consumer store's mutations were already terminated at that
+    // moment (must be FALSE — the walk precedes the freeze slot)
+    private static class FreezeProbeModule implements LxTeardownInt {
+
+        private final String name;
+        private final TeardownOwnership ownership;
+        private final int order;
+        private final RegistryModule probeStore;
+        private final List<String> events;
+        public final AtomicInteger stopCount = new AtomicInteger(0);
+        public final AtomicBoolean mutationsTerminatedAtStop = new AtomicBoolean(true);
+
+        public FreezeProbeModule(
+            String name,
+            TeardownOwnership ownership,
+            int order,
+            RegistryModule probeStore,
+            List<String> events
+        ) {
+            this.name = name;
+            this.ownership = ownership;
+            this.order = order;
+            this.probeStore = probeStore;
+            this.events = events;
+        }
+
+        @Override
+        public ProcessingResult<Boolean> stop() {
+            this.stopCount.incrementAndGet();
+            this.mutationsTerminatedAtStop.set(this.probeStore.areMutationsTerminated());
+            this.events.add(this.name);
+            return ProcessingResult.success(LogStatus.INFO, "Freeze probe [" + this.name + "] stopped.", true);
+        }
+
+        @Override
+        public TeardownOwnership teardownOwnership() { return this.ownership; }
+
+        @Override
+        public int teardownOrder() { return this.order; }
     }
 
     // SUPPORT — single-task workload

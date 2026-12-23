@@ -30,7 +30,7 @@ links are repointed (versioning.md, §17 publication scope).
 | `components/` (42 pages) | split — see below | Public-contract pages → `api/components/`; framework-internal modules → `core/` | migrated (doc-08c): 41 pages placed per split table below (`components/README.md` index absorbed, not ported); borderline api-vs-core calls recorded in the detail table |
 | `conventions/` (README, command-naming, coding-style-pointer, result-statuses) | `reference/conventions/` | Canonical-owner rule preserved | migrated (doc-08c): 4 pages copied verbatim-ish + footers; canonical-owner rules preserved |
 | `execution/` (README + 9 pages + examples/) | `core/execution/` | Feature deep-dive; quickstart stays consumer-facing in `guides/` | migrated (doc-08b) |
-| `integration/` (README, lx-layers, modules, interfaces, docker-java-21) | `guides/integration/` | `interfaces.md` contract catalog also feeds `api/` | migrated (doc-08a) |
+| `integration/` (README, lx-layers, modules, interfaces, docker-java-27) | `guides/integration/` | `interfaces.md` contract catalog also feeds `api/` | migrated (doc-08a) |
 | `logging/` (README, file-logging, per-task-logs, audit) | `core/logging/` | | migrated (doc-08b) |
 | `network/` (README, error-model) | `core/network/` | | migrated (doc-08b) |
 | `performance/` (README + 8 pages + examples/) | `core/performance/` | | migrated (doc-08b) |
@@ -96,4 +96,4 @@ convention in the versioning note.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

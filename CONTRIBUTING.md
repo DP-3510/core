@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for contributing to core. This repository is a Java 21 library project with a nested Maven
+Thank you for contributing to core. This repository is a Java 27 library project with a nested Maven
 project in `core/`.
 
 The authoritative repository-local coding rules are in [STYLE_GUIDE.md](STYLE_GUIDE.md). Read that
@@ -9,7 +9,7 @@ machine-specific configuration to be understandable or reproducible.
 
 ## Requirements
 
-- Java 21
+- Java 27
 - Maven 3.8 or newer
 
 ## Build and test

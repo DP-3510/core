@@ -65,4 +65,4 @@ export EXECUTION_MODULE_PERMIT_WAIT_MILLIS=30000
 - [EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md](EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) — the mode switch this bound applies to
 - [EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md](EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md) — the separate drain budget for `requestGlobalShutdown`
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

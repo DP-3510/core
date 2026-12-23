@@ -1,7 +1,10 @@
 package io.github.dp3510.core.registry;
 // java
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 // mvn
 // own
@@ -78,6 +81,18 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
     //   second root registry (exactly one root may ever exist);
     // - COMPLETED: only non-root registries may be registered or
     //   unregistered; registering a root-flagged registry is rejected;
+    // - TERMINATED (lifecycle-hardening a-04): terminal post-shutdown
+    //   marker latched by terminateRegistryManagement(); EVERY
+    //   registry-set mutation is rejected inside REGISTRIES_LOCK (no
+    //   TOCTOU — the phase is sampled in the same monitor hold as the
+    //   mutation), reads stay open, completeBootstrap/
+    //   selectProtectionMode can never resurrect or reconfigure the
+    //   manager, and the phase-2 sweep freezes every registered
+    //   RegistryModule's entry mutations (terminateMutations); foreign
+    //   LxRegistryInt handles cannot be entry-frozen (no internal hook)
+    //   — their register/unregister is still denied at TERMINATED, the
+    //   documented residual bound of the trusted-JVM model (same class
+    //   as the foreign-unregister TOCTOU acknowledged below);
     // - reserved-id invariant (audit F27/F40): the bootstrap root id
     //   LxRegistryManagerInt.ROOT_REGISTRY_ID may ONLY be carried by a
     //   root-flagged registry — a non-root impostor holding "core-root"
@@ -259,9 +274,12 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
     }
 
     // BOOTSTRAP PHASE
-    // the phase transitions exactly once IN_PROGRESS -> COMPLETED;
-    // completeBootstrap on an already-COMPLETED phase is rejected with a
-    // WARNING ProcessingResult. The root-registry LOCK transition that the
+    // the phase transitions IN_PROGRESS -> COMPLETED exactly once, and
+    // COMPLETED -> TERMINATED exactly once via terminateRegistryManagement
+    // (lifecycle-hardening a-04); completeBootstrap is permitted ONLY
+    // while IN_PROGRESS — a TERMINATED (or otherwise non-IN_PROGRESS)
+    // phase is rejected with a WARNING ProcessingResult. The
+    // root-registry LOCK transition that the
     // spec ties to bootstrap completion is owned by ur-04 and lives in
     // RegistryBootstrapModule.completeBootstrap — this step only tracks
     // the phase marker
@@ -284,8 +302,12 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
             DeferredResult<RegistryBootstrapPhase> result = new DeferredResult<>();
 
             synchronized (this.REGISTRIES_LOCK) {
-                if (this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.COMPLETED) {
-                    result.reject(LogStatus.WARNING, "The bootstrap phase is already COMPLETED.");
+                // lifecycle-hardening a-04: the transition is permitted
+                // ONLY from IN_PROGRESS — anything-not-COMPLETED used to
+                // flip to COMPLETED, which would have wrongly allowed
+                // TERMINATED -> COMPLETED once the enum grew
+                if (this.BOOTSTRAP_PHASE != RegistryBootstrapPhase.IN_PROGRESS) {
+                    result.reject(LogStatus.WARNING, "The bootstrap phase cannot be completed because it is already " + this.BOOTSTRAP_PHASE + ".");
                 }
                 else {
                     this.BOOTSTRAP_PHASE = RegistryBootstrapPhase.COMPLETED;
@@ -357,12 +379,121 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
             if (phase == RegistryBootstrapPhase.IN_PROGRESS)
                 return true;
 
+            // lifecycle-hardening a-04: TERMINATED is denied
+            // unconditionally — "token AND phase both required", and the
+            // terminal phase removes the phase half even under
+            // DYNAMIC_ACCESS; the clause structure already yields false
+            // for TERMINATED (it is neither IN_PROGRESS nor
+            // COMPLETED+ DYNAMIC_ACCESS), pinned here explicitly so a
+            // future phase reorder cannot silently reopen issuance
+            if (phase == RegistryBootstrapPhase.TERMINATED)
+                return false;
+
             return phase == RegistryBootstrapPhase.COMPLETED
                 && this.PROTECTION_MODE == RootProtectionMode.DYNAMIC_ACCESS;
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the root token issuance permission.", e);
             return false;
+        }
+    }
+
+    // TERMINAL REGISTRY-MANAGEMENT FREEZE (lifecycle-hardening a-04)
+    // impl-only — deliberately NOT on LxRegistryManagerInt (an interface
+    // addition would break foreign implementers; BC break avoided), same
+    // cast trust model as selectProtectionMode. a-05 owns the CALL SITE
+    // inside ShutdownControllerModule slot-3; this step delivers only
+    // the seam. Two phases:
+    //   phase 1 under REGISTRIES_LOCK latches BOOTSTRAP_PHASE =
+    //   TERMINATED (idempotent — an already-TERMINATED manager succeeds
+    //   with WARNING) and snapshots the registry entries in the SAME
+    //   hold, so the phase sample and the frozen registry set are
+    //   atomic: every register/unregister path evaluates
+    //   BOOTSTRAP_PHASE inside REGISTRIES_LOCK, hence no new registry
+    //   can appear after the latch (no TOCTOU);
+    //   phase 2 OUTSIDE the lock sweeps the snapshot: every EXACT
+    //   RegistryModule (getClass() == RegistryModule.class — subclasses
+    //   are foreign code) gets terminateMutations(), which acquires the
+    //   registry's leaf MUTATION_LOCK — safe outside REGISTRIES_LOCK and
+    //   consistent with the documented manager -> registry ordering.
+    //   Foreign LxRegistryInt handles cannot be entry-frozen (no
+    //   internal hook) and are counted as skipped; their
+    //   register/unregister is still denied at TERMINATED — the
+    //   documented residual bound of the trusted-JVM model.
+    //   Individual freeze failures are collected, never fatal: the
+    //   TERMINATED flag is already latched so no NEW registration can
+    //   appear, and shutdown must not block on a per-registry freeze —
+    //   failures surface in the result detail at WARNING.
+    // ONE RegistryOperationEvent (MANAGEMENT_TERMINATED) is emitted
+    // after the sweep; its detail carries "N registries frozen,
+    // M foreign skipped" plus any freeze failures
+    public ProcessingResult<Boolean> terminateRegistryManagement() {
+        try {
+            List<Map.Entry<String, LxRegistryInt>> snapshot = new ArrayList<>();
+            boolean wasAlreadyTerminated = false;
+
+            synchronized (this.REGISTRIES_LOCK) {
+                wasAlreadyTerminated = this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.TERMINATED;
+                if (!wasAlreadyTerminated)
+                    this.BOOTSTRAP_PHASE = RegistryBootstrapPhase.TERMINATED;
+
+                snapshot.addAll(this.REGISTRIES.entrySet());
+            }
+
+            // phase 2 — outside REGISTRIES_LOCK (see method comment)
+            int frozenCount = 0;
+            int foreignSkippedCount = 0;
+            List<String> freezeFailures = new ArrayList<>();
+
+            for (Map.Entry<String, LxRegistryInt> registryEntry : snapshot) {
+                LxRegistryInt registry = registryEntry.getValue();
+
+                if (registry.getClass() != RegistryModule.class) {
+                    foreignSkippedCount++;
+                    continue;
+                }
+
+                ProcessingResult<Boolean> freezeResult = ((RegistryModule) registry).terminateMutations();
+                if (freezeResult != null && Boolean.TRUE.equals(freezeResult.getSuccess())) {
+                    frozenCount++;
+                }
+                else {
+                    freezeFailures.add(registryEntry.getKey()
+                        + (freezeResult != null && freezeResult.getMessage() != null ? ": " + freezeResult.getMessage() : ""));
+                }
+            }
+
+            String detail = frozenCount + " registries frozen, " + foreignSkippedCount + " foreign skipped"
+                + (freezeFailures.isEmpty() ? "" : ", " + freezeFailures.size() + " freeze failure(s): " + String.join("; ", freezeFailures));
+
+            DeferredResult<Boolean> result = new DeferredResult<>();
+
+            if (freezeFailures.isEmpty()) {
+                result.complete(
+                    true,
+                    wasAlreadyTerminated ? LogStatus.WARNING : LogStatus.INFO,
+                    wasAlreadyTerminated
+                        ? "Registry management was already TERMINATED; " + detail + "."
+                        : "Registry management was terminated; " + detail + ".",
+                    Boolean.TRUE
+                );
+            }
+            else {
+                // per-registry freeze failures are reported but never
+                // fatal — the latched TERMINATED flag already denies
+                // every NEW registry-set mutation
+                result.complete(
+                    true,
+                    LogStatus.WARNING,
+                    "Registry management was terminated with " + freezeFailures.size() + " freeze failure(s); " + detail + ".",
+                    Boolean.TRUE
+                );
+            }
+
+            return toOperationResult(result, RegistryOperationKind.MANAGEMENT_TERMINATED, null, detail);
+        }
+        catch (Exception e) {
+            return failOperation(LogStatus.EXCEPTION, "Exception while terminating registry management.", e, RegistryOperationKind.MANAGEMENT_TERMINATED, null, null);
         }
     }
 
@@ -415,6 +546,16 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         boolean registryIsRoot,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-04: TERMINATED denies EVERY registry-set
+        // mutation — checked before the reserved-id rule so the denial
+        // reason is lifecycle, not identity; the phase is read inside
+        // this same REGISTRIES_LOCK hold so there is no TOCTOU window
+        // between "phase permits" and "registry stored"
+        if (this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.TERMINATED) {
+            result.reject(LogStatus.WARNING, "Registry management is terminated; the registry [" + registryId + "] cannot be registered.", "registry-management-terminated");
+            return;
+        }
+
         // reserved-id invariant (audit F27/F40): checked before every
         // other rule so the violation is always reported as SECURITY,
         // in both bootstrap phases; the root flag was sampled before the
@@ -469,6 +610,15 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         RegistryModule registry,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-04: TERMINATED denies the unregister
+        // before any root/lock evaluation — inside this same
+        // REGISTRIES_LOCK hold, so the phase sample and the (denied)
+        // mutation decision are atomic
+        if (this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.TERMINATED) {
+            result.reject(LogStatus.WARNING, "Registry management is terminated; the registry [" + registryId + "] cannot be unregistered.", "registry-management-terminated");
+            return;
+        }
+
         // root unregister after bootstrap is a root-registry mutation: it
         // is rejected unless the root registry's own lock state is
         // UNLOCKED; during IN_PROGRESS the initial availability window
@@ -508,6 +658,16 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         RegistryLockState lockState,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-04: TERMINATED denies the unregister
+        // before the generation re-verification and root/lock
+        // evaluation — inside this second REGISTRIES_LOCK hold; the
+        // phase is latched with no outgoing transitions, so a TERMINATED
+        // observed here can never have been non-TERMINATED at capture
+        if (this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.TERMINATED) {
+            result.reject(LogStatus.WARNING, "Registry management is terminated; the registry [" + registryId + "] cannot be unregistered.", "registry-management-terminated");
+            return;
+        }
+
         LxRegistryInt current = this.REGISTRIES.get(registryId);
 
         if (current == null) {
@@ -561,8 +721,13 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         RootProtectionMode mode,
         DeferredResult<RootProtectionMode> result
     ) {
-        if (this.BOOTSTRAP_PHASE == RegistryBootstrapPhase.COMPLETED) {
-            result.reject(LogStatus.WARNING, "The root protection mode cannot be selected because the bootstrap phase is already COMPLETED.");
+        // lifecycle-hardening a-04: mode selection is permitted ONLY
+        // while IN_PROGRESS — the old COMPLETED-only rejection would
+        // have let a TERMINATED manager re-latch or keep its mode
+        // selectable; TERMINATED (and any future non-IN_PROGRESS phase)
+        // is rejected here
+        if (this.BOOTSTRAP_PHASE != RegistryBootstrapPhase.IN_PROGRESS) {
+            result.reject(LogStatus.WARNING, "The root protection mode cannot be selected because the bootstrap phase is " + this.BOOTSTRAP_PHASE + ".");
             return;
         }
 
@@ -606,7 +771,7 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
                 null,
                 null,
                 null,
-                detail,
+                result.detail != null ? result.detail : detail,
                 result.success,
                 result.logStatus
             )
@@ -678,6 +843,11 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
         private LogStatus logStatus;
         private String message;
         private T data;
+        // lifecycle-hardening a-04: optional per-outcome audit detail
+        // (e.g. "registry-management-terminated") set by reject(...) so a
+        // single call site can report different denial reasons; null
+        // falls back to the caller-supplied detail in toOperationResult
+        private String detail;
 
         public void complete(
             boolean success,
@@ -689,6 +859,7 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
             this.logStatus = logStatus;
             this.message = message;
             this.data = data;
+            this.detail = null;
         }
 
         public void reject(
@@ -696,6 +867,15 @@ public class RegistryManagerModule implements LxRegistryManagerInt {
             String message
         ) {
             complete(false, logStatus, message, null);
+        }
+
+        public void reject(
+            LogStatus logStatus,
+            String message,
+            String detail
+        ) {
+            complete(false, logStatus, message, null);
+            this.detail = detail;
         }
 
     }

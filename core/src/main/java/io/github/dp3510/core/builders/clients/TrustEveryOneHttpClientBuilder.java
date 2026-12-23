@@ -50,12 +50,16 @@ public class TrustEveryOneHttpClientBuilder implements LxBuildableInt<HttpClient
             // enforces HTTPS SAN/hostname verification, so setEndpointIdentificationAlgorithm("")
             // was a no-op and the client was never really trust-all. The OkHttp-backed
             // impl genuinely bypasses chain AND hostname verification; every guard
-            // above (SEC-001 double opt-in) is unchanged.
+            // above (SEC-001 double opt-in) is unchanged. The shared HTTP_CLIENT_*
+            // transport knobs are passed as tuning; the impl keeps the trust-all
+            // TLS material, bypass, empty EIA, exposed cookie/executor accessors
+            // and its own thread prefix authoritative inside the impl.
             HttpClient trustEveryOnehttpClient  = new TrustEveryOneHttpClientImpl(
                 sslContext,
                 (X509TrustManager) trustAll[0],
                 clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION,
-                clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS
+                clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS,
+                OkHttpClientConfigFactory.baseTransport(clientsModule)
             );
 
             return ProcessingResult.success(LogStatus.SECURITY, "INSECURE TRUST_EVERY_ONE_HTTP_CLIENT was built successfully. It trusts every certificate and must never be used in production.", trustEveryOnehttpClient);

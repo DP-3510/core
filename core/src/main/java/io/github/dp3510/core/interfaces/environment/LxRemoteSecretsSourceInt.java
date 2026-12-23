@@ -14,8 +14,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  *
  * <p>Implementations resolve the endpoint address from {@code fullPathKey}
  * and the access token from {@code tokenKey} via the provided
- * {@link LxSecretStoreInt}; the token is read through the secret-safe
- * {@code use}/{@code useAndClear} mechanism, never as a plain string.
+ * {@link LxSecretStoreInt}; the credentials are read through the
+ * secret-safe {@code openHandle} mechanism (an {@code LxSecretHandleInt}
+ * destroyed after use), never as a plain string.
  *
  * @since 2.0.0-beta
  */

@@ -12,4 +12,4 @@ Build, test, and profile commands are documented in
 is described in [development/onboarding.md](../development/onboarding.md) and
 implemented by `tools/docs/check-docs.sh`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

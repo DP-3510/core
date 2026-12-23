@@ -302,9 +302,83 @@ Consequences:
   cannot defeat `String` intermediates the JVM/GC may retain, heap dumps, or
   reflection; `@Sensitive` (`tools/security/Sensitive.java`) remains a marker
   only. No secret ever appears in `toString()`, `ProcessingResult`
-  data/messages, exceptions, metrics, or audit payloads. See
+  data/messages, exceptions, metrics, or audit payloads. The canonical
+  cross-area erasure-limits statement — env loading, Vault, terminal input,
+  token management, and network/SSL with per-area wipe guarantees — now
+  lives in [secret-lifecycle.md](secret-lifecycle.md); see also
   [operations/known-issues.md](../operations/known-issues.md) "Secret material
   in immutable strings".
+- **Log redaction pipeline (lifecycle-hardening c-06).**
+  `tools/security/SecretRedactionInterceptor` is the built-in FIRST stage of
+  the `LogEvent` pipeline — `LogOutputModule` registers it in its constructor
+  before any embedder interceptor, so every emitted `LogEvent` (all
+  `ProcessingResult` messages and stack traces) passes through
+  `SecretScrubber` before console/file/route sinks; flattened `print()`
+  lines get the same scrub at the flattened entry, and stream-failure
+  reports are scrubbed before enqueue. Clean events return the same instance
+  (zero allocation — `SecretScrubber.mightContainSecret` is the trigger
+  fast-path). The stage is heuristic defense-in-depth, NOT the primary
+  mechanism: producers must still keep secrets out of messages
+  (`char[]` discipline, `argSpec.sensitive`, `Output.isSensitiveName`).
+  `RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED` (default `true`) disables
+  the stage globally and is resolved live per event through
+  `ModuleManager.getRuntimeResilienceConfigurations()`. Documented
+  residuals: the opaque `LogEvent.data` payload is producer responsibility
+  (never serialized for scrubbing), and `printCommandOutput` /
+  `Output.print*` stay byte-faithful by contract — command output masks at
+  source (see
+  [operations/known-issues.md](../operations/known-issues.md) residual
+  entry).
+- **Secret input lane (lifecycle-hardening c-05).** Interactive secret
+  prompts (e.g. `$ env-edit`'s value arg, flagged via the command's
+  `LxCommandInt.fetchSecretInputExpected()` marker) are collected as
+  `char[]`, never `String`: `LxSecretInputInt.readSecret(char[], int)`
+  (default `SecretInputModule`, replaceable via the typed-module
+  registry — `ModuleManager.getSecretInput()`) accumulates directly into
+  a `char[maxLength]` buffer with mask-glyph feedback and wipes that
+  buffer on EVERY exit; the answer reaches the command through
+  `CommandInputStreamModule.writeSecret(char[])`, which converts
+  `char[]`→UTF-8 `byte[]` with no `String` intermediate and queues it in
+  the SEPARATE bounded `PENDING_SECRET_LINES` queue (cap
+  `MAX_PENDING_LINES` = 1000, fail-fast overflow — nothing queued).
+  `writeSecret` takes OWNERSHIP of the input array: it is zeroed on
+  EVERY exit path, success or failure (consume-and-destroy — callers
+  must not reuse it). Rejections: null, over-length
+  (`RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH`, default 1024,
+  live-resolved), closed stream, and core lifecycle `TERMINATED`/`FAILED`
+  (volatile mirror read; `SHUTTING_DOWN` still admits). Queued secret
+  `byte[]`s are zeroed when fully consumed by `read()`, and `clear()`/
+  `close()` wipe EVERY pending `byte[]` in both queues plus the
+  in-flight line (ordinary lines may carry pasted secrets too). The
+  lane deliberately bypasses degraded-state admission (control-plane
+  input — a rejected secret prompt could strand operator recovery).
+  Session capture records only the `<secret>` marker, never the value.
+  **Lane readiness (secret-zero s2):** `isInteractiveSecretInputAvailable()`
+  reports whether the implementation CAN run the masked byte lane, not
+  whether a TTY exists — the default `SecretInputModule` answers `true`
+  unconditionally, so piped/non-TTY stdin engages the same `char[]` masked
+  lane (echo suppression simply degrades to its WARNING path; piped stdin
+  has no tty echo anyway). **Late-flag routing (secret-zero s3):** the
+  pending-secret flag is pushed onto the editor's volatile snapshot once
+  per await cycle (`publishSecretSnapshot` →
+  `TerminalInputStreamModule.setSecretInputExpectedSnapshot`) and the
+  command loop re-checks `isSecretInputExpected()` LIVE after the line
+  read — a committed secret line is delivered through
+  `decodeSecretLineChars` → `writeSecretCommandInput` as `char[]`, never
+  re-materialized as a `String` on that path. **Documented residuals:**
+  (a) a flag rising WHILE a line is being edited — the editor's `read()`
+  parks inside `readNewLine` for the whole edit and NO further snapshot
+  publishes happen (the flag poll runs only while awaiting input
+  readiness), so the commit takes the editor's normal `String` branch
+  (`BUFFER.toString()` + concat) and the typed characters were echoed
+  live; delivery still lands on the `char[]` lane via the loop's live
+  check, but the transient `String`s and the on-screen echo already
+  happened; (b) a flag rising between that live check and the
+  interactive guard — the `logicalLine.toCharArray()` fallback, a true
+  micro-window (consume-and-destroy lane, `<secret>` marker only).
+  See
+  [operations/known-issues.md](../operations/known-issues.md) "Secret
+  material in immutable strings" for the JVM-erasure limits.
 - **Impl-cast trust boundaries.** `isRootTokenIssuancePermitted()`,
   `selectProtectionMode`, `mutateUnlocked`, `requestUnlock(LxTokenInt)`,
   `registerPrivilegedRevoker`, `registerPrivilegedTokenType` and
@@ -348,6 +422,44 @@ Consequences:
   fixed-root token manager and/or centralized issuance gating so neither
   credential minting nor the authorization oracle can be swapped by an
   in-process consumer.
+- **Degraded runtime state (lifecycle-hardening c-01).**
+  `RuntimeDegradedModeControllerModule` (tools/debugging, implements
+  `LxDegradedModeInt` + `LxTeardownInt`) replaces the legacy one-way
+  `OUT_OF_MEMORY_DETECTED` boolean with a three-state model —
+  `RuntimeDegradedState.NORMAL → PRESSURE → EMERGENCY` — surfaced through
+  `ModuleManager.getDegradedMode()`; `isOutOfMemoryDetected()` is now
+  derived as `state != NORMAL`, so every legacy shed guard behaves
+  identically. Transition rules:
+  - **Upward moves are monotonic and evaluation-gated.** A heap probe
+    daemon starts at module registration and ticks while NORMAL — it is
+    the sole automatic producer of PRESSURE (heap-used % at or above
+    `RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT`). `reportMemoryPressure`
+    remains as a documented MANUAL producer for non-heap signals (worker
+    rejection storms, file-sink stalls); `reportOutOfMemory(String,
+    OutOfMemoryError)` is the only path to EMERGENCY and keeps its
+    signature for the ~16 existing hot-path call sites. Downward
+    transitions are impossible outside the controller's own probe loop:
+    `requestRecoveryEvaluation()` requires
+    `RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT` consecutive qualifying
+    samples — each below `RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT`
+    heap-used — and is refused while the lifecycle is
+    SHUTTING_DOWN/TERMINATED/FAILED.
+  - **Epoch invalidation.** Every new OOM latch bumps an epoch; a
+    recovery streak collected before the latch can never complete a
+    downgrade — only N consecutive post-OOM qualifying samples count.
+  - **Trust bound.** `reportMemoryPressure`, `reportOutOfMemory`, and
+    `requestRecoveryEvaluation` are unauthenticated trusted-JVM hooks —
+    any in-process code can move the state upward; only the controller's
+    probe loop (epoch-guarded CAS) can move it downward. `getState()` and
+    `isDegraded()` are allocation-free volatile reads.
+  - **Teardown.** The probe thread is stoppable via `LxTeardownInt` and
+    halts on lifecycle SHUTTING_DOWN/TERMINATED; `stop()` is bounded and
+    idempotent and the state stays readable afterward.
+  - **JVM secret erasure.** Secret hygiene for the emergency path is
+    best-effort under heap exhaustion — see
+    [secrets-management.md](secrets-management.md) and
+    [operations/known-issues.md](../operations/known-issues.md) for the
+    documented `String`-escape residuals.
 
 ## Diagrams
 
@@ -385,6 +497,8 @@ flowchart LR
   CORE-category audit routing
 - [secrets-management.md](secrets-management.md) — `char[]` secret hygiene and
   the documented `String`-escape boundary the token model shares
+- [secret-lifecycle.md](secret-lifecycle.md) — central JVM-erasure-limits doc:
+  per-area secret representation, wipe guarantees, and residuals
 - [module-registry.md](module-registry.md) — `ModuleManagerModule` seeded
   modules and the `getSecurityContract()` view
 - [api/interfaces/security.md](../api/interfaces/security.md) — contract
@@ -398,4 +512,4 @@ flowchart LR
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-23

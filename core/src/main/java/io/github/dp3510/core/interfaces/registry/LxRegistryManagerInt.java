@@ -29,6 +29,20 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  *       the UNLOCKED check and consume are atomic; for foreign
  *       implementations the gate is best-effort (the lock-state sample is
  *       not atomic with the removal).</li>
+ *   <li>while the bootstrap phase is {@link RegistryBootstrapPhase#TERMINATED}
+ *       (lifecycle-hardening a-04, a terminal post-shutdown marker latched
+ *       by the implementation's registry-management freeze) EVERY
+ *       registry-set mutation — {@code registerRegistry} and
+ *       {@code unregisterRegistry} alike — is rejected; reads
+ *       ({@link #getRegistry}, {@link #requireRegistry},
+ *       {@link #getRegistryIds}, {@link #getRootRegistry},
+ *       {@link #getBootstrapPhase}, {@link #getProtectionMode}) stay open.
+ *       The phase is latched with no outgoing transitions, so
+ *       {@link #completeBootstrap()} and protection-mode selection can
+ *       never resurrect or reconfigure a terminated manager. The freeze
+ *       seam itself is implementation-only
+ *       ({@code RegistryManagerModule.terminateRegistryManagement()}),
+ *       deliberately not part of this contract.</li>
  * </ul>
  *
  * <p>Thread safety is an implementation concern; the contract fixes the
@@ -114,10 +128,13 @@ public interface LxRegistryManagerInt {
      * {@link RegistryBootstrapPhase#IN_PROGRESS} -&gt;
      * {@link RegistryBootstrapPhase#COMPLETED}, after which the
      * root-protection rules on {@link #registerRegistry(LxRegistryInt)}
-     * and {@link #unregisterRegistry(String)} fully engage.
+     * and {@link #unregisterRegistry(String)} fully engage. Permitted
+     * ONLY while {@code IN_PROGRESS}: a {@code COMPLETED} phase is
+     * rejected as before, and a {@code TERMINATED} phase can never be
+     * resurrected (lifecycle-hardening a-04).
      *
      * @return the resulting phase; a WARNING {@link ProcessingResult} when
-     *         the phase is already {@code COMPLETED}
+     *         the phase is not {@code IN_PROGRESS}
      */
     public ProcessingResult<RegistryBootstrapPhase> completeBootstrap();
 

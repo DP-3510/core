@@ -48,6 +48,10 @@ public enum RegistryOperationKind {
     UNLOCK_TOKEN_ISSUED,
     /** {@code selectProtectionMode(mode)} one-time root protection mode latch. */
     PROTECTION_MODE_SELECTED,
+    /** {@code terminateRegistryManagement()} / {@code terminateMutations()}:
+        the registry-management terminal freeze (lifecycle-hardening a-04);
+        {@code detail} carries the frozen/foreign-skipped counts. */
+    MANAGEMENT_TERMINATED,
     /** Root entry mutation denied because it bypassed the privileged
         {@code mutateUnlocked(token, batch)} window or failed token
         validation (RGP-4a/RGP-4b); distinguishable from a generic

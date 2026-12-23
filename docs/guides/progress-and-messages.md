@@ -96,7 +96,12 @@ ProcessingResult<Boolean> result = runner.processing(
 ```
 
 For `$` commands that must honor `$ interrupt`, swap the runner for
-`TerminalProgressCommandAdapter` (same session ownership, interrupt-aware). Both shapes are shown
+`TerminalProgressCommandAdapter` (same session ownership, interrupt-aware).
+The adapter implements the reworked `LxCommandInt` contract —
+`processing(TerminalCommandInvocation)` returns a truthful
+`ProcessingResult<Boolean>` (`data=true` only on clean completion) so `&&`
+chain segments see real success/failure, and `interrupt()` handles `$
+interrupt`. Both shapes are shown
 in [core/terminal/TerminalProgress.md](../core/terminal/TerminalProgress.md#recommended-usage-patterns).
 
 ## Scope
@@ -107,4 +112,4 @@ own audit outcome is tracked by step CNV-02 of the execution-management initiati
 audit (24 `MESSAGE` sites kept as milestones, the HTTP-retry message downgraded to `WARNING`) was
 taken before the execution and perf modules landed, so CNV-02 re-audits the current tree; every
 new module MUST classify its reporting call sites against the decision table above.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-22

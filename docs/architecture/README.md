@@ -107,7 +107,7 @@ flowchart TD
     H --> I{"MAIN_MODULE.CORE_AUTO_START?"}
     I -- "false (default)" --> J["registryBootstrap.completeBootstrap + skipFullBootstrapUnits + success return"]
     I -- "true" --> K["buildAdditionalModules: vault, network, clients"]
-    K --> L["SSL guard: SSL_ENABLED requires LxSecretStoreInt"]
+    K --> L["SSL guard: NETWORK_MODULE_SSL_ENABLED requires LxSecretStoreInt"]
     L --> M["loadEnvSecrets"]
     M --> N["build DEFAULT_HTTP_CLIENT, then TRUST_EVERY_ONE when enabled"]
     N --> O["early CUSTOM_HTTP_CLIENT attempt when configured + secrets already present"]
@@ -159,7 +159,7 @@ flowchart TD
 3. Load environment-provided network secrets (`DataLoadControllerModule.loadEnvSecrets`).
 4. Build the default secure HTTP client, then the trust-all client only when explicitly enabled.
 5. Attempt an early custom-client build when it is configured, SSL is enabled, and its already
-   available secrets are sufficient (`TRUST_STORE_PWD`, plus `KEY_STORE_PWD` when `mTLS_ENABLED=true`).
+   available secrets are sufficient (`NETWORK_MODULE_TRUST_STORE_PWD`, plus `NETWORK_MODULE_KEY_STORE_PWD` when `NETWORK_MODULE_MTLS_ENABLED=true`).
    This early attempt lets Vault use the custom client; the final client build remains authoritative.
 6. Load remote Vault network secrets (`loadRemoteSecrets`).
 7. Build all configured HTTP clients (`buildHttpClientsWithResult`).
@@ -271,22 +271,31 @@ certificates but must not be a substitute for proper truststore configuration.
 ## Terminal model
 
 The terminal owns interactive console input while running. `TerminalModule` (fixed root `terminal`)
-owns the command registry: command names are normalized case-insensitively and stored in a
-concurrent map; `placeCommand`/`replaceCommand`/`removeCommand`/`invokeCommand`/`fetchCommand`
-expose dynamic registration, replacement, removal, and programmatic invocation. `start()` is
+owns the command registry: command names are normalized (whitespace/case plus ONE cosmetic
+leading `$`) to bare lowercase kebab keys `[a-z0-9][a-z0-9-]*` and stored in a
+concurrent map; `placeCommand`/`replaceCommand`/`removeCommand`/`fetchCommand`/`fetchCommandNames`
+expose dynamic registration, replacement, removal and snapshot listing, while
+`placeMetaFlag`/`fetchMetaFlags` manage the meta-flag registry (`-y`, `--help`, `--opt`, `--change-args`).
+`start()` is
 idempotent; `stop()` closes the interruptible session input stream so the blocked console read wakes
 and the terminal thread terminates deterministically; `stopAndWait(timeoutMs)` joins it within the
 timeout.
 
-The terminal input loop does not execute command logic directly. `TerminalCommandControllerModule`
-starts command modules on separate command threads, keeps the `> ` prompt available, routes
-non-command input into the active input-consuming command, and supports cooperative interruption
-through `$ interrupt`. Interactive commands implement `LxCommandInt`
-(`processing()` is kept for terminal dispatch); non-interactive commands implement
-`LxNonInteractiveCommandInt`; `LxInterruptibleCommandInt` marks interrupt-aware commands
-(`TerminalProgressCommandAdapter` adapts progress-aware commands onto it).
+The terminal input loop does not execute command logic directly: every submitted line is parsed by
+the `terminal/engine/` command-line engine (whitespace tokenization, declared-argument binding,
+`&&`/`&&*` chain operators, meta flags and the approval flow) and dispatched through
+`TerminalChainExecutorModule` onto dedicated command threads, so the `> ` prompt stays available
+while commands run. `TerminalCommandControllerModule` starts each command on its own
+`terminal-command-<name>` thread keyed by invocation id, routes non-`$` input into the active
+input-consuming command before parsing, and supports cooperative interruption through `$ interrupt`.
+Commands implement `LxCommandInt` — `processing(TerminalCommandInvocation) →
+ProcessingResult<Boolean>` whose boolean data gates `&&` successors; interactive-slot eligibility
+is declared by `fetchInteractiveInput()` (default `false` since the 2.0.0 BC break — interactive commands opt in with `true`; the removed
+`LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` markers folded into it and the
+`interrupt()` hook), and `TerminalProgressCommandAdapter` adapts progress-aware commands onto the
+same contract.
 
-Since `2.0.0-beta-01-SNAPSHOT` the console footer also carries an optional progress row: when a
+Since `2.0.0` the console footer also carries an optional progress row: when a
 `TerminalProgressControllerModule` session (fixed root `terminal-progress-controller`) is active,
 the progress line and the `> ` input row are composed into one footer block that is erased and
 redrawn atomically through `ConsoleControllerModule`. The position is a continuously recomposed
@@ -420,4 +429,4 @@ read by `CoreVersion` (`core/`) at runtime.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-22

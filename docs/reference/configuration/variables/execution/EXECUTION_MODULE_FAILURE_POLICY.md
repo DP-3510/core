@@ -52,4 +52,4 @@ export EXECUTION_MODULE_FAILURE_POLICY=CONTINUE_INDEPENDENT
 
 - [core/execution/batch-and-data-strategies.md](../../../../core/execution/batch-and-data-strategies.md#failure-policies--executionfailurepolicy) — policy details
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

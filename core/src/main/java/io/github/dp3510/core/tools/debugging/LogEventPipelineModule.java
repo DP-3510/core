@@ -165,4 +165,13 @@ public class LogEventPipelineModule {
             return ProcessingResult.errorWithoutOutput(LogStatus.EXCEPTION, "Exception while generating and emitting the log event.", e);
         }
     }
+
+    // INTERNAL — package-private router accessor for LogOutputModule's
+    // shutdown path: the pipeline is composed inside the LogOutputModule
+    // singleton (never registry-registered), so the b-03 teardown
+    // adapter reaches the route dispatcher through this seam instead of
+    // widening the public surface
+    LxLogRouterInt getRouter() {
+        return this.router;
+    }
 }

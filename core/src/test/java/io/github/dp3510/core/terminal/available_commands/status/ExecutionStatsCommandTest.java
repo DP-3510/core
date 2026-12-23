@@ -25,7 +25,10 @@ import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
+import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class ExecutionStatsCommandTest {
@@ -33,12 +36,14 @@ public class ExecutionStatsCommandTest {
     private final LxExecutionMetricsInt originalExecutionMetrics = ModuleManager.getModule(LxExecutionMetricsInt.class);
     private final LxExecutionManagerInt originalExecutionManager = ModuleManager.getModule(LxExecutionManagerInt.class);
     private final WorkerPoolInt originalWorkerPool = ModuleManager.getModule(WorkerPoolInt.class);
+    private final ExecutionModule originalExecutionModule = ModuleManager.getExecutionModule();
 
     @AfterEach
     public void restoreRuntimeState() {
         restoreTyped(LxExecutionMetricsInt.class, this.originalExecutionMetrics);
         restoreTyped(LxExecutionManagerInt.class, this.originalExecutionManager);
         restoreTyped(WorkerPoolInt.class, this.originalWorkerPool);
+        restoreTyped(ExecutionModule.class, this.originalExecutionModule);
     }
 
     private <T> void restoreTyped(
@@ -113,6 +118,17 @@ public class ExecutionStatsCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        ExecutionStatsCommand command = new ExecutionStatsCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs execution metrics stats.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testExecutionCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -129,7 +145,7 @@ public class ExecutionStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ExecutionStatsCommand().processing();
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -158,7 +174,7 @@ public class ExecutionStatsCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ExecutionStatsCommand().processing();
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -175,5 +191,88 @@ public class ExecutionStatsCommandTest {
         assertTrue(output.contains("run-alpha/task-run-1"));
         assertTrue(output.contains("run-alpha"));
         assertTrue(output.contains("ITEMS_PER_SEC"));
+    }
+
+    @Test
+    public void testProcessingPrintsBatchConfigurationDefaultsWithoutModule() {
+        ModuleManager.removeModule(ExecutionModule.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        // absent ExecutionModule -> the same defaults the batch
+        // distributor itself falls back to (absent-module-defaults contract)
+        assertTrue(output.contains("=== Execution configuration"));
+        assertTrue(output.contains("EXECUTION_MODULE_ARE_SET"));
+        assertTrue(output.contains("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY"));
+        assertTrue(output.contains("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS"));
+        assertTrue(output.contains("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS"));
+        assertTrue(output.contains("1024"));
+        assertTrue(output.contains("30000"));
+        assertTrue(output.contains("500"));
+    }
+
+    @Test
+    public void testProcessingPrintsConfiguredBatchBounds() {
+        ExecutionModule configured = new ExecutionModule(
+            true,                       // EXECUTION_MODULE_ENABLED
+            8,                          // EXECUTION_MODULE_MAX_CONCURRENCY
+            8,                          // EXECUTION_MODULE_MAX_WORKLOADS
+            4,                          // EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD
+            -1L,                        // EXECUTION_MODULE_MAX_CYCLES
+            1024,                       // EXECUTION_MODULE_QUEUE_CAPACITY
+            5000L,                      // EXECUTION_MODULE_SHUTDOWN_DRAIN_MS
+            ExecutionFailurePolicy.FAIL_FAST.ordinal(),
+
+            true,                       // EXECUTION_MODULE_CANCELLATION_ENABLED
+            0L,                         // EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS
+            250L,                       // EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS
+            true,                       // EXECUTION_MODULE_METRICS_ENABLED
+            60000L,                     // EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS
+            false,                      // EXECUTION_MODULE_PERMIT_WAIT_ENABLED
+            30000L,                     // EXECUTION_MODULE_PERMIT_WAIT_MILLIS
+            777,                        // EXECUTION_MODULE_BATCH_QUEUE_CAPACITY
+            1234L,                      // EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS
+            555,                        // EXECUTION_MODULE_ABANDONED_RUNS_MAX
+            250L                        // EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS (s6)
+        );
+        ModuleManager.setExecutionModule(configured);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        // the latched build-time values are printed verbatim — an env edit
+        // only reaches this output after a $ rb-modules rebuild
+        assertTrue(output.contains("=== Execution configuration"));
+        assertTrue(output.contains("777"));
+        assertTrue(output.contains("1234"));
+        assertTrue(output.contains("250"));
+    }
+
+    @Test
+    public void testProcessingPrintsAdaptiveDelayCounterRows() {
+        // s5/s6 — the SCHEDULING_DELAY observability counters render as
+        // MISSING rows when no worker pool is registered (same
+        // degradation style as the other pool readings)
+        ModuleManager.removeModule(WorkerPoolInt.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(output.contains("ADAPTIVE_DELAYED_TASKS"));
+        assertTrue(output.contains("ADAPTIVE_DELAY_NANOS"));
+        assertTrue(output.contains("MISSING"));
     }
 }

@@ -63,11 +63,59 @@ public class SecretScrubber {
         "(?i)(?<![a-z0-9+.\\-])([a-z][a-z0-9+.\\-]*://)[^\\s/@]+@"
     );
 
+    // cheap conservative pre-check (lifecycle-hardening c-06): every
+    // pattern below requires at least one of these trigger characters
+    // (pair separators ':'/'='/percent-encoded %3D/%3A, URI userinfo
+    // "://", '@' kept as a safety margin) or one of the auth-scheme
+    // keywords — a text containing none of them can never match, so
+    // scrub() returns it unchanged without paying the regex passes.
+    // over-inclusion is safe (a false positive only costs one scrub
+    // pass); a false negative would leak, so the keyword set mirrors
+    // AUTH_SCHEME_PATTERN exactly
+    private static final String[] AUTH_SCHEME_KEYWORDS = {
+        "bearer", "basic", "digest", "ntlm", "negotiate", "aws4-hmac-sha256"
+    };
+
+    public static boolean mightContainSecret(
+        String text
+    ) {
+        if (text == null || text.isEmpty())
+            return false;
+
+        for (int i = 0; i < text.length(); i++) {
+            char current = text.charAt(i);
+            if (current == ':' || current == '=' || current == '@' || current == '%')
+                return true;
+        }
+
+        return containsAuthSchemeKeyword(text);
+    }
+
+    private static boolean containsAuthSchemeKeyword(
+        String text
+    ) {
+        for (int i = 0; i < text.length(); i++) {
+            for (int k = 0; k < AUTH_SCHEME_KEYWORDS.length; k++) {
+                if (text.regionMatches(true, i, AUTH_SCHEME_KEYWORDS[k], 0, AUTH_SCHEME_KEYWORDS[k].length()))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     public static String scrub(
         String text
     ) {
         try {
             if (text == null || text.isEmpty())
+                return text;
+
+            // fast path: no trigger character and no auth-scheme keyword
+            // means none of the three patterns can match — return the
+            // SAME instance so callers can compare by reference and
+            // skip the allocation entirely (hot log/capture path)
+            if (!mightContainSecret(text))
                 return text;
 
             String scrubbed = scrubKeyValuePairs(text);

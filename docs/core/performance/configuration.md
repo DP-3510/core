@@ -90,6 +90,7 @@ coordinator gate and defaults **OFF**.
 | `PERF_ADAPTIVE_MAX_STEP_PERCENT` | int | `25` | max single-step adjustment magnitude, % of current value | [PERF_ADAPTIVE_MAX_STEP_PERCENT](../../reference/configuration/variables/perf-module/PERF_ADAPTIVE_MAX_STEP_PERCENT.md) |
 | `PERF_ADAPTIVE_COOLDOWN_MS` | long | `30000` | must be `> 0` when enabled; min interval between emissions per target | [PERF_ADAPTIVE_COOLDOWN_MS](../../reference/configuration/variables/perf-module/PERF_ADAPTIVE_COOLDOWN_MS.md) |
 | `PERF_ADAPTIVE_STABILIZATION_SAMPLES` | int | `3` | consecutive same-side out-of-band readings required before acting; `< 1` clamps to 1 | [PERF_ADAPTIVE_STABILIZATION_SAMPLES](../../reference/configuration/variables/perf-module/PERF_ADAPTIVE_STABILIZATION_SAMPLES.md) |
+| `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS` | long | `30000` | must be `>= 100` (the `SCHEDULING_DELAY` seed) — validated **independently of `PERF_ADAPTIVE_ENABLED`**; upper bound for adaptive delay suggestions (engine emission ceiling) AND the applied clamp (`LxPerformanceConstraintsInt.getAdaptiveMaxSchedulingDelayMillis()`) | [PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS](../../reference/configuration/variables/perf-module/PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS.md) |
 
 ## Monitoring / metrics persistence
 
@@ -117,6 +118,8 @@ when:
 - `PERF_ADAPTIVE_ENABLED=true` and either `PERF_ADAPTIVE_CHECK_INTERVAL_MS <= 0`
   or `PERF_ADAPTIVE_COOLDOWN_MS <= 0`;
 - `PERF_GC_AUTO_REQUEST_ENABLED=true` and `PERF_GC_REQUEST_COOLDOWN_MS <= 0`;
+- `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS < 100` (always — not gated on
+  `PERF_ADAPTIVE_ENABLED`);
 - `PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED=true` and
   `PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS <= 0`.
 
@@ -124,4 +127,15 @@ Absent or empty env values fall back to the defaults above — the module is
 always usable, and engine modules degrade to `PerformanceTuningModule`
 defaults when no tuning module is registered.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Reload note for `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS`:** the value is
+a build-time latch on `PerformanceTuningModule`. The *applied* clamp is hot —
+`PerformanceConstraintsModule.getAdaptiveMaxSchedulingDelayMillis()` re-reads
+the **registered** tuning module per call, so a `$ rb-modules` rebuild takes
+effect on the next directive application/read. The engine's *emission*
+ceiling, however, reads the tuning module instance latched at perf-plane
+assembly (`AdaptivePolicyEngineModule` is constructed with it), so emitted
+`SCHEDULING_DELAY` suggestions keep the old ceiling until the perf plane is
+re-assembled (restart). Both directions stay safe: the applier clamp is the
+enforcement bound regardless of what the engine emits.
+
+**Last verified:** 2.0.0 — 2026-12-23

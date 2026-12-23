@@ -5,7 +5,8 @@ package io.github.dp3510.core.execution.models;
 
 /**
  * Per-workload/task/cycle lifecycle state machine; terminal states are
- * {@link #COMPLETED}, {@link #STOPPED} and {@link #FAILED}.
+ * {@link #COMPLETED}, {@link #STOPPED}, {@link #FAILED} and
+ * {@link #ABANDONED}.
  *
  * <p>Transitions are enforced by {@code LifecycleControllerInt}'s
  * allowed-transition table; this enum is the vocabulary, not the gate.
@@ -28,5 +29,10 @@ public enum ExecutionLifecycleState {
     /** Completed all work successfully (terminal). */
     COMPLETED,
     /** Failed (terminal). */
-    FAILED
+    FAILED,
+    /** Declared terminal while the underlying worker may still be executing
+     *  (force-finalize after cancel timeout or shutdown drain exceeded).
+     *  Terminal for bookkeeping; NOT a claim of physical termination
+     *  (terminal). */
+    ABANDONED
 }

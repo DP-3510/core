@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // regardless of the startTerminal flag, while still returning the
 // original failure result. The bootstrap failure is forced the same way
 // CoreStarterBootstrapErrorTest's control leg does: an unsupported
-// TLS_VERSION fails inside "building additional modules".
+// NETWORK_MODULE_TLS_VERSION fails inside "building additional modules".
 @Tag("integration")
 public class CoreBootstrapFailsafeModeTest {
 
@@ -141,19 +141,19 @@ public class CoreBootstrapFailsafeModeTest {
     // same environment shape as CoreStarterBootstrapErrorTest.baseValues;
     // CORE_AUTO_START must be true so the bootstrap proceeds past the
     // basic-modules stage into the additional-modules build, where
-    // TLS_VERSION=TLSv1.0 makes NetworkModuleBuilder fail and
+    // NETWORK_MODULE_TLS_VERSION=TLSv1.0 makes NetworkModuleBuilder fail and
     // processingWithResult() returns a failure ProcessingResult
     private static Map<String, String> failingBootstrapValues() {
         Map<String, String> values = new HashMap<>();
         values.put("MAIN_MODULE_CORE_AUTO_START", "true");
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "failsafe-bootstrap-test");
-        values.put("SSL_ENABLED", "false");
-        values.put("VAULT_USE", "false");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "false");
+        values.put("VAULT_MODULE_USE", "false");
         values.put("BUILD_DEFAULT_HTTP_CLIENT", "false");
         values.put("BUILD_CUSTOM_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
-        values.put("TLS_VERSION", "TLSv1.0");
+        values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.0");
         return values;
     }
 }

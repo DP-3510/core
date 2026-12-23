@@ -117,8 +117,9 @@ Every resolvable key and its compiled-in default (`ExecutionDefaults`):
 
 ## Global constraints — `EXECUTION_MODULE_*` env vars
 
-All fifteen variables are parsed by `ExecutionModuleBuilder` into the immutable
-`ExecutionModule` POJO (`public final` fields + `ARE_SET`). One contract page per
+All twenty `EXECUTION_MODULE_*` env vars are parsed by `ExecutionModuleBuilder`;
+nineteen land as `public final` fields on the immutable `EXECUTION_MODULE` POJO —
+`EXECUTION_MODULE_IS_CUSTOM` is a builder-only switch that is not stored. One contract page per
 variable lives under [reference/configuration/variables/execution/](../../reference/configuration/variables/execution/)
 (group index:
 [reference/configuration/variables/execution/README.md](../../reference/configuration/variables/execution/README.md)); the
@@ -134,7 +135,8 @@ consolidated index covering every core env var is
 | `EXECUTION_MODULE_MAX_WORKLOADS` | int ≥ 1 | `8` | max simultaneously RUNNING workloads — a positive value is a hard atomic ceiling; `<= 0` in a programmatically built `ExecutionModule` means unlimited (the env builder rejects `< 1`, so unlimited is reachable only programmatically) |
 | `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | int | `4` | per-workload fan-out ceiling; composed-formula input |
 | `EXECUTION_MODULE_MAX_CYCLES` | long | `-1` | global cycle cap (`-1` = unlimited); clamps resolved `maxCycles` when ≥ 0 |
-| `EXECUTION_MODULE_QUEUE_CAPACITY` | int ≥ 1 | `1024` | worker-pool queue bound |
+| `EXECUTION_MODULE_QUEUE_CAPACITY` | int ≥ 1 | `1024` | worker-pool queue bound (shared across all priority lanes of `PriorityAwareWorkerQueue`) |
+| `EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS` | long > 0 | `500` | worker-queue starvation aging step — effective priority level +1 per step of queue wait, promotion bound ≈ 9 × step (~4.5 s default); latched into the queue at pool construction → effective on worker-pool rebuild or **restart** (`$ rb-modules` alone does not recreate the pool) |
 | `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | long ≥ 0 | `5000` | global drain budget; also the `requestGlobalShutdown` default source |
 | `EXECUTION_MODULE_FAILURE_POLICY` | string | `FAIL_FAST` | `FAIL_FAST` / `CONTINUE_INDEPENDENT` / `RETRY_ONCE` — global default failure policy |
 
@@ -149,6 +151,13 @@ consolidated index covering every core env var is
 | `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | long ≥ 0 | `60000` | throttled metrics file line interval (ms); `0` = off |
 | `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | boolean | `false` | opt-in bounded permit-acquisition wait — `false` keeps the historical unbounded wait (waiters stay bounded by queue capacity, pool ceiling and workload ceiling) |
 | `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | long ≥ 0 | `30000` | permit wait bound (ms); meaningful only when `PERMIT_WAIT_ENABLED=true` — on expiry `acquirePermit` fails with WARNING instead of parking |
+
+### Batch distributor bounds
+
+| Env var | Type | Default | Role |
+|---------|------|---------|------|
+| `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` | int ≥ 1 | `1024` | hand-off queue bound for `BatchDistributionStrategyModule`'s distributor — `< 1` fails the module build |
+| `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` | long | `30000` | block-with-timeout bound for batch offers; `<= 0` blocks until space frees |
 
 Invalid non-empty values fail the builder; missing values use the documented
 defaults.
@@ -185,4 +194,4 @@ Per-workload requests that exceed global safety keys are **clamped, never
 honored upward** — e.g. `maxParallelTasks=64` against a composed ceiling of 8
 resolves to 8 and the clamp is logged.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-23

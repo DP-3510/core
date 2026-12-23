@@ -4,8 +4,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 // mvn
 // core
-import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.modules.ProgressModule;
 // own
 import io.github.dp3510.core.interfaces.progress.LxProgressContextualCompletionInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
@@ -15,13 +13,12 @@ import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class TerminalProgressModule implements LxProgressSessionInt, LxProgressContextualCompletionInt {
+public class TerminalProgressModule implements LxProgressSessionInt, LxProgressContextualCompletionInt, TerminalProgressBlinkClockModule.BlinkSubscriber {
 
     // VARIABLES
     private static final int COMPLETION_NORMAL = 1;
     private static final int COMPLETION_INTERRUPTED = 2;
     private static final int COMPLETION_FAILED = 3;
-    private static final long BLINK_PERIOD_MILLIS = 500;
 
     private final Object STATE_LOCK;
     private final Object RENDER_LOCK;
@@ -45,11 +42,6 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
     private String lastRenderedColoredText;
     private boolean finalRenderCommitted;
     private ProcessingResult<Boolean> finalRenderResult;
-
-    // the frontier cell blink phase: toggled by the daemon blink driver while
-    // the bar is live and read by every live frame build
-    private volatile boolean frontierCellFilled;
-    private boolean blinkDriverStarted;
 
     // CONSTRUCTORS
     TerminalProgressModule(
@@ -83,8 +75,6 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         this.lastRenderedColoredText = null;
         this.finalRenderCommitted = false;
         this.finalRenderResult = null;
-        this.frontierCellFilled = false;
-        this.blinkDriverStarted = false;
     }
 
     // GETTERS
@@ -409,9 +399,10 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             TerminalProgressState initialState = this.state;
             renderAcceptedState(initialState, false);
 
-            // the blink driver starts with the first live frame; a failure to
-            // start it is non-fatal because the bar still renders without blink
-            startBlinkDriver();
+            // the session subscribes to the shared blink clock with the first
+            // live frame; a failure to subscribe is non-fatal because the bar
+            // still renders without blink
+            TerminalProgressBlinkClockModule.shared().subscribe(this.PROGRESS_ID, this);
 
             return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] initial frame was processed.", initialState);
         }
@@ -483,12 +474,24 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             else
                 deactivateLiveFrameSafely();
 
+            // the session is final: drop it from the shared blink clock so the
+            // subscriber map cannot leak; the clock would also reap it on the
+            // next tick via isBlinkSubscriberAlive()
+            unsubscribeBlinkClock();
+
             TerminalFooterLine finalMessageLine = fetchFinalMessageLine(finalState, footerLineResult);
             String finalColoredLine = finalMessageLine == null ? buildEmergencyFinalLine(finalState) : finalMessageLine.getColoredText();
 
             // ANSI final line stays stream-level (ur-12): it must not be escaped by
             // Output.format; the file route gets the same line via the flattened print below
-            System.out.println(finalColoredLine);
+            // c-06: this direct console write bypasses the flattened
+            // print() scrub below it — apply the same gated scrub so
+            // the live frame and the file-routed copy stay consistent;
+            // routed through the SHARED
+            // LogOutputModule.scrubIfRedactionEnabled gate so
+            // RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED=false keeps
+            // both copies verbatim (review D2)
+            System.out.println(LogOutputModule.getInstance().scrubIfRedactionEnabled(finalColoredLine));
             LogOutputModule.getInstance().print(finalColoredLine, false, null, false);
 
             String finalComment = buildFinalComment(finalState, finalMessageContext);
@@ -534,8 +537,9 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             int terminalWidth = this.RENDERER.fetchTerminalWidth();
 
             // final frames are one-shot scrollback prints, so the frontier cell
-            // is pinned to '#' there; live frames follow the blink phase
-            boolean frontierCellFilled = finalFrame || this.frontierCellFilled;
+            // is pinned to '#' there; live frames sample the shared blink
+            // clock phase so every nested bar flips in the same tick
+            boolean frontierCellFilled = finalFrame || TerminalProgressBlinkClockModule.shared().fetchPhase();
 
             return LINE_BUILDER.processing(stateToBuild, terminalWidth, frontierCellFilled);
         }
@@ -544,88 +548,63 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         }
     }
 
-    private ProcessingResult<Boolean> startBlinkDriver() {
+    // BLINK SUBSCRIBER (shared clock contract)
+    // the shared clock calls onBlinkTick once per tick with the new phase;
+    // the phase itself is read lazily by buildFooterLine via fetchPhase(),
+    // so a tick only needs to trigger a fresh frame build
+    @Override
+    public void onBlinkTick(
+        boolean frontierCellFilled
+    ) {
         try {
-            synchronized (STATE_LOCK) {
-                if (this.blinkDriverStarted)
-                    return ProcessingResult.success(LogStatus.INFO, "Terminal progress blink driver was already started.", false);
+            TerminalProgressState currentState = this.state;
 
-                this.blinkDriverStarted = true;
+            if (currentState == null || currentState.isFinal())
+                return;
+
+            if (this.RENDERER == null || !this.RENDERER.isLive())
+                return;
+
+            // a busy render pipeline owns the next frame; the blink tick is
+            // skipped instead of queueing behind in-flight renders
+            synchronized (RENDER_LOCK) {
+                if (this.renderOperationActive || this.pendingFooterLine != null)
+                    return;
             }
 
-            Thread blinkThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    driveBlinkLoop();
-                }
-            });
-            blinkThread.setName("terminal-progress-blink-" + this.PROGRESS_ID);
-            blinkThread.setDaemon(true);
-            blinkThread.start();
+            // a full bar has no frontier cell, so there is nothing to blink
+            if (!hasFrontierCell(currentState))
+                return;
 
-            return ProcessingResult.success(LogStatus.INFO, "Terminal progress blink driver was started.", true);
-        }
-        catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the terminal progress blink driver.", e);
-        }
-    }
-
-    // progress-module env wiring: the blink period is resolved lazily
-    // from the latched ProgressModule (TERMINAL_PROGRESS_BLINK_PERIOD_MS)
-    // so sessions honor the env even when the module was built after
-    // this session; an absent module reproduces the built-in default
-    private static long resolveBlinkPeriodMillis() {
-        try {
-            ProgressModule progressModule = ModuleManager.getModule(ProgressModule.class);
-
-            if (progressModule != null && progressModule.TERMINAL_PROGRESS_BLINK_PERIOD_MS > 0)
-                return progressModule.TERMINAL_PROGRESS_BLINK_PERIOD_MS;
-        }
-        catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the terminal progress blink period.", e);
-        }
-
-        return BLINK_PERIOD_MILLIS;
-    }
-
-    private void driveBlinkLoop() {
-        try {
-            long blinkPeriodMillis = resolveBlinkPeriodMillis();
-
-            while (true) {
-                try {
-                    Thread.sleep(blinkPeriodMillis);
-                }
-                catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-
-                TerminalProgressState currentState = this.state;
-
-                if (currentState == null || currentState.isFinal())
-                    break;
-
-                if (this.RENDERER == null || !this.RENDERER.isLive())
-                    break;
-
-                // a busy render pipeline owns the next frame; the blink tick is
-                // skipped instead of queueing behind in-flight renders
-                synchronized (RENDER_LOCK) {
-                    if (this.renderOperationActive || this.pendingFooterLine != null)
-                        continue;
-                }
-
-                // a full bar has no frontier cell, so there is nothing to blink
-                if (!hasFrontierCell(currentState))
-                    continue;
-
-                this.frontierCellFilled = !this.frontierCellFilled;
-                renderAcceptedState(currentState, false);
-            }
+            renderAcceptedState(currentState, false);
         }
         catch (Throwable t) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while driving the terminal progress blink loop.", t);
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while handling a shared terminal progress blink tick.", t);
+        }
+    }
+
+    @Override
+    public boolean isBlinkSubscriberAlive() {
+        try {
+            TerminalProgressState currentState = this.state;
+
+            return currentState != null
+                && !currentState.isFinal()
+                && this.RENDERER != null
+                && this.RENDERER.isLive();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while checking the terminal progress blink subscriber liveness.", e);
+            return false;
+        }
+    }
+
+    private void unsubscribeBlinkClock() {
+        try {
+            TerminalProgressBlinkClockModule.shared().unsubscribe(this.PROGRESS_ID);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while unsubscribing the terminal progress session from the shared blink clock.", e);
         }
     }
 
@@ -973,6 +952,11 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         }
         catch (Throwable t) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while deactivating the terminal progress live frame.", t);
+        }
+        finally {
+            // the live frame is gone, so the session no longer needs blink
+            // ticks; unsubscribe is idempotent with the completeWithMode path
+            unsubscribeBlinkClock();
         }
     }
 

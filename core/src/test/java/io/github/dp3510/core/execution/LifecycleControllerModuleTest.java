@@ -23,7 +23,8 @@ public class LifecycleControllerModuleTest {
     private static final Set<ExecutionLifecycleState> TERMINAL_STATES = Set.of(
         ExecutionLifecycleState.COMPLETED,
         ExecutionLifecycleState.STOPPED,
-        ExecutionLifecycleState.FAILED
+        ExecutionLifecycleState.FAILED,
+        ExecutionLifecycleState.ABANDONED
     );
 
     private static boolean isLegalTransition(
@@ -31,14 +32,23 @@ public class LifecycleControllerModuleTest {
         ExecutionLifecycleState to
     ) {
         return switch (from) {
-            case REGISTERED -> to == ExecutionLifecycleState.READY || to == ExecutionLifecycleState.FAILED;
-            case READY -> to == ExecutionLifecycleState.RUNNING || to == ExecutionLifecycleState.FAILED;
+            case REGISTERED -> to == ExecutionLifecycleState.READY
+                || to == ExecutionLifecycleState.FAILED
+                || to == ExecutionLifecycleState.ABANDONED;
+            case READY -> to == ExecutionLifecycleState.RUNNING
+                || to == ExecutionLifecycleState.FAILED
+                || to == ExecutionLifecycleState.ABANDONED;
             case RUNNING -> to == ExecutionLifecycleState.COMPLETED
                 || to == ExecutionLifecycleState.FAILED
-                || to == ExecutionLifecycleState.STOP_REQUESTED;
-            case STOP_REQUESTED -> to == ExecutionLifecycleState.STOPPING || to == ExecutionLifecycleState.FAILED;
-            case STOPPING -> to == ExecutionLifecycleState.STOPPED || to == ExecutionLifecycleState.FAILED;
-            case STOPPED, COMPLETED, FAILED -> false;
+                || to == ExecutionLifecycleState.STOP_REQUESTED
+                || to == ExecutionLifecycleState.ABANDONED;
+            case STOP_REQUESTED -> to == ExecutionLifecycleState.STOPPING
+                || to == ExecutionLifecycleState.FAILED
+                || to == ExecutionLifecycleState.ABANDONED;
+            case STOPPING -> to == ExecutionLifecycleState.STOPPED
+                || to == ExecutionLifecycleState.FAILED
+                || to == ExecutionLifecycleState.ABANDONED;
+            case STOPPED, COMPLETED, FAILED, ABANDONED -> false;
         };
     }
 
@@ -66,6 +76,11 @@ public class LifecycleControllerModuleTest {
                 path.add(ExecutionLifecycleState.STOP_REQUESTED);
                 path.add(ExecutionLifecycleState.STOPPING);
                 path.add(ExecutionLifecycleState.STOPPED);
+            }
+            case ABANDONED -> {
+                // direct edge from RUNNING — ABANDONED is reachable from
+                // every pre-terminal state per the pinned b-04 table
+                path.add(ExecutionLifecycleState.ABANDONED);
             }
             case RUNNING -> { }
         }

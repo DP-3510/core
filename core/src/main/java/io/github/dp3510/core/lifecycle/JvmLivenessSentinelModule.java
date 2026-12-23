@@ -85,11 +85,59 @@ public final class JvmLivenessSentinelModule {
         }
     }
 
+    // PRODUCTION TEARDOWN SEAM (lifecycle-hardening a-03/a-03-b-03
+    // shared seam): disengages the sentinel for BOTH bootstrap rollback
+    // (BootstrapTransactionModule's liveness-sentinel compensation) and
+    // the shutdown teardown walk — ONE mechanism, two callers.
+    // Idempotent and re-entrant per the LxStoppableInt discipline: a
+    // never-engaged sentinel returns success-without-output
+    // (data=false), a prior failed stop can be retried, and the bounded
+    // join never blocks indefinitely. Unlike resetForTests() this is a
+    // production path — it does NOT restore the poll interval (that is
+    // test-only state) — but it performs the same interrupt + bounded
+    // join + reference clear so isSentinelEngaged() reports honestly
+    // afterwards. The sentinel exits on its own at SHUTTING_DOWN/
+    // TERMINATED; this seam covers the FAILED-bootstrap rollback where
+    // the lifecycle never reaches those states
+    public static ProcessingResult<Boolean> stopTeardown() {
+        Thread thread;
+
+        synchronized (SENTINEL_LOCK) {
+            thread = sentinelThread;
+        }
+
+        if (thread == null)
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The JVM liveness sentinel was not engaged.", false);
+
+        thread.interrupt();
+
+        try {
+            thread.join(STOP_JOIN_TIMEOUT_MS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        // clear the reference only when the thread actually died — a
+        // join timeout leaves the pin alive and the next engagement
+        // must still see it as engaged instead of double-starting
+        synchronized (SENTINEL_LOCK) {
+            if (sentinelThread == thread && !thread.isAlive())
+                sentinelThread = null;
+        }
+
+        if (thread.isAlive())
+            return ProcessingResult.error(LogStatus.ERROR, "The JVM liveness sentinel did not stop in time.");
+
+        return ProcessingResult.success(LogStatus.INFO, "The JVM liveness sentinel was disengaged.", true);
+    }
+
     // TEST SUPPORT — test-scoped only, not a production API: stops the
     // sentinel thread (interrupt + bounded join) and clears the engaged
     // reference so a later ensureSentinelEngaged() starts fresh; the poll
     // interval is restored to the production default. Production code
-    // must never call this; ModuleManager.resetForTests() invokes it.
+    // must never call this; ModuleManager.resetForTests() invokes it —
+    // production disengagement goes through stopTeardown() above
     public static ProcessingResult<Boolean> resetForTests() {
         Thread thread;
 

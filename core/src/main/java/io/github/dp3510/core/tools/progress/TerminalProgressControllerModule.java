@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 // mvn
 // own
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererInt;
@@ -11,7 +13,12 @@ import io.github.dp3510.core.interfaces.terminal.LxTerminalProgressRendererResol
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class TerminalProgressControllerModule implements LxProgressControllerInt {
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk closes every still-open progress session on
+// NON-exiting shutdowns — each session is driven through its existing
+// completeInterrupted() abort path (final frame + blink unsubscribe +
+// state latch), never a second teardown invented here.
+public class TerminalProgressControllerModule implements LxProgressControllerInt, LxTeardownInt {
 
     // VARIABLES
     private final Object CONTROLLER_LOCK;
@@ -41,6 +48,10 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
 
     private long nextProgressId;
 
+    // lifecycle-hardening b-03: set under CONTROLLER_LOCK by stop()
+    // after the open-session sweep; a repeated call is a success no-op
+    private volatile boolean STOPPED;
+
     // CONSTRUCTORS
     public TerminalProgressControllerModule() {
         this(new TerminalProgressRendererResolverModule(), new TerminalProgressLineBuilderModule());
@@ -65,6 +76,7 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
         this.SESSIONS = new ArrayList<>();
         this.displayController = displayController;
         this.nextProgressId = 0;
+        this.STOPPED = false;
     }
 
     // VALIDATORS
@@ -470,6 +482,75 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
             if (sessionState != null && sessionState.isFinal())
                 this.SESSIONS.remove(i);
         }
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: the progress
+    // controller is core infrastructure; teardownOrder +10 places the
+    // session sweep AFTER the execution engine (manager -1, pool 0) so
+    // drain-straggler workers can still emit progress while the walk
+    // tears down, and BEFORE the terminal surface (+20) which renders
+    // the final frames these completions produce
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return 10;
+    }
+
+    // lifecycle-hardening b-03 — shutdown teardown: snapshots the live
+    // session list under CONTROLLER_LOCK, then drives EVERY still-open
+    // session through its existing completeInterrupted() abort path —
+    // the same close used for interrupted runs, so final-frame render,
+    // blink-clock unsubscribe and the isFinal latch all reuse proven
+    // code (no second teardown invented). Per-session failures are
+    // isolated and counted; the registry is cleared afterwards so no
+    // session object survives the walk. Idempotent: the STOPPED flag
+    // under the same monitor makes a second call a success no-op, and
+    // completeInterrupted() itself is final-state idempotent for any
+    // session a racing completer already closed.
+    @Override
+    public ProcessingResult<Boolean> stop() {
+        List<ProgressSession> openSessions;
+
+        synchronized (CONTROLLER_LOCK) {
+            if (this.STOPPED)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The terminal progress controller was already stopped.", true);
+
+            this.STOPPED = true;
+            openSessions = new ArrayList<>(this.SESSIONS);
+        }
+
+        int interruptedSessions = 0;
+        int failedSessions = 0;
+
+        for (int i = 0; i < openSessions.size(); i++) {
+            ProgressSession session = openSessions.get(i);
+
+            try {
+                ProcessingResult<TerminalProgressState> completionResult = session.progress.completeInterrupted();
+
+                if (completionResult != null && completionResult.getSuccess())
+                    interruptedSessions++;
+                else
+                    failedSessions++;
+            }
+            catch (Exception e) {
+                failedSessions++;
+                ProcessingResult.error(LogStatus.EXCEPTION, "Exception while interrupting terminal progress session [" + i + "] during shutdown.", e);
+            }
+        }
+
+        synchronized (CONTROLLER_LOCK) {
+            this.SESSIONS.clear();
+        }
+
+        if (failedSessions > 0)
+            return ProcessingResult.success(LogStatus.WARNING, "The terminal progress controller stopped; interrupted sessions [" + interruptedSessions + "], failed sessions [" + failedSessions + "].", true);
+
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The terminal progress controller stopped; interrupted sessions [" + interruptedSessions + "].", true);
     }
 
     // INTERNAL MODELS

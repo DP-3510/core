@@ -16,5 +16,8 @@ public enum TaskRunOutcome {
     /** The task was cancelled cooperatively. */
     CANCELLED,
     /** The task was terminated early (e.g. termination condition). */
-    TERMINATED
+    TERMINATED,
+    /** The slot was force-closed while its worker was still in flight;
+     *  the recorded outcome is a declaration, not an observation. */
+    ABANDONED
 }

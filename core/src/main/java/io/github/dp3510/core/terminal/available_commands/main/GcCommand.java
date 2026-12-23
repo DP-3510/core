@@ -4,20 +4,31 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeModule;
 import io.github.dp3510.core.tools.performance.PerformanceMetrics;
 
-public class GcCommand implements LxNonInteractiveCommandInt {
+// "$ gc" — invokes the garbage collector and reports the freed heap as
+// a "Garbage collection" section plus a MESSAGE log line (both kept
+// from the pre-rework behavior). Arg-less and never reads stdin, so it
+// explicitly overrides fetchInteractiveInput() to false (explicit
+// for clarity — the LxCommandInt default is false since 2.0.0).
+// The returned ProcessingResult<Boolean> carries
+// data=true on success so it gates the && chain truthfully.
+public class GcCommand implements LxCommandInt {
 
     // VARIABLES
     private static final long GC_SETTLE_DELAY_MS = 75L;
 
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             // metrics capture before the collection
             PerformanceMetrics metricsBefore = PerformanceMetrics.capture();
@@ -44,14 +55,35 @@ public class GcCommand implements LxNonInteractiveCommandInt {
             outputRows.put("Garbage collection", garbageCollectionRows);
 
             Output.printSection("Garbage collection", outputRows);
-            ProcessingResult.success(LogStatus.MESSAGE, "Garbage collection invoked, freed heap [" + freedHeapText + "].", freedHeapBytes);
+
+            return ProcessingResult.success(LogStatus.MESSAGE,
+                "Garbage collection invoked, freed heap [" + freedHeapText + "].", true);
         }
         catch (OutOfMemoryError oom) {
-            RuntimeDegradedModeModule.reportOutOfMemory("processing [GcCommand]", oom);
+            return RuntimeDegradedModeModule.reportOutOfMemory("processing [GcCommand]", oom);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [GcCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [GcCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // gc is a pure arg-map command and must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Main",
+            "invokes the garbage collector and reports freed heap.",
+            "Runs System.gc(), waits briefly for the collection to settle, then prints a \"Garbage collection\" section with heap usage before/after, freed bytes and GC counters.",
+            null,
+            null,
+            null
+        );
     }
 
     // TOOLS

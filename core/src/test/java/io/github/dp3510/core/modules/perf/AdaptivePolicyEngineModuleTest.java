@@ -297,13 +297,13 @@ public class AdaptivePolicyEngineModuleTest {
         assertTrue(module.start().getSuccess());
 
         try {
-            // min 2: the engine emits CONCURRENCY + BATCH_SIZE in one
-            // evaluation, but a mid-tick poll can observe only the first
-            // registered directive — wait for the complete pair
-            List<AdaptiveDirective> directives = pollDirectives(module, 10_000L, 2);
+            // all five targets emit in one evaluation (s2): CONCURRENCY,
+            // BATCH_SIZE, WORKER_PRIORITY, MEMORY_THRESHOLD,
+            // SCHEDULING_DELAY — poll until the complete set is registered
+            List<AdaptiveDirective> directives = pollDirectives(module, 10_000L, 5);
 
             assertFalse(directives.isEmpty());
-            assertEquals(2, directives.size());
+            assertEquals(5, directives.size());
 
             long nowNanos = System.nanoTime();
 
@@ -316,7 +316,7 @@ public class AdaptivePolicyEngineModuleTest {
             }
 
             // push side received the same emission
-            assertEquals(2, consumer.RECEIVED.size());
+            assertEquals(5, consumer.RECEIVED.size());
 
             // scope-filtered pull returns only matching scopes — global
             // directives are not visible under a workload scopeId

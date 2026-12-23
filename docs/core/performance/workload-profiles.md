@@ -70,4 +70,4 @@ Scope-key convention is `workloadId[/taskId]`; the series parser splits on
 the first `/`, so a `taskId`-scoped profile attributes metrics to the task
 series while a workload-wide profile covers `workloadId` scopes.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

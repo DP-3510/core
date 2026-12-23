@@ -11,10 +11,12 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.RecordingTerminalProgressRendererResolver;
 import io.github.dp3510.core.TestSupport;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressTaskInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalCommandControllerModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -55,6 +57,19 @@ public class TerminalProgressCommandAdapterTest {
         return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Test task succeeded.", true);
     }
 
+    private TerminalCommandInvocation invocationFor(
+        String invocationId,
+        String commandName
+    ) {
+        return new TerminalCommandInvocation(
+            invocationId,
+            commandName,
+            null,
+            true,
+            "$ " + commandName
+        );
+    }
+
     // TESTS
     @Test
     public void testNormalCompletionProducesExactlyOneCompletedFinalEmission() throws Exception {
@@ -74,7 +89,7 @@ public class TerminalProgressCommandAdapterTest {
         });
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-normal", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-normal-id", "test-normal"), adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
         assertNotNull(progressCapture[0]);
@@ -111,7 +126,7 @@ public class TerminalProgressCommandAdapterTest {
         });
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-daemon-worker", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-daemon-worker-id", "test-daemon-worker"), adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
         assertTrue(workerDaemonFlag[0]);
@@ -135,7 +150,7 @@ public class TerminalProgressCommandAdapterTest {
         });
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-failure", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-failure-id", "test-failure"), adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
         assertNotNull(progressCapture[0]);
@@ -176,7 +191,7 @@ public class TerminalProgressCommandAdapterTest {
         });
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-interrupt", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-interrupt-id", "test-interrupt"), adapter).getSuccess());
         assertTrue(taskStarted.await(2, TimeUnit.SECONDS));
 
         assertTrue(commandController.interruptActiveCommand().getSuccess());
@@ -224,7 +239,7 @@ public class TerminalProgressCommandAdapterTest {
         });
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-red", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-red-id", "test-red"), adapter).getSuccess());
         assertTrue(taskStarted.await(2, TimeUnit.SECONDS));
 
         assertTrue(commandController.interruptActiveCommand().getSuccess());
@@ -262,7 +277,7 @@ public class TerminalProgressCommandAdapterTest {
         assertTrue(adapter.interrupt().getSuccess());
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-race", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-race-id", "test-race"), adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
         assertNotNull(progressCapture[0]);
@@ -305,7 +320,7 @@ public class TerminalProgressCommandAdapterTest {
         });
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-clearing", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-clearing-id", "test-clearing"), adapter).getSuccess());
         assertTrue(taskStarted.await(2, TimeUnit.SECONDS));
 
         assertTrue(commandController.interruptActiveCommand().getSuccess());
@@ -338,7 +353,7 @@ public class TerminalProgressCommandAdapterTest {
         });
 
         TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
-        assertTrue(commandController.startCommand("$ test-steps", adapter).getSuccess());
+        assertTrue(commandController.startCommand(invocationFor("test-steps-id", "test-steps"), adapter).getSuccess());
         assertTrue(commandController.waitForActiveCommand(3000));
 
         assertNotNull(progressCapture[0]);
@@ -354,7 +369,7 @@ public class TerminalProgressCommandAdapterTest {
         TerminalProgressControllerModule progressController = buildRecordingController(resolver);
 
         TerminalProgressCommandAdapter nullTaskAdapter = new TerminalProgressCommandAdapter("test-invalid", progressController, null);
-        nullTaskAdapter.processing();
+        assertFalse(nullTaskAdapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
         assertFalse(progressController.hasActiveProgress());
 
         TerminalProgressCommandAdapter nullControllerAdapter = new TerminalProgressCommandAdapter("test-invalid", null, new LxProgressTaskInt() {
@@ -365,7 +380,7 @@ public class TerminalProgressCommandAdapterTest {
                 return successfulTaskResult();
             }
         });
-        nullControllerAdapter.processing();
+        assertFalse(nullControllerAdapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
         assertFalse(progressController.hasActiveProgress());
 
         TerminalProgressCommandAdapter emptyNameAdapter = new TerminalProgressCommandAdapter("  ", progressController, new LxProgressTaskInt() {
@@ -376,7 +391,7 @@ public class TerminalProgressCommandAdapterTest {
                 return successfulTaskResult();
             }
         });
-        emptyNameAdapter.processing();
+        assertFalse(emptyNameAdapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
         assertFalse(progressController.hasActiveProgress());
 
         assertEquals(0, resolver.fetchTotalCommitInvocationCount());
@@ -417,8 +432,8 @@ public class TerminalProgressCommandAdapterTest {
             }
         });
 
-        adapter.processing();
-        adapter.processing();
+        assertTrue(adapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
+        assertTrue(adapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
 
         assertEquals(2, runCount.get());
         assertEquals(2, TestSupport.countOccurrences(TestSupport.fetchCapturedText(captured), "test-repeat] completed in"));
@@ -456,7 +471,7 @@ public class TerminalProgressCommandAdapterTest {
         Thread runnerThread = new Thread(new Runnable() {
             @Override
             public void run() {
-                adapter.processing();
+                adapter.processing(TerminalCommandInvocation.EMPTY);
             }
         });
         runnerThread.start();
@@ -464,7 +479,7 @@ public class TerminalProgressCommandAdapterTest {
         assertTrue(taskStarted.await(2, TimeUnit.SECONDS));
 
         // the overlapping invocation must be rejected immediately instead of running twice
-        adapter.processing();
+        assertFalse(adapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
 
         releaseTask.countDown();
         runnerThread.join(5000);
@@ -491,7 +506,7 @@ public class TerminalProgressCommandAdapterTest {
             }
         });
 
-        adapter.processing();
+        assertFalse(adapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
 
         assertNotNull(progressCapture[0]);
         assertEquals(TerminalProgressStatus.FAILED, progressCapture[0].fetchState().getStatus());
@@ -500,6 +515,84 @@ public class TerminalProgressCommandAdapterTest {
         assertEquals(1, TestSupport.countOccurrences(capturedOutput, "test-error] failed after"));
         assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-error] completed."));
         assertEquals(0, TestSupport.countOccurrences(capturedOutput, "test-error] interrupted."));
+    }
+
+    @Test
+    public void testConcurrentAwaitersOnSameInvocationKeepSingleAwaiterContract() throws Exception {
+        // review F1 regression: two threads awaiting ONE invocationId —
+        // the genuine joiner must get true and the concurrent second
+        // awaiter must get an immediate false (single-awaiter), never
+        // steal the retained entry in the post-join consume gap
+        TerminalCommandControllerModule commandController = new TerminalCommandControllerModule(true);
+
+        final CountDownLatch commandStarted = new CountDownLatch(1);
+
+        LxCommandInt slowCommand = new LxCommandInt() {
+            @Override
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                commandStarted.countDown();
+                try {
+                    Thread.sleep(500);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Slow command done.", true);
+            }
+
+            @Override
+            public boolean fetchInteractiveInput() {
+                return false;
+            }
+        };
+
+        TerminalCommandInvocation invocation = invocationFor("await-race-id", "await-race");
+        ProcessingResult<Boolean> startResult = commandController.startCommand(invocation, slowCommand);
+        assertTrue(startResult.getSuccess());
+        assertTrue(startResult.getData());
+        assertTrue(commandStarted.await(2, TimeUnit.SECONDS));
+
+        final boolean[] firstAwaitResult = new boolean[1];
+        final boolean[] secondAwaitResult = new boolean[1];
+
+        Thread firstAwaiter = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                firstAwaitResult[0] = commandController.awaitCommandCompletion(invocation, 5000);
+            }
+        });
+        firstAwaiter.start();
+
+        // let the first awaiter enter its join before the second arrives
+        Thread.sleep(150);
+
+        Thread secondAwaiter = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                secondAwaitResult[0] = commandController.awaitCommandCompletion(invocation, 5000);
+            }
+        });
+        secondAwaiter.start();
+
+        firstAwaiter.join(10000);
+        secondAwaiter.join(10000);
+
+        assertFalse(firstAwaiter.isAlive());
+        assertFalse(secondAwaiter.isAlive());
+        // the genuine joiner observed completion within its timeout
+        assertTrue(firstAwaitResult[0]);
+        // the concurrent second awaiter was rejected by the
+        // single-awaiter marker instead of consuming the retained entry
+        assertFalse(secondAwaitResult[0]);
+        // after consumption a re-await reports completed
+        assertTrue(commandController.awaitCommandCompletion(invocation, 1000));
+        // and the outcome stayed retrievable exactly once
+        ProcessingResult<Boolean> outcome = commandController.fetchSegmentOutcome(invocation);
+        assertNotNull(outcome);
+        assertTrue(outcome.getData());
+        assertNull(commandController.fetchSegmentOutcome(invocation));
     }
 
     @Test
@@ -516,7 +609,7 @@ public class TerminalProgressCommandAdapterTest {
             }
         });
 
-        adapter.processing();
+        assertFalse(adapter.processing(TerminalCommandInvocation.EMPTY).getSuccess());
 
         assertFalse(progressController.hasActiveProgress());
         assertEquals(0, resolver.fetchTotalCommitInvocationCount());

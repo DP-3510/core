@@ -11,8 +11,10 @@ import io.github.dp3510.core.execution.ExecutionManagerModule;
 import io.github.dp3510.core.execution.models.WorkloadStateSnapshot;
 import io.github.dp3510.core.execution.spi.WorkerPoolInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -25,14 +27,37 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // getExecutionManager() getter, which would construct the whole engine
 // just to print status. Degrades to MISSING/NONE rows when the engine was
 // never assembled
-public class ExecutionStatusCommand implements LxNonInteractiveCommandInt {
+public class ExecutionStatusCommand implements LxCommandInt {
 
     // VARIABLES
     private static final int MAX_RUN_TABLE_ROWS = 50;
 
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         printStatusSection();
+
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The execution status was printed.", true);
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // a status dump must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "outputs live execution workload states.",
+            "Prints live execution state: manager and worker-pool counters plus one row per currently tracked workload run.",
+            null,
+            null,
+            null
+        );
     }
 
     public void printStatusSection() {

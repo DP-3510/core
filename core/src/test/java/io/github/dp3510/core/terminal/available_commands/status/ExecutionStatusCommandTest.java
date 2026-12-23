@@ -18,6 +18,7 @@ import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class ExecutionStatusCommandTest {
@@ -86,6 +87,17 @@ public class ExecutionStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        ExecutionStatusCommand command = new ExecutionStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs live execution workload states.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testProcessingPrintsSectionsWithoutEngine() {
         ModuleManager.removeModule(LxExecutionManagerInt.class);
         ModuleManager.removeModule(WorkerPoolInt.class);
@@ -93,7 +105,7 @@ public class ExecutionStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ExecutionStatusCommand().processing();
+                new ExecutionStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -117,7 +129,7 @@ public class ExecutionStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ExecutionStatusCommand().processing();
+                new ExecutionStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

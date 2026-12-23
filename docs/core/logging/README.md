@@ -63,4 +63,4 @@ and the `!`-prefixed recovery of interrupted `current-run` folders are specified
   `$ log-audit`; the command tables are in
   [terminal/README.md](../terminal/README.md#built-in-commands).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

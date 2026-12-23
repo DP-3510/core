@@ -7,15 +7,34 @@ import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class BuildModulesCommand implements LxNonInteractiveCommandInt {
+// "$ rb-modules" — rebuilds core modules from the environment. Pure
+// arg-map command: no declared args, never reads stdin, so it
+// explicitly overrides fetchInteractiveInput() to false (explicit
+// for clarity — the LxCommandInt default is false since 2.0.0).
+// The printed section IS the command output; the
+// returned result reports the combined basic+additional rebuild
+// outcome for the && chain gate.
+public class BuildModulesCommand implements LxCommandInt {
 
+    // CONSTRUCTORS
+    public BuildModulesCommand(
+
+    ) {
+
+    }
+
+    // OTHER
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             ModuleBuilderControllerModule moduleBuilderController = new ModuleBuilderControllerModule();
 
@@ -26,20 +45,62 @@ public class BuildModulesCommand implements LxNonInteractiveCommandInt {
 
             restartFileLoggingIfNeeded(previousFileLoggingModule, ModuleManager.getFileLoggingModule());
 
-            if (basicModuleResult.getSuccess() && additionalModuleResult.getSuccess()) {
-                LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
-                outputRows.put("MODULES", Output.OutputStatus.LOADED);
-                Output.printSection("Modules rebuild", outputRows);
-            }
-            else {
-                ProcessingResult.error(LogStatus.ERROR, "Modules rebuild failed.");
-                LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
-                outputRows.put("MODULES", Output.OutputStatus.FAILED);
-                Output.printSection("Modules rebuild", outputRows);
-            }
+            boolean rebuildSucceeded =
+                isSuccessfulRebuild(basicModuleResult) &&
+                isSuccessfulRebuild(additionalModuleResult);
+
+            LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
+            outputRows.put("MODULES",
+                rebuildSucceeded ? Output.OutputStatus.LOADED : Output.OutputStatus.FAILED);
+            Output.printSection("Modules rebuild", outputRows);
+
+            if (!rebuildSucceeded)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Modules rebuild failed.", false);
+
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+                "Core modules were rebuilt.", true);
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [BuildModulesCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while processing [BuildModulesCommand].", e);
+        }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // rb-modules never reads input and must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Modules & secrets management",
+            "rebuilds core modules from environment.",
+            "Rebuilds the basic and additional core modules from the current environment (picking up changes made via [$ env-edit] or secret loading), restarts file logging when its settings changed, then prints the \"Modules rebuild\" section.",
+            null,
+            null,
+            null
+        );
+    }
+
+    // a rebuild step counts as succeeded only when the builder reported
+    // success AND carried data=true — the same honest signal the &&
+    // chain gate consumes
+    private boolean isSuccessfulRebuild(
+        ProcessingResult<Boolean> rebuildResult
+    ) {
+        try {
+            return rebuildResult != null &&
+                rebuildResult.getSuccess() &&
+                Boolean.TRUE.equals(rebuildResult.getData());
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while evaluating the modules rebuild result.", e);
+            return false;
         }
     }
 

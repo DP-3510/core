@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
+import io.github.dp3510.core.execution.models.AbandonedRunAuditInt;
+import io.github.dp3510.core.execution.models.AbandonedRunRecord;
 import io.github.dp3510.core.execution.models.ExecutionLifecycleState;
 import io.github.dp3510.core.execution.models.TaskDispatchState;
 import io.github.dp3510.core.execution.models.TaskRun;
@@ -379,8 +381,16 @@ public final class TaskRunExecutionSupport {
                 errorMessage
             );
 
-            if (!outcomeClaimed)
+            if (!outcomeClaimed) {
                 ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
+
+                // b-05 — zombie late outcome: this worker produced a
+                // real outcome but lost the first-wins claim (typically
+                // to a force-finalize ABANDONED stamp). Deliver the
+                // observation to the run's abandoned-run audit sink —
+                // audit only, never a listener re-fire
+                reportLateOutcomeObservation(taskRun, outcome, finishedAtNanos);
+            }
 
             return new TaskRunResult(
                 taskRun.getWorkloadRun() == null ? null : taskRun.getWorkloadRun().getRunId(),
@@ -431,8 +441,14 @@ public final class TaskRunExecutionSupport {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while finalizing failed task run.", inner);
         }
 
-        if (!outcomeClaimed)
+        if (!outcomeClaimed) {
             ProcessingResult.success(LogStatus.INFO, "Terminal outcome already claimed for task run [" + taskRun.getTaskRunId() + "]; keeping recorded outcome [" + taskRun.getOutcome() + "].");
+
+            // b-05 — same zombie late-outcome audit as the normal path:
+            // the throwable exit still produced an observed FAILED
+            // outcome that lost the claim
+            reportLateOutcomeObservation(taskRun, TaskRunOutcome.FAILED, System.nanoTime());
+        }
 
         TaskRunOutcome recordedOutcome = taskRun.getOutcome();
         long recordedFinishedAtNanos = taskRun.getFinishedAtNanos();
@@ -451,6 +467,45 @@ public final class TaskRunExecutionSupport {
             recordedErrorMessage == null ? "Exception while executing task run." : recordedErrorMessage,
             outcomeClaimed ? t.getClass().getSimpleName() : recordedErrorMessage
         );
+    }
+
+    // b-05 — delivers one zombie-observed late task outcome to the
+    // workload run's abandoned-run audit sink (installed by
+    // ExecutionManagerModule.forceFinalizeRun). Null-safe on every hop:
+    // runs that were never force-finalized carry no sink and the
+    // observation is simply not audited — the INFO log above already
+    // recorded the lost claim. The sink itself owns the bounded-
+    // registry lookup and its WARNING-on-miss policy; this method never
+    // throws into the worker thread and never fires listener events
+    private static void reportLateOutcomeObservation(
+        TaskRun taskRun,
+        TaskRunOutcome observedOutcome,
+        long observedAtNanos
+    ) {
+        try {
+            if (taskRun == null)
+                return;
+
+            WorkloadRun run = taskRun.getWorkloadRun();
+            AbandonedRunAuditInt audit = run == null ? null : run.getAbandonedRunAudit();
+
+            if (audit == null)
+                return;
+
+            LxTaskInt task = taskRun.getTask();
+
+            audit.recordLateOutcome(new AbandonedRunRecord.LateTaskOutcome(
+                taskRun.getTaskRunId(),
+                task == null ? null : task.getTaskId(),
+                taskRun.getOutcome(),
+                observedOutcome,
+                observedAtNanos,
+                taskRun.getItemsProcessed()
+            ));
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reporting abandoned-run late outcome.", e);
+        }
     }
 
     // fires onTaskRunFinished on every registered listener; per-listener
@@ -481,9 +536,11 @@ public final class TaskRunExecutionSupport {
 
     // fires onWorkloadFinished exactly once — reached only when the
     // remaining-task counter hits zero; aggregates terminal task outcomes
-    // into the WorkloadRunResult (FAILED dominates, then TERMINATED, then
-    // CANCELLED; TERMINATED task outcomes fold into the cancelledTasks count
-    // because WorkloadRunResult carries no terminatedTasks field)
+    // into the WorkloadRunResult (FAILED dominates, then ABANDONED, then
+    // CANCELLED; ABANDONED and TERMINATED task outcomes fold into the
+    // cancelledTasks count because WorkloadRunResult carries no
+    // abandonedTasks/terminatedTasks field — same convention as
+    // TERMINATED before b-04)
     private static void fireWorkloadFinished(
         WorkloadRun run
     ) {
@@ -505,6 +562,7 @@ public final class TaskRunExecutionSupport {
             int completedTasks = 0;
             int failedTasks = 0;
             int cancelledTasks = 0;
+            boolean sawAbandonedTask = false;
             long itemsProcessed = 0L;
             String errorMessage = null;
 
@@ -526,6 +584,14 @@ public final class TaskRunExecutionSupport {
                 else if (outcome == TaskRunOutcome.COMPLETED) {
                     completedTasks++;
                 }
+                else if (outcome == TaskRunOutcome.ABANDONED) {
+                    // b-04 — an abandoned slot is a declaration, not an
+                    // observation: it folds into the non-failed bucket
+                    // like TERMINATED, but still marks the workload
+                    // outcome ABANDONED below when nothing truly failed
+                    cancelledTasks++;
+                    sawAbandonedTask = true;
+                }
                 else {
                     cancelledTasks++;
                 }
@@ -533,8 +599,17 @@ public final class TaskRunExecutionSupport {
 
             WorkloadOutcome outcome;
 
-            if (failedTasks > 0)
+            // b-04 — forceFinalizeRun records run.outcome=ABANDONED via
+            // aggregateWorkloadResult BEFORE it stamps the per-slot
+            // outcomes; a straggler drain that wins the finished-
+            // notification CAS inside that window must report the
+            // recorded declaration, not a recomputed FAILED
+            if (run.getOutcome() == WorkloadOutcome.ABANDONED)
+                outcome = WorkloadOutcome.ABANDONED;
+            else if (failedTasks > 0)
                 outcome = WorkloadOutcome.FAILED;
+            else if (sawAbandonedTask)
+                outcome = WorkloadOutcome.ABANDONED;
             else if (cancelledTasks > 0)
                 outcome = WorkloadOutcome.CANCELLED;
             else
@@ -579,8 +654,12 @@ public final class TaskRunExecutionSupport {
     // consumer contract LxCancellationTokenInt deliberately hides
     // track/untrack, so only engine-created ExecutionCancellationToken
     // instances are trackable; foreign token implementations simply stay
-    // untracked (cooperative cancellation only)
-    private static ExecutionCancellationToken resolveTrackableToken(
+    // untracked (cooperative cancellation only). b-06: package-visible so
+    // ExecutionManagerModule's abandon-escalation degradation check
+    // classifies task tokens by the SAME trackability rule the worker
+    // path uses — a token this returns null for is exactly a token
+    // interrupt escalation cannot reach
+    static ExecutionCancellationToken resolveTrackableToken(
         TaskRun taskRun
     ) {
         try {

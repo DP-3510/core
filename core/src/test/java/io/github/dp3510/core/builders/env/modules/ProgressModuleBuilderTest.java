@@ -16,10 +16,10 @@ public class ProgressModuleBuilderTest {
         ProcessingResult<ProgressModule> result = new ProgressModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).build();
 
         assertTrue(result.getSuccess());
-        assertEquals(80, result.getData().TERMINAL_PROGRESS_DEFAULT_WIDTH);
+        assertEquals(240, result.getData().TERMINAL_PROGRESS_DEFAULT_WIDTH);
         assertEquals(13, result.getData().TERMINAL_PROGRESS_MIN_WIDTH);
         assertEquals(71, result.getData().TERMINAL_PROGRESS_MIN_LINE_WIDTH);
-        assertEquals(120, result.getData().TERMINAL_PROGRESS_MAX_LINE_WIDTH);
+        assertEquals(360, result.getData().TERMINAL_PROGRESS_MAX_LINE_WIDTH);
         assertEquals(24, result.getData().TERMINAL_PROGRESS_NAME_MAX_LENGTH);
         assertEquals(48, result.getData().TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH);
         assertEquals(500, result.getData().TERMINAL_PROGRESS_BLINK_PERIOD_MS);
@@ -130,10 +130,10 @@ public class ProgressModuleBuilderTest {
         ProgressModule module = new ProgressModule();
 
         assertFalse(module.ARE_SET);
-        assertEquals(80, module.TERMINAL_PROGRESS_DEFAULT_WIDTH);
+        assertEquals(240, module.TERMINAL_PROGRESS_DEFAULT_WIDTH);
         assertEquals(13, module.TERMINAL_PROGRESS_MIN_WIDTH);
         assertEquals(71, module.TERMINAL_PROGRESS_MIN_LINE_WIDTH);
-        assertEquals(120, module.TERMINAL_PROGRESS_MAX_LINE_WIDTH);
+        assertEquals(360, module.TERMINAL_PROGRESS_MAX_LINE_WIDTH);
         assertEquals(24, module.TERMINAL_PROGRESS_NAME_MAX_LENGTH);
         assertEquals(48, module.TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH);
         assertEquals(500, module.TERMINAL_PROGRESS_BLINK_PERIOD_MS);

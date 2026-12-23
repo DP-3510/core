@@ -55,7 +55,7 @@ flowchart TB
     subgraph phase2["2 — config modules + tools"]
         MBC["ModuleBuilderControllerModule<br/>builders/ModuleBuilderControllerModule.java:35"]
         BR["BuilderRegistry + ModuleFactoryRegistry<br/>core/BuilderRegistry.java:27, core/ModuleFactoryRegistry.java:27"]
-        B6["basic modules x9<br/>debugging / file-logging / main /<br/>performance / performance-tuning / execution /<br/>root-protection / security / progress<br/>ModuleBuilderControllerModule.java:55-65,343-354"]
+        B6["basic modules x10<br/>debugging / file-logging / main /<br/>performance / performance-tuning / execution /<br/>root-protection / security / progress /<br/>terminal-configurations<br/>ModuleBuilderControllerModule.java:56-66,344-361"]
         BT["buildBasicToolsWithResult()<br/>ObjectMapper + Scanner<br/>ModuleBuilderControllerModule.java:232-246"]
         AA["initAppActivity() -> AppActivityControllerModule<br/>ModuleManager.java:616-633"]
         FLC["FileLoggingControllerModule(FileLoggingModule)<br/>core/CoreStarterModule.java:130-138"]
@@ -121,7 +121,7 @@ flowchart LR
         GAA["getAppActivity()"]
         GPM["getPerformanceMonitor()"]
         GEM["getExecutionManager()"]
-        GEX["getExecutionWorkerPool (deprecated)/Scheduler/<br/>CycleController/Resolver/Metrics/<br/>CancellationToken()"]
+        GEX["getExecutionScheduler/<br/>CycleController/Resolver/Metrics/<br/>CancellationToken()"]
         GT["Terminal.initTerminal(daemonThread)"]
     end
 
@@ -301,7 +301,7 @@ consumer store (`secrets/SecretManagerModule.java:36,324`).
 ```mermaid
 flowchart TB
     subgraph starter["CoreStarterModule (core/CoreStarterModule.java)"]
-        SSLG["SSL guard: SSL_ENABLED requires LxSecretStoreInt (:178-187)"]
+        SSLG["SSL guard: NETWORK_MODULE_SSL_ENABLED requires LxSecretStoreInt (:178-187)"]
         ENV["loadEnvSecrets() (:189-197)"]
         REM["loadRemoteSecrets() (:234-241)"]
         CLI["buildDefault/TrustEveryOne/(conditional Custom)HttpClient (:199-232)"]
@@ -311,13 +311,13 @@ flowchart TB
 
     subgraph loaders["loaders/ — LxExecutableInt one-shots"]
         NEL["NetworkSecretsEnvLoaderModule<br/>reads LxSecretStoreInt + NetworkModule (:31-32)<br/>+ VaultModule (:74)"]
-        VEL["VaultSecretsEnvLoaderModule<br/>reads LxSecretStoreInt (:30)<br/>gates on VaultModule.VAULT_USE + NetworkModule.SSL_ENABLED (:50-53)"]
+        VEL["VaultSecretsEnvLoaderModule<br/>reads LxSecretStoreInt (:30)<br/>gates on VaultModule.VAULT_MODULE_USE + NetworkModule.NETWORK_MODULE_SSL_ENABLED (:50-53)"]
         NRL["NetworkSecretsLoaderModule<br/>loaders/remote/secrets/NetworkSecretsLoaderModule.java"]
     end
 
     subgraph egress["egress path"]
-        VSA["VaultServerAdapterModule.fetchSecrets(client, secretManager, keys)<br/>reads VaultModule + ObjectMapper (:32-33)<br/>secretManager.get (:59-60)"]
-        SND1["new NetworkRequestSenderModule(client)<br/>tools/adapters/VaultServerAdapterModule.java:74<br/>per-client sender, NOT the fixed root"]
+        VSA["VaultServerAdapterModule.fetchSecretEntries(client, secretManager, keys)<br/>implements LxRemoteSecretsEntriesInt + legacy LxRemoteSecretsSourceInt<br/>reads VaultModule + ObjectMapper"]
+        SND1["new NetworkRequestSenderModule(client)<br/>tools/adapters/VaultServerAdapterModule.java<br/>per-client sender, NOT the fixed root"]
         SND2["fixed-root NetworkRequestSenderModule (no-arg)<br/>resolveClient -> getPreferredHttpClient()<br/>tools/network/NetworkRequestSenderModule.java:115-122"]
         PREF["getPreferredHttpClient(): CUSTOM -> DEFAULT -> TRUST_EVERY_ONE<br/>core/ModuleManager.java:426-436"]
         HCM["HttpClientModules holder slots<br/>core/ModuleManagerModule.java:605-618"]
@@ -326,7 +326,7 @@ flowchart TB
 
     subgraph stores2["config + store modules"]
         NTM["NetworkModule (SSL/mTLS knobs)"]
-        VTM["VaultModule (VAULT_USE, paths)"]
+        VTM["VaultModule (VAULT_MODULE_USE, paths)"]
         CLM["ClientsModule (BUILD_* + fallback flags)"]
         SCM["SecretManagerModule = LxSecretStoreInt<br/>char[] secret store"]
     end
@@ -374,11 +374,12 @@ flowchart TB
     end
 
     subgraph tmInternals["TerminalModule internals"]
-        TCC["TerminalCommandControllerModule<br/>ctor arg (:55,64)"]
-        CSS["CommandSetterModule.setBuildInCommands(this)<br/>-> COMMAND_REGISTRY store (:73,137-187)"]
-        CC["ConsoleControllerModule — lazy on start (:250-255)"]
-        TIS["TerminalInputStreamModule / InterruptibleInputStreamModule (:262-266)"]
-        SCR["ModuleManager.getScanner() input loop (:355-370)"]
+        TCC["TerminalCommandControllerModule<br/>ctor arg (:132,141)"]
+        ENG["command-line engine (ctor fields :157-204):<br/>TerminalCommandLineParserModule +<br/>TerminalApprovalControllerModule +<br/>TerminalChainExecutorModule;<br/>meta flags -y/--help/--opt/--change-args<br/>registered via placeMetaFlag (:203-206)"]
+        CSS["CommandSetterModule.setBuildInCommands(this)<br/>-> COMMAND_REGISTRY store"]
+        CC["ConsoleControllerModule — lazy on start (:506-510)"]
+        TIS["TerminalInputStreamModule / InterruptibleInputStreamModule (:519-549)<br/>+ TerminalCompletionProviderModule (:527-528)"]
+        SCR["scanner.nextLine() input loop -> parser -><br/>approval -> chain executor (:679-851)"]
     end
 
     subgraph commands["commands that re-enter wiring"]
@@ -387,6 +388,7 @@ flowchart TB
         LNC["$ ld-ntw-sec -> LoadNetworkSecretsCommand<br/>new DataLoadControllerModule -> loadEnvSecrets+loadRemoteSecrets"]
         TRM["$ terminate -> TerminateCommand<br/>ShutdownControllerModule.shutdown(0)<br/>lifecycle/ShutdownControllerModule.java"]
         PST["$ perf-stats -> PerfStatsCommand<br/>initPerformanceMonitor() -> PerformanceMonitorModule<br/>terminal/available_commands/status/PerfStatsCommand.java:45-46"]
+        TST["$ term-stats -> TerminalStatsCommand<br/>prints all effective TERMINAL_* values"]
     end
 
     subgraph boundary["NOT wired by core bootstrap — consumer/upper-layer instantiated"]
@@ -417,15 +419,15 @@ Representative anchors for every edge kind above (paths relative to
 | starter → progress controller | lazy init / fixed root | `core/ModuleManager.java:551-566`, called at `core/CoreStarterModule.java:85` |
 | starter → registry manager + root | composition / fixed root | `core/RegistryBootstrapModule.java:56-97` (`createWithRootRegistry` :62, keyed store :70) |
 | starter → module builder controller | composition | `core/CoreStarterModule.java:104-109,166,199-257` |
-| builder controller → 12 config builders | registry store | `builders/ModuleBuilderControllerModule.java:323-339` (entries), `:420-427` (`builder.build()` → `placeBuiltModule` → `storeModule` :461) |
+| builder controller → 13 config builders | registry store | `builders/ModuleBuilderControllerModule.java:344-361` (`createModuleBuildEntries`), `:319` (registration), `:420-427` (`builder.build()` → `placeBuiltModule` → `storeModule` :461) |
 | builder controller → HTTP client builders | registry store | `builders/ModuleBuilderControllerModule.java:464-474,535-571` |
 | builder controller → perf assembly | composition | `builders/ModuleBuilderControllerModule.java:133-193` |
 | starter → app activity | lazy init | `core/ModuleManager.java:616-633`, called at `core/CoreStarterModule.java:120` |
 | starter → file logging controller | composition | `core/CoreStarterModule.java:130-138`; internals `tools/debugging/FileLoggingControllerModule.java:46,137-152` |
 | starter → data load controller → secret loaders | composition | `core/CoreStarterModule.java:189-197,234-241`; `loaders/DataLoadControllerModule.java:40-70` |
 | env/remote loaders → secret store + config modules | runtime lookup | `loaders/env/secrets/NetworkSecretsEnvLoaderModule.java:31-32,74`; `loaders/env/secrets/VaultSecretsEnvLoaderModule.java:30,50-53`; `loaders/remote/secrets/NetworkSecretsLoaderModule.java:22-28,121-147` |
-| remote loader → vault adapter → per-client sender | composition | `loaders/remote/secrets/NetworkSecretsLoaderModule.java` (`new VaultServerAdapterModule`), `tools/adapters/VaultServerAdapterModule.java:74` |
-| vault adapter → vault config + object mapper + secret store | runtime lookup | `tools/adapters/VaultServerAdapterModule.java:32-33,59-60` |
+| remote loader → vault adapter (entries contract) → per-client sender | composition | `loaders/remote/secrets/NetworkSecretsLoaderModule.java` (`new VaultServerAdapterModule`, `fetchSecretEntries`), `tools/adapters/VaultServerAdapterModule.java` |
+| vault adapter → vault config + object mapper + secret store | runtime lookup | `tools/adapters/VaultServerAdapterModule.java` (`validateFetchContext`, `fetchResponseBytes`) |
 | facade → network sender | lazy init / fixed root | `core/ModuleManager.java:447-463` |
 | facade → terminal progress controller | lazy init / fixed root | `core/ModuleManager.java:551-566` |
 | facade → terminal | lazy init / fixed root | `core/ModuleManager.java:922-939`, gated by `core/CoreBootstrapModule.java:35-42` |
@@ -443,9 +445,9 @@ Representative anchors for every edge kind above (paths relative to
 | perf assembly → 5 typed modules + coordinator | composition / registry store | `builders/ModuleBuilderControllerModule.java:135-188` |
 | coordinator → engines | runtime lookup | `modules/perf/PerfCoordinatorModule.java:74-98,168-200` |
 | engines → internal sub-modules | composition | `modules/perf/MemoryManagerModule.java:96-99`; `modules/perf/GcControllerModule.java:83`; `modules/perf/PerfMetricsRegistryModule.java:140`; `modules/perf/MemoryCaptureModule.java:51` |
-| terminal → command controller / setter / console / streams | composition + lazy | `terminal/TerminalModule.java:55-73,250-266` |
+| terminal → command controller / engine / setter / console / streams | composition + lazy | `terminal/TerminalModule.java:132-204` (ctor wiring), `:506-549` (lazy console/streams), `:527-528` (completion provider) |
 | terminal commands → builder/loader/shutdown wiring | composition | `terminal/available_commands/modules_secrets_management/{BuildModulesCommand,RebuildToolsCommand,LoadNetworkSecretsCommand}.java`; `terminal/available_commands/main/TerminateCommand.java:10-11`; `terminal/available_commands/status/PerfStatsCommand.java:45-46` |
-| consumer stores → registry-of-registries | runtime lookup (lazy) | `core/ModuleManager.java:111-132`; call sites `secrets/SecretManagerModule.java:324`, `terminal/TerminalModule.java:137,162,187`, `execution/ExecutionManagerModule.java:1359` |
+| consumer stores → registry-of-registries | runtime lookup (lazy) | `core/ModuleManager.java:111-132`; call sites `secrets/SecretManagerModule.java:324`, `terminal/TerminalModule.java:278-376` (command registry), `execution/ExecutionManagerModule.java:1359` |
 
 ## Configuration
 
@@ -510,4 +512,4 @@ LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-23

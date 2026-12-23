@@ -61,4 +61,4 @@ export SECURITY_TOKEN_ID_GENERATION_ATTEMPTS=32
 
 - [SECURITY_TOKEN_SECRET_LENGTH_CHARS.md](SECURITY_TOKEN_SECRET_LENGTH_CHARS.md) — manager-default token secret length
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

@@ -28,7 +28,7 @@ contracts from the `core/interfaces/` role subpackages:
 | `PerfMetricsRegistryModule` | `LxPerfMetricsInt` | Headless metrics collector: JVM sampling, bounded history, per-workload metric series |
 | `MemoryManagerModule` | `LxMemoryManagementInt` | MXBean capture, allocation rate, pressure state machine, scope registry, temp-resource registry, cleanup pipeline |
 | `GcControllerModule` | `LxGcMonitoringInt` | GC counters, notification listener, rolling GC stats, explicit-GC request policy |
-| `AdaptivePolicyEngineModule` | `LxAdaptivePolicyInt` | Metric-driven bounded adjustment directives (default OFF) |
+| `AdaptivePolicyEngineModule` | `LxAdaptivePolicyInt` | Metric-driven bounded adjustment directives for all five targets (default OFF); pushes to the execution-plane `AdaptiveDirectiveApplierModule` — see [adaptive-policy.md](adaptive-policy.md) |
 | `PerformanceConstraintsModule` | `LxPerformanceConstraintsInt` | Live read of the app-level perf ceilings for the execution resolver and worker pool |
 | `PerfMetricsFacade` / `NullPerfMetrics` | — | Engine-facing reporting facade; degrades to no-ops when the perf plane is absent |
 
@@ -58,10 +58,10 @@ buffer under a short lock.
 
 | Contract | Role | Consumers |
 |----------|------|-----------|
-| `LxPerformanceConstraintsInt` | Live perf ceilings: `getMaxWorkerThreads()`, `getMaxRealCores()`, `getReservedCores()`, `getDefaultWorkerPriority()` (`0` = unlimited for the first three) | EXE-05 resolver, EXE-07 worker pool (`acquirePermit` tighten-only mid-run), adaptive engine |
+| `LxPerformanceConstraintsInt` | Live perf ceilings: `getMaxWorkerThreads()`, `getMaxRealCores()`, `getReservedCores()`, `getDefaultWorkerPriority()` (`0` = unlimited for the first three), `getAdaptiveMaxSchedulingDelayMillis()` (`<= 0` = unconstrained → consumer built-in cap; additive `default` method, backed by `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS` re-read live per call) | EXE-05 resolver, EXE-07 worker pool (`acquirePermit` tighten-only mid-run), adaptive engine, adaptive-directive applier |
 | `LxMemoryManagementInt` | Memory samples, pressure state, scope begin/end, `requestCleanup(CleanupPoint, scopeId)`, temp-resource registry | execution engine, adaptive engine, stats commands |
 | `LxGcMonitoringInt` | `fetchGcStatsSnapshot()`, `evaluateGcRequest(GcRequestContext)`, explicit-GC-disabled flag | memory cleanup pipeline, adaptive engine, `$ prf-stats` |
-| `LxAdaptivePolicyInt` | `fetchActiveDirectives(scopeId)` pull + `registerDirectiveConsumer` push | execution engine applies directives |
+| `LxAdaptivePolicyInt` | `fetchActiveDirectives(scopeId)` pull + `registerDirectiveConsumer` push (at most one consumer) | push → `AdaptiveDirectiveApplierModule` (execution plane, sole consumer — see [adaptive-policy.md](adaptive-policy.md)); pull → `$ prf-stats` diagnostics |
 | `LxPerfMetricsInt` | Workload/task metric recording + snapshot queries | execution engine reports via `PerfMetricsFacade`, stats commands read |
 | `LxWorkloadPerformanceProfileInt` | Per-workload runtime performance hints | execution resolver composes, perf-module interprets — see [workload-profiles.md](workload-profiles.md) |
 

@@ -7,7 +7,7 @@
 
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
     <packaging>jar</packaging>
 
     <name>DP-3510 Core</name>
@@ -43,7 +43,7 @@
     </issueManagement>
 
     <properties>
-        <maven.compiler.release>21</maven.compiler.release>
+        <maven.compiler.release>27</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <spring-boot.version>4.2.0</spring-boot.version>
@@ -58,6 +58,12 @@
              property-overridable, e.g. -Djmh.measurement.iterations=3. -->
         <jmh.version>1.37</jmh.version>
         <jmh.warmup.iterations>3</jmh.warmup.iterations>
+        <!-- audit B4: japicmp stays advisory on dev branches; the release
+             profile flips the binary/source-incompatible breaks on so a
+             stable tag can never ship an undetected API break. Override per
+             invocation with -Djapicmp.breakBuildOnBinaryIncompatibleModifications=true -->
+        <japicmp.breakBuildOnBinaryIncompatibleModifications>false</japicmp.breakBuildOnBinaryIncompatibleModifications>
+        <japicmp.breakBuildOnSourceIncompatibleModifications>false</japicmp.breakBuildOnSourceIncompatibleModifications>
         <jmh.measurement.iterations>5</jmh.measurement.iterations>
         <jmh.warmup.time>2s</jmh.warmup.time>
         <jmh.measurement.time>3s</jmh.measurement.time>
@@ -178,7 +184,7 @@
                         <configuration>
                             <rules>
                                 <requireJavaVersion>
-                                    <version>[21,)</version>
+                                    <version>[27,)</version>
                                 </requireJavaVersion>
                                 <requireMavenVersion>
                                     <version>[3.8,)</version>
@@ -225,6 +231,26 @@
                                 <arg>-Werror</arg>
                                 <arg>-Xlint:-processing</arg>
                             </compilerArgs>
+                            <!-- JDK 23+ no longer discovers annotation
+                                 processors from the classpath; the JMH
+                                 BenchmarkList generator must be pinned
+                                 explicitly or META-INF/BenchmarkList is
+                                 never emitted and -Pbenchmarks cannot run. -->
+                            <annotationProcessorPaths>
+                                <path>
+                                    <groupId>org.openjdk.jmh</groupId>
+                                    <artifactId>jmh-generator-annprocess</artifactId>
+                                    <version>${jmh.version}</version>
+                                </path>
+                                <!-- jcstress's @JCStressTest processor emits
+                                     META-INF/TestList the same way; without
+                                     it the -Pjcstress runner NPEs. -->
+                                <path>
+                                    <groupId>org.openjdk.jcstress</groupId>
+                                    <artifactId>jcstress-core</artifactId>
+                                    <version>${jcstress.version}</version>
+                                </path>
+                            </annotationProcessorPaths>
                         </configuration>
                     </execution>
                 </executions>
@@ -322,10 +348,14 @@
                     <parameter>
                         <onlyModified>true</onlyModified>
                     </parameter>
-                    <!-- Advisory check (D17): report API changes, never fail the build. -->
+                    <!-- Advisory check on dev branches (D17/B4): report API
+                         changes without failing the build. The release
+                         profile overrides the two *Incompatible* flags to
+                         true so binary/source-incompatible drift fails
+                         `mvn verify -Prelease`. -->
                     <breakBuildOnModifications>false</breakBuildOnModifications>
-                    <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
-                    <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
+                    <breakBuildOnBinaryIncompatibleModifications>${japicmp.breakBuildOnBinaryIncompatibleModifications}</breakBuildOnBinaryIncompatibleModifications>
+                    <breakBuildOnSourceIncompatibleModifications>${japicmp.breakBuildOnSourceIncompatibleModifications}</breakBuildOnSourceIncompatibleModifications>
                     <breakBuildBasedOnSemanticVersioning>false</breakBuildBasedOnSemanticVersioning>
                     <breakBuildBasedOnSemanticVersioningForMajorVersionZero>false</breakBuildBasedOnSemanticVersioningForMajorVersionZero>
                     <outputDirectory>${project.build.directory}/japicmp</outputDirectory>
@@ -396,6 +426,13 @@
     <profiles>
         <profile>
             <id>release</id>
+            <properties>
+                <!-- audit B4: the release line fails on any binary- or
+                     source-incompatible API change versus the japicmp
+                     baseline (last release tag — see RELEASING.md) -->
+                <japicmp.breakBuildOnBinaryIncompatibleModifications>true</japicmp.breakBuildOnBinaryIncompatibleModifications>
+                <japicmp.breakBuildOnSourceIncompatibleModifications>true</japicmp.breakBuildOnSourceIncompatibleModifications>
+            </properties>
             <build>
                 <plugins>
                     <plugin>
@@ -696,6 +733,42 @@
                                 <goals>
                                     <goal>check</goal>
                                 </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- java-27-runtime s7: opt-in jlink runtime image. NOT bound to
+             the default lifecycle — the image is a packaging artifact and
+             default builds must stay fast. The profile simply execs the
+             checked-in script at package phase:
+               mvn -B -ntp -f core/pom.xml package -Pjlink-runtime
+             JLINK_MODULES / JLINK_OUTPUT / JLINK_ADD_OPTIONS / JLINK_JDK
+             env vars pass through to the script unchanged. Output lands
+             in <repo-root>/target/jlink-runtime (see tools/jlink/README.md). -->
+        <profile>
+            <id>jlink-runtime</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.8.0</version>
+                        <executions>
+                            <execution>
+                                <id>jlink-runtime</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>bash</executable>
+                                    <arguments>
+                                        <argument>${project.basedir}/../tools/jlink/build-runtime.sh</argument>
+                                    </arguments>
+                                </configuration>
                             </execution>
                         </executions>
                     </plugin>

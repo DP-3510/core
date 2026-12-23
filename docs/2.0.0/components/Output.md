@@ -38,7 +38,7 @@ a named block and noisy container metadata such as `[Map size=4]` is not printed
   [APPLICATION] => [INACTIVE]
 
 [Core]
-  CORE_VERSION      : 2.0.0-beta-01-SNAPSHOT
+  CORE_VERSION      : 2.0.0
   MAIN_MODULE_CORE_AUTO_START   : false
   CORE_STATE        : BASIC_STARTED
   CORE_STATE_MESSAGE: Core basic bootstrap completed.

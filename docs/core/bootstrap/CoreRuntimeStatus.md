@@ -55,4 +55,4 @@ Because the snapshot contains no secret values, it is safer to print or serializ
 registry. Secret keys are still operational metadata and should be treated as internal diagnostic
 information.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

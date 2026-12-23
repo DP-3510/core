@@ -25,4 +25,4 @@ exception type plus operational context (send window vs body-read window) — se
 and its limits (`VALIDATION`, `REQUEST_WRITE`, `RESPONSE_HEADERS` are reserved
 vocabulary, never inferred today).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

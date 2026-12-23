@@ -129,4 +129,4 @@ Global default from `EXECUTION_MODULE_FAILURE_POLICY`
 | `CONTINUE_INDEPENDENT` | failed task run marked `FAILED`, siblings keep running; workload completes with a partial-failure report |
 | `RETRY_ONCE` | each failed task run retried **exactly once** with a short interruptible backoff (250 ms, 50 ms slices); cancellation is never retried; never an infinite loop |
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-17

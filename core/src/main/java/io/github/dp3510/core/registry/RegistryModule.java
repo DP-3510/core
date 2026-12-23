@@ -4,11 +4,14 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.interfaces.registry.LxRegistryEntryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
+import io.github.dp3510.core.interfaces.registry.LxRegistryMutationGateInt;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
 import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
@@ -17,8 +20,10 @@ import io.github.dp3510.core.interfaces.security.LxTokenInt;
 import io.github.dp3510.core.interfaces.security.LxTokenScopeInt;
 import io.github.dp3510.core.interfaces.security.ModuleProtectionState;
 import io.github.dp3510.core.interfaces.security.SecurityOperationKind;
+import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.security.OpenSecurityPolicyModule;
 import io.github.dp3510.core.security.TokenModule;
+import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -69,6 +74,16 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // (success, op rejection, rollback, unexpected throwable), and it is
 // only ever read/written under MUTATION_LOCK
 //
+// lifecycle-hardening a-02/a-04: two independent lifecycle denials run
+// inside every apply* entry-mutation body, in the pinned order
+// (a-02 mutation gate -> a-04 MUTATIONS_TERMINATED whitelist ->
+// ROOT/IN_PRIVILEGED_BATCH -> LOCK_STATE). The a-02 gate is the
+// store-level module-domain lifecycle denial (FAILED/SHUTTING_DOWN/
+// TERMINATED core state); MUTATIONS_TERMINATED is the registry-local
+// terminal freeze latched by terminateMutations() during the manager's
+// shutdown sweep — it denies EVERY mutation ("terminal beats token"),
+// except the CoreLifecycleStatus + TERMINAL fixed-root whitelist pair.
+//
 // sec-02 security contract adoption (D-SEC-3): the registry exposes its
 // LxModuleSecInt surface through getSecurityContract() — a delegating
 // view, because the frozen LxRegistryInt/LxModuleSecInt requestLock()
@@ -87,6 +102,14 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 public class RegistryModule implements LxRegistryInt {
 
     // VARIABLES
+    // bound on retained REMOVED tombstones per registry (audit M4):
+    // tombstones keep only metadata — entryId/type/key/owner/timestamp —
+    // the payload reference is dropped at tombstone creation, and the
+    // oldest tombstones are evicted once the count exceeds the cap, so a
+    // churned keyed store stays O(active entries + cap) instead of
+    // O(registrations ever); only read/written under MUTATION_LOCK
+    public static final int MAX_REMOVED_TOMBSTONES = 1024;
+
     private final String REGISTRY_ID;
     private final boolean ROOT;
 
@@ -97,9 +120,36 @@ public class RegistryModule implements LxRegistryInt {
     private final LinkedHashMap<String, RegistryEntryModule> ENTRIES;
     private final LinkedHashMap<Class<?>, String> TYPED_INDEX;
     private final LinkedHashMap<String, String> KEYED_INDEX;
+    private int REMOVED_TOMBSTONE_COUNT;
 
     private final LxSecurityPolicyInt SECURITY_POLICY;
     private final LxModuleSecInt SECURITY_CONTRACT;
+
+    // lifecycle-hardening a-02: the optional lifecycle-aware mutation
+    // gate consulted INSIDE MUTATION_LOCK by every apply* entry-mutation
+    // body (and therefore by every op of a RegistryMutationBatch). Null
+    // means permit-all — ungated stores are byte-for-byte unchanged.
+    // Volatile because installMutationGate may run post-construction on
+    // consumer stores while mutators are already active; the compare-
+    // and-set itself runs under MUTATION_LOCK
+    private volatile LxRegistryMutationGateInt MUTATION_GATE;
+
+    // lifecycle-hardening a-04: terminal entry-mutation freeze, guarded
+    // by MUTATION_LOCK like IN_PRIVILEGED_BATCH. Set once by the
+    // impl-only terminateMutations() (driven by the registry manager's
+    // terminateRegistryManagement sweep at shutdown slot-3) and never
+    // cleared in production — latched, no outgoing transition. While
+    // set, every apply* entry-mutation body rejects typed+keyed writes
+    // for root and non-root alike, direct mutations AND batch ops alike
+    // ("terminal beats token": the privileged-batch flag does NOT
+    // override it), with ONE whitelist mirroring
+    // CoreLifecycleMutationGateModule — CoreLifecycleStatus-typed ops
+    // and the TERMINAL fixed-root pair (TerminalModule.class typed /
+    // TERMINAL_KEY keyed) stay permitted so the post-sequence
+    // markLifecycleStatus(TERMINATED) and the keep-alive terminal
+    // re-arm can still land. Reads and lock-state transitions are
+    // unaffected; clearForTests resets the flag for test cycles
+    private boolean MUTATIONS_TERMINATED;
 
     // CONSTRUCTORS
     // default initial state is UNLOCKED: the bootstrap availability window
@@ -137,6 +187,21 @@ public class RegistryModule implements LxRegistryInt {
         RegistryLockState initialLockState,
         LxSecurityPolicyInt securityPolicy
     ) {
+        this(registryId, root, initialLockState, securityPolicy, null);
+    }
+
+    // lifecycle-hardening a-02 additive overload: installs the mutation
+    // gate at construction time; a null gate is identical to the
+    // four-argument constructor (permit-all). Post-construction
+    // installation for stores built before the gate exists goes through
+    // installMutationGate instead
+    public RegistryModule(
+        String registryId,
+        boolean root,
+        RegistryLockState initialLockState,
+        LxSecurityPolicyInt securityPolicy,
+        LxRegistryMutationGateInt mutationGate
+    ) {
         this.REGISTRY_ID = registryId != null && !registryId.isEmpty() ? registryId : "not-set";
         this.ROOT = root;
 
@@ -146,9 +211,120 @@ public class RegistryModule implements LxRegistryInt {
         this.ENTRIES = new LinkedHashMap<>();
         this.TYPED_INDEX = new LinkedHashMap<>();
         this.KEYED_INDEX = new LinkedHashMap<>();
+        this.REMOVED_TOMBSTONE_COUNT = 0;
 
         this.SECURITY_POLICY = securityPolicy != null ? securityPolicy : new OpenSecurityPolicyModule();
         this.SECURITY_CONTRACT = new SecurityContractView();
+        this.MUTATION_GATE = mutationGate;
+    }
+
+    // MUTATION GATE INSTALLATION (lifecycle-hardening a-02)
+    // impl-only — deliberately NOT on LxRegistryInt: gate installation is
+    // a composition-root concern, not a consumer contract. Consulted
+    // inside MUTATION_LOCK by every apply* entry-mutation body, so the
+    // lifecycle check and the mutation share one monitor hold — no
+    // TOCTOU window between "lifecycle permits" and "entry written".
+    // Single-assignment semantics: the FIRST installed gate wins — a
+    // second install carrying a DIFFERENT gate instance is rejected with
+    // a WARNING log while the incumbent keeps gating; re-installing the
+    // SAME instance is an idempotent no-op and a null gate is rejected
+    // outright (the field's null default already means permit-all). The
+    // module-domain stores (MODULE_STORE + builder/factory stores) get
+    // the core gate inside ModuleManagerModule's ctor BEFORE the instance
+    // is published through ModuleManager.registry(), so no foreign
+    // pre-install window exists on them (C-2); on any other store a
+    // foreign pre-installed gate simply stays — terminal protection
+    // there is the a-04 terminateMutations sweep, which applies
+    // regardless of gate presence
+    public void installMutationGate(
+        LxRegistryMutationGateInt mutationGate
+    ) {
+        try {
+            if (mutationGate == null) {
+                ProcessingResult.error(LogStatus.WARNING, "Cannot install a null mutation gate on registry [" + this.REGISTRY_ID + "]; the store keeps its current gate.");
+                return;
+            }
+
+            boolean installed = false;
+            boolean rejectedDifferentGate = false;
+
+            // the compare-and-set runs under MUTATION_LOCK so two
+            // concurrent installers cannot both observe "no gate" and
+            // overwrite each other; the outcome is emitted AFTER the
+            // monitor release (T-0002)
+            synchronized (this.MUTATION_LOCK) {
+                LxRegistryMutationGateInt currentGate = this.MUTATION_GATE;
+
+                if (currentGate == null) {
+                    this.MUTATION_GATE = mutationGate;
+                    installed = true;
+                }
+                else if (currentGate != mutationGate) {
+                    rejectedDifferentGate = true;
+                }
+            }
+
+            if (rejectedDifferentGate)
+                ProcessingResult.error(LogStatus.WARNING, "Registry [" + this.REGISTRY_ID + "] already has a mutation gate installed; the first gate wins and the new gate was rejected.");
+            else if (!installed)
+                ProcessingResult.success(LogStatus.INFO, "The mutation gate of registry [" + this.REGISTRY_ID + "] is already the requested instance; the install was a no-op.");
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while installing the mutation gate on registry [" + this.REGISTRY_ID + "].", e);
+        }
+    }
+
+    // TERMINAL ENTRY-MUTATION FREEZE (lifecycle-hardening a-04)
+    // impl-only — deliberately NOT on LxRegistryInt: the freeze is driven
+    // by the composition root through RegistryManagerModule
+    // .terminateRegistryManagement(), which sweeps every registered
+    // RegistryModule at shutdown slot-3. Idempotent: the first call
+    // latches MUTATIONS_TERMINATED under MUTATION_LOCK and later calls
+    // succeed with a WARNING "already terminated". The flag is checked
+    // inside MUTATION_LOCK by every apply* entry-mutation body, so the
+    // freeze and any in-flight mutation share one monitor hold — no
+    // TOCTOU between "mutations still open" and "entry written". The
+    // whitelist (CoreLifecycleStatus typed ops + the TERMINAL fixed-root
+    // pair) stays writable so the lifecycle can still record TERMINATED
+    // and the keep-alive terminal can re-arm; see isTerminateWhitelistPermitted
+    public ProcessingResult<Boolean> terminateMutations() {
+        try {
+            DeferredResult<Boolean> result = new DeferredResult<>();
+            boolean alreadyTerminated = false;
+
+            synchronized (this.MUTATION_LOCK) {
+                if (this.MUTATIONS_TERMINATED) {
+                    alreadyTerminated = true;
+                    result.complete(true, LogStatus.WARNING, "The entry mutations of registry [" + this.REGISTRY_ID + "] are already terminated.", Boolean.TRUE);
+                }
+                else {
+                    this.MUTATIONS_TERMINATED = true;
+                    result.complete(true, LogStatus.INFO, "The entry mutations of registry [" + this.REGISTRY_ID + "] were terminated.", Boolean.TRUE);
+                }
+            }
+
+            // emitted AFTER MUTATION_LOCK release (T-0002); a repeated
+            // freeze reports WARNING through the deferred outcome
+            return toOperationResult(result, RegistryOperationKind.MANAGEMENT_TERMINATED, null, null, null, alreadyTerminated ? "already-terminated" : "mutations-terminated");
+        }
+        catch (Exception e) {
+            return failOperation(LogStatus.EXCEPTION, "Exception while terminating entry mutations of registry [" + this.REGISTRY_ID + "].", e, RegistryOperationKind.MANAGEMENT_TERMINATED, null, null, null);
+        }
+    }
+
+    // diagnostics/test read of the terminal freeze — sampled under
+    // MUTATION_LOCK like getLockState; production callers should not
+    // need it (the denial is enforced inside the apply* bodies)
+    public boolean areMutationsTerminated() {
+        try {
+            synchronized (this.MUTATION_LOCK) {
+                return this.MUTATIONS_TERMINATED;
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the mutation-termination state of registry [" + this.REGISTRY_ID + "].", e);
+            return true;
+        }
     }
 
     // GETTERS & SETTERS
@@ -1192,7 +1368,11 @@ public class RegistryModule implements LxRegistryInt {
     // through successWithoutOutput — quiet, so the no-ProcessingResult-
     // emission discipline the constructor requires is preserved; a
     // restrictive policy (OwnerCredentialSecurityPolicyModule on the
-    // sensitive stores) denies the batch before any state is touched
+    // sensitive stores) denies the batch before any state is touched.
+    // lifecycle-hardening a-04: the ops funnel through the same apply*
+    // bodies, so a MUTATIONS_TERMINATED store rejects the seed batch
+    // per-op — acceptable because seeding is a construction-time
+    // activity that always precedes the shutdown freeze
     public void applySeedBatch(
         RegistryMutationBatch mutations,
         Object authorization
@@ -1228,7 +1408,12 @@ public class RegistryModule implements LxRegistryInt {
     // every entry (ACTIVE and REMOVED tombstones alike) and both indexes in
     // ONE critical section, so a reset leaves no tombstone RAM or metadata
     // trail behind; the lock state is untouched. Production code must never
-    // call this; it mirrors the ModuleManagerModule.resetForTests discipline
+    // call this; it mirrors the ModuleManagerModule.resetForTests discipline.
+    // lifecycle-hardening a-02 BY DESIGN: this path clears the maps
+    // directly under MUTATION_LOCK and does NOT funnel through the apply*
+    // bodies, so the mutation gate is deliberately NOT consulted — a
+    // test-scoped full wipe must work in every lifecycle state (the
+    // ModuleManagerModule.resetForTests reseed depends on it)
     public void clearForTests() {
         clearForTests(null);
     }
@@ -1257,6 +1442,12 @@ public class RegistryModule implements LxRegistryInt {
                 this.ENTRIES.clear();
                 this.TYPED_INDEX.clear();
                 this.KEYED_INDEX.clear();
+                this.REMOVED_TOMBSTONE_COUNT = 0;
+                // lifecycle-hardening a-04 test-support semantics: the
+                // terminal freeze is reset together with the entries so a
+                // resetForTests cycle gets a clean, mutable registry —
+                // production code never reaches this path
+                this.MUTATIONS_TERMINATED = false;
             }
         }
         catch (Exception e) {
@@ -1403,6 +1594,45 @@ public class RegistryModule implements LxRegistryInt {
         this.KEYED_INDEX.clear();
         this.KEYED_INDEX.putAll(keyedIndexSnapshot);
         this.LOCK_STATE = priorState;
+        recountRemovedTombstones();
+    }
+
+    // TOOLS — tombstone window maintenance; must be called only under
+    // MUTATION_LOCK. evictOverflowTombstones drops the OLDEST REMOVED
+    // entries first (ENTRIES is insertion-ordered, and a re-registration
+    // removes its tombstone before appending the fresh ACTIVE entry, so
+    // tombstones always sit at their original registration position)
+    private void evictOverflowTombstones() {
+        while (this.REMOVED_TOMBSTONE_COUNT > MAX_REMOVED_TOMBSTONES) {
+            String oldestTombstoneId = null;
+
+            for (Map.Entry<String, RegistryEntryModule> entryPair : this.ENTRIES.entrySet()) {
+                if (entryPair.getValue().getState() == RegistryEntryState.REMOVED) {
+                    oldestTombstoneId = entryPair.getKey();
+                    break;
+                }
+            }
+
+            if (oldestTombstoneId == null) {
+                // count drift guard: never loop on an inconsistent counter
+                this.REMOVED_TOMBSTONE_COUNT = 0;
+                return;
+            }
+
+            this.ENTRIES.remove(oldestTombstoneId);
+            this.REMOVED_TOMBSTONE_COUNT--;
+        }
+    }
+
+    private void recountRemovedTombstones() {
+        int tombstoneCount = 0;
+
+        for (RegistryEntryModule registryEntry : this.ENTRIES.values()) {
+            if (registryEntry.getState() == RegistryEntryState.REMOVED)
+                tombstoneCount++;
+        }
+
+        this.REMOVED_TOMBSTONE_COUNT = tombstoneCount;
     }
 
     private void applyMutation(
@@ -1538,6 +1768,48 @@ public class RegistryModule implements LxRegistryInt {
         }
     }
 
+    // lifecycle-hardening a-02: the mutation-gate consult shared by the
+    // six apply* bodies — MUST run under MUTATION_LOCK and MUST stay
+    // allocation-free: the gate contract (LxRegistryMutationGateInt)
+    // forbids ProcessingResult construction, lock acquisition and
+    // foreign SPI inside the registry monitor (T-0002 + final-sec-002),
+    // so this is a single volatile read plus the gate call. A null gate
+    // means permit-all — ungated stores are byte-for-byte unchanged.
+    // type carries the typed-entry Class (null for keyed ops), key the
+    // keyed-entry String (null for typed ops)
+    private boolean isEntryMutationPermitted(
+        Class<?> type,
+        String key
+    ) {
+        LxRegistryMutationGateInt gate = this.MUTATION_GATE;
+
+        return gate == null || gate.permitsEntryMutation(this.REGISTRY_ID, type, key);
+    }
+
+    // lifecycle-hardening a-04: the MUTATIONS_TERMINATED whitelist,
+    // mirroring CoreLifecycleMutationGateModule's unconditional permits —
+    // MUST run under MUTATION_LOCK and stay allocation-free like
+    // isEntryMutationPermitted. A TYPED op whose type is
+    // CoreLifecycleStatus stays permitted so the post-sequence
+    // markLifecycleStatus(TERMINATED) can still land on a frozen store
+    // (gating it would deadlock the lifecycle machine: TERMINATED could
+    // never be recorded once the store froze); the TERMINAL fixed-root
+    // pair — typed TerminalModule or keyed TERMINAL_KEY — stays
+    // permitted so keep-alive's post-freeze terminal re-arm survives
+    // (orchestrator ruling mirroring the a-02 gate whitelist). Keyed ops
+    // and every other typed op stay denied; IN_PRIVILEGED_BATCH/token
+    // does NOT override the flag for non-whitelisted ops — "token AND
+    // phase both required": TERMINATED removes the phase half
+    // unconditionally
+    private boolean isTerminateWhitelistPermitted(
+        Class<?> type,
+        String key
+    ) {
+        return type == CoreLifecycleStatus.class
+            || type == TerminalModule.class
+            || ModuleManagerModule.TERMINAL_KEY.equals(key);
+    }
+
     // signatures take Class<?>/Object (not generics) so the ur-04 batch
     // dispatcher can feed them Mutation payloads; the public generic
     // register/replace simply delegate
@@ -1547,6 +1819,27 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-02: the mutation-gate check is the
+        // FIRST lifecycle check in every apply* body — pinned order is
+        // lifecycle gate -> (a-04 MUTATIONS_TERMINATED) -> ROOT/
+        // IN_PRIVILEGED_BATCH -> LOCK_STATE; the consult shares this
+        // MUTATION_LOCK hold so a lifecycle latch can never interleave
+        // between the check and the write (no TOCTOU)
+        if (!isEntryMutationPermitted(type, null)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the typed entry [" + type.getName() + "] mutation because the installed mutation gate denied it.");
+            return;
+        }
+
+        // lifecycle-hardening a-04: terminal freeze — pinned check order
+        // is lifecycle gate -> MUTATIONS_TERMINATED (+whitelist) ->
+        // ROOT/IN_PRIVILEGED_BATCH -> LOCK_STATE; the flag is read under
+        // this same MUTATION_LOCK hold so the freeze can never interleave
+        // between the check and the write
+        if (this.MUTATIONS_TERMINATED && !isTerminateWhitelistPermitted(type, null)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the typed entry [" + type.getName() + "] mutation because its entry mutations are terminated.");
+            return;
+        }
+
         if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
             result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
             return;
@@ -1568,8 +1861,12 @@ public class RegistryModule implements LxRegistryInt {
         // a REMOVED tombstone is replaced by a fresh ACTIVE entry; remove+put
         // moves it to the end so getEntries reflects the latest registration
         // order instead of the tombstone's stale position
-        if (existing != null)
+        if (existing != null) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1594,6 +1891,18 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-02: mutation gate first — see applyTypedRegister
+        if (!isEntryMutationPermitted(type, null)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the typed entry [" + type.getName() + "] mutation because the installed mutation gate denied it.");
+            return;
+        }
+
+        // lifecycle-hardening a-04: terminal freeze — see applyTypedRegister
+        if (this.MUTATIONS_TERMINATED && !isTerminateWhitelistPermitted(type, null)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the typed entry [" + type.getName() + "] mutation because its entry mutations are terminated.");
+            return;
+        }
+
         if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
             result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
             return;
@@ -1611,8 +1920,12 @@ public class RegistryModule implements LxRegistryInt {
         String entryId = typedEntryId(type);
         RegistryEntryModule existing = this.ENTRIES.get(entryId);
 
-        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE)
+        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1635,6 +1948,18 @@ public class RegistryModule implements LxRegistryInt {
         Class<?> type,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-02: mutation gate first — see applyTypedRegister
+        if (!isEntryMutationPermitted(type, null)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the typed entry [" + type.getName() + "] mutation because the installed mutation gate denied it.");
+            return;
+        }
+
+        // lifecycle-hardening a-04: terminal freeze — see applyTypedRegister
+        if (this.MUTATIONS_TERMINATED && !isTerminateWhitelistPermitted(type, null)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the typed entry [" + type.getName() + "] mutation because its entry mutations are terminated.");
+            return;
+        }
+
         if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
             result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
             return;
@@ -1659,24 +1984,26 @@ public class RegistryModule implements LxRegistryInt {
             return;
         }
 
-        // tombstone: the ACTIVE entry is replaced by a REMOVED snapshot so
-        // getEntry/getEntries keep the metadata trail while every read path
-        // (indexes + state check) already treats it as gone; RAM note —
-        // tombstones (and the entry payload they retain) accumulate for the
-        // registry lifetime with no eviction yet; a bounded tombstone policy
-        // is a ur-04+ concern if profiling shows it matters
+        // tombstone: the ACTIVE entry is replaced by a REMOVED metadata
+        // snapshot so getEntry/getEntries keep the audit trail while every
+        // read path (indexes + state check) already treats it as gone; the
+        // payload reference is dropped (audit M4 — a tombstone must not
+        // retain the removed object graph) and the bounded tombstone
+        // window below caps how many may accumulate
         RegistryEntryModule tombstone = new RegistryEntryModule(
             registryEntry.getEntryId(),
             registryEntry.getRegistryId(),
             registryEntry.getType(),
             registryEntry.getKey(),
-            registryEntry.getEntry(),
+            null,
             registryEntry.getOwner(),
             registryEntry.getRegisteredAtMicros(),
             RegistryEntryState.REMOVED
         );
 
         this.ENTRIES.put(indexedEntryId, tombstone);
+        this.REMOVED_TOMBSTONE_COUNT++;
+        evictOverflowTombstones();
 
         result.complete(true, LogStatus.INFO, "The typed entry [" + type.getName() + "] was removed from registry [" + this.REGISTRY_ID + "].", Boolean.TRUE);
     }
@@ -1687,6 +2014,18 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-02: mutation gate first — see applyTypedRegister
+        if (!isEntryMutationPermitted(null, key)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the keyed entry [" + key + "] mutation because the installed mutation gate denied it.");
+            return;
+        }
+
+        // lifecycle-hardening a-04: terminal freeze — see applyTypedRegister
+        if (this.MUTATIONS_TERMINATED && !isTerminateWhitelistPermitted(null, key)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the keyed entry [" + key + "] mutation because its entry mutations are terminated.");
+            return;
+        }
+
         if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
             result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
             return;
@@ -1706,8 +2045,12 @@ public class RegistryModule implements LxRegistryInt {
         }
 
         // tombstone re-registration moves to the end — see applyTypedRegister
-        if (existing != null)
+        if (existing != null) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1732,6 +2075,18 @@ public class RegistryModule implements LxRegistryInt {
         Object entry,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-02: mutation gate first — see applyTypedRegister
+        if (!isEntryMutationPermitted(null, key)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the keyed entry [" + key + "] mutation because the installed mutation gate denied it.");
+            return;
+        }
+
+        // lifecycle-hardening a-04: terminal freeze — see applyTypedRegister
+        if (this.MUTATIONS_TERMINATED && !isTerminateWhitelistPermitted(null, key)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the keyed entry [" + key + "] mutation because its entry mutations are terminated.");
+            return;
+        }
+
         if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
             result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
             return;
@@ -1746,8 +2101,12 @@ public class RegistryModule implements LxRegistryInt {
         String entryId = keyedEntryId(key);
         RegistryEntryModule existing = this.ENTRIES.get(entryId);
 
-        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE)
+        if (existing != null && existing.getState() != RegistryEntryState.ACTIVE) {
             this.ENTRIES.remove(entryId);
+
+            if (existing.getState() == RegistryEntryState.REMOVED)
+                this.REMOVED_TOMBSTONE_COUNT--;
+        }
 
         RegistryEntryModule registryEntry = new RegistryEntryModule(
             entryId,
@@ -1770,6 +2129,18 @@ public class RegistryModule implements LxRegistryInt {
         String key,
         DeferredResult<Boolean> result
     ) {
+        // lifecycle-hardening a-02: mutation gate first — see applyTypedRegister
+        if (!isEntryMutationPermitted(null, key)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the keyed entry [" + key + "] mutation because the installed mutation gate denied it.");
+            return;
+        }
+
+        // lifecycle-hardening a-04: terminal freeze — see applyTypedRegister
+        if (this.MUTATIONS_TERMINATED && !isTerminateWhitelistPermitted(null, key)) {
+            result.reject(LogStatus.WARNING, "The registry [" + this.REGISTRY_ID + "] rejected the keyed entry [" + key + "] mutation because its entry mutations are terminated.");
+            return;
+        }
+
         if (this.ROOT && !this.IN_PRIVILEGED_BATCH) {
             result.reject(LogStatus.WARNING, "The root registry [" + this.REGISTRY_ID + "] rejects direct entry mutation; root mutations require mutateUnlocked(token, batch).");
             return;
@@ -1794,19 +2165,22 @@ public class RegistryModule implements LxRegistryInt {
             return;
         }
 
-        // tombstone — same retention/RAM note as applyTypedRemove
+        // tombstone — same metadata-only retention and bounded window as
+        // applyTypedRemove (audit M4): the payload reference is dropped
         RegistryEntryModule tombstone = new RegistryEntryModule(
             registryEntry.getEntryId(),
             registryEntry.getRegistryId(),
             registryEntry.getType(),
             registryEntry.getKey(),
-            registryEntry.getEntry(),
+            null,
             registryEntry.getOwner(),
             registryEntry.getRegisteredAtMicros(),
             RegistryEntryState.REMOVED
         );
 
         this.ENTRIES.put(indexedEntryId, tombstone);
+        this.REMOVED_TOMBSTONE_COUNT++;
+        evictOverflowTombstones();
 
         result.complete(true, LogStatus.INFO, "The keyed entry [" + key + "] was removed from registry [" + this.REGISTRY_ID + "].", Boolean.TRUE);
     }

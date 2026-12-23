@@ -15,9 +15,9 @@ Core builds twelve configuration objects (`modules/` package): main, debugging, 
 Configuration objects have safe default states. Most values are optional until their feature is enabled. Important exact defaults and requirements are:
 
 - `FILE_LOGGING_BASE_DIRECTORY` is required only when `FILE_LOGGING_ENABLED=true`;
-- `SSL_CONTEXT_NAME` defaults to `TLS`. It is not required merely because `SSL_ENABLED=true`, but it must name a valid SSL context when the custom HTTP client uses it;
-- `KEY_STORE_TYPE` and `TRUST_STORE_TYPE` default to `PKCS12` when `SSL_ENABLED=true`. Store paths do not independently default to usable files;
-- `VAULT_HOST` has no independent host default. When `VAULT_USE=false` the stored host is `not-set`; when `VAULT_USE=true`, an explicit non-empty host is required;
+- `NETWORK_MODULE_SSL_CONTEXT_NAME` defaults to `TLS`. It is not required merely because `NETWORK_MODULE_SSL_ENABLED=true`, but it must name a valid SSL context when the custom HTTP client uses it;
+- `NETWORK_MODULE_KEY_STORE_TYPE` and `NETWORK_MODULE_TRUST_STORE_TYPE` default to `PKCS12` when `NETWORK_MODULE_SSL_ENABLED=true`. Store paths do not independently default to usable files;
+- `VAULT_MODULE_HOST` has no independent host default. When `VAULT_MODULE_USE=false` the stored host is `not-set`; when `VAULT_MODULE_USE=true`, an explicit non-empty host is required;
 - client timeouts matter only when the corresponding client is built.
 
 Invalid feature configuration fails the build clearly instead of silently falling back to an unsafe value.
@@ -26,11 +26,11 @@ Invalid feature configuration fails the build clearly instead of silently fallin
 
 `CustomHttpClientBuilder` supports one-way TLS and mTLS through the same custom-client module:
 
-| `SSL_ENABLED` | `mTLS_ENABLED` | Required secret material for the client builder | Result |
+| `NETWORK_MODULE_SSL_ENABLED` | `NETWORK_MODULE_MTLS_ENABLED` | Required secret material for the client builder | Result |
 |---------------|----------------|-------------------------------------------------|--------|
 | `false` | any | none sufficient | client is not built |
-| `true` | `false` | `TRUST_STORE_PWD` plus a readable truststore | one-way TLS client |
-| `true` | `true` | `TRUST_STORE_PWD`, `KEY_STORE_PWD`, a readable truststore, and a readable keystore | mTLS client |
+| `true` | `false` | `NETWORK_MODULE_TRUST_STORE_PWD` plus a readable truststore | one-way TLS client |
+| `true` | `true` | `NETWORK_MODULE_TRUST_STORE_PWD`, `NETWORK_MODULE_KEY_STORE_PWD`, a readable truststore, and a readable keystore | mTLS client |
 
 This is the client-builder boundary. Network configuration parsing still reads both store path values whenever SSL is enabled, the environment network-secret loader attempts to load both store passwords when SSL is enabled and Vault is disabled, and server-side `SslSetterModule` wiring uses both stores.
 
@@ -39,15 +39,15 @@ Minimal mode snippets are:
 ```bash
 # One-way TLS custom client
 BUILD_CUSTOM_HTTP_CLIENT=true
-SSL_ENABLED=true
-mTLS_ENABLED=false
+NETWORK_MODULE_SSL_ENABLED=true
+NETWORK_MODULE_MTLS_ENABLED=false
 ```
 
 ```bash
 # Mutual-TLS custom client
 BUILD_CUSTOM_HTTP_CLIENT=true
-SSL_ENABLED=true
-mTLS_ENABLED=true
+NETWORK_MODULE_SSL_ENABLED=true
+NETWORK_MODULE_MTLS_ENABLED=true
 ```
 
 The snippets show mode selection only; store paths, store types, secrets, and Vault/environment secret loading still use the exact requirements described above.
@@ -64,4 +64,4 @@ $ rb-modules
 ## Secrets
 
 Secret values are loaded separately from ordinary configuration. Environment secrets are read first; remote Vault loading can then provide additional secret material. Output tooling redacts secret-like values, but applications must still avoid printing raw Vault responses or secret-bearing objects.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

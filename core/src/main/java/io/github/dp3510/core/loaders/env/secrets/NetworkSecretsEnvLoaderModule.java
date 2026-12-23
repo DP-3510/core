@@ -1,5 +1,6 @@
 package io.github.dp3510.core.loaders.env.secrets;
 // java
+import java.util.Arrays;
 // mvn
 // own
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -44,28 +45,57 @@ public class NetworkSecretsEnvLoaderModule implements LxExecutableInt {
 
         boolean allSecretsWereLoaded = true;
 
-        if (!secretsManager.exist("KEY_STORE_PWD")) {
-            ProcessingResult<char[]> keyStorePwdResult = environment.parseCharArray("KEY_STORE_PWD");
+        // lifecycle-hardening c-07 / secret-zero s4: every
+        // readSecretCharArray intermediate is wiped in finally on ALL
+        // paths — including the exist() guard skips (no read happens
+        // there, so nothing is tracked) and read failures. Declared
+        // secret keys resolve through the live probe — no retained
+        // String copy exists for them. LxSecretStoreInt.put stores a
+        // DEFENSIVE COPY (SecretManagerModule), so zeroing the caller's
+        // array after put never touches the stored secret.
+        char[] keyStorePwd = null;
+        char[] trustStorePwd = null;
 
-            if (keyStorePwdResult.getSuccess())
-                secretsManager.put("KEY_STORE_PWD", keyStorePwdResult.getData());
-            else
-                allSecretsWereLoaded = false;
+        try {
+            // the ENV names are NETWORK_MODULE_-prefixed (2.0.0 env-var namespace
+            // cleanup); the SECRET_STORE keys stay KEY_STORE_PWD/TRUST_STORE_PWD —
+            // they are internal identifiers shared with the Vault loader and the
+            // SSL setters, not environment variables
+            if (!secretsManager.exist("KEY_STORE_PWD")) {
+                ProcessingResult<char[]> keyStorePwdResult = environment.readSecretCharArray("NETWORK_MODULE_KEY_STORE_PWD");
+
+                // the data is captured BEFORE the success check so a
+                // failure result that still carries a buffer is wiped too
+                keyStorePwd = keyStorePwdResult.getData();
+
+                if (keyStorePwdResult.getSuccess())
+                    secretsManager.put("KEY_STORE_PWD", keyStorePwd);
+                else
+                    allSecretsWereLoaded = false;
+            }
+
+            if (!secretsManager.exist("TRUST_STORE_PWD")) {
+                ProcessingResult<char[]> trustStorePwdResult = environment.readSecretCharArray("NETWORK_MODULE_TRUST_STORE_PWD");
+
+                trustStorePwd = trustStorePwdResult.getData();
+
+                if (trustStorePwdResult.getSuccess())
+                    secretsManager.put("TRUST_STORE_PWD", trustStorePwd);
+                else
+                    allSecretsWereLoaded = false;
+            }
+
+            if (!allSecretsWereLoaded)
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to load one or more network secrets.");
+
+            return ProcessingResult.success(LogStatus.INFO, "Network secrets were loaded successfully.", true);
         }
-
-        if (!secretsManager.exist("TRUST_STORE_PWD")) {
-            ProcessingResult<char[]> trustStorePwdResult = environment.parseCharArray("TRUST_STORE_PWD");
-
-            if (trustStorePwdResult.getSuccess())
-                secretsManager.put("TRUST_STORE_PWD", trustStorePwdResult.getData());
-            else
-                allSecretsWereLoaded = false;
+        finally {
+            if (keyStorePwd != null)
+                Arrays.fill(keyStorePwd, '\0');
+            if (trustStorePwd != null)
+                Arrays.fill(trustStorePwd, '\0');
         }
-
-        if (!allSecretsWereLoaded)
-            return ProcessingResult.error(LogStatus.ERROR, "Failed to load one or more network secrets.");
-
-        return ProcessingResult.success(LogStatus.INFO, "Network secrets were loaded successfully.", true);
     }
 
     @Override

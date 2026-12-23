@@ -14,6 +14,8 @@ import java.util.Set;
 // mvn
 // core
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.modules.SecurityModule;
 // own
 import io.github.dp3510.core.interfaces.security.LxTokenInt;
@@ -69,7 +71,14 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // state before consulting the preview verdicts in denial order. ZERO
 // user SPI executes inside the commit hold. Secret material is
 // compared as char[] and is never retained, logged or Stringified.
-public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenStateSource {
+//
+// lifecycle-hardening b-03: implements LxTeardownInt so the shutdown
+// teardown walk zeroes every stored token secret and issued-handle copy
+// on NON-exiting shutdowns (core-secret-registry is covered separately
+// by SecretManagerModule). Post-stop issuance/registration fail fast;
+// validate/revoke on wiped records already fail closed through the
+// existing state + constant-time compare paths.
+public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenStateSource, LxTeardownInt {
 
     // VARIABLES
     private static final String TOKEN_STORE_ID = "core-token-registry";
@@ -113,6 +122,13 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     // the map stays bounded by live issued tokens
     private final Map<String, WeakReference<TokenModule>> ISSUED_HANDLES;
 
+    // lifecycle-hardening b-03: set inside TOKEN_LOCK by stop() after
+    // the all-state secret sweep; issuance/registration entry points
+    // check it FIRST so a post-terminal call never reaches
+    // ensureRegistryStoreRegistered() (a registry mutation the
+    // a-02/a-04 gates may deny) or mints material into a wiped store
+    private volatile boolean STOPPED;
+
     // CONSTRUCTORS
     public TokenManagerModule() {
         this.STORE_CREDENTIAL = new Object();
@@ -121,6 +137,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         this.TOKEN_TYPES = new HashMap<>();
         this.PRIVILEGED_REVOKERS = new HashSet<>();
         this.ISSUED_HANDLES = new HashMap<>();
+        this.STOPPED = false;
     }
 
     // GETTERS & SETTERS
@@ -182,7 +199,11 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
             // pinned-read discipline as validateToken's token id)
             typeId = type != null ? type.getTypeId() : null;
 
-            if (type == null || typeId == null || typeId.isEmpty())
+            // lifecycle-hardening b-03: fail fast post-stop — before any
+            // registry access or type-policy SPI use
+            if (this.STOPPED)
+                deferred.reject(LogStatus.ERROR, "Cannot register the token type because the token manager is stopped.", "manager-stopped");
+            else if (type == null || typeId == null || typeId.isEmpty())
                 deferred.reject(LogStatus.ERROR, "Cannot register the token type because variable [type] is null or has no type id.", "invalid-type");
             else if (!privilegedRegistration && RESERVED_TYPE_IDS.contains(typeId))
                 deferred.reject(LogStatus.SECURITY, "Cannot register the token type [" + typeId + "] because the type id is reserved for privileged registration.", "reserved-type-id");
@@ -214,7 +235,14 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
                 );
 
                 synchronized (this.TOKEN_LOCK) {
-                    if (this.TOKEN_TYPES.containsKey(typeId))
+                    // lifecycle-hardening b-03/b-07: STOPPED re-check
+                    // under TOKEN_LOCK — same stale-read window as
+                    // issueTokenLocked; a registration committed after
+                    // the shutdown sweep must not land in a stopped
+                    // manager
+                    if (this.STOPPED)
+                        deferred.reject(LogStatus.ERROR, "Cannot register the token type because the token manager is stopped.", "manager-stopped");
+                    else if (this.TOKEN_TYPES.containsKey(typeId))
                         deferred.reject(LogStatus.WARNING, "Cannot register the token type [" + typeId + "] because it is already registered.", "duplicate-type");
                     else {
                         this.TOKEN_TYPES.put(typeId, registeredType);
@@ -292,7 +320,11 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         List<TokenRecordModule> expiredRecords = new ArrayList<>();
 
         try {
-            if (tokenTypeId == null || tokenTypeId.isEmpty())
+            // lifecycle-hardening b-03: fail fast post-stop — no new
+            // token material may be minted into a wiped store
+            if (this.STOPPED)
+                deferred.reject(LogStatus.ERROR, "Cannot issue the token because the token manager is stopped.", "manager-stopped");
+            else if (tokenTypeId == null || tokenTypeId.isEmpty())
                 deferred.reject(LogStatus.ERROR, "Cannot issue the token because variable [tokenTypeId] is null or empty.", "missing-type-id");
             else if (scope == null)
                 deferred.reject(LogStatus.ERROR, "Cannot issue the token because variable [scope] is null.", "missing-scope");
@@ -641,6 +673,11 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         List<TokenRecordModule> expiredRecords = new ArrayList<>();
 
         try {
+            // lifecycle-hardening b-03: post-stop every record is
+            // already wiped — the sweep is a clean no-op success
+            if (this.STOPPED)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The token manager is stopped; the expired token sweep was skipped.", 0);
+
             ensureRegistryStoreRegistered();
 
             synchronized (this.TOKEN_LOCK) {
@@ -799,6 +836,17 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         DeferredResult<LxTokenInt> deferred,
         List<TokenRecordModule> expiredRecords
     ) {
+        // lifecycle-hardening b-03/b-07: STOPPED re-check under
+        // TOKEN_LOCK — the pre-lock volatile read in issueTokenInternal
+        // can be stale by the time this commit runs; without it an
+        // issuance that passed the fast-path gate before stop() would
+        // mint a live record + handle into an already-swept store whose
+        // secrets are then never wiped
+        if (this.STOPPED) {
+            deferred.reject(LogStatus.ERROR, "Cannot issue the token because the token manager is stopped.", "manager-stopped");
+            return;
+        }
+
         // holder-identity recheck: the registration the pre-lock SPI
         // ran against must still be the live one. No unregister exists
         // and re-registration of the same id is rejected, so a mismatch
@@ -1420,6 +1468,15 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
     // registry-of-registries lazily on first use — idempotent and a
     // no-op while the bootstrap manager is not open
     private void ensureRegistryStoreRegistered() {
+        // lifecycle-hardening b-03: post-stop the registration attempt
+        // is skipped entirely — registerConsumerRegistryStore is a
+        // registry mutation the a-02/a-04 shutdown gates may deny, and
+        // an unregistered-or-frozen store still serves the credential-
+        // gated reads the remaining paths need. Issuance/registration
+        // never reach this point post-stop (they fail fast on STOPPED)
+        if (this.STOPPED)
+            return;
+
         ModuleManager.registerConsumerRegistryStore(this.TOKEN_STORE);
     }
 
@@ -1439,6 +1496,11 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         String revoker
     ) {
         try {
+            // lifecycle-hardening b-03: fail fast post-stop — the
+            // privileged channel is closed with the public one
+            if (this.STOPPED)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot register the privileged revoker because the token manager is stopped.");
+
             if (revoker == null || revoker.isEmpty()) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [revoker] is null or empty.");
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot register the privileged revoker because variable [revoker] is null or empty.");
@@ -1525,6 +1587,82 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         TokenModule handle
     ) {
         this.ISSUED_HANDLES.put(tokenId, new WeakReference<>(handle));
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: the token
+    // authority is core infrastructure; teardownOrder -10 places the
+    // secret sweep adjacent to SecretManagerModule (also -10 — LIFO
+    // tie-break stops the token authority first among equals) and EARLY
+    // in CORE_INFRA so every consumer releases token handles before
+    // the store is wiped
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
+    }
+
+    @Override
+    public int teardownOrder() {
+        return -10;
+    }
+
+    // lifecycle-hardening b-03 — shutdown secret sweep: under ONE
+    // TOKEN_LOCK hold, every stored TokenRecordModule's master secret
+    // and every issued TokenModule handle copy are zeroed through the
+    // existing char[] wipe paths — for ALL states (wipeSecret is
+    // idempotent; expired/revoked/consumed records are already zeroed,
+    // re-wiping is a no-op). NO state transitions run: a shutdown must
+    // not emit per-token audit events, so the sweep counts records and
+    // released handle-tracking entries and emits ONE summary result
+    // AFTER the lock releases (T-0002 DeferredResult discipline — only
+    // field wipes happen inside the monitor, and TOKEN_LOCK stays a
+    // leaf: no ModuleManager/registry-mutating calls inside, only
+    // credential-carrying store READS plus object-field mutation — the
+    // same sanctioned category as TokenRecordModule.wipeSecret).
+    // ISSUED_HANDLES.clear() then drops any remaining weak refs
+    // deterministically. Idempotent: the STOPPED flag inside the same
+    // hold makes a second call a success no-op, and a racing
+    // issueToken either completes its commit before the wipe (its
+    // record is then swept too — the loop re-reads the live key set
+    // under the hold) or observes STOPPED and fails fast.
+    @Override
+    public ProcessingResult<Boolean> stop() {
+        int wipedRecords = 0;
+        int releasedHandleRefs = 0;
+        boolean swept = false;
+
+        synchronized (this.TOKEN_LOCK) {
+            if (!this.STOPPED) {
+                int handleRefsBefore = this.ISSUED_HANDLES.size();
+
+                for (String key : this.TOKEN_STORE.getRegisteredKeys(this.STORE_CREDENTIAL)) {
+                    TokenRecordModule record = this.TOKEN_STORE.get(key, TokenRecordModule.class, this.STORE_CREDENTIAL);
+                    if (record == null)
+                        continue;
+
+                    record.wipeSecret();
+                    wipedRecords++;
+
+                    String tokenId = record.getTokenId();
+                    if (tokenId != null)
+                        wipeIssuedHandleSecretLocked(tokenId);
+                }
+
+                // phantom/cleared refs that never matched a record are
+                // released too; the map is bounded by live handles but
+                // clearing makes the release deterministic
+                this.ISSUED_HANDLES.clear();
+                releasedHandleRefs = handleRefsBefore;
+                this.STOPPED = true;
+                swept = true;
+            }
+        }
+
+        if (!swept)
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The token manager was already stopped.", true);
+
+        // ONE summary line — identifiers and counts only, never secret
+        // material; emitted outside TOKEN_LOCK per T-0002
+        return ProcessingResult.success(LogStatus.INFO, "The token manager shutdown secret sweep completed; records [" + wipedRecords + "], issued-handle refs [" + releasedHandleRefs + "].", true);
     }
 
     // F29: terminal-transition wipe of the ISSUED handle's own secret

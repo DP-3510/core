@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class NetworkStatusCommandTest {
 
@@ -43,6 +44,17 @@ public class NetworkStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        NetworkStatusCommand command = new NetworkStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs network modules.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testNetworkStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -57,7 +69,7 @@ public class NetworkStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new NetworkStatusCommand().processing();
+                new NetworkStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -83,7 +95,7 @@ public class NetworkStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new NetworkStatusCommand().processing();
+                new NetworkStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

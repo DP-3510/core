@@ -14,6 +14,7 @@ import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityListenerInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -64,7 +65,7 @@ public class StopCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new StopCommand().processing();
+                new StopCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -88,7 +89,7 @@ public class StopCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new StopCommand().processing();
+                new StopCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -112,7 +113,7 @@ public class StopCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new StopCommand().processing();
+                new StopCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -135,12 +136,23 @@ public class StopCommandTest {
         runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new StopCommand().processing();
+                new StopCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
         assertTrue(appActivity.deactivationCalled);
         assertTrue(mainModule.IS_APP_ACTIVE);
+    }
+
+    @Test
+    public void testCommandContractDeclaresMainDocs() {
+        StopCommand command = new StopCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("sets business activity of application to false.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Main", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
     }
 
     // INTERNAL TYPES

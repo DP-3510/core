@@ -134,4 +134,4 @@ before the cancel landed). See
 [multi-task-and-cancellation.md](../multi-task-and-cancellation.md) for the full
 state machine, token hierarchy, and drain semantics.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

@@ -9,7 +9,9 @@ Installs the isolated console — only with an interactive TTY (`System.console(
 
 1. saves the current TTY mode (`stty -g`) and switches to `stty -icanon -echo`
    (line editing moves into `TerminalInputStreamModule`; `Ctrl+C` etc. stay active);
-2. reads the terminal width (`stty size`, default 80);
+2. reads the terminal width (`stty size`; the controller's own fallback stays `80` columns when no
+   TTY width can be read — progress-bar layout uses separate env-overridable
+   `TERMINAL_PROGRESS_*` width defaults, see [Terminal progress](TerminalProgress.md));
 3. redirects `System.out` and `System.err` through the gate;
 4. registers a shutdown hook restoring the TTY mode and the original streams.
 
@@ -27,18 +29,23 @@ Every output chunk (a log line, command output) goes through `writeChunk(...)` u
 Output without a trailing newline is left as-is on screen; the next typed
 character first drops to a fresh line, so nothing is ever lost.
 
-Since `2.0.0-beta-01-SNAPSHOT` the gate also owns the interactive footer: up to two live rows — an
-optional performance metrics row and the progress row — are composed above the `> ` input row into one
-footer block that is erased and redrawn atomically with input, so neither row ever breaks typed input.
+Since `2.0.0` the gate also owns the interactive footer: a fixed-order live region
+anchored at the bottom of the screen, erased and redrawn atomically with input, so neither row ever
+breaks typed input. Top to bottom the region holds the optional performance metrics row, the progress
+rows (a `TerminalFooterBlock` renders N rows root→leaf; a single line is a one-row block), the
+transient TAB-completion rows, and the `> ` input row — the invariant **metrics → progress →
+completion → input** is composed by `TerminalInputStreamModule`'s single redraw path and verified by
+byte-level ordering tests (`ConsoleFooterHierarchyTest`). Scrollback — log lines, committed final
+bars, submitted commands — always stays above the region; the erase geometry counts every drawn row,
+including input rows wrapped by the terminal width. The block is not a permanently fixed
+scroll-region row.
 The metrics row lives in its own slot (`metricsLineColoredText`/`metricsLineActive`) under an
 independent owner lease (`renderMetricsLine`/`commitMetricsLine`/`releaseMetricsLease`), so it can
 appear and disappear independently of a progress session — see
 [PerformanceMonitorModule](../performance/PerformanceMonitorModule.md). Both leases liveness-check their recorded owner through
 the `interfaces/LxTerminalLeaseOwnerInt` contract (`isLeaseOwnerAlive()`): a provably dead owner has
 its stale lease reclaimed automatically with a `WARNING`, so a dead renderer or monitor can never
-wedge the footer. The block is recomposed on every change and each repaint — erase, footer rows,
-and cursor restore — is emitted as one batched write; it is not a permanently fixed scroll-region
-row. See [Terminal progress](TerminalProgress.md).
+wedge the footer. See [Terminal progress](TerminalProgress.md).
 
 ## Other API
 
@@ -46,6 +53,10 @@ row. See [Terminal progress](TerminalProgress.md).
 - `restoreConsole()` — manual restore (also used by the shutdown hook); a manual restore removes the
   hook first, so it cannot restore the console a second time at JVM exit;
 - `writeRawString(String)` — direct write used by the input editor (internal, lock-held);
+- `refreshTerminalWidth()` — on-demand `stty size` re-probe returning the new width as a
+  `ProcessingResult<Integer>`; there is no SIGWINCH hook, so hosts that detect a resize (or poll on
+  a timer) call it — a changed width repaints a drawn footer under the console lock so erase
+  geometry stays correct. Also reachable as `TerminalInputStreamModule.refreshTerminalWidth()`;
 - `fetchTerminalInputStream()`, `fetchInputPrompt()`, `fetchTerminalWidth()`.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-22

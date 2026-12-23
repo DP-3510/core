@@ -1,20 +1,20 @@
 # Core Framework Documentation
 
-Documentation for the **`io.github.dp-3510:core`** library, version `2.0.0-beta-01-SNAPSHOT`.
+Documentation for the **`io.github.dp-3510:core`** library, version `2.0.0`.
 
-Core is a Java 21 library for JVM applications. It reads configuration from environment variables,
+Core is a Java 27 library for JVM applications. It reads configuration from environment variables,
 manages secrets directly from the environment or through HashiCorp Vault, builds HTTP clients with
 optional mTLS, wires SSL into compatible Spring Boot embedded Tomcat applications when Spring is used,
 provides an interactive terminal that can run in its own console stream, and exposes runtime/module
 state for operational debugging. It is a library JAR, not a standalone application server.
 
-`2.0.0-beta-01-SNAPSHOT` is a development snapshot and is not available as a Maven Central release. This line
+`2.0.0` is a development snapshot and is not available as a Maven Central release. This line
 contains breaking coordinate, package, and dependency migrations relative to the historical
 `DP-3510-frameworks:core` and `core.*` line; read the [migration guide](migration.md) before consuming
 or upgrading it.
 
 This `docs/2.0.0` tree documents the current unreleased 2.0.0 line
-(`2.0.0-beta-01-SNAPSHOT`), renamed from the former `docs/1.5.0` tree. Feature-introduction
+(`2.0.0`), renamed from the former `docs/1.5.0` tree. Feature-introduction
 notes keep their original `1.x` "since" tags for history; see
 [migration.md](migration.md) for the breaking changes in this line.
 
@@ -113,8 +113,8 @@ Everything an application can customize on boot:
 
 | Contract | How |
 |----------|-----|
-| Main / debugging / file-logging / performance / performance-tuning / execution / root-protection / security / progress / network / vault / clients configuration | environment variables, one per value — [arguments/](arguments/) |
-| Network secrets (`KEY_STORE_PWD`, `TRUST_STORE_PWD`) | environment variables or Vault — [arguments/secrets/](arguments/secrets/) |
+| Main / debugging / file-logging / performance / performance-tuning / execution / root-protection / security / progress / network / vault / clients / terminal configuration | environment variables, one per value — [arguments/](arguments/) |
+| Network secrets (`NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) | environment variables or Vault — [arguments/secrets/](arguments/secrets/) |
 | Vault path & token for remote secret loading | environment variables — [arguments/secrets/](arguments/secrets/) |
 | Application version | `CoreBootstrapModule.builder().appVersion("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")` |
 | Business activity flag | `$ start` / `$ stop` terminal commands or `MAIN_MODULE_IS_APP_ACTIVE` on boot |
@@ -125,9 +125,11 @@ Everything an application can customize on boot:
 
 ## Version
 
-`2.0.0-beta-01-SNAPSHOT`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
+`2.0.0`. The Maven build filters `core-version.properties`; `CoreVersion` reads that
 resource at runtime and `MainModule.CORE_VERSION` exposes it. A snapshot cannot be the Maven
 Central release version. Any future non-SNAPSHOT release requires the manual version, signing,
 namespace, migration, and portal-review decisions documented in [RELEASING.md](../../RELEASING.md).
-The use of `2.0.0-beta-01-SNAPSHOT` despite breaking migration is intentional but tense with strict
+The use of `2.0.0` despite breaking migration is intentional but tense with strict
 semantic-versioning expectations; see [migration.md](migration.md).
+
+**Last verified:** 2.0.0 — 2026-12-23

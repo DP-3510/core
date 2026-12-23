@@ -2,6 +2,8 @@ package io.github.dp3510.core.tools.debugging;
 // java
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
@@ -189,6 +191,9 @@ public class LogEventCategoryTest {
 
         assertTrue(this.router.route(coreEvent).getSuccess());
         assertEquals(0, this.console.countMarkerLines("mat07-core-console-muted"), "CORE_EVENT_OUT_PUT=false must mute the console route for CORE-category events.");
+        // c-04: named route sinks dispatch through the async route
+        // dispatcher — await bounded delivery before asserting
+        awaitRouteLines(routeSink, 1);
         assertEquals(1, routeSink.LINES.size(), "Named route sinks still receive the routed line.");
         assertEquals(LogEventCategory.CORE, routeSink.LINES.get(0).category);
 
@@ -229,6 +234,7 @@ public class LogEventCategoryTest {
 
         assertTrue(this.router.route(routineEvent).getSuccess());
         assertEquals(0, this.console.countMarkerLines("mat07-routine-console-muted"), "ROUTINE console gating must stay per-status.");
+        awaitRouteLines(routeSink, 3);
         assertEquals(3, routeSink.LINES.size());
         assertEquals(LogEventCategory.ROUTINE, routeSink.LINES.get(2).category);
     }
@@ -267,6 +273,7 @@ public class LogEventCategoryTest {
         );
         assertTrue(this.router.route(routineEvent).getSuccess());
 
+        awaitRouteLines(routeSink, 2);
         assertEquals(2, routeSink.LINES.size());
         assertEquals(LogEventCategory.CORE, routeSink.LINES.get(0).category);
         assertEquals(LogStatus.SECURITY, routeSink.LINES.get(0).logStatus);
@@ -276,6 +283,23 @@ public class LogEventCategoryTest {
         assertEquals(2, fileSink.LINES.size(), "The file sink must receive the same events through the 4-arg overload.");
         assertEquals(LogEventCategory.CORE, fileSink.LINES.get(0).category);
         assertEquals(LogEventCategory.ROUTINE, fileSink.LINES.get(1).category);
+    }
+
+    // c-04 support — route sinks are delivered by the async route
+    // dispatcher; poll with a bounded deadline (CategoryRecordingSink
+    // uses CopyOnWriteArrayList so cross-thread visibility is safe)
+    private static void awaitRouteLines(
+        CategoryRecordingSink sink,
+        int expected
+    ) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        try {
+            while (sink.LINES.size() < expected && System.nanoTime() < deadline)
+                Thread.sleep(10);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     // INNER CLASSES
@@ -368,7 +392,10 @@ public class LogEventCategoryTest {
         private final List<RecordedCategoryLine> LINES;
 
         public CategoryRecordingSink() {
-            this.LINES = new ArrayList<>();
+            // CopyOnWriteArrayList: route sinks are written by the async
+            // route dispatcher thread while tests read on the caller
+            // thread (c-04)
+            this.LINES = new CopyOnWriteArrayList<>();
         }
 
         @Override

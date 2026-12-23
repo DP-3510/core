@@ -17,7 +17,7 @@ body:
     attributes:
       label: Core version
       description: Maven version, commit SHA, or both.
-      placeholder: 2.0.0-beta-01-SNAPSHOT
+      placeholder: 2.0.0
     validations:
       required: true
   - type: input
@@ -25,7 +25,7 @@ body:
     attributes:
       label: Java version
       description: Output of `java -version`, or the closest short equivalent.
-      placeholder: OpenJDK 21.0.x
+      placeholder: OpenJDK 27.0.x
     validations:
       required: true
   - type: input
@@ -41,7 +41,7 @@ body:
     attributes:
       label: Core coordinate and package line
       description: Identify the Maven coordinates and Java package root used by the application.
-      placeholder: io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT / io.github.dp3510.core
+      placeholder: io.github.dp-3510:core:2.0.0 / io.github.dp3510.core
     validations:
       required: true
   - type: dropdown
@@ -74,7 +74,7 @@ body:
     attributes:
       label: Relevant configuration keys
       description: List only relevant configuration/environment key names. Never include values for passwords, tokens, secrets, private keys, or credentials.
-      placeholder: FILE_LOGGING_ENABLED, FILE_LOGGING_MODE, SSL_ENABLED
+      placeholder: FILE_LOGGING_ENABLED, FILE_LOGGING_MODE, NETWORK_MODULE_SSL_ENABLED
     validations:
       required: false
   - type: textarea

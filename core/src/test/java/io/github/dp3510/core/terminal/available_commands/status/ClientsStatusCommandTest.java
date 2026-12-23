@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class ClientsStatusCommandTest {
 
@@ -43,6 +44,17 @@ public class ClientsStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        ClientsStatusCommand command = new ClientsStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs clients modules.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testClientsStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -59,7 +71,7 @@ public class ClientsStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClientsStatusCommand().processing();
+                new ClientsStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -85,7 +97,7 @@ public class ClientsStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new ClientsStatusCommand().processing();
+                new ClientsStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -95,5 +107,18 @@ public class ClientsStatusCommandTest {
         assertTrue(output.contains("Default HTTP client"));
         assertTrue(output.contains("Trust every one HTTP client"));
         assertTrue(output.contains("HTTP_REQUESTS_TIME_OUT_MS"));
+        assertTrue(output.contains("OkHttp transport"));
+        assertTrue(output.contains("HTTP_CLIENT_PROTOCOLS"));
+        assertTrue(output.contains("HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS"));
+        assertTrue(output.contains("HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS"));
+        assertTrue(output.contains("HTTP_CLIENT_MAX_REQUESTS"));
+        assertTrue(output.contains("HTTP_CLIENT_MAX_REQUESTS_PER_HOST"));
+        assertTrue(output.contains("HTTP_CLIENT_ASYNC_POOL_SIZE"));
+        assertTrue(output.contains("HTTP_CLIENT_READ_TIMEOUT_MS"));
+        assertTrue(output.contains("HTTP_CLIENT_WRITE_TIMEOUT_MS"));
+        assertTrue(output.contains("HTTP_CLIENT_CALL_TIMEOUT_MS"));
+        assertTrue(output.contains("HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE"));
+        assertTrue(output.contains("HTTP_CLIENT_REDIRECT_POLICY"));
+        assertTrue(output.contains("HTTP_CLIENT_REQUEST_MAX_BODY_BYTES"));
     }
 }

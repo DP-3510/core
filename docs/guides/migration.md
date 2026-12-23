@@ -1,11 +1,11 @@
-# Migration guide — `1.5.x` → `2.0.0-beta-01-SNAPSHOT`
+# Migration guide — `1.5.x` → `2.0.0`
 
 This guide is the breaking-change reference for consumers upgrading core from the
-`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0-beta-01-SNAPSHOT`.
+`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0`.
 
 ## Status and scope
 
-- `2.0.0-beta-01-SNAPSHOT` is a development snapshot, not a Maven Central release. Build and install it
+- `2.0.0` is a development snapshot, not a Maven Central release. Build and install it
   locally during development; do not write consumer documentation that assumes it can already be
   downloaded from Maven Central.
 - **There is no backward compatibility.** Every rename, package move, signature change, and removed API
@@ -25,21 +25,36 @@ This guide is the breaking-change reference for consumers upgrading core from th
 | Line | Maven coordinate | Java package root | Consumer effect |
 | --- | --- | --- | --- |
 | `1.5.x` | `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Source/binary identity of the previous line; not compatible with `2.0.0`. |
-| `2.0.0` | `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, env-var and command updates, and recompilation. |
+| `2.0.0` | `io.github.dp-3510:core:2.0.0` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, env-var and command updates, and recompilation. |
 | Pre-`1.5.x` legacy | `DP-3510-frameworks:core` | `core.*` | Legacy source/binary identity; requires the Appendix A coordinate migration **and** this guide. |
 
 ## 1. Version and dependency changes
 
 | Area | `1.5.x` | `2.0.0` | Migration consequence |
 | --- | --- | --- | --- |
-| Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0-beta-01-SNAPSHOT` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
-| Java | Java 21 (build enforces `[21,22)`) | unchanged | Core bytecode still requires a Java 21-or-newer runtime. |
+| Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
+| Java | Java 21 (build enforces `[21,)`) | Java 27 (build enforces `[27,)`) | Core bytecode is class-file version 71 — a Java 27-or-newer runtime is required, or the bundled jlink runtime image (§12). |
 | Spring Boot | Boot BOM `4.2.0` | unchanged | `SslSetterModule` is compiled against Boot 4 packages; Boot 3 consumers remain incompatible with this surface. |
-| Jackson | `tools.jackson.core:jackson-databind`, effective `3.3.0` via the imported `tools.jackson:jackson-bom:3.3.0` (listed before the Spring Boot BOM, so it wins) | unchanged | `ObjectMapper`/`JsonNode` coupling points are still Jackson 3 types, not Jackson 2. |
+| Jackson | `tools.jackson.core:jackson-databind`, effective `3.3.1` via the imported `tools.jackson:jackson-bom:3.3.1` (listed before the Spring Boot BOM, so it wins) | unchanged | `ObjectMapper`/`JsonNode` coupling points are still Jackson 3 types, not Jackson 2. |
 | JUnit | `junit-jupiter` `6.1.3`, test scope | unchanged | Affects consumer test alignment only. |
 
 Because the dependency generation is unchanged, a `1.5.x` consumer does **not** need to realign Spring
-Boot, Jackson, or the JDK — only the core artifact version and the API surface below.
+Boot or Jackson — but the JDK floor moved to 27 (§12), so the runtime JDK **does** need realignment.
+**Consumer compatibility floor (API-M4).** `2.0.0` hard-requires three platform generations
+(unchanged from `1.5.x`, but absolute for any consumer) — there is no fallback:
+
+- **Java 27+** — bytecode is compiled with `maven.compiler.release=27` (class-file version 71);
+  runtimes older than Java 27 cannot load it. Consumers pinned to JDK 21–26 can instead run on the
+  bundled jlink runtime image (§12).
+- **Jackson 3** (`tools.jackson.core:jackson-databind`, BOM `tools.jackson:jackson-bom:3.3.1`) —
+  every `ObjectMapper`/`JsonNode`/`JsonFactory` type in the public surface is a Jackson 3 type.
+  Jackson 2 (`com.fasterxml.jackson`) artifacts are **not** compatible; consumers must migrate
+  their own Jackson usage or run both major lines side by side deliberately.
+- **Spring Boot 4** — `SslSetterModule` and the Boot-facing surface are compiled against Boot 4
+  packages (`org.springframework.boot.web.server.*`, `tools.jackson`-aligned Boot starters).
+  Spring Boot 3 consumers cannot use that surface; run Boot 4 or omit the Boot integration.
+
+Align the consumer POM with all three before upgrading the core artifact.
 
 ## 2. Package moves
 
@@ -195,8 +210,7 @@ New accessors added in `2.0.0`:
   `setPerformanceTuningModule(...)`, `getExecutionModule()` / `setExecutionModule(...)`.
 - `getAppActivity()` (`LxAppActivityInt`), `getExecutionManager()`
   (`LxExecutionManagerInt`), `getExecutionMetrics()`, `getExecutionCancellationToken()`,
-  `getExecutionWorkerPool()` (deprecated — dangerous-use internal wiring
-  surface; prefer `LxExecutionManagerInt`), `getExecutionScheduler()`,
+  `getExecutionScheduler()`,
   `getExecutionCycleController()`, `getExecutionResolver()`.
 - `getModuleRegistry()` (`LxModuleRegistryInt`), `getBuilderRegistry()`,
   `getModuleFactoryRegistry()`.
@@ -225,7 +239,7 @@ now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgres
 
 | Interface | `1.5.x` shape | `2.0.0` shape |
 | --- | --- | --- |
-| `LxCommandInt` | standalone `void processing()` command contract | `extends LxExecutableInt`; `void processing()` kept for terminal dispatch, new default `ProcessingResult<Boolean> execute()` bridges it |
+| `LxCommandInt` | standalone `void processing()` command contract | `extends LxExecutableInt`; `processing(TerminalCommandInvocation)` returns `ProcessingResult<Boolean>` — the data flag is the `&&` chain gate; `execute()`/`execute(invocation)` adapt to `LxExecutableInt`; marker interfaces `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` deleted — see §11 |
 | `LxDataLoadControllerInt` | `void loadEnvData()`, `void loadRemoteData()`, `void loadEnvSecrets()`, `void loadRemoteSecrets()` | all four return `ProcessingResult<Boolean>` |
 | `LxModuleBuilderControllerInt` | `void buildLxConfigurationModules()`, `void buildLxTools()` | `ProcessingResult<Boolean> buildLxModules()`, `ProcessingResult<Boolean> buildLxTools()` |
 | `LxBuildableInt<T>` | *(did not exist)* | new generic builder contract: `ProcessingResult<T> build()` — implemented by every `XModuleBuilder` and HTTP client builder (replaces each builder's old `processing()` entry point) |
@@ -237,14 +251,37 @@ now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgres
 the execution `Lx*Int` contracts, and the `execution/spi/` internal contracts) is documented in
 [architecture/module-orientation.md](../architecture/module-orientation.md).
 
+### 5.3 lifecycle-hardening (Areas 4-5) contract changes
+
+Within the `2.0.0` line the lifecycle-hardening steps (plan/lifecycle-hardening
+b-01..b-07) changed the execution and shutdown contracts below. Consumers who
+implemented against an earlier `2.0.0` pre-release build must adjust; consumers
+migrating from `1.5.x` see these as part of the new contracts.
+
+| Contract | Change |
+| --- | --- |
+| `ExecutionLifecycleState`, `TaskRunOutcome`, `WorkloadOutcome` | new `ABANDONED` constant — force-finalized runs (abandon watchdog, shutdown drain exceeded, dispatch escape) now report `ABANDONED` instead of `FAILED`: "declared terminal while the worker may still run". `onWorkloadFinished`, `WorkloadRunResult.outcome`, `fetchWorkloadStates()` snapshots, and the `tasks.*`/`workloads.*` outcome counters may return `ABANDONED` where `FAILED` appeared |
+| `WorkloadStateSnapshot` | constructor gained three trailing fields — `cancelRequestedAtNanos`, `cancelAcknowledgedAtNanos`, `lastCheckpointLocation`; direct constructor callers must pass them (BC break). Snapshot consumers should prefer the getters via `fetchWorkloadStates()` |
+| `LxStoppableInt.stop()` | contract hardened — implementations MUST now be idempotent, re-entrant (concurrent and post-failure calls included), and MUST NOT block indefinitely. The shutdown teardown walk invokes `stop()` on every registered stoppable module, including on non-exiting shutdowns |
+| `LxTeardownInt` *(new)* | optional `LxStoppableInt` extension adding `teardownOwnership()` (`TeardownOwnership`: `APP`/`CORE_INFRA`/`EXTERNAL`) and `teardownOrder()` (default `0`). Teardown order: `APP` before `CORE_INFRA`, `teardownOrder()` ascending, reverse registration (LIFO) within a class, `EXTERNAL` audit-logged but never invoked. An unmigrated `LxStoppableInt` is classified `CORE_INFRA`/`0` with a one-time WARNING |
+| `LxExecutionManagerInt.fetchAbandonedRuns()` *(new)* | **default** method returning an empty success list — foreign implementations keep compiling; override it to expose the bounded abandoned-run audit (`AbandonedRunRecord`) |
+| `LifecycleControllerInt.recordCancellationObservation(...)` *(new)* | default no-op observation hook used by the engine to record cancel acknowledgement (`STOP_REQUESTED → STOPPING`, `cancel-acknowledged`) |
+| env knobs *(new)* | `EXECUTION_MODULE_ABANDONED_RUNS_MAX` (abandoned-audit bound; default `1024`, `-1` = unbounded residency opt-in, `0` = disabled) and `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` (body-reader executor drain on shutdown; default `5000`). Pages: `docs/reference/configuration/variables/execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md`, `docs/reference/configuration/variables/clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md` |
+
+No interface signature was removed; `LxAppActivityInt.unsubscribe(String)` is
+unchanged (the execution manager's teardown now calls the pre-existing method).
+
 ## 6. Environment variable renames
 
 Env vars are still parsed by the `builders/env/modules/*ModuleBuilder` classes and the env secret
-loaders; the parsing mechanics are unchanged. The rename applied the **minimal-prefix** rule: only
-variables that lacked module identity were renamed — variables already carrying a module or domain
-prefix (`FILE_LOGGING_*`, `VAULT_*`, `KEY_STORE_*`, `TRUST_STORE_*`, `SSL_*`, `TLS_VERSION`,
-`SSL_CONTEXT_NAME`, `HTTP_REQUESTS_TIME_OUT_MS`, `*_HTTP_CLIENT_*`, `BUILD_*_HTTP_CLIENT`,
-`NTW_VAULT_*`) kept their names.
+loaders; the parsing mechanics are unchanged. The rename applied the **module-prefix** rule: every
+variable is now namespaced by its owning module (`<MODULE>_MODULE_*`). Variables that already carried a
+module or subsystem prefix (`FILE_LOGGING_*`, `HTTP_REQUESTS_*`, `HTTP_BODY_READER_*`,
+`HTTP_RESPONSE_*`, `*_HTTP_CLIENT_*`, `BUILD_*_HTTP_CLIENT`, `PERF_*`, `TERMINAL_*`, `EXECUTION_MODULE_*`,
+`ROOT_PROTECTION_*`, `SECURITY_TOKEN_*`, `MAIN_MODULE_*`, `DEBUGGING_MODULE_*`, `PERFORMANCE_MODULE_*`,
+`CLIENTS_MODULE_IS_CUSTOM`, `*_MODULE_IS_CUSTOM`) kept their names; the bare SSL/Vault/keystore names
+below were renamed. Secret-store keys are **not** env vars and kept their names
+(`KEY_STORE_PWD`, `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_PATH`, `NTW_VAULT_SECRET_TOKEN`).
 
 | `1.5.x` env var | `2.0.0` env var | Owner |
 | --- | --- | --- |
@@ -261,6 +298,23 @@ prefix (`FILE_LOGGING_*`, `VAULT_*`, `KEY_STORE_*`, `TRUST_STORE_*`, `SSL_*`, `T
 | `IS_APP_ACTIVE` | `MAIN_MODULE_IS_APP_ACTIVE` | `MainModule` |
 | `PERF_STATS_LOG_ENABLED` | `PERFORMANCE_MODULE_STATS_LOG_ENABLED` | `PerformanceModule` |
 | `PERF_STATS_LOG_INTERVAL_MS` | `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS` | `PerformanceModule` |
+| `SSL_ENABLED` | `NETWORK_MODULE_SSL_ENABLED` | `NetworkModule` |
+| `TLS_VERSION` | `NETWORK_MODULE_TLS_VERSION` | `NetworkModule` |
+| `SSL_CONTEXT_NAME` | `NETWORK_MODULE_SSL_CONTEXT_NAME` | `NetworkModule` |
+| `KEY_STORE_PATH` | `NETWORK_MODULE_KEY_STORE_PATH` | `NetworkModule` |
+| `KEY_STORE_TYPE` | `NETWORK_MODULE_KEY_STORE_TYPE` | `NetworkModule` |
+| `KEY_STORE_ALIAS` | `NETWORK_MODULE_KEY_STORE_ALIAS` | `NetworkModule` |
+| `TRUST_STORE_PATH` | `NETWORK_MODULE_TRUST_STORE_PATH` | `NetworkModule` |
+| `TRUST_STORE_TYPE` | `NETWORK_MODULE_TRUST_STORE_TYPE` | `NetworkModule` |
+| `mTLS_ENABLED` | `NETWORK_MODULE_MTLS_ENABLED` | `NetworkModule` |
+| `KEY_STORE_PWD` (env) | `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsEnvLoaderModule` |
+| `TRUST_STORE_PWD` (env) | `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsEnvLoaderModule` |
+| `VAULT_USE` | `VAULT_MODULE_USE` | `VaultModule` |
+| `VAULT_PROTOCOL` | `VAULT_MODULE_PROTOCOL` | `VaultModule` |
+| `VAULT_HOST` | `VAULT_MODULE_HOST` | `VaultModule` |
+| `VAULT_PORT` | `VAULT_MODULE_PORT` | `VaultModule` |
+| `NTW_VAULT_SECRET_PATH` (env) | `VAULT_MODULE_SECRET_PATH` | `VaultSecretsEnvLoaderModule` |
+| `NTW_VAULT_SECRET_TOKEN` (env) | `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsEnvLoaderModule` |
 
 New env vars introduced by `2.0.0` (all optional; see `docs/reference/configuration/variables/` for the per-variable
 contract pages):
@@ -273,11 +327,18 @@ contract pages):
   `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` and the per-status `*_OUT_PUT` toggle for its
   `LogStatus`; the file channel is gated only by `FILE_LOGGING_CORE_EVENT_OUT_PUT`.
 - `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME` — per-task log files.
-- `EXECUTION_MODULE_*` (16 vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
+- `EXECUTION_MODULE_*` (16 module vars: `ENABLED`, `MAX_WORKLOADS`, `MAX_CONCURRENCY`,
   `MAX_PARALLEL_TASKS_PER_WORKLOAD`, `QUEUE_CAPACITY`, `MAX_CYCLES`, `FAILURE_POLICY`,
   `SHUTDOWN_DRAIN_MS`, `ACTIVITY_WATCH_INTERVAL_MS`, `CANCELLATION_ENABLED`,
   `CANCELLATION_ABANDON_TIMEOUT_MS`, `METRICS_ENABLED`,
   `METRICS_LOG_INTERVAL_MS`, `PERMIT_WAIT_ENABLED`, `PERMIT_WAIT_MILLIS`, `IS_CUSTOM`) — execution engine.
+  Two further `EXECUTION_MODULE_BATCH_*` knobs bound the per-run batch hand-off queue —
+  `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` (default `1024`; `< 1` fails the module build)
+  and `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` (default `30000`; `<= 0` blocks until space
+  frees). Both are `ExecutionModule` fields parsed once by `ExecutionModuleBuilder` at
+  module build — like every sibling `EXECUTION_MODULE_*` knob, an env edit takes effect
+  only after a `$ rb-modules` rebuild; `BatchDistributionStrategyModule` resolves the
+  latched module per run via `ModuleManager.getExecutionModule()`.
 - `PERF_*` (36 vars under ``arguments/perf-module/``, incl. `PERF_MODULE_IS_CUSTOM`) — perf-module policies: CPU/core ceilings,
   memory/GC thresholds, adaptive policy, metrics persistence.
 - HTTP client additions: retry policy (`HTTP_REQUESTS_RETRY_DELAY_MS`,
@@ -293,6 +354,7 @@ contract pages):
 - `ROOT_PROTECTION_MODE`, `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` — root-registry protection policy.
 - `SECURITY_TOKEN_SECRET_LENGTH_CHARS`, `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` — token infrastructure.
 - `TERMINAL_PROGRESS_*` (8 vars under ``arguments/perf-module/`/progress/`) — terminal progress rendering.
+- `TERMINAL_*` (10 vars under [``terminal/``](../reference/configuration/variables/terminal/README.md)) — `TerminalConfigurationsModule` line-editor/engine knobs: `TERMINAL_HISTORY_MAX_SIZE`, `TERMINAL_COMPLETION_MAX_ROWS`, `TERMINAL_COMPLETION_MAX_CANDIDATES`, `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS`, `TERMINAL_MAX_CHAIN_SEGMENTS`, `TERMINAL_MAX_SEGMENT_TOKENS`, `TERMINAL_APPROVAL_MAX_ATTEMPTS`, `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS`, `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES`, `TERMINAL_MAX_CONCURRENT_COMMANDS`. The same release moved two progress defaults: `TERMINAL_PROGRESS_DEFAULT_WIDTH` `80`→`240` and `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360` (explicit env overrides still win; only the fallback defaults changed). `TERMINAL_MAX_CONCURRENT_COMMANDS` (default `32`, `>= 1`, all-or-nothing like its siblings) caps process-wide in-flight command + chain threads via `TerminalConcurrencyGateModule` — fail-fast on saturation; the gate additionally live-resolves the same env name per dispatch so an `$ env-edit` applies immediately without `$ rb-modules` (invalid values degrade to the default with a WARNING on that path only); `$ term-stats` prints the effective cap and in-flight count.
 - `MAIN_MODULE_FAILSAFE_MODE` — on core bootstrap failure, keep the JVM alive with a
   fully workable non-daemon terminal and return the original failure result; also
   suppresses `ShutdownControllerModule.shutdown(status != 0)` while the bootstrap
@@ -304,18 +366,18 @@ contract pages):
   back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default
   (WARNING-logged, original ERROR kept). **No exclusions**: a `main-module` fallback
   yields `CORE_AUTO_START=false` and skips the full bootstrap, and security-posture
-  defaults can weaken `vault-module` (`VAULT_USE=false`) and `network-module`
-  (`SSL_ENABLED=false`/`mTLS_ENABLED=false`) — see the
+  defaults can weaken `vault-module` (`VAULT_MODULE_USE=false`) and `network-module`
+  (`NETWORK_MODULE_SSL_ENABLED=false`/`NETWORK_MODULE_MTLS_ENABLED=false`) — see the
   [variable page](../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md).
-- Twelve `*_IS_CUSTOM` module flags (`MAIN_MODULE_IS_CUSTOM`, `DEBUGGING_MODULE_IS_CUSTOM`,
+- Thirteen `*_IS_CUSTOM` module flags (`MAIN_MODULE_IS_CUSTOM`, `DEBUGGING_MODULE_IS_CUSTOM`,
   `FILE_LOGGING_IS_CUSTOM`, `EXECUTION_MODULE_IS_CUSTOM`, `PERFORMANCE_MODULE_IS_CUSTOM`,
   `PERF_MODULE_IS_CUSTOM`, `ROOT_PROTECTION_IS_CUSTOM`, `SECURITY_MODULE_IS_CUSTOM`,
   `TERMINAL_PROGRESS_IS_CUSTOM`, `CLIENTS_MODULE_IS_CUSTOM`, `NETWORK_MODULE_IS_CUSTOM`,
-  `VAULT_MODULE_IS_CUSTOM`) — set to `false` to ignore every custom variable of that module
-  and build it with pure defaults.
+  `VAULT_MODULE_IS_CUSTOM`, `MODULE_BUILDING_IS_CUSTOM`) — set to `false` to ignore every
+  custom variable of that module and build it with pure defaults.
 
 Deployment artifacts carrying env literals were updated in the same release:
-`docker/java-21/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
+`docker/java-27/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
 
 ## 7. Terminal command changes
 
@@ -335,6 +397,10 @@ Commands with **no** `1.5.x` equivalent (new in `2.0.0`):
 | `$ log-sessions` | Lists auditable root log-session directories (level-1 app-session dirs). |
 | `$ exe-stats` | Execution engine metrics snapshot (registry, worker pool, per-scope series). |
 | `$ exe-status` | Live execution workload run states. |
+| `$ term-stats` | Every effective `TERMINAL_*` value — the 10 `TerminalConfigurationsModule` knobs (incl. the live-resolved-per-dispatch `TERMINAL_MAX_CONCURRENT_COMMANDS` cap) plus the `TERMINAL_PROGRESS_*` set and the in-flight count. |
+| `$ tok-stats` | Every effective `SECURITY_*` value (token secret length, id-generation attempts) with module state. |
+| `$ root-stats` | Every effective `ROOT_PROTECTION_*` value (protection mode, max active tokens) with module state. |
+| `$ filelog-stats` | Every effective `FILE_LOGGING_*` value (enable flag, base directory, mode, capture and per-status toggles) with module state. |
 
 All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`, `$ clear`,
 `$ gc`, the `*-stats` family, `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ ld-ntw-sec`,
@@ -351,9 +417,12 @@ All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ termina
 | `interfaces.LxTerminalProgressInt` / `LxTerminalProgressControllerInt` / `LxTerminalProgressTaskInt` / `LxTerminalProgressContextualCompletionInt` | `interfaces.progress.LxProgressSessionInt` / `LxProgressControllerInt` / `LxProgressTaskInt` / `LxProgressContextualCompletionInt` (§5.1) |
 | `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.logging.LxLogAuditVisitorInt` |
 | `ModuleManager.addAdditionalModules` / `replaceAdditionalModules` / `removeAdditionalModules` (plural `void` methods) | singular `addAdditionalModule` / `replaceAdditionalModule` / `removeAdditionalModule` returning `boolean` |
+| `ModuleManager.getExecutionWorkerPool()` (deprecated dangerous-use accessor) | `ModuleManager.getModule(WorkerPoolInt.class)` via `getExecutionManager()` (`LxExecutionManagerInt`) |
 | Builder entry point `processing()` on every `XModuleBuilder`/HTTP client builder | `build()` from `LxBuildableInt<T>` |
 | `LxDataLoadControllerInt` `void` methods, `LxModuleBuilderControllerInt` `void` methods | `ProcessingResult<Boolean>` signatures (§5.2) |
 | Deprecated legacy `void` overloads across loaders/setters (removed per the no-backward-compatability mandate) | the `ProcessingResult`-returning variants |
+| `interfaces.commands.LxNonInteractiveCommandInt` / `LxInterruptibleCommandInt` marker interfaces | folded into `LxCommandInt.fetchInteractiveInput()` (default `false` since the 2.0.0 BC break — interactive commands opt in with `true`) and `LxCommandInt.interrupt()` (default no-op) — §11 |
+| `LxCommandInt.processing()` no-arg `void` signature; `LxTerminalInt.invokeCommand(String)`; `LxCommandControllerInt.startCommand(command)` | `processing(TerminalCommandInvocation)` → `ProcessingResult<Boolean>`; `invokeCommand(TerminalCommandInvocation)`; `startCommand(invocation, command)` + `awaitCommandCompletion` — §11 |
 
 Deprecated-API note: the `1.5.x` line deliberately preserved deprecated compatibility names during
 the earlier coordinate/package rename (see Appendix A). `2.0.0` removes them — anything listed in
@@ -403,7 +472,7 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
    <dependency>
        <groupId>io.github.dp-3510</groupId>
        <artifactId>core</artifactId>
-       <version>2.0.0-beta-01-SNAPSHOT</version>
+       <version>2.0.0</version>
    </dependency>
    ```
 
@@ -418,7 +487,8 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 5. Update `ModuleManager` accessor calls per §4 (config getters/setters, `getSecretManager()` /
    `getEnvironment()` now return interfaces, `getTerminal()` returns `TerminalModule`).
 6. Update progress-bar code per §5.1 (`LxProgressSessionInt` etc.); update command implementations
-   for the `LxCommandInt`/`LxExecutableInt` shape if you implement commands.
+   for the `LxCommandInt`/`LxExecutableInt` shape if you implement commands — the terminal command
+   contract was fully reworked; follow §11.
 7. Replace `new HttpRequestSender(...)` usage with `ModuleManager.getNetworkClient()`
    (`LxNetworkClientInt.trySend`); align error handling with the `NetworkRequestStage` taxonomy.
 8. Rename the 13 env vars in §6 in deployment config, `.env` files, and `docker/`/`expl/` examples;
@@ -450,6 +520,160 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
     the new session tree), network sender error paths, and — if adopted — execution-engine workloads.
 15. Update downstream documentation, examples, and env templates in the SDK/infra-plane initiatives.
 
+## 11. Terminal command-line rework (`LxCommandInt` contract, parser, meta flags, approval)
+
+The interactive terminal was reworked end-to-end: a real command-line parser,
+`&&`/`&&*` chain operators, an approval gate, meta flags (`-y`, `--help`,
+`--opt`, `--change-args`), TAB completion, `\` line continuation, bounded history, and a
+shared progress blink clock. Every change below is breaking for consumers that
+implement `LxCommandInt`, call `invokeCommand`, or drive
+`LxCommandControllerInt` directly. Command-line reference:
+[the terminal guide](../operations/terminal.md); per-knob contracts: [`reference/configuration/variables/terminal/`](../reference/configuration/variables/terminal/README.md).
+
+### 11.1 `LxCommandInt` — new signature
+
+| Previous shape | `2.0.0` shape |
+| --- | --- |
+| `void processing()` | `ProcessingResult<Boolean> processing(TerminalCommandInvocation)` |
+
+- `TerminalCommandInvocation` (new `terminal/invocation/` DTO package) is an
+  immutable snapshot: normalized command name, ordered raw argument map,
+  `approved` flag, and the raw/masked source segment.
+  `TerminalCommandInvocation.EMPTY` is the programmatic no-arg instance.
+- The returned `data` flag is the truthful `&&` gate: `true` means the command
+  completed successfully. Return honest results — chain gating depends on them.
+- `execute()` / `execute(invocation)` bridge to `LxExecutableInt` for
+  non-terminal callers; `interrupt()` is now a `default` no-op on the contract
+  (it replaces the deleted `LxInterruptibleCommandInt` marker).
+
+### 11.2 Marker interfaces deleted — `fetchInteractiveInput()`
+
+`LxNonInteractiveCommandInt` and `LxInterruptibleCommandInt` no longer exist.
+
+- Interactive-input eligibility is now `LxCommandInt.fetchInteractiveInput()`,
+  **default `false`** (changed from the pre-release `true` default — a plain
+  command no longer occupies the interactive-input slot; interactive commands
+  MUST opt in with `true`). Commands migrating from
+  `LxNonInteractiveCommandInt` need no override — `false` is now the default;
+  commands that read stdin **MUST override to `true`** to keep working.
+- `interrupt()` keeps a `default` success result; override only when the
+  command handles cooperative interruption.
+
+### 11.3 Registration, lookup, and dispatch signatures
+
+- `LxTerminalInt.placeCommand` / `replaceCommand` / `removeCommand` return
+  `ProcessingResult<Boolean>` and enforce canonical kebab-case registry keys
+  (`[a-z0-9][a-z0-9-]*`). The `$` prefix is a cosmetic input alias stripped by
+  normalization — `placeCommand("$ help", ...)` and `placeCommand("help", ...)`
+  register the same bare key; non-kebab and reserved names are rejected.
+- `invokeCommand(TerminalCommandInvocation)` replaces `invokeCommand(String)` —
+  the trusted programmatic bypass that skips parsing and approval.
+- `LxCommandControllerInt.startCommand(TerminalCommandInvocation, LxCommandInt)`
+  replaces `startCommand(command)`; new
+  `awaitCommandCompletion(invocation, timeoutMs)` lets chain segments await
+  completion (tracker bounded by `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES`,
+  timeout by `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS`).
+- New `fetchCommandNames()` returns an immutable sorted snapshot of registered
+  command names — the seam `$ help` and TAB completion enumerate.
+
+### 11.4 Command docs contract — `TerminalCommandDocs` / `TerminalCommandArgSpec`
+
+`LxCommandInt.fetchCommandDocs()` declares the argument spec (`name`, aliases,
+`required`, `sensitive`) plus group/description. It feeds `$ help` rendering,
+TAB completion, approval rendering, and engine-side validation — and
+**undeclared arguments now REJECT at parse time** (they were silently ignored
+before). This is a consumer-visible breaking change: commands that tolerated
+stray args must declare them or expect rejections.
+
+### 11.5 Meta flags, chain operators, and the approval gate
+
+- Meta flags are stripped from the segment BEFORE argument validation and never
+  enter the argument map. Built-ins: `-y` (pre-approve), `--help` (print docs,
+  skip dispatch), `--opt` (print a short argument summary, skip dispatch),
+  `--change-args <pairs>` (patch args at the approval prompt).
+  Upper layers register their own via `LxTerminalInt.placeMetaFlag` /
+  `fetchMetaFlags` against the `LxTerminalMetaFlagInt` contract.
+- `&&` runs the next segment only when the previous returned `data=true`;
+  `&&*` always runs the next segment (bash `;` semantics). `\` at end of line
+  continues the logical line. Caps: `TERMINAL_MAX_CHAIN_SEGMENTS` (16) and
+  `TERMINAL_MAX_SEGMENT_TOKENS` (64).
+- **Approval gate:** a command dispatched with supplied (non-meta) arguments
+  and not already approved (`-y`) prompts `y`/`n`/`--change-args`; malformed or
+  unrecognized answers are capped by `TERMINAL_APPROVAL_MAX_ATTEMPTS` (3).
+  Intended behaviors consumers must know:
+  - `cmd --change-args` with ZERO supplied args is **inert** — approval never
+    triggers (there is nothing to approve);
+  - `help <cmd>` **does** trigger approval when args are supplied — intended;
+    bare `$ help` does not.
+- File-logging session capture kinds are now `command` (the masked logical
+  line), `command-answer`, `invalid`, and `approval-answer`; values bound to
+  `sensitive=true` arg specs render as `***` in captured lines and approval
+  echoes.
+
+### 11.6 Environment defaults, new knobs, and the shared blink clock
+
+- `TERMINAL_PROGRESS_DEFAULT_WIDTH` default `80`→`240` and
+  `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360`; explicit env overrides still
+  win — only the fallback defaults moved.
+- New `TerminalConfigurationsModule` (Phase-1 basic module
+  `terminal-configurations-module`, 10 `TERMINAL_*` knobs, all `>= 1`,
+  all-or-nothing parse) — see [`reference/configuration/variables/terminal/`](../reference/configuration/variables/terminal/README.md). `$ term-stats` prints every
+  effective `TERMINAL_*` value; `$ rb-modules` rebuilds the module so edits
+  take effect at runtime.
+- The progress frontier-cell blink moved from per-session threads to ONE
+  shared process-wide clock (`TerminalProgressBlinkClockModule`);
+  `TERMINAL_PROGRESS_BLINK_PERIOD_MS` still tunes the period. Behavioral note
+  only — no public API change.
+
+### 11.7 Command-implementation migration checklist
+
+- Implement `processing(TerminalCommandInvocation)` and return honest
+  `ProcessingResult<Boolean>` (`data=true` only on real success).
+- `fetchInteractiveInput()` defaults to `false` — no override needed for former
+  `LxNonInteractiveCommandInt` implementers or non-interactive commands; override
+  to `true` for every command that reads stdin. Override `interrupt()` only if
+  the command handles interruption.
+- Declare `fetchCommandDocs()` argument specs — undeclared args now reject.
+- Replace `invokeCommand(String)` call sites with
+  `invokeCommand(TerminalCommandInvocation)`; replace
+  `startCommand(command)` with `startCommand(invocation, command)`.
+- Audit terminal automation for the approval prompt: commands invoked with
+  args now prompt unless `-y` is supplied on the command line.
+
+## 12. JDK 27 runtime migration
+
+`2.0.0` builds and runs on Java 27. Consumers on `1.5.x` (Java 21) must upgrade their runtime —
+there is no Java 21–26 fallback:
+
+- **Bytecode floor.** `maven.compiler.release=27` emits class-file version 71; a Java 21–26
+  runtime cannot load core classes. The escape hatch is the bundled
+  [jlink runtime image](integration/jlink-runtime.md): a self-contained JDK 27 runtime ships as a
+  release artifact, so the consumer host needs no JDK at all — launch with
+  `runtime/bin/java -cp "app.jar:deps/*" <main-class>`.
+- **Build enforcer.** Building core itself requires Java `[27,)` (was `[21,)`); Maven `[3.8,)`
+  is unchanged.
+- **TLS (JEP 527).** JDK 27 negotiates post-quantum hybrid key exchange where peers support it —
+  transparent through `javax.net.ssl`, so core's HTTP clients inherit it with no code change and
+  no consumer action. Classical-only peers keep classical handshakes.
+- **G1 GC work (JEP 523).** Transparent to core: production code references no GC names. Consumers
+  pinning `-XX:+UseParallelGC`/`-XX:+UseZGC`/etc. keep their explicit flags.
+- **Compact object headers (JEP 534).** Object headers shrink roughly 10–20%, so heap footprints
+  are smaller for the same workload. Core's memory thresholds are percent-based (`PERF_*`
+  knobs) and self-adjust; absolute-byte alerts or dashboards tuned on JDK 21 heap sizes should be
+  re-baselined — see [operations/known-issues.md](../operations/known-issues.md).
+- **Feature audit outcomes (no consumer action).** Stream Gatherers (JEP 485) were audited and
+  rejected — `core/src/main` contains no `java.util.stream` pipelines for a gatherer to serve.
+  Scoped Values (JEP 506) audited to a no-op — core has no `ThreadLocal` on a hot path (the only
+  one is a cold reentrancy guard) and already propagates context explicitly through immutable
+  parameter objects. Virtual threads were evaluated and deferred — the named platform-thread
+  worker model and consumer `ThreadLocal` expectations are a behavioral contract. The Vector API
+  (JEP 537, incubator) is deferred: adopting it would force
+  `--add-modules jdk.incubator.vector` on every consumer's compile and run command, breaking the
+  plain-jar contract. Revisit triggers: the API leaving incubation, core adopting real
+  `module-info`/moditect, or a JMH-measured hotspot proving the scalar loops
+  (`TokenSecretModule` constant-time compare, `Parse.toSha256` hex encoding) are a real
+  bottleneck.
+
 ## Appendix A — Legacy coordinate migration (pre-`1.5.x` `core.*` consumers)
 
 This appendix preserves the earlier migration guide for consumers still on
@@ -473,10 +697,10 @@ references must be updated manually. There is no dual-package compatibility laye
 
 | Area | Current core line | Migration consequence |
 | --- | --- | --- |
-| Java | Java 21 | Core bytecode requires a Java 21-or-newer runtime; building core enforces Java `[21,22)`. |
+| Java | Java 27 | Core bytecode is class-file version 71 and requires a Java 27-or-newer runtime (or the jlink runtime image); building core enforces Java `[27,)`. |
 | Spring Boot | Spring Boot BOM `4.2.0` | `SslSetterModule` is compiled against Boot 4 packages. Boot 3 consumers are not compatible with this integration surface. |
 | Optional Spring web integration | `org.springframework.boot:spring-boot-starter-webmvc`, optional | Consumers using Spring must provide a compatible Boot web stack; core does not force it transitively. |
-| Jackson | `tools.jackson.core:jackson-databind` `3.3.0` (Jackson 3, managed by the `tools.jackson:jackson-bom:3.3.0` import that precedes the Spring Boot BOM) | Public or effectively public `ObjectMapper`/`JsonNode` types are Jackson 3 types, not Jackson 2. |
+| Jackson | `tools.jackson.core:jackson-databind` `3.3.0` (Jackson 3, managed by the `tools.jackson:jackson-bom:3.3.1` import that precedes the Spring Boot BOM) | Public or effectively public `ObjectMapper`/`JsonNode` types are Jackson 3 types, not Jackson 2. |
 | JUnit | `org.junit.jupiter:junit-jupiter`, test scope, `6.1.3` | Affects core's own tests and consumer test alignment, not the runtime API. |
 
 Coupling points to align: `ModuleManager` `ObjectMapper` accessors expose
@@ -539,7 +763,7 @@ customization. Remove old artifacts from the full dependency graph before recomp
 ### A.7 Semantic-versioning tension
 
 Strict semantic versioning treats incompatible API changes as major-version changes for published
-consumers. This repository uses `2.0.0-beta-01-SNAPSHOT` because the maintainer treats the line as
+consumers. This repository uses `2.0.0` because the maintainer treats the line as
 coordinated pre-first-public development. That choice is reasonable only if the old line was never
 meaningfully published to external consumers; the old-artifact distribution question is not fully
 proven here.
@@ -551,4 +775,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-23

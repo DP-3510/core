@@ -54,8 +54,8 @@ Rules:
 Accepted risks — read before enabling:
 
 - **Security-posture downgrades are possible.** Factory defaults can weaken a module:
-  `vault-module` defaults to `VAULT_USE=false` (Vault secret loading skipped) and
-  `network-module` defaults to `SSL_ENABLED=false`/`mTLS_ENABLED=false` (no mutual-TLS
+  `vault-module` defaults to `VAULT_MODULE_USE=false` (Vault secret loading skipped) and
+  `network-module` defaults to `NETWORK_MODULE_SSL_ENABLED=false`/`NETWORK_MODULE_MTLS_ENABLED=false` (no mutual-TLS
   client auth). The WARNING log is the only signal that the app booted degraded.
 - **`MAIN_MODULE` fallback yields a degraded bootstrap.** The empty-environment
   `MainModule` defaults to `CORE_AUTO_START=false`, so `CoreStarterModule` takes the
@@ -92,4 +92,4 @@ Not stored — parsed from the environment per group-build call.
 - [README.md](README.md) — module-build variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

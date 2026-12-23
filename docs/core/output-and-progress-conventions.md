@@ -140,11 +140,14 @@ session.complete();               // exactly once — see finalization below
   live session** implicitly. Bars render as stacked rows root→leaf in one
   footer block; parent finalization never cascades to children.
 - **Session implementation:** `TerminalProgressModule` (one per session)
-  owns state locks, a 500 ms frontier-cell blink driver, and delegates frame
-  rendering to an `LxTerminalProgressRendererInt` resolved by
+  owns state locks and delegates frame rendering to an
+  `LxTerminalProgressRendererInt` resolved by
   `TerminalProgressRendererResolverModule` (implementations:
   `Simple`/`Interactive`/`Nested`/`PreTerminal` renderers —
-  `tools/progress/`).
+  `tools/progress/`). The frontier-cell blink is driven by ONE shared
+  process-wide clock, `TerminalProgressBlinkClockModule` — sessions
+  subscribe/unsubscribe; there are no per-session blink threads, and every
+  live session flips its frontier cell in the same phase.
 - **Finalization is mandatory exactly once** — `fetchActiveStates()` /
   `hasActiveProgress()` on the controller expose leaked `RUNNING` sessions,
   which corrupt the rendered footer. Prefer the owning helpers
@@ -193,4 +196,4 @@ session.complete();               // exactly once — see finalization below
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-22

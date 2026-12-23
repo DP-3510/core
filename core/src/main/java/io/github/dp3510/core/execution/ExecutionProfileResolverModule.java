@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.BatchDistributionMode;
 import io.github.dp3510.core.execution.models.DataStrategyType;
 import io.github.dp3510.core.execution.models.ExecutionDefaults;
@@ -15,6 +16,7 @@ import io.github.dp3510.core.interfaces.configuration.LxBatchConfigurationInt;
 import io.github.dp3510.core.interfaces.configuration.LxCancellationConfigurationInt;
 import io.github.dp3510.core.interfaces.configuration.LxConcurrencyConfigurationInt;
 import io.github.dp3510.core.interfaces.configuration.LxCycleConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.LxAdaptiveRuntimeStateInt;
 import io.github.dp3510.core.interfaces.execution.LxCycleTerminationConditionInt;
 import io.github.dp3510.core.interfaces.configuration.LxDataConfigurationInt;
 import io.github.dp3510.core.interfaces.execution.LxDataSourceInt;
@@ -45,10 +47,15 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // perfConstraints.getMaxWorkerThreads(), availableProcessors()) with
 // non-positive inputs normalized to Integer.MAX_VALUE before the min —
 // the strictest plane wins, no plane can raise another's ceiling.
-// PURITY: no ModuleManager reads anywhere — global constraints arrive as
-// the explicit ExecutionModule argument (null -> fresh defaults) and perf
-// ceilings as the explicit LxPerformanceConstraintsInt argument (null ->
-// all-zero unconstrained sentinel). Runs once per task per run.
+// PURITY: static configuration arrives only as explicit arguments —
+// global constraints as the ExecutionModule argument (null -> fresh
+// defaults) and perf ceilings as the explicit LxPerformanceConstraintsInt
+// argument (null -> all-zero unconstrained sentinel). The single pinned
+// exception (adaptive-policy-targets s10) is the live adaptive BATCH_SIZE
+// directive: one quiet, lock-free, fail-safe ModuleManager.
+// getAdaptiveRuntimeState() read per resolution — the same ambient-read
+// class as ExecutionWorkerPoolModule.resolveLiveCeiling(), applied only
+// to subsequently resolved profiles. Runs once per task per run.
 public class ExecutionProfileResolverModule implements ConfigurationResolverInt {
 
     // CONSTANTS
@@ -196,6 +203,27 @@ public class ExecutionProfileResolverModule implements ConfigurationResolverInt 
 
             if (taskBatch != null)
                 batchSize = taskBatch.getBatchSize();
+
+            // ADAPTIVE batch-size directive (adaptive-policy-targets s10) —
+            // the stored BATCH_SIZE target's runtime consumer. Directives
+            // tighten, never bypass configured limits: configured==0
+            // (unbounded / no per-cycle cap) takes the directive;
+            // configured>0 takes min(configured, adaptive) so a RELAX
+            // directive can never raise the bound and a REDUCE directive
+            // shrinks it. adaptive<=0/absent module -> unchanged. Applies
+            // to THIS resolution only — already-issued profiles are
+            // immutable.
+            int adaptiveBatchSize = fetchAdaptiveBatchSize();
+
+            if (adaptiveBatchSize > 0) {
+                if (batchSize == 0) {
+                    batchSize = adaptiveBatchSize;
+                }
+                else if (adaptiveBatchSize < batchSize) {
+                    logClamp("BatchSize", batchSize, adaptiveBatchSize);
+                    batchSize = adaptiveBatchSize;
+                }
+            }
 
             int maxBatchesPerCycle = ExecutionDefaults.DEFAULT_MAX_BATCHES_PER_CYCLE;
 
@@ -626,6 +654,28 @@ public class ExecutionProfileResolverModule implements ConfigurationResolverInt 
         long effective
     ) {
         ProcessingResult.success(LogStatus.INFO, key + " [" + requested + "] clamped to [" + effective + "].");
+    }
+
+    // quiet fail-safe adaptive batch-size read (adaptive-policy-targets
+    // s10) — ModuleManager.getAdaptiveRuntimeState() is a lock-free CHM
+    // lookup returning null when the applier module is absent; the state
+    // getter contract guarantees <=0 = no directive. Any failure
+    // (absent module, null state, throwing consumer getter) degrades to 0
+    // = unconstrained rather than failing the whole resolution — the
+    // directive is a hint, never a resolution blocker
+    private static int fetchAdaptiveBatchSize() {
+        try {
+            LxAdaptiveRuntimeStateInt adaptiveState = ModuleManager.getAdaptiveRuntimeState();
+
+            if (adaptiveState == null)
+                return 0;
+
+            return adaptiveState.getBatchSizeItems();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while reading the adaptive batch-size directive; treating it as unconstrained.", e);
+            return 0;
+        }
     }
 
     private static String safeWorkloadId(

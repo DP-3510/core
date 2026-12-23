@@ -3,18 +3,26 @@ package io.github.dp3510.core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class DebuggingStatusCommand implements LxNonInteractiveCommandInt {
+// "$ dbg-stats" — prints the "Debugging modules" section. Pure arg-map
+// stats dump: no declared args, never reads stdin, so it explicitly
+// overrides fetchInteractiveInput() to false (the LxCommandInt default is
+// false since 2.0.0).
+public class DebuggingStatusCommand implements LxCommandInt {
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             DebuggingModule debuggingModule = ModuleManager.getDebuggingModule();
             FileLoggingModule fileLoggingModule = ModuleManager.getFileLoggingModule();
@@ -24,7 +32,7 @@ public class DebuggingStatusCommand implements LxNonInteractiveCommandInt {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("DEBUGGING_MODULE", Output.OutputStatus.MISSING);
                 Output.printSection("Debugging modules", missingRows);
-                return;
+                return fetchPrintedResult();
             }
 
             LinkedHashMap<String, Object> timeRows = new LinkedHashMap<>();
@@ -64,10 +72,35 @@ public class DebuggingStatusCommand implements LxNonInteractiveCommandInt {
             outputRows.put("File logging", fileLoggingRows);
 
             Output.printSection("Debugging modules", outputRows);
+
+            return fetchPrintedResult();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [DebuggingStatusCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [DebuggingStatusCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // a stats dump must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "outputs debugging modules.",
+            "Prints the \"Debugging modules\" section: toggle time, per-status console output flags and the file-logging configuration.",
+            null,
+            null,
+            null
+        );
+    }
+
+    private ProcessingResult<Boolean> fetchPrintedResult() {
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The debugging modules stats were printed.", true);
     }
 
     private Output.OutputStatus fetchFileLoggingStatus(

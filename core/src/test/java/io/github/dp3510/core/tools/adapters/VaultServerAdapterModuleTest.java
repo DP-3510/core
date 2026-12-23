@@ -6,7 +6,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsEntriesInt;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.environment.RemoteSecretEntry;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.VaultModule;
@@ -21,6 +23,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -397,6 +400,159 @@ public class VaultServerAdapterModuleTest {
         assertFalse(message.contains(secretToken), "result message leaks the secret token: [" + message + "]");
     }
 
+    // TESTS — secret-zero s1: fetchSecretEntries (LxRemoteSecretsEntriesInt)
+    @Test
+    public void testFetchSecretEntriesSucceedsWithWipeableCharArrays() {
+        StubVaultHttpClient client = new StubVaultHttpClient();
+
+        ProcessingResult<java.util.List<RemoteSecretEntry>> result =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                client, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+
+        assertTrue(result.getSuccess(), result.getMessage());
+        assertNotNull(result.getData());
+        assertEquals(2, result.getData().size());
+
+        RemoteSecretEntry keyEntry = findEntry(result.getData(), "KEY_STORE_PWD");
+        RemoteSecretEntry trustEntry = findEntry(result.getData(), "TRUST_STORE_PWD");
+        assertNotNull(keyEntry);
+        assertNotNull(trustEntry);
+        assertEquals("key-secret", new String(keyEntry.secret()));
+        assertEquals("trust-secret", new String(trustEntry.secret()));
+
+        // the request contract is unchanged: token header + vault URI
+        assertEquals(1, client.getSendCount());
+        HttpRequest sentRequest = client.getRequests().get(0);
+        assertEquals("token-value", sentRequest.headers().firstValue("X-Vault-Token").orElse(null));
+        assertTrue(sentRequest.uri().toString().contains("/v1/secret/data/test"), sentRequest.uri().toString());
+    }
+
+    @Test
+    public void testFetchSecretEntriesWipesResponseBodyOnSuccessAndFailure() {
+        // the stub hands the adapter the exact byte[] instance it returns
+        // as the response body — the adapter must zero it after parsing
+        // (success) and after a non-200 status (error bodies can still
+        // carry Vault detail)
+        StubVaultHttpClient successClient = new StubVaultHttpClient();
+        ProcessingResult<java.util.List<RemoteSecretEntry>> successResult =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                successClient, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+        assertTrue(successResult.getSuccess(), successResult.getMessage());
+        assertBytesAreWiped(successClient.getLastBodyBytes(), "success-path body");
+
+        StubVaultHttpClient failureClient = new StubVaultHttpClient();
+        failureClient.statusCode = 500;
+        ProcessingResult<java.util.List<RemoteSecretEntry>> failureResult =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                failureClient, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+        assertFalse(failureResult.getSuccess());
+        assertBytesAreWiped(failureClient.getLastBodyBytes(), "non-200 body");
+
+        // malformed JSON leg — the body is still wiped after the parse failure
+        StubVaultHttpClient malformedClient = new StubVaultHttpClient();
+        malformedClient.body = "this-is-not-json";
+        ProcessingResult<java.util.List<RemoteSecretEntry>> malformedResult =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                malformedClient, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+        assertFalse(malformedResult.getSuccess());
+        assertBytesAreWiped(malformedClient.getLastBodyBytes(), "malformed body");
+    }
+
+    @Test
+    public void testFetchSecretEntriesReturnsNullDataWhenDataNodeIsAbsent() {
+        StubVaultHttpClient client = new StubVaultHttpClient();
+        client.body = "{\"data\":{}}";
+
+        ProcessingResult<java.util.List<RemoteSecretEntry>> result =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                client, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+
+        // [/data/data] absent mirrors the legacy MissingNode contract:
+        // success with NULL data — distinct from a present-but-empty object
+        assertTrue(result.getSuccess(), result.getMessage());
+        assertNull(result.getData());
+    }
+
+    @Test
+    public void testFetchSecretEntriesReturnsEmptyListForEmptyDataNode() {
+        StubVaultHttpClient client = new StubVaultHttpClient();
+        client.body = "{\"data\":{\"data\":{}}}";
+
+        ProcessingResult<java.util.List<RemoteSecretEntry>> result =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                client, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+
+        assertTrue(result.getSuccess(), result.getMessage());
+        assertNotNull(result.getData());
+        assertTrue(result.getData().isEmpty());
+    }
+
+    @Test
+    public void testFetchSecretEntriesFailsOnMalformedVaultJson() {
+        StubVaultHttpClient client = new StubVaultHttpClient();
+        client.body = "this-is-not-json";
+
+        ProcessingResult<java.util.List<RemoteSecretEntry>> result =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                client, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+
+        assertFalse(result.getSuccess());
+        // parser exceptions can embed document fragments — the result must
+        // carry only a static message plus the exception class name
+        String message = result.getMessage() == null ? "" : result.getMessage();
+        assertFalse(message.contains("this-is-not-json"), message);
+    }
+
+    @Test
+    public void testFetchSecretEntriesFailsOnSendFailure() {
+        StubVaultHttpClient client = new StubVaultHttpClient();
+        client.sendFailure = new ConnectException("connection refused");
+
+        ProcessingResult<java.util.List<RemoteSecretEntry>> result =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                client, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+
+        assertFalse(result.getSuccess());
+        assertEquals(5, client.getSendCount());
+    }
+
+    @Test
+    public void testFetchSecretEntriesFailsWhenHttpClientIsNull() {
+        ProcessingResult<java.util.List<RemoteSecretEntry>> result =
+            new VaultServerAdapterModule().fetchSecretEntries(
+                null, ModuleManager.getSecretManager(), PATH_KEY, TOKEN_KEY);
+
+        assertFalse(result.getSuccess());
+        assertTrue(result.getMessage().contains("httpClient"), result.getMessage());
+    }
+
+    @Test
+    public void testEntriesContractIsExposedOnAdapter() {
+        // BC/additive contract: the adapter exposes BOTH the legacy
+        // JsonNode contract and the wipeable entries contract
+        assertTrue(LxRemoteSecretsEntriesInt.class.isAssignableFrom(VaultServerAdapterModule.class));
+    }
+
+    private static RemoteSecretEntry findEntry(
+        java.util.List<RemoteSecretEntry> entries,
+        String key
+    ) {
+        for (RemoteSecretEntry entry : entries) {
+            if (key.equals(entry.key()))
+                return entry;
+        }
+        return null;
+    }
+
+    private static void assertBytesAreWiped(
+        byte[] array,
+        String leg
+    ) {
+        assertNotNull(array, leg + " — the stub must have produced a body");
+        for (int i = 0; i < array.length; i++)
+            assertEquals((byte) 0, array[i], leg + " — body byte at index [" + i + "] must be wiped.");
+    }
+
     // SUPPORT
     private void installVaultPrerequisites() {
         ModuleManager.setVaultModule(new VaultModule(true, "http", "vault.test", 8200));
@@ -498,13 +654,17 @@ public class VaultServerAdapterModuleTest {
 
     // scripted HttpClient: one configured outcome per sendAsync — a canned
     // HttpResponse, a failed future carrying the configured throwable, or a
-    // never-completing future for the timeout leg; every request is recorded
+    // never-completing future for the timeout leg; every request is recorded.
+    // secret-zero s1: the adapter now requests BodyHandlers.ofByteArray(),
+    // so the canned response carries a byte[] body — lastBodyBytes keeps the
+    // exact instance for post-call wipe assertions
     private static class StubVaultHttpClient extends HttpClient {
 
         private Throwable sendFailure;
         private int statusCode = 200;
         private String body = VALID_VAULT_BODY;
         private boolean hang;
+        private byte[] lastBodyBytes;
         private final List<HttpRequest> requests = new ArrayList<>();
 
         public int getSendCount() {
@@ -513,6 +673,10 @@ public class VaultServerAdapterModuleTest {
 
         public List<HttpRequest> getRequests() {
             return this.requests;
+        }
+
+        public byte[] getLastBodyBytes() {
+            return this.lastBodyBytes;
         }
 
         @Override
@@ -527,8 +691,9 @@ public class VaultServerAdapterModuleTest {
             if (this.sendFailure != null)
                 return CompletableFuture.failedFuture(this.sendFailure);
 
+            this.lastBodyBytes = this.body.getBytes(StandardCharsets.UTF_8);
             return CompletableFuture.completedFuture(
-                (HttpResponse<T>) new StubHttpResponse(this.statusCode, this.body));
+                (HttpResponse<T>) new StubHttpResponse(this.statusCode, this.lastBodyBytes));
         }
 
         @Override
@@ -570,14 +735,14 @@ public class VaultServerAdapterModuleTest {
         public java.net.http.WebSocket.Builder newWebSocketBuilder() { throw new UnsupportedOperationException(); }
     }
 
-    private static class StubHttpResponse implements HttpResponse<String> {
+    private static class StubHttpResponse implements HttpResponse<byte[]> {
 
         private final int statusCode;
-        private final String body;
+        private final byte[] body;
 
         StubHttpResponse(
             int statusCode,
-            String body
+            byte[] body
         ) {
             this.statusCode = statusCode;
             this.body = body;
@@ -588,11 +753,11 @@ public class VaultServerAdapterModuleTest {
         @Override
         public HttpRequest request() { return null; }
         @Override
-        public Optional<HttpResponse<String>> previousResponse() { return Optional.empty(); }
+        public Optional<HttpResponse<byte[]>> previousResponse() { return Optional.empty(); }
         @Override
         public HttpHeaders headers() { return HttpHeaders.of(Map.of(), (a, b) -> true); }
         @Override
-        public String body() { return this.body; }
+        public byte[] body() { return this.body; }
         @Override
         public Optional<SSLSession> sslSession() { return Optional.empty(); }
         @Override

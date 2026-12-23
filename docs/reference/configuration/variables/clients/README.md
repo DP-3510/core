@@ -1,6 +1,6 @@
-# HTTP client variables (`BUILD_*_HTTP_CLIENT`, `*_HTTP_CLIENT_*`, `HTTP_REQUESTS_*`, `HTTP_RESPONSE_*`)
+# HTTP client variables (`BUILD_*_HTTP_CLIENT`, `*_HTTP_CLIENT_*`, `HTTP_CLIENT_*`, `HTTP_REQUESTS_*`, `HTTP_RESPONSE_*`, `HTTP_BODY_READER_*`)
 
-One file per environment variable consumed by `ClientsModuleBuilder` — the three built-in `HttpClient`s (`CUSTOM`/`DEFAULT`/`TRUST_EVERY_ONE`), per-client TLS/timeout/fallback knobs, request timeout, retry policy, and response body budgets. Per-client values are required only when that client is enabled.
+One file per environment variable consumed by `ClientsModuleBuilder` — the three built-in `HttpClient`s (`CUSTOM`/`DEFAULT`/`TRUST_EVERY_ONE`), per-client TLS/timeout/fallback knobs, request timeout, retry policy, response body budgets, the shared body-reader pool, and the shared `HTTP_CLIENT_*` OkHttp transport knobs. Per-client values are required only when that client is enabled.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -37,6 +37,19 @@ Controls the three built-in `HttpClient`s and default request timeouts.
 | `HTTP_BODY_READER_QUEUE_CAPACITY` | `256` | [HTTP_BODY_READER_QUEUE_CAPACITY.md](HTTP_BODY_READER_QUEUE_CAPACITY.md) |
 | `HTTP_BODY_READER_WAIT_ENABLED` | `false` (opt-in) | [HTTP_BODY_READER_WAIT_ENABLED.md](HTTP_BODY_READER_WAIT_ENABLED.md) |
 | `HTTP_BODY_READER_WAIT_MILLIS` | `0` | [HTTP_BODY_READER_WAIT_MILLIS.md](HTTP_BODY_READER_WAIT_MILLIS.md) |
+| `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` | `5000` | [HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md](HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md) |
+| `HTTP_CLIENT_PROTOCOLS` | `h2,http/1.1` | [HTTP_CLIENT_PROTOCOLS.md](HTTP_CLIENT_PROTOCOLS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS` | `5` | [HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md](HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS` | `300000` | [HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS.md](HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS` | `64` | [HTTP_CLIENT_MAX_REQUESTS.md](HTTP_CLIENT_MAX_REQUESTS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS_PER_HOST` | `5` | [HTTP_CLIENT_MAX_REQUESTS_PER_HOST.md](HTTP_CLIENT_MAX_REQUESTS_PER_HOST.md) |
+| `HTTP_CLIENT_ASYNC_POOL_SIZE` | `16` (max `1024`) | [HTTP_CLIENT_ASYNC_POOL_SIZE.md](HTTP_CLIENT_ASYNC_POOL_SIZE.md) |
+| `HTTP_CLIENT_READ_TIMEOUT_MS` | `0` (disabled) | [HTTP_CLIENT_READ_TIMEOUT_MS.md](HTTP_CLIENT_READ_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_WRITE_TIMEOUT_MS` | `0` (disabled) | [HTTP_CLIENT_WRITE_TIMEOUT_MS.md](HTTP_CLIENT_WRITE_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_CALL_TIMEOUT_MS` | `0` (disabled) | [HTTP_CLIENT_CALL_TIMEOUT_MS.md](HTTP_CLIENT_CALL_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE` | `false` | [HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE.md](HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE.md) |
+| `HTTP_CLIENT_REDIRECT_POLICY` | `NEVER` | [HTTP_CLIENT_REDIRECT_POLICY.md](HTTP_CLIENT_REDIRECT_POLICY.md) |
+| `HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` | `1073741824` (1 GiB) | [HTTP_CLIENT_REQUEST_MAX_BODY_BYTES.md](HTTP_CLIENT_REQUEST_MAX_BODY_BYTES.md) |
 
 Per-client values are required only when that client is enabled.
 
@@ -44,4 +57,4 @@ Per-client values are required only when that client is enabled.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-23

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
 public class VaultStatusCommandTest {
 
@@ -43,6 +44,17 @@ public class VaultStatusCommandTest {
 
     // TESTS
     @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        VaultStatusCommand command = new VaultStatusCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+        assertNotNull(command.fetchCommandDocs());
+        assertEquals("outputs vault modules.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Status", command.fetchCommandDocs().fetchGroup());
+        assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
+    }
+
+    @Test
     public void testVaultStatsCommandsAreRegistered() {
         TerminalModule terminal = new TerminalModule();
 
@@ -57,7 +69,7 @@ public class VaultStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new VaultStatusCommand().processing();
+                new VaultStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
@@ -77,7 +89,7 @@ public class VaultStatusCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new VaultStatusCommand().processing();
+                new VaultStatusCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 

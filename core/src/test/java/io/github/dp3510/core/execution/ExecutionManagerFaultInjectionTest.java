@@ -151,9 +151,11 @@ public class ExecutionManagerFaultInjectionTest {
 
     // DISPATCH — the scheduler's scheduleWorkload throwing an ERROR is
     // caught by runWorkload's catch (Throwable): rollbackEscapedRun ->
-    // forceFinalizeRun emits exactly one FAILED onWorkloadFinished to the
-    // already-attached listeners, the admission slot is released and the
-    // manager survives for the next dispatch
+    // forceFinalizeRun emits exactly one ABANDONED onWorkloadFinished to
+    // the already-attached listeners (b-04 — the escaped run's workers
+    // may be live, so force-finalize declares ABANDONED, never FAILED),
+    // the admission slot is released and the manager survives for the
+    // next dispatch
     @Test
     public void testSchedulerDispatchErrorRollsBackWithSingleFailedNotification() {
         FaultScheduler scheduler = new FaultScheduler(null);
@@ -169,8 +171,8 @@ public class ExecutionManagerFaultInjectionTest {
         assertFalse(errorRun.getSuccess(), "the dispatch Error must surface as a failed run result");
         assertEquals(LogStatus.EXCEPTION, errorRun.getLogStatus());
         assertEquals(0, harness.manager.getActiveRunCount(), "the escaped run must be rolled back out of activeRuns");
-        assertEquals(1, listener.getWorkloadFinishedCount(), "exactly one FAILED onWorkloadFinished must reach the listeners");
-        assertEquals(WorkloadOutcome.FAILED, listener.getWorkloadResult().getOutcome());
+        assertEquals(1, listener.getWorkloadFinishedCount(), "exactly one ABANDONED onWorkloadFinished must reach the listeners");
+        assertEquals(WorkloadOutcome.ABANDONED, listener.getWorkloadResult().getOutcome());
         assertEquals(0, listener.getTaskFinishedCount(), "no task ever dispatched, so no per-task notification fires");
 
         // healthy dispatch on the same manager — the slot and the

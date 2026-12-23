@@ -291,6 +291,33 @@ public class RegistryProtectionTest {
         assertTrue(direct.getMessage().contains("rejects direct entry mutation"));
     }
 
+    // lifecycle-hardening a-04: the terminal freeze denies root entry
+    // mutations even inside the privileged mutateUnlocked window with a
+    // VALID token — "terminal beats token"; the batch fails at the first
+    // non-whitelisted op and rolls back
+    @Test
+    public void testTerminatedRootRejectsPrivilegedBatch() {
+        RegistryModule root = new RegistryModule("terminated-root", true, RegistryLockState.LOCKED);
+        LxTokenInt token = RegistryTokenAuthorizationTest.issueRegistryToken("terminated-root");
+        assertNotNull(token);
+
+        assertTrue(root.terminateMutations().getSuccess());
+        assertTrue(root.areMutationsTerminated());
+
+        RegistryMutationBatch batch = new RegistryMutationBatch();
+        batch.addKeyedRegister("owner", "key-a", "value-a");
+
+        ProcessingResult<Boolean> applied = root.mutateUnlocked(token, batch);
+        assertFalse(applied.getSuccess());
+        assertEquals(LogStatus.WARNING, applied.getLogStatus());
+        assertNull(root.get("key-a"));
+        assertEquals(RegistryLockState.LOCKED, root.getLockState());
+
+        // lock transitions still work on the frozen root
+        assertTrue(root.requestUnlock(token).getSuccess());
+        assertEquals(RegistryLockState.UNLOCKED, root.getLockState());
+    }
+
     @Test
     public void testAtomicWindowRejectsInterleavedMutation() throws Exception {
         // non-vacuous atomicity proof: while the batch holds MUTATION_LOCK

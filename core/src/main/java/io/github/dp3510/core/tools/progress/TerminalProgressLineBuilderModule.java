@@ -15,7 +15,11 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 public class TerminalProgressLineBuilderModule {
 
     // VARIABLES
-    public static final int DEFAULT_TERMINAL_WIDTH = 80;
+    // width-budget defaults are tripled (80 -> 240, 120 -> 360) per
+    // plan/terminal-rework A-prog-1 so progress bars render ~3x longer on
+    // wide terminals; MIN_LINE_WIDTH stays the degenerate-layout floor and
+    // every value remains env-overridable via the ProgressModule knobs
+    public static final int DEFAULT_TERMINAL_WIDTH = 240;
     public static final int PROGRESS_NAME_MAX_LENGTH = 24;
     public static final int PROGRESS_DESCRIPTION_MAX_LENGTH = 48;
     public static final int PROGRESS_PERCENT_WIDTH = 13;
@@ -24,7 +28,7 @@ public class TerminalProgressLineBuilderModule {
     public static final int MIN_BAR_WIDTH = 10;
     public static final int MIN_DESCRIPTION_WIDTH = 8;
     public static final int MIN_LINE_WIDTH = 71;
-    public static final int MAX_LINE_WIDTH = 120;
+    public static final int MAX_LINE_WIDTH = 360;
     public static final int WRAP_SAFETY_MARGIN = 1;
     public static final int MIN_TERMINAL_WIDTH = 13;
 

@@ -89,7 +89,49 @@ public interface LxStoppableInt {
 ```
 
 Graceful stop counterpart of `start()`; the shutdown controller invokes it per
-module during drain.
+module during drain. Since lifecycle-hardening (b-01/b-02) the contract is
+hardened: `stop()` MUST be **idempotent**, **re-entrant** (safe under
+concurrent calls, after a prior failed `stop()`, and when invoked twice in one
+shutdown — e.g. once by the teardown walk and once by a dedicated shutdown
+step), and MUST NOT block indefinitely. The registry-driven teardown walk
+invokes `stop()` on every discovered stoppable module — including consumer
+`LxStoppableInt`s — on both exiting and non-exiting shutdowns.
+
+## `LxTeardownInt` / `TeardownOwnership`
+
+```java
+public interface LxTeardownInt extends LxStoppableInt {
+    public TeardownOwnership teardownOwnership();
+    public int teardownOrder();   // default 0 — lower runs first
+}
+
+public enum TeardownOwnership { APP, CORE_INFRA, EXTERNAL }
+```
+
+Opt-in teardown classification for modules that want ordering/audit control
+in the shutdown walk (`TeardownWalkModule`, driven by
+`ShutdownControllerModule` between execution drain and registry freeze).
+`LxTeardownInt` adds classification only — `stop()` remains the single stop
+path and keeps the hardened `LxStoppableInt` contract above.
+
+- **Ordering:** `APP` candidates (consumers) stop BEFORE `CORE_INFRA`
+  (infrastructure) so consumers release their holds while providers are still
+  alive; within a class, `teardownOrder()` ascending then reverse registration
+  order (LIFO). `EXTERNAL` modules are audit-logged but NEVER invoked — use it
+  for foreign/vendor modules whose `stop()` has side effects outside core's
+  ownership boundary.
+- **Unmigrated modules:** a plain `LxStoppableInt` that never implemented
+  `LxTeardownInt` is classified `CORE_INFRA`/`0` and produces a one-time
+  WARNING — participation is automatic, migration is only needed for
+  ordering/audit control.
+- Candidates are deduplicated by instance (one module registered under a typed
+  key and a named key stops once) and every `stop()` gets per-module failure
+  isolation — one module's failure never aborts the walk.
+
+See [../../core/bootstrap/ShutdownControllerModule.md](../../core/bootstrap/ShutdownControllerModule.md)
+for the full shutdown sequence and
+[../../core/execution/contracts.md](../../core/execution/contracts.md#shutdown-teardown-roles--lxteardownint--teardownownership)
+for the engine-side view.
 
 ## `LxExecutableInt`
 
@@ -100,8 +142,10 @@ public interface LxExecutableInt {
 ```
 
 One-shot work unit — loaders (`NetworkSecretsLoaderModule`), builders and
-commands adapt to it. `LxCommandInt` extends it and provides a default
-`execute()` that adapts `processing()`.
+commands adapt to it. `LxCommandInt` extends it and provides default
+`execute()`/`execute(invocation)` bridges that adapt
+`processing(TerminalCommandInvocation)` (a `null` invocation degrades to
+`TerminalCommandInvocation.EMPTY`).
 
 ## `LxAppActivityInt`
 
@@ -147,4 +191,4 @@ flags or cancel tokens. `ExecutionManagerModule` is the built-in subscriber.
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.RuntimeDegradedState;
 import io.github.dp3510.core.execution.ExecutionTaskLogSupport;
 import io.github.dp3510.core.execution.models.TaskRun;
 import io.github.dp3510.core.execution.models.WorkloadRun;
@@ -46,12 +47,14 @@ public class RuntimeDegradedModeModuleTest {
         this.originalReporter = RuntimeDegradedModeModule.emergencyReporter;
         this.originalPerfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
         this.originalErr = System.err;
+        MemoryReserveModule.resetForTests();
         ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
     @AfterEach
     public void restoreRuntimeState() {
         RuntimeDegradedModeModule.emergencyReporter = this.originalReporter;
+        MemoryReserveModule.resetForTests();
         ModuleManager.resetOutOfMemoryDetectedForTests();
 
         if (this.originalPerfMetrics != null)
@@ -122,6 +125,73 @@ public class RuntimeDegradedModeModuleTest {
         assertTrue(ModuleManager.isOutOfMemoryDetected());
         assertTrue(captured.toString(StandardCharsets.UTF_8).contains("OutOfMemoryError detected"),
             "the secondary failure must emit the preallocated emergency line, got: " + captured.toString(StandardCharsets.UTF_8));
+    }
+
+    // lifecycle-hardening c-01 — the check-and-set now latches the
+    // degraded-state controller's EMERGENCY; an OOM arriving while the
+    // probe/manual path already raised PRESSURE is still a FIRST
+    // detection (EMERGENCY entry) and reports exactly once
+    @Test
+    public void testOutOfMemoryDuringPressureStillReportsOnce() {
+        AtomicInteger reportCalls = new AtomicInteger(0);
+
+        RuntimeDegradedModeModule.emergencyReporter = new RuntimeDegradedModeModule.EmergencyReporterInt() {
+            @Override
+            public ProcessingResult<Boolean> report(
+                String context,
+                OutOfMemoryError error
+            ) {
+                reportCalls.incrementAndGet();
+                return ProcessingResult.errorWithoutOutput(LogStatus.EXCEPTION, "counted emergency report.", error);
+            }
+        };
+
+        // raise PRESSURE through the registered controller — the state
+        // machine (not the legacy boolean) is authoritative now
+        io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt degradedMode = ModuleManager.getDegradedMode();
+        assertNotNull(degradedMode);
+        assertTrue(degradedMode.transitionTo(RuntimeDegradedState.PRESSURE, "test").getSuccess());
+        assertTrue(ModuleManager.isOutOfMemoryDetected(), "PRESSURE must already shed via isOutOfMemoryDetected");
+
+        ProcessingResult<Boolean> result = RuntimeDegradedModeModule.reportOutOfMemory("pressure-context", new OutOfMemoryError("oom-under-pressure"));
+
+        assertEquals(1, reportCalls.get(), "the EMERGENCY entry must fire the one-time report even from PRESSURE");
+        assertEquals(RuntimeDegradedState.EMERGENCY, degradedMode.getState());
+        assertNotNull(result);
+        assertFalse(result.getSuccess());
+    }
+
+    // c-01 — isOutOfMemoryDetected() is derived: true for PRESSURE and
+    // EMERGENCY alike while the controller is registered
+    @Test
+    public void testIsOutOfMemoryDetectedTrueInPressureAndEmergency() {
+        io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt degradedMode = ModuleManager.getDegradedMode();
+        assertNotNull(degradedMode);
+
+        ModuleManager.resetOutOfMemoryDetectedForTests();
+        assertFalse(ModuleManager.isOutOfMemoryDetected());
+
+        degradedMode.transitionTo(RuntimeDegradedState.PRESSURE, "test");
+        assertTrue(ModuleManager.isOutOfMemoryDetected(), "PRESSURE must shed like the old boolean");
+
+        degradedMode.transitionTo(RuntimeDegradedState.EMERGENCY, "test");
+        assertTrue(ModuleManager.isOutOfMemoryDetected(), "EMERGENCY must shed like the old boolean");
+    }
+
+    // c-01 — the test reset restores the controller to NORMAL so tests
+    // can simulate a recovered runtime mid-test
+    @Test
+    public void testResetRestoresNormalDegradedState() {
+        io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt degradedMode = ModuleManager.getDegradedMode();
+        assertNotNull(degradedMode);
+
+        degradedMode.transitionTo(RuntimeDegradedState.EMERGENCY, "test");
+        assertTrue(ModuleManager.isOutOfMemoryDetected());
+
+        ModuleManager.resetOutOfMemoryDetectedForTests();
+
+        assertFalse(ModuleManager.isOutOfMemoryDetected());
+        assertEquals(RuntimeDegradedState.NORMAL, degradedMode.getState());
     }
 
     @Test

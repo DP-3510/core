@@ -100,10 +100,12 @@ public class ProgressModuleBuilder implements LxBuildableInt<ProgressModule> {
         if (!isCustomResult.getData())
             return new ProgressModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
 
-        ProcessingResult<Integer> defaultWidthResult = environment.parseInt("TERMINAL_PROGRESS_DEFAULT_WIDTH", 80);
+        // parse defaults match the tripled width budget (240/360) in
+        // TerminalProgressLineBuilderModule + ProgressModule
+        ProcessingResult<Integer> defaultWidthResult = environment.parseInt("TERMINAL_PROGRESS_DEFAULT_WIDTH", 240);
         ProcessingResult<Integer> minWidthResult = environment.parseInt("TERMINAL_PROGRESS_MIN_WIDTH", 13);
         ProcessingResult<Integer> minLineWidthResult = environment.parseInt("TERMINAL_PROGRESS_MIN_LINE_WIDTH", 71);
-        ProcessingResult<Integer> maxLineWidthResult = environment.parseInt("TERMINAL_PROGRESS_MAX_LINE_WIDTH", 120);
+        ProcessingResult<Integer> maxLineWidthResult = environment.parseInt("TERMINAL_PROGRESS_MAX_LINE_WIDTH", 360);
         ProcessingResult<Integer> nameMaxLengthResult = environment.parseInt("TERMINAL_PROGRESS_NAME_MAX_LENGTH", 24);
         ProcessingResult<Integer> descriptionMaxLengthResult = environment.parseInt("TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH", 48);
         ProcessingResult<Integer> blinkPeriodMillisResult = environment.parseInt("TERMINAL_PROGRESS_BLINK_PERIOD_MS", 500);

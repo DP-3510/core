@@ -24,7 +24,7 @@ The registry is intentionally process-scoped: the supported model is one core ru
 | `LxPerfModuleInt`, `LxPerformanceConstraintsInt` | `getPerfModule()`, `getPerformanceConstraints()` — perf-module facade and live ceilings (since 2.0.0-beta-01) |
 | `LxAppActivityInt` | `getAppActivity()`, `initAppActivity()` — `IS_APP_ACTIVE` signal layer (since 2.0.0-beta-01) |
 | `LxExecutionManagerInt`, `LxExecutionMetricsInt`, `LxCancellationTokenInt` | `getExecutionManager()`, `getExecutionMetrics()`, `getExecutionCancellationToken()` plus `init*()` variants — execution engine fixed roots (since 2.0.0-beta-01) |
-| `WorkerPoolInt`, `ExecutionSchedulerInt`, `CycleControllerInt`, `ConfigurationResolverInt` | `getExecutionWorkerPool()` (deprecated — dangerous-use internal wiring surface; consumers must go through `getExecutionManager()`/`LxExecutionManagerInt`), `getExecutionScheduler()`, `getExecutionCycleController()`, `getExecutionResolver()` plus `init*()` variants — execution engine SPI roots (since 2.0.0-beta-01) |
+| `WorkerPoolInt`, `ExecutionSchedulerInt`, `CycleControllerInt`, `ConfigurationResolverInt` | `getModule(WorkerPoolInt.class)` (the removed `getExecutionWorkerPool()` dangerous-use accessor's replacement; consumers must go through `getExecutionManager()`/`LxExecutionManagerInt`), `getExecutionScheduler()`, `getExecutionCycleController()`, `getExecutionResolver()` plus `init*()` variants — execution engine SPI roots (since 2.0.0-beta-01) |
 | `LxModuleRegistryInt`, `BuilderRegistry`, `ModuleFactoryRegistry` | `getModuleRegistry()`, `getBuilderRegistry()`, `getModuleFactoryRegistry()` — typed-module infrastructure (since 2.0.0-beta-01) |
 | App version | `setAppVersion(String)`, `getAppVersion()` |
 | Lifecycle | `getCoreLifecycleStatus()` |
@@ -76,7 +76,7 @@ MyAdapter adapter = adapterResult.getData();
 ```
 
 The result fails when the key is missing, the expected type is null, or the registered object has a
-different type. This avoids manual casts and null checks in upper layers.
+different type. This avoids manual casts and null checks in upper layers — prefer it over a raw `getAdditionalModules(key)` cast when consuming keyed modules.
 
 ## Type-safe modules
 

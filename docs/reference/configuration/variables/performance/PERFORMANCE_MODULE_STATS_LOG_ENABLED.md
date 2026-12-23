@@ -56,4 +56,4 @@ export PERFORMANCE_MODULE_STATS_LOG_ENABLED=false
 - [file-logging/FILE_LOGGING_ENABLED.md](../file-logging/FILE_LOGGING_ENABLED.md)
 - [file-logging/FILE_LOGGING_INFO_OUT_PUT.md](../file-logging/FILE_LOGGING_INFO_OUT_PUT.md)
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

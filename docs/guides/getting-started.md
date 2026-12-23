@@ -1,6 +1,6 @@
 # Getting started with core from zero
 
-This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT` from an empty project to a running, configurable service.
+This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.0` from an empty project to a running, configurable service.
 
 ## 1. What core provides
 
@@ -23,17 +23,17 @@ Core does not provide business logic, REST controllers, database access, or a ma
 
 ## 2. Create the application project
 
-A minimal Maven project needs Java 21 and the core dependency:
+A minimal Maven project needs Java 27 and the core dependency:
 
 ```xml
 <properties>
-    <maven.compiler.release>21</maven.compiler.release>
+    <maven.compiler.release>27</maven.compiler.release>
 </properties>
 
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -80,7 +80,7 @@ ModuleManager.initTerminal();
 ModuleManager.getTerminal().start();
 ```
 
-Since `2.0.0-beta-01-SNAPSHOT` bootstrap shows a `core-bootstrap` progress bar while it runs: a full-width
+Since `2.0.0` bootstrap shows a `core-bootstrap` progress bar while it runs: a full-width
 transient line on a real terminal before the terminal starts, and a single final colored bar printed
 directly to standard output in non-interactive output (the `ProcessingResult` message carries only the
 stats). See [core/terminal/TerminalProgress.md](../core/terminal/TerminalProgress.md).
@@ -153,17 +153,29 @@ Use string-keyed additional modules only for legacy or dynamic integration point
 
 ## 7. Add terminal commands
 
-Terminal commands are modules. Non-interactive commands implement `LxNonInteractiveCommandInt`:
+Terminal commands are modules implementing `LxCommandInt`. The command body is
+`processing(TerminalCommandInvocation) → ProcessingResult<Boolean>` — the boolean data is the
+truthful success signal that gates `&&` chain successors:
 
 ```java
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class PingCommand implements LxNonInteractiveCommandInt {
+public class PingCommand implements LxCommandInt {
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(TerminalCommandInvocation invocation) {
         System.out.println("pong");
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+            "Ping processed.", true);
+    }
+
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;   // never reads stdin — stays available while an interactive command runs
     }
 }
 ```
@@ -177,12 +189,26 @@ if (terminal != null) {
 }
 ```
 
-Do not execute long-running work on the terminal input thread. Core already starts commands on separate command threads. Cooperative cancellation is available through thread interruption; long-running commands should check `Thread.currentThread().isInterrupted()` or implement `LxInterruptibleCommandInt` for custom cleanup.
+Declare argument specs via `fetchCommandDocs()` when the command takes arguments — the engine
+then binds `--name value` / `--name=value` / `-a value` / positional forms, rejects undeclared
+arguments at parse time, and renders `--help` plus the approval prompt for supplied args.
+The `fetchInteractiveInput()` interface default is `false`: commands that never read input
+inherit it, and commands that DO read stdin MUST override it to `true` to occupy the single
+interactive slot; the former `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` markers
+were removed — non-interactive behavior is `fetchInteractiveInput()==false` and interruption is
+the standard cooperative `Thread.interrupt()` path plus the `interrupt()` hook.
 
-Programmatic invocation is available for future control planes:
+Do not execute long-running work on the terminal input thread. Core already starts commands on
+separate command threads, and `&&`/`&&*` chains run sequentially on a dedicated chain thread.
+Cooperative cancellation is available through thread interruption; long-running commands should
+check `Thread.currentThread().isInterrupted()` or override `interrupt()` for custom cleanup.
+
+Programmatic invocation takes an immutable invocation snapshot and bypasses parsing and approval:
 
 ```java
-terminal.invokeCommand("$ ping");
+terminal.invokeCommand(
+    new TerminalCommandInvocation("ping-1", "ping",
+        java.util.Map.of(), true, "ping"));
 terminal.interruptActiveCommand();
 ```
 
@@ -251,10 +277,13 @@ $ mod-stats       registered additional and typed modules
 $ all-stats       all status sections
 $ log-sessions   lists auditable log-session directories
 $ log-audit      interactively picks a log session and audits its log files
-$ env             lists environment variables visible to core
-$ env-var         inspects one environment variable in detail
-$ env-edit        edits an existing runtime environment variable value
-$ help            registered core commands
+$ exe-stats      execution metrics stats
+$ exe-status     live execution workload states
+$ term-stats     every effective TERMINAL_* configuration value
+$ env            lists environment variables visible to core
+$ env-var        inspects one environment variable in detail
+$ env-edit       edits an existing runtime environment variable value
+$ help           registered core commands
 ```
 
 Statuses use the reusable form `[MODULE] => [STATUS]`. Green means loaded/active, red means fallback/failed/missing, and yellow means disabled/inactive/skipped.
@@ -270,4 +299,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

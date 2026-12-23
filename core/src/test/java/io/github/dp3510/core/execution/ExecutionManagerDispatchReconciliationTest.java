@@ -409,7 +409,7 @@ public class ExecutionManagerDispatchReconciliationTest {
         assertEquals(2, listener.taskFinishedCount.get(), "only the rejected and fast slots may have notified — the straggler notification is suppressed");
         assertEquals(1, listener.workloadFinishedCount.get(), "the run must emit exactly one onWorkloadFinished");
         assertNotNull(listener.workloadResult);
-        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
         assertEquals(3, listener.workloadResult.getTotalTasks());
         assertEquals(1, listener.workloadResult.getCompletedTasks());
         assertEquals(2, listener.workloadResult.getFailedTasks());
@@ -425,14 +425,15 @@ public class ExecutionManagerDispatchReconciliationTest {
         assertEquals(TaskRunOutcome.COMPLETED, fastResult.getOutcome());
         assertEquals(TaskRunOutcome.FAILED, rejectedResult.getOutcome());
 
-        // the straggler slot carries the forced FAILED outcome — the
-        // explicit force-finalization escape allowed by the audit
-        assertEquals(TaskRunOutcome.FAILED, runStraggler.getOutcome());
+        // the straggler slot carries the forced ABANDONED outcome — the
+        // explicit force-finalization escape allowed by the audit;
+        // b-04: declared terminal, the worker may still be live
+        assertEquals(TaskRunOutcome.ABANDONED, runStraggler.getOutcome());
         assertTrue(runStraggler.getErrorMessage() != null && runStraggler.getErrorMessage().contains("shutdown"),
             "the force-finalized slot must carry the shutdown reason, got [" + runStraggler.getErrorMessage() + "]");
 
         // release the straggler — its worker now exits processTask, but
-        // every terminal claim was already taken: the recorded FAILED
+        // every terminal claim was already taken: the recorded ABANDONED
         // outcome stands, no notification escapes, no second
         // workload-finished fires
         releaseStraggler.countDown();
@@ -440,7 +441,7 @@ public class ExecutionManagerDispatchReconciliationTest {
 
         assertEquals(2, listener.taskFinishedCount.get(), "the late straggler completion must not emit a post-finalize notification");
         assertEquals(1, listener.workloadFinishedCount.get(), "the late straggler completion must not emit a second onWorkloadFinished");
-        assertEquals(TaskRunOutcome.FAILED, runStraggler.getOutcome(), "the recorded forced FAILED outcome must not be overwritten by the late worker exit");
+        assertEquals(TaskRunOutcome.ABANDONED, runStraggler.getOutcome(), "the recorded forced ABANDONED outcome must not be overwritten by the late worker exit");
 
         assertEquals(1, stragglerTask.processCalls.get());
         assertEquals(1, fastTask.processCalls.get());
@@ -585,13 +586,13 @@ public class ExecutionManagerDispatchReconciliationTest {
 
         assertEquals(0, manager.getActiveRunCount(), "force-finalize must remove the run from active tracking");
 
-        // forceFinalizeRun stamps FAILED on every open slot but
+        // forceFinalizeRun stamps ABANDONED on every open slot but
         // suppresses per-task consumer notifications — the listener sees
         // exactly one onWorkloadFinished and zero onTaskRunFinished
         assertEquals(1, listener.workloadFinishedCount.get(), "the force-finalized run must emit exactly one onWorkloadFinished");
         assertEquals(0, listener.taskFinishedCount.get(), "force-finalize suppresses per-task notifications");
         assertNotNull(listener.workloadResult);
-        assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+        assertEquals(WorkloadOutcome.ABANDONED, listener.workloadResult.getOutcome());
         assertEquals(3, listener.workloadResult.getTotalTasks());
         assertEquals(3, listener.workloadResult.getFailedTasks());
         assertEquals(0, listener.workloadResult.getCompletedTasks());
@@ -600,7 +601,7 @@ public class ExecutionManagerDispatchReconciliationTest {
         for (int i = 0; i < run.getTaskRuns().size(); i++) {
             TaskRun taskRun = run.getTaskRuns().get(i);
             assertNotNull(taskRun);
-            assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome(), "force-finalize stamps FAILED on every still-open slot");
+            assertEquals(TaskRunOutcome.ABANDONED, taskRun.getOutcome(), "force-finalize stamps ABANDONED on every still-open slot");
         }
     }
 

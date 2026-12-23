@@ -1,9 +1,9 @@
 # DP-3510 Core
 
-`io.github.dp-3510:core` is a Java 21 library for JVM applications — the L0 layer under Spring
+`io.github.dp-3510:core` is a Java 27 library for JVM applications — the L0 layer under Spring
 apps and plain services. It ships as a library JAR, not a server or framework.
 
-Current artifact: `2.0.0-beta-01-SNAPSHOT` (not on Maven Central — `mvn install` locally first).
+Current artifact: `2.0.0` (not on Maven Central — `mvn install` locally first).
 
 ## What it gives you
 
@@ -54,7 +54,9 @@ Current artifact: `2.0.0-beta-01-SNAPSHOT` (not on Maven Central — `mvn instal
 
 ## Requirements
 
-Java 21 · Maven 3.8+ · Spring Boot 4.2.x / Jackson 3.3.x only when using the optional Spring/JSON surfaces.
+Java 27 · Maven 3.8+ · Spring Boot 4.2.x / Jackson 3.3.x only when using the optional Spring/JSON surfaces.
+Consumers without a local JDK can run on the bundled jlink runtime image — see
+[docs/guides/integration/jlink-runtime.md](docs/guides/integration/jlink-runtime.md).
 
 ## Build, install, use
 
@@ -67,7 +69,7 @@ mvn -B -ntp -f core/pom.xml clean install  # into local repo
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 

@@ -3,16 +3,24 @@ package io.github.dp3510.core.terminal.available_commands.status;
 import java.util.LinkedHashMap;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.commands.LxNonInteractiveCommandInt;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ClientsModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
+// "$ cli-stats" — prints the "Clients modules" section. Pure arg-map
+// stats dump: no declared args, never reads stdin, so it explicitly
+// overrides fetchInteractiveInput() to false (the LxCommandInt default is
+// false since 2.0.0).
+public class ClientsStatusCommand implements LxCommandInt {
     @Override
-    public void processing() {
+    public ProcessingResult<Boolean> processing(
+        TerminalCommandInvocation invocation
+    ) {
         try {
             ClientsModule clientsModule = ModuleManager.getClientsModule();
 
@@ -20,7 +28,7 @@ public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("CLIENTS_MODULE", Output.OutputStatus.MISSING);
                 Output.printSection("Clients modules", missingRows);
-                return;
+                return fetchPrintedResult();
             }
 
             LinkedHashMap<String, Object> customClientRows = new LinkedHashMap<>();
@@ -40,6 +48,30 @@ public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
 
             LinkedHashMap<String, Object> requestRows = new LinkedHashMap<>();
             requestRows.put("HTTP_REQUESTS_TIME_OUT_MS", clientsModule.HTTP_REQUESTS_TIME_OUT_MS);
+
+            // lifecycle-hardening b-03: the shared body-reader executor
+            // knobs (previously unprinted) plus the new shutdown drain
+            // budget so cli-stats reports every effective value
+            LinkedHashMap<String, Object> bodyReaderRows = new LinkedHashMap<>();
+            bodyReaderRows.put("HTTP_BODY_READER_POOL_SIZE", clientsModule.HTTP_BODY_READER_POOL_SIZE);
+            bodyReaderRows.put("HTTP_BODY_READER_QUEUE_CAPACITY", clientsModule.HTTP_BODY_READER_QUEUE_CAPACITY);
+            bodyReaderRows.put("HTTP_BODY_READER_WAIT_ENABLED", clientsModule.HTTP_BODY_READER_WAIT_ENABLED);
+            bodyReaderRows.put("HTTP_BODY_READER_WAIT_MILLIS", clientsModule.HTTP_BODY_READER_WAIT_MILLIS);
+            bodyReaderRows.put("HTTP_BODY_READER_SHUTDOWN_DRAIN_MS", clientsModule.HTTP_BODY_READER_SHUTDOWN_DRAIN_MS);
+
+            LinkedHashMap<String, Object> okhttpTransportRows = new LinkedHashMap<>();
+            okhttpTransportRows.put("HTTP_CLIENT_PROTOCOLS", clientsModule.HTTP_CLIENT_PROTOCOLS);
+            okhttpTransportRows.put("HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS", clientsModule.HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS);
+            okhttpTransportRows.put("HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS", clientsModule.HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_MAX_REQUESTS", clientsModule.HTTP_CLIENT_MAX_REQUESTS);
+            okhttpTransportRows.put("HTTP_CLIENT_MAX_REQUESTS_PER_HOST", clientsModule.HTTP_CLIENT_MAX_REQUESTS_PER_HOST);
+            okhttpTransportRows.put("HTTP_CLIENT_ASYNC_POOL_SIZE", clientsModule.HTTP_CLIENT_ASYNC_POOL_SIZE);
+            okhttpTransportRows.put("HTTP_CLIENT_READ_TIMEOUT_MS", clientsModule.HTTP_CLIENT_READ_TIMEOUT_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_WRITE_TIMEOUT_MS", clientsModule.HTTP_CLIENT_WRITE_TIMEOUT_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_CALL_TIMEOUT_MS", clientsModule.HTTP_CLIENT_CALL_TIMEOUT_MS);
+            okhttpTransportRows.put("HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE", clientsModule.HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE);
+            okhttpTransportRows.put("HTTP_CLIENT_REDIRECT_POLICY", clientsModule.HTTP_CLIENT_REDIRECT_POLICY);
+            okhttpTransportRows.put("HTTP_CLIENT_REQUEST_MAX_BODY_BYTES", clientsModule.HTTP_CLIENT_REQUEST_MAX_BODY_BYTES);
 
             LinkedHashMap<String, Object> moduleIntegrationRows = new LinkedHashMap<>();
             moduleIntegrationRows.put("CUSTOM_HTTP_CLIENT", fetchClientStatus(
@@ -64,12 +96,39 @@ public class ClientsStatusCommand implements LxNonInteractiveCommandInt {
             outputRows.put("Default HTTP client", defaultClientRows);
             outputRows.put("Trust every one HTTP client", trustEveryOneClientRows);
             outputRows.put("Requests", requestRows);
+            outputRows.put("Body reader", bodyReaderRows);
+            outputRows.put("OkHttp transport", okhttpTransportRows);
 
             Output.printSection("Clients modules", outputRows);
+
+            return fetchPrintedResult();
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [ClientsStatusCommand].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing [ClientsStatusCommand].", e);
         }
+    }
+
+    // the single interactive-input slot is for commands that read stdin;
+    // a stats dump must not occupy it
+    @Override
+    public boolean fetchInteractiveInput() {
+        return false;
+    }
+
+    @Override
+    public TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.of(
+            "Status",
+            "outputs clients modules.",
+            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags, request timeouts, and the shared HTTP_CLIENT_* OkHttp transport knobs.",
+            null,
+            null,
+            null
+        );
+    }
+
+    private ProcessingResult<Boolean> fetchPrintedResult() {
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The clients modules stats were printed.", true);
     }
 
     private Output.OutputStatus fetchClientStatus(

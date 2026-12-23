@@ -30,6 +30,11 @@ public final class WorkloadRun {
     private volatile long finishedAtNanos;
     private final AtomicBoolean finishedNotificationSent;
     private final AtomicInteger pendingTaskCount;
+    // b-05 — late-outcome audit sink installed by forceFinalizeRun when
+    // the run is declared ABANDONED; a zombie worker whose terminal
+    // outcome claim loses delivers its observed outcome through it.
+    // Null for every non-abandoned run (audit, not control)
+    private volatile AbandonedRunAuditInt abandonedRunAudit;
 
     // CONSTRUCTORS
     public WorkloadRun(
@@ -68,6 +73,9 @@ public final class WorkloadRun {
         if (this.outcome == WorkloadOutcome.FAILED)
             return ExecutionLifecycleState.FAILED;
 
+        if (this.outcome == WorkloadOutcome.ABANDONED)
+            return ExecutionLifecycleState.ABANDONED;
+
         if (this.outcome == null)
             return ExecutionLifecycleState.REGISTERED;
 
@@ -84,6 +92,8 @@ public final class WorkloadRun {
     public void setOutcome(WorkloadOutcome outcome) { this.outcome = outcome; }
     public long getFinishedAtNanos() { return this.finishedAtNanos; }
     public void setFinishedAtNanos(long finishedAtNanos) { this.finishedAtNanos = finishedAtNanos; }
+    public AbandonedRunAuditInt getAbandonedRunAudit() { return this.abandonedRunAudit; }
+    public void setAbandonedRunAudit(AbandonedRunAuditInt abandonedRunAudit) { this.abandonedRunAudit = abandonedRunAudit; }
 
     // OTHER
     public void addTaskRun(TaskRun taskRun) { this.taskRuns.add(taskRun); }

@@ -1,9 +1,9 @@
 # Downstream integration expectations
 
 This note is the concrete integration contract for applications and upper framework layers consuming
-`io.github.dp-3510:core:2.0.0-beta-01-SNAPSHOT`.
+`io.github.dp-3510:core:2.0.0`.
 
-Core is a Java 21 library JAR. It has no application `main` method, no standalone server process, no
+Core is a Java 27 library JAR. It has no application `main` method, no standalone server process, no
 database ownership, and no core-owned deployment port. The consuming application owns its entry point,
 lifecycle, terminal decision, Spring application context when Spring is used, and deployment packaging.
 
@@ -22,7 +22,7 @@ Use this dependency in the consumer:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0-beta-01-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -116,6 +116,22 @@ work. See
 [../../docs/core/terminal/TerminalProgress.md](../../docs/core/terminal/TerminalProgress.md) for the
 contract, color semantics, renderer fallback behavior, and limitations.
 
+## Terminal commands
+
+Consumers that register `$` commands implement the reworked `LxCommandInt`
+contract: `processing(TerminalCommandInvocation)` returns
+`ProcessingResult<Boolean>` whose `data` flag truthfully gates `&&` chain
+segments; interactive-input eligibility is declared by
+`fetchInteractiveInput()` (default `true` — override to `false` for commands
+that never read stdin; the former `LxNonInteractiveCommandInt` /
+`LxInterruptibleCommandInt` markers are deleted); `interrupt()` is a default
+no-op. Arguments are declared via `fetchCommandDocs()` — undeclared args
+reject at parse time — and supplied args trigger the approval gate unless `-y`
+is passed on the command line. Meta flags (`-y`, `--help`, `--change-args`)
+are stripped before argument validation. See
+[migration guide §11](../../docs/guides/migration.md) and the
+[terminal guide](../../docs/operations/terminal.md).
+
 ## Mixed old/new artifact warning
 
 Never mix `DP-3510-frameworks:core` and `io.github.dp-3510:core` on one application classpath. Maven
@@ -130,7 +146,7 @@ before recompiling and testing a migrated consumer.
 ## Canonical compilable consumer
 
 `expl/consumer-maven` is the only canonical compilable consumer example for this repository. It uses the
-coordinate above, Java 21, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-environment
+coordinate above, Java 27, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-environment
 in-memory bootstrap without terminal startup, secrets, Vault, MongoDB, Spring, or a host-specific path,
 then runs a copyable `TerminalProgressRunnerModule` step-progress demonstration.
 After installing core locally, verify it with:

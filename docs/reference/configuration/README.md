@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**152 variables**, each parsed from the runtime `LxEnvironmentInt` (two exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — and `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time; see their pages)
+**196 variables**, each parsed from the runtime `LxEnvironmentInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -66,6 +66,7 @@ Cross-module build controls parsed once per `buildBasicModules` /
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `CORE_DEFAULT_PRESET_FALLBACK` | boolean | `false` | On a failed module build in the core groups, falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged, original ERROR kept); no module exclusions — a `MAIN_MODULE` fallback yields `CORE_AUTO_START=false` degraded bootstrap. | [page](variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
+| `MODULE_BUILDING_IS_CUSTOM` | boolean | `true` | Module-level switch for `ModuleBuildingModule` (the module carrying the preset-fallback flag): `false` rebuilds it against an empty environment — pure defaults, i.e. `CORE_DEFAULT_PRESET_FALLBACK=false`. | [page](variables/modules/MODULE_BUILDING_IS_CUSTOM.md) |
 
 ## Debugging module — `DebuggingModuleBuilder` (Phase 1)
 
@@ -262,6 +263,27 @@ execution guide.
 | `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | boolean | `false` | Opt-in bounded permit-acquisition wait; `false` keeps the historical unbounded wait (still bounded in practice by queue capacity, pool ceiling and workload ceiling). | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
 | `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | long | `30000` | Upper bound (ms) on one permit-acquisition wait; meaningful only when `PERMIT_WAIT_ENABLED=true`. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
+### Abandoned-run audit bound
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `EXECUTION_MODULE_ABANDONED_RUNS_MAX` | int | `1024` | Bound of the force-finalized (`ABANDONED`) run audit registry behind `fetchAbandonedRuns()`/`$ exe-stats`; `0` disables retention, `-1` is an explicit unbounded residency opt-in, overflow evicts oldest-by-`abandonedAtNanos` (FIFO). Must be ≥ `-1`. | [page](variables/execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md) |
+
+### Batch distributor hand-off (build-time module fields)
+
+Two `EXECUTION_MODULE_*` variables are `ExecutionModule` fields like every
+sibling: `ExecutionModuleBuilder` parses them once at module build (an
+invalid value fails the build) and `BatchDistributionStrategyModule`
+resolves the latched module per run via `ModuleManager.getExecutionModule()`
+— an `$ env-edit` takes effect only after a `$ rb-modules` rebuild; an absent
+module falls back to the documented defaults. Overflow policy:
+block-with-timeout, then fail-fast `offerBatch`.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` | int | `1024` | Capacity of the bounded batch hand-off queue (`< 1` fails the build). | [page](variables/execution/EXECUTION_MODULE_BATCH_QUEUE_CAPACITY.md) |
+| `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` | long | `30000` | Max ms `offerBatch` waits on a full queue; `<= 0` blocks until space frees. | [page](variables/execution/EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS.md) |
+
 ## Security module — `SecurityModuleBuilder` (Phase 1)
 
 Process-wide settings for the core token infrastructure (`SecurityModule`).
@@ -290,55 +312,124 @@ the latched module lazily at every use.
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `TERMINAL_PROGRESS_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `TERMINAL_PROGRESS_*` variable and builds `ProgressModule` with pure defaults. | [page](variables/progress/TERMINAL_PROGRESS_IS_CUSTOM.md) |
-| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | int | `80` | Fallback terminal width (columns) when no live probe is available. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
+| `TERMINAL_PROGRESS_DEFAULT_WIDTH` | int | `240` | Fallback terminal width (columns) when no live probe is available. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DEFAULT_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_WIDTH` | int | `13` | Minimum console width (columns) for the interactive renderer; below it the simple renderer is used. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_MIN_WIDTH.md) |
 | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` | int | `71` | Smallest rendered progress line (columns); must be `>= 71` (layout floor `FIXED_COLUMNS_OVERHEAD` + `MIN_BAR_WIDTH` + `MIN_DESCRIPTION_WIDTH`). | [page](variables/progress/TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) |
-| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | int | `120` | Widest rendered progress line (columns); must be `>= TERMINAL_PROGRESS_MIN_LINE_WIDTH`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
+| `TERMINAL_PROGRESS_MAX_LINE_WIDTH` | int | `360` | Widest rendered progress line (columns); must be `>= TERMINAL_PROGRESS_MIN_LINE_WIDTH`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) |
 | `TERMINAL_PROGRESS_NAME_MAX_LENGTH` | int | `24` | Progress-name column width cap (chars); longer names are truncated. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_NAME_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH` | int | `48` | Progress-description cell width cap (chars). Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md) |
 | `TERMINAL_PROGRESS_BLINK_PERIOD_MS` | int | `500` | Frontier-cell blink period (ms); `1` effectively disables the visible blink. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) |
 | `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` | int | `8` | Maximum rows of the composite terminal-progress footer block with nested sessions. Must be `>= 1`. | [page](variables/progress/TERMINAL_PROGRESS_MAX_VISIBLE_ROWS.md) |
 
+## Terminal configurations module — `TerminalConfigurationsModuleBuilder` (Phase 1)
+
+Process-wide tuning for the interactive terminal line editor and the
+command-line engine (`TerminalConfigurationsModule`): history and completion
+bounds, escape-sequence grace, chain/parser caps, approval attempts, the
+per-segment completion timeout, the bounded command-tracker map, and the
+process-wide dispatch concurrency cap. All
+variables are optional and parsed all-or-nothing; an absent
+`TerminalConfigurationsModule` reproduces the documented defaults exactly.
+Consumers (`TerminalInputStreamModule`, `TerminalCompletionProviderModule`,
+`TerminalCommandLineParserModule`, `TerminalApprovalControllerModule`,
+`TerminalChainExecutorModule`, `TerminalCommandControllerModule`,
+`TerminalConcurrencyGateModule`) resolve the
+latched module lazily at every use — the gate additionally re-reads
+`TERMINAL_MAX_CONCURRENT_COMMANDS` live per dispatch so an `$ env-edit`
+applies without a rebuild; `$ term-stats` prints every effective
+`TERMINAL_*` value and `$ rb-modules` rebuilds the module at runtime.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `TERMINAL_HISTORY_MAX_SIZE` | int | `100` | Line-editor history cap (submitted logical lines retained for Up/Down recall). Must be `>= 1`. | [page](variables/terminal/TERMINAL_HISTORY_MAX_SIZE.md) |
+| `TERMINAL_COMPLETION_MAX_ROWS` | int | `8` | Max rendered TAB-completion candidate rows (`… +N more` overflow marker beyond). Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMPLETION_MAX_ROWS.md) |
+| `TERMINAL_COMPLETION_MAX_CANDIDATES` | int | `64` | Provider-side bound on candidates collected per TAB press. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMPLETION_MAX_CANDIDATES.md) |
+| `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` | int | `100` | Bounded grace (ms) for split escape sequences before a lone `ESC` is assumed. Must be `>= 1`. | [page](variables/terminal/TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS.md) |
+| `TERMINAL_MAX_CHAIN_SEGMENTS` | int | `16` | Max `&&`/`&&*` chain segments per submitted line. Must be `>= 1`. | [page](variables/terminal/TERMINAL_MAX_CHAIN_SEGMENTS.md) |
+| `TERMINAL_MAX_SEGMENT_TOKENS` | int | `64` | Max raw tokens per chain segment after `\` continuation joining. Must be `>= 1`. | [page](variables/terminal/TERMINAL_MAX_SEGMENT_TOKENS.md) |
+| `TERMINAL_APPROVAL_MAX_ATTEMPTS` | int | `3` | Max malformed/unrecognized approval answers before the invocation is declined. Must be `>= 1`. | [page](variables/terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md) |
+| `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | int | `300000` | Per-segment `awaitCommandCompletion` timeout (ms); a timed-out segment fails `&&` gating. Must be `>= 1`. | [page](variables/terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
+| `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | int | `64` | Bound on the invocationId→command-thread tracking maps. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
+| `TERMINAL_MAX_CONCURRENT_COMMANDS` | int | `32` | Process-wide cap on in-flight command + `&&`-chain threads (`TerminalConcurrencyGateModule` permit gate, fail-fast on saturation). Tenth `TerminalConfigurationsModule` knob (`>= 1`, all-or-nothing); the gate also live-resolves the same env name per dispatch so `$ env-edit` applies without rebuild — invalid values degrade to `32` + WARNING on that path only. | [page](variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
+
+## Runtime resilience configuration — `RuntimeResilienceConfigurationsModuleBuilder` (Phase 1)
+
+Shared `RUNTIME_RESILIENCE_*` knobs of `RuntimeResilienceConfigurationsModule`
+(lifecycle-hardening c-01): the degraded-state heap probe consumed by
+`RuntimeDegradedModeControllerModule`, the c-02 emergency memory reserve consumed by
+`MemoryReserveModule`, the c-03 admission-control knobs consumed by
+`DefaultAdmissionPolicyModule`, the c-04 async-logging knobs, the c-05
+secret-input knob, and the c-06
+secret-redaction knob. All variables are
+optional and parsed all-or-nothing; an absent module reproduces the documented defaults
+exactly. Consumers resolve the latched module lazily via
+`ModuleManager.getRuntimeResilienceConfigurations()`; the probe re-resolves
+the supplier every tick, so `$ env-edit` + `$ rb-modules` applies without a
+restart — EXCEPT `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES`, which is committed
+once at bootstrap by `MemoryReserveModule.initialize()` and requires a restart.
+`$ res-stats` prints every effective value plus the live degraded
+state and the reserve held/released state.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT` | int | `70` | Heap-used % below which a recovery evaluation qualifies for a downward degraded-state step. `1..99`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT.md) |
+| `RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT` | int | `3` | Consecutive qualifying evaluations required per downgrade step; a non-qualifying tick or epoch invalidation resets the streak. `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT.md) |
+| `RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS` | long | `30000` | Probe daemon tick interval; re-resolved every tick. `>= 1000`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS.md) |
+| `RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT` | int | `85` | Heap-used % at or above which a probe tick escalates NORMAL to PRESSURE (sole automatic escalation). `1..99`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT.md) |
+| `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES` | bytes | `4194304` (4 MiB) | Emergency memory reserve committed once at bootstrap by `MemoryReserveModule.initialize()`; released on first OOM / rollback / teardown. `>= 0`; `0` disables; NOT reloadable (restart required); `> 25%` of max heap warns once. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES.md) |
+| `RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS` | long | `0` | Workload defer budget under PRESSURE (`0` = reject). `>= 0`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md) |
+| `RUNTIME_RESILIENCE_ADMISSION_ENABLED` | boolean | `true` | Admission-policy escape hatch — `false` bypasses degraded admission decisions. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_ENABLED.md) |
+| `RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS` | string | *(empty)* | Comma-separated embedder extension of the control-plane command allowlist kept reachable while degraded. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS.md) |
+| `RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS` | long | `250` | Bounded log-queue enqueue wait for CORE entries / final routine offer (c-04). `>= 0`; `0` = fail-fast. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md) |
+| `RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS` | long | `60000` | Log-saturation drop-report throttle cadence (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS.md) |
+| `RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED` | boolean | `true` | Dispatch the built-in console sink through the bounded async writer off `OUTPUT_LOCK` (c-04). | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED.md) |
+| `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED` | boolean | `true` | Dispatch registered route sinks through `AsyncLogRouteDispatcher` off `OUTPUT_LOCK` (c-04). | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED.md) |
+| `RUNTIME_RESILIENCE_LOG_MAX_ROUTES` | int | `32` | Hard cap on concurrently registered log routes (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_MAX_ROUTES.md) |
+| `RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY` | int | `1024` | Per-route sub-queue bound inside the route dispatcher (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY.md) |
+| `RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY` | int | `8192` | `AsyncFileLogSinkModule` queue bound, resolved at sink construction (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY.md) |
+| `RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED` | boolean | `true` | Log-redaction pipeline toggle (c-06 `SecretRedactionInterceptor` + flattened-print scrub); resolved live per emission. Value redacted in listings by `Output.isSensitiveName`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED.md) |
+| `RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH` | int | `1024` | Masked secret-input lane buffer cap, live-resolved by `SecretInputModule.readSecret` / `CommandInputStreamModule.writeSecret` (c-05). `>= 1`. Value redacted in listings by `Output.isSensitiveName`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH.md) |
+
 ## Network module — `NetworkModuleBuilder` (Phase 2)
 
 Server port, SSL/TLS, and keystore/truststore wiring for Tomcat
-(`SslSetterModule`) and the mTLS HTTP client. `TLS_VERSION` must be
-`TLSv1.2` or `TLSv1.3`. When `SSL_ENABLED=false` the store variables are
-ignored (`"not-set"`); when `true`, `KEY_STORE_PATH`, `KEY_STORE_TYPE`,
-`TRUST_STORE_PATH`, `TRUST_STORE_TYPE`, and `KEY_STORE_ALIAS` are all
+(`SslSetterModule`) and the mTLS HTTP client. `NETWORK_MODULE_TLS_VERSION` must be
+`TLSv1.2` or `TLSv1.3`. When `NETWORK_MODULE_SSL_ENABLED=false` the store variables are
+ignored (`"not-set"`); when `true`, `NETWORK_MODULE_KEY_STORE_PATH`, `NETWORK_MODULE_KEY_STORE_TYPE`,
+`NETWORK_MODULE_TRUST_STORE_PATH`, `NETWORK_MODULE_TRUST_STORE_TYPE`, and `NETWORK_MODULE_KEY_STORE_ALIAS` are all
 required (types default to `PKCS12` but are parsed unconditionally).
 
-> **Case-sensitive name:** `mTLS_ENABLED` is the only lowercase-leading
+> **Case-sensitive name:** `NETWORK_MODULE_MTLS_ENABLED` is the only lowercase-leading
 > variable in the whole surface — copy it exactly.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `NETWORK_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom variable consumed by `NetworkModuleBuilder` (including `MAIN_MODULE_APP_PORT`) and builds `NetworkModule` with pure defaults (plain HTTP, default port). | [page](variables/network/NETWORK_MODULE_IS_CUSTOM.md) |
 | `MAIN_MODULE_APP_PORT` | port | `8080` | TCP port the embedded Tomcat server listens on (applied by `SslSetterModule`). | [page](variables/main/MAIN_MODULE_APP_PORT.md) |
-| `SSL_ENABLED` | boolean | `false` | Master switch for TLS: Tomcat SSL, the mTLS client build, and both secret loaders skip themselves when `false`. | [page](variables/network/SSL_ENABLED.md) |
-| `SSL_CONTEXT_NAME` | string | `TLS` | Name passed to `SSLContext.getInstance(...)` by the custom mTLS client builder. | [page](variables/network/SSL_CONTEXT_NAME.md) |
-| `TLS_VERSION` | string | `TLSv1.3` | TLS protocol for Tomcat (`setEnabledProtocols`) and the custom mTLS client. | [page](variables/network/TLS_VERSION.md) |
-| `mTLS_ENABLED` | boolean | `false` | Marks the app mutual-TLS capable; selects client-certificate key managers and server-side client-cert requirement. | [page](variables/network/mTLS_ENABLED.md) |
-| `KEY_STORE_PATH` | string | none (`"not-set"`) | Keystore path for Tomcat and the mTLS client; required when `SSL_ENABLED=true`. | [page](variables/network/KEY_STORE_PATH.md) |
-| `KEY_STORE_TYPE` | string | `PKCS12` | Keystore type for `KeyStore.getInstance(...)`. | [page](variables/network/KEY_STORE_TYPE.md) |
-| `TRUST_STORE_PATH` | string | none (`"not-set"`) | Truststore path for Tomcat and the mTLS client; required when `SSL_ENABLED=true`. | [page](variables/network/TRUST_STORE_PATH.md) |
-| `TRUST_STORE_TYPE` | string | `PKCS12` | Truststore type for `KeyStore.getInstance(...)`. | [page](variables/network/TRUST_STORE_TYPE.md) |
-| `KEY_STORE_ALIAS` | string | none (`"not-set"`) | Keystore entry alias applied by `SslSetterModule` (`ssl.setKeyAlias`); required when `SSL_ENABLED=true`. | [page](variables/network/KEY_STORE_ALIAS.md) |
+| `NETWORK_MODULE_SSL_ENABLED` | boolean | `false` | Master switch for TLS: Tomcat SSL, the mTLS client build, and both secret loaders skip themselves when `false`. | [page](variables/network/NETWORK_MODULE_SSL_ENABLED.md) |
+| `NETWORK_MODULE_SSL_CONTEXT_NAME` | string | `TLS` | Name passed to `SSLContext.getInstance(...)` by the custom mTLS client builder. | [page](variables/network/NETWORK_MODULE_SSL_CONTEXT_NAME.md) |
+| `NETWORK_MODULE_TLS_VERSION` | string | `TLSv1.3` | TLS protocol for Tomcat (`setEnabledProtocols`) and the custom mTLS client. | [page](variables/network/NETWORK_MODULE_TLS_VERSION.md) |
+| `NETWORK_MODULE_MTLS_ENABLED` | boolean | `false` | Marks the app mutual-TLS capable; selects client-certificate key managers and server-side client-cert requirement. | [page](variables/network/NETWORK_MODULE_MTLS_ENABLED.md) |
+| `NETWORK_MODULE_KEY_STORE_PATH` | string | none (`"not-set"`) | Keystore path for Tomcat and the mTLS client; required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_PATH.md) |
+| `NETWORK_MODULE_KEY_STORE_TYPE` | string | `PKCS12` | Keystore type for `KeyStore.getInstance(...)`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_TYPE.md) |
+| `NETWORK_MODULE_TRUST_STORE_PATH` | string | none (`"not-set"`) | Truststore path for Tomcat and the mTLS client; required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_TRUST_STORE_PATH.md) |
+| `NETWORK_MODULE_TRUST_STORE_TYPE` | string | `PKCS12` | Truststore type for `KeyStore.getInstance(...)`. | [page](variables/network/NETWORK_MODULE_TRUST_STORE_TYPE.md) |
+| `NETWORK_MODULE_KEY_STORE_ALIAS` | string | none (`"not-set"`) | Keystore entry alias applied by `SslSetterModule` (key manager wrapped in `JSSEKeyManager`); required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_ALIAS.md) |
 
 ## Vault module — `VaultModuleBuilder` (Phase 2)
 
-`VAULT_PROTOCOL` must be `http` or `https` (case-insensitive, stored
-lowercased); `VAULT_HOST` is required only when `VAULT_USE=true` (otherwise the
-module carries `"not-set"`). `VAULT_PROTOCOL`/`VAULT_HOST`/`VAULT_PORT` combine
+`VAULT_MODULE_PROTOCOL` must be `http` or `https` (case-insensitive, stored
+lowercased); `VAULT_MODULE_HOST` is required only when `VAULT_MODULE_USE=true` (otherwise the
+module carries `"not-set"`). `VAULT_MODULE_PROTOCOL`/`VAULT_MODULE_HOST`/`VAULT_MODULE_PORT` combine
 into `VAULT_ADDR` consumed by `VaultServerAdapterModule`.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
-| `VAULT_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `VAULT_*` variable and builds `VaultModule` with pure defaults (`VAULT_USE=false`). | [page](variables/vault/VAULT_MODULE_IS_CUSTOM.md) |
-| `VAULT_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of env secret vars. | [page](variables/vault/VAULT_USE.md) |
-| `VAULT_PROTOCOL` | string | `https` | Vault address protocol; `http` or `https` only. | [page](variables/vault/VAULT_PROTOCOL.md) |
-| `VAULT_HOST` | string | none — required when `VAULT_USE=true` | Vault server host. | [page](variables/vault/VAULT_HOST.md) |
-| `VAULT_PORT` | port | `8200` | Vault server port. | [page](variables/vault/VAULT_PORT.md) |
+| `VAULT_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `VAULT_MODULE_*` variable and builds `VaultModule` with pure defaults (`VAULT_MODULE_USE=false`). | [page](variables/vault/VAULT_MODULE_IS_CUSTOM.md) |
+| `VAULT_MODULE_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of env secret vars. | [page](variables/vault/VAULT_MODULE_USE.md) |
+| `VAULT_MODULE_PROTOCOL` | string | `https` | Vault address protocol; `http` or `https` only. | [page](variables/vault/VAULT_MODULE_PROTOCOL.md) |
+| `VAULT_MODULE_HOST` | string | none — required when `VAULT_MODULE_USE=true` | Vault server host. | [page](variables/vault/VAULT_MODULE_HOST.md) |
+| `VAULT_MODULE_PORT` | port | `8200` | Vault server port. | [page](variables/vault/VAULT_MODULE_PORT.md) |
 
 ## HTTP clients — `ClientsModuleBuilder` (Phase 2)
 
@@ -349,20 +440,27 @@ values must be `TLSv1.2` or `TLSv1.3`; connection timeouts and
 `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` must be `> 0`; the
 four retry timing knobs must be `>= 0`; `HTTP_BODY_READER_QUEUE_CAPACITY`
 must be `> 0` and `<= 2147483647`; `HTTP_BODY_READER_WAIT_MILLIS` must be
-`>= 0`; `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
+`>= 0`; `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` must be `>= 0`; `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
 is a comma-separated allowlist of `NetworkRequestStage` tags (empty = every
-classified stage retryable).
+classified stage retryable). The shared `HTTP_CLIENT_*` OkHttp transport knobs
+are also validated: `HTTP_CLIENT_PROTOCOLS` accepts only `h2`/`http/1.1`
+tokens (non-empty, duplicates removed), `HTTP_CLIENT_REDIRECT_POLICY` accepts
+only `NEVER`/`NORMAL`/`ALWAYS`, the connection-pool integer knobs are
+non-negative/positive as documented per page and bounded by
+`Integer.MAX_VALUE`, `HTTP_CLIENT_ASYNC_POOL_SIZE` must be `<= 1024`, the three
+`HTTP_CLIENT_*_TIMEOUT_MS` values are `>= 0` (`0` disables), and
+`HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` must be `> 0`.
 
-Per-client `BUILD_*`/`CONNECTION_TIME_OUT`/`TLS_VERSION` variables apply only
+Per-client `BUILD_*`/`CONNECTION_TIME_OUT`/`NETWORK_MODULE_TLS_VERSION` variables apply only
 when that client is enabled.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `CLIENTS_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom client, retry, response-budget, and body-reader variable and builds `ClientsModule` with pure defaults. | [page](variables/clients/CLIENTS_MODULE_IS_CUSTOM.md) |
-| `BUILD_CUSTOM_HTTP_CLIENT` | boolean | `false` | Builds the custom mTLS `HttpClient` (requires `SSL_ENABLED=true`, truststore, `TRUST_STORE_PWD`). | [page](variables/clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
+| `BUILD_CUSTOM_HTTP_CLIENT` | boolean | `false` | Builds the custom mTLS `HttpClient` (requires `NETWORK_MODULE_SSL_ENABLED=true`, truststore, `NETWORK_MODULE_TRUST_STORE_PWD`). | [page](variables/clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
 | `CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the custom mTLS client; must be `> 0`. | [page](variables/clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
-| `CUSTOM_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the custom mTLS client's `SSLParameters` (SSLContext name comes from `SSL_CONTEXT_NAME`); HTTPS endpoint identification is always set. | [page](variables/clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
-| `BUILD_DEFAULT_HTTP_CLIENT` | boolean | `true` | Builds the plain JDK `HttpClient` (no TLS settings). | [page](variables/clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
+| `CUSTOM_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the custom mTLS client's `SSLParameters` (SSLContext name comes from `NETWORK_MODULE_SSL_CONTEXT_NAME`); HTTPS endpoint identification is always set. | [page](variables/clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
+| `BUILD_DEFAULT_HTTP_CLIENT` | boolean | `true` | Builds the standard secure `HttpClient` on the OkHttp transport (platform trust material, no custom TLS settings). | [page](variables/clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
 | `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the default client; must be `> 0`. | [page](variables/clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `DEFAULT_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the default client's `SSLParameters`; HTTPS endpoint identification is always set. | [page](variables/clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
 | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | boolean | `false` | Builds the trust-everything client (accepts any certificate); insecure — trusted networks only. Requires `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` as a second opt-in. | [page](variables/clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
@@ -385,6 +483,19 @@ when that client is enabled.
 | `HTTP_BODY_READER_QUEUE_CAPACITY` | integer | `256` | Bounds the queued backlog of the shared body-reader executor; a full queue rejects the send at `[body-read]` with WARNING (added by F-28). Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_BODY_READER_QUEUE_CAPACITY.md) |
 | `HTTP_BODY_READER_WAIT_ENABLED` | boolean | `false` (opt-in) | Bounded backpressure: a full body-reader queue waits up to `HTTP_BODY_READER_WAIT_MILLIS` for a slot before rejecting (added by F-28). | [page](variables/clients/HTTP_BODY_READER_WAIT_ENABLED.md) |
 | `HTTP_BODY_READER_WAIT_MILLIS` | long | `0` | Max milliseconds to wait for a free body-reader queue slot when `HTTP_BODY_READER_WAIT_ENABLED=true`; `0` = non-blocking try. Must be `>= 0`. | [page](variables/clients/HTTP_BODY_READER_WAIT_MILLIS.md) |
+| `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` | long | `5000` | Bounded drain (ms) awaited when `NetworkRequestSenderModule.stop()` shuts the shared body-reader executor down during the shutdown teardown walk; `<= 0`/unset falls back to the `5000` default. Must be `>= 0`. | [page](variables/clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md) |
+| `HTTP_CLIENT_PROTOCOLS` | string | `h2,http/1.1` | Allowed protocols for the shared OkHttp transport behind all three `HttpClient`s; tokens `h2`/`http/1.1` only, duplicates removed. `h2` negotiates via TLS ALPN only — cleartext `http://` is always HTTP/1.1. | [page](variables/clients/HTTP_CLIENT_PROTOCOLS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS` | long | `5` | OkHttp `ConnectionPool` idle-connection cap; `0` disables idle reuse. Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS` | long | `300000` | Idle pooled-connection keep-alive (ms); must be `> 0` — `0` is rejected by OkHttp, use `MAX_IDLE_CONNECTIONS=0` to disable reuse. | [page](variables/clients/HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS` | long | `64` | OkHttp dispatcher global cap AND the adapter's `sendAsync` admission bound; saturation fails fast at `[admission]` with a rate-limited WARNING. Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_MAX_REQUESTS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS_PER_HOST` | long | `5` | OkHttp dispatcher per-host cap; effectively `min(value, HTTP_CLIENT_MAX_REQUESTS)`. Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_MAX_REQUESTS_PER_HOST.md) |
+| `HTTP_CLIENT_ASYNC_POOL_SIZE` | long | `16` | Bounded daemon-thread pool serving `sendAsync` (queue capacity = `HTTP_CLIENT_MAX_REQUESTS`). Must be `> 0` and `<= 1024`. | [page](variables/clients/HTTP_CLIENT_ASYNC_POOL_SIZE.md) |
+| `HTTP_CLIENT_READ_TIMEOUT_MS` | long | `0` (disabled) | OkHttp socket read timeout; `0` disables (JDK parity). Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_READ_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_WRITE_TIMEOUT_MS` | long | `0` (disabled) | OkHttp socket write timeout; `0` disables (JDK parity). Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_WRITE_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_CALL_TIMEOUT_MS` | long | `0` (disabled) | OkHttp whole-call timeout covering enqueue through body materialization; `0` disables. Per-request `HttpRequest.timeout()` wins. Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_CALL_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE` | boolean | `false` | OkHttp `retryOnConnectionFailure` — retries recoverable connection failures; `false` = JDK parity, sender retry policy is the operator mechanism. | [page](variables/clients/HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE.md) |
+| `HTTP_CLIENT_REDIRECT_POLICY` | string | `NEVER` | `NEVER`/`NORMAL`/`ALWAYS` redirect handling; `ALWAYS` also follows HTTPS→HTTP downgrades (insecure). | [page](variables/clients/HTTP_CLIENT_REDIRECT_POLICY.md) |
+| `HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` | long | `1073741824` (1 GiB) | Cap on the request-body drain buffer (the adapter buffers `BodyPublisher`s; the JDK client streamed them — BC note: oversized bodies now fail). Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_REQUEST_MAX_BODY_BYTES.md) |
 
 Retry **attempt count is not env-configurable** — it is the
 `NetworkRequestSenderModule` constructor `maxAttempts` argument (default `5`),
@@ -396,19 +507,19 @@ values above.
 Secret variables never have defaults and are parsed as `char[]` into
 `SecretManagerModule`. Conditional requirements:
 
-- `KEY_STORE_PWD` / `TRUST_STORE_PWD`: required when `SSL_ENABLED=true` **and**
-  `VAULT_USE=false` (skipped entirely when SSL is off or Vault is on).
-- `NTW_VAULT_SECRET_PATH` / `NTW_VAULT_SECRET_TOKEN`: required when
-  `VAULT_USE=true` **and** `SSL_ENABLED=true`; consumed by
+- `NETWORK_MODULE_KEY_STORE_PWD` / `NETWORK_MODULE_TRUST_STORE_PWD`: required when `NETWORK_MODULE_SSL_ENABLED=true` **and**
+  `VAULT_MODULE_USE=false` (skipped entirely when SSL is off or Vault is on).
+- `VAULT_MODULE_SECRET_PATH` / `VAULT_MODULE_SECRET_TOKEN`: required when
+  `VAULT_MODULE_USE=true` **and** `NETWORK_MODULE_SSL_ENABLED=true`; consumed by
   `NetworkSecretsLoaderModule`/`VaultServerAdapterModule` as the Vault
   coordinates and token.
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
-| `KEY_STORE_PWD` | secret (`char[]`) | none | Keystore password for Tomcat and the mTLS client. | [page](variables/secrets/KEY_STORE_PWD.md) |
-| `TRUST_STORE_PWD` | secret (`char[]`) | none | Truststore password for Tomcat and the mTLS client. | [page](variables/secrets/TRUST_STORE_PWD.md) |
-| `NTW_VAULT_SECRET_PATH` | secret (`char[]`) | none | Vault path of the network secrets (e.g. `secret/data/apps/my-app`). | [page](variables/secrets/NTW_VAULT_SECRET_PATH.md) |
-| `NTW_VAULT_SECRET_TOKEN` | secret (`char[]`) | none | Vault token sent as `X-Vault-Token`; removed from the secret store after a successful load. | [page](variables/secrets/NTW_VAULT_SECRET_TOKEN.md) |
+| `NETWORK_MODULE_KEY_STORE_PWD` | secret (`char[]`) | none | Keystore password for Tomcat and the mTLS client. | [page](variables/secrets/NETWORK_MODULE_KEY_STORE_PWD.md) |
+| `NETWORK_MODULE_TRUST_STORE_PWD` | secret (`char[]`) | none | Truststore password for Tomcat and the mTLS client. | [page](variables/secrets/NETWORK_MODULE_TRUST_STORE_PWD.md) |
+| `VAULT_MODULE_SECRET_PATH` | secret (`char[]`) | none | Vault path of the network secrets (e.g. `secret/data/apps/my-app`). | [page](variables/secrets/VAULT_MODULE_SECRET_PATH.md) |
+| `VAULT_MODULE_SECRET_TOKEN` | secret (`char[]`) | none | Vault token sent as `X-Vault-Token`; removed from the secret store after a successful load. | [page](variables/secrets/VAULT_MODULE_SECRET_TOKEN.md) |
 
 ## Non-environment configuration surface
 
@@ -449,7 +560,9 @@ Not every knob is an env var. Verified against source:
 - `ProcessingResult` contract for builders: `null` POJO → `ERROR` ("Failed to
   build the ... module."), exception → `EXCEPTION`; a single bad variable
   fails the entire module build.
-- Secret variables parse via `parseCharArray` — see
+- Secret variables are read as `char[]` via `readSecretCharArray` (declared
+  secret keys are excluded from the environment snapshot and probed live —
+  secret-zero s4) — see
   [core/secrets-management.md](../../core/secrets-management.md).
 
 ## Related
@@ -457,10 +570,10 @@ Not every knob is an env var. Verified against source:
 - [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (152 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (165 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-23

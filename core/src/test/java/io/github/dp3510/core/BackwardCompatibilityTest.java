@@ -11,7 +11,9 @@ import io.github.dp3510.core.core.CoreStarterModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsEntriesInt;
 import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsSourceInt;
+import io.github.dp3510.core.interfaces.environment.RemoteSecretEntry;
 import io.github.dp3510.core.tools.adapters.VaultServerAdapterModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.net.http.HttpClient;
@@ -23,6 +25,15 @@ public class BackwardCompatibilityTest {
     public void testLegacyClassNamesExist() throws Exception {
         assertTrue(LxRemoteSecretsSourceInt.class.isAssignableFrom(VaultServerAdapterModule.class));
         assertNotNull(VaultServerAdapterModule.class.getMethod("fetchSecrets", HttpClient.class, LxSecretStoreInt.class, String.class, String.class));
+
+        // secret-zero s1: the additive entries contract is BC-safe — the
+        // legacy JsonNode signature above is unchanged while the adapter
+        // additionally exposes the wipeable char[] entries fetch
+        assertTrue(LxRemoteSecretsEntriesInt.class.isAssignableFrom(VaultServerAdapterModule.class));
+        assertNotNull(VaultServerAdapterModule.class.getMethod("fetchSecretEntries", HttpClient.class, LxSecretStoreInt.class, String.class, String.class));
+        assertNotNull(RemoteSecretEntry.class.getMethod("key"));
+        assertNotNull(RemoteSecretEntry.class.getMethod("secret"));
+        assertNotNull(RemoteSecretEntry.class.getMethod("wipe"));
     }
 
     @Test

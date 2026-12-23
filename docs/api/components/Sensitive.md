@@ -12,4 +12,4 @@ private String vaultToken;
 password, pwd, token, secret, credential, private key, API key, or access key terms. Redaction
 prints `<redacted>` instead of the value and does not traverse nested content.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

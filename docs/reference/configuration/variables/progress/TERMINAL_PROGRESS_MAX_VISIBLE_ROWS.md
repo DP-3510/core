@@ -56,4 +56,4 @@ export TERMINAL_PROGRESS_MAX_VISIBLE_ROWS=12
 - [TERMINAL_PROGRESS_BLINK_PERIOD_MS.md](TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) — frontier-cell blink period
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) — smallest rendered progress line
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-18

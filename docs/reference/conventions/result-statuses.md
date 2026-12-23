@@ -85,4 +85,4 @@ The remaining `success(WARNING)` sites are justified under the rule above:
 - `LogsAuditCommand` — a partial audit completed and its stats are carried in `data`.
 - `NetworkRequestSenderModule` — a log-only retry notice whose return value is discarded.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-17

@@ -1,9 +1,12 @@
 package io.github.dp3510.core.interfaces.environment;
 // java
+import java.util.Arrays;
 import java.util.Set;
 // mvn
 // own
+import io.github.dp3510.core.interfaces.security.LxSecretHandleInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.security.SecretHandleModule;
 
 /**
  * Secret store contract: in-memory storage of sensitive values as
@@ -100,6 +103,40 @@ public interface LxSecretStoreInt {
         String key,
         SecretAction action
     );
+
+    /**
+     * Opens an {@link LxSecretHandleInt} for the stored secret — the
+     * dedicated container for secret material crossing module boundaries
+     * (lifecycle-hardening c-07). The default implementation wraps the
+     * defensive copy returned by {@link #get(String)}: the handle never
+     * aliases the stored array, and the fetched buffer is wiped before
+     * this method returns. The caller owns the handle and MUST call
+     * {@link LxSecretHandleInt#destroy()} after its last legitimate use.
+     *
+     * @param key the secret key
+     * @return the opened handle, or an error {@link ProcessingResult}
+     *         when the secret is absent or cannot be fetched
+     */
+    public default ProcessingResult<LxSecretHandleInt> openHandle(
+        String key
+    ) {
+        ProcessingResult<char[]> fetched = get(key);
+        if (!fetched.getSuccess())
+            return ProcessingResult.error(fetched.getLogStatus(), "Cannot open a secret handle for [" + key + "] because the secret could not be fetched.");
+
+        char[] secretCopy = fetched.getData();
+        if (secretCopy == null)
+            return ProcessingResult.error(ProcessingResult.LogStatus.ERROR, "Cannot open a secret handle for [" + key + "] because the fetched secret is null.");
+
+        try {
+            // get() hands the caller an OWNED copy; the handle keeps its
+            // own defensive copy, so the fetched buffer is wiped here
+            return ProcessingResult.success(ProcessingResult.LogStatus.INFO, "Secret handle for [" + key + "] was opened.", new SecretHandleModule(key, secretCopy));
+        }
+        finally {
+            Arrays.fill(secretCopy, '\0');
+        }
+    }
 
     /**
      * Callback contract for {@link #use(String, SecretAction)} and

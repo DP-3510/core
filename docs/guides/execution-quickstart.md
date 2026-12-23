@@ -76,4 +76,4 @@ Live state: `manager.fetchWorkloadStates()`; blocking wait:
 - [core/execution/multi-task-and-cancellation.md](../core/execution/multi-task-and-cancellation.md) — lifecycle, tokens, drain
 - [core/execution/observability.md](../core/execution/observability.md) — progress bars, per-task logs, metrics, `$ exe-stats`/`$ exe-status`
 - [core/execution/examples/](../core/execution/examples/) — minimal, batched, multi-task, cancelling workloads
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

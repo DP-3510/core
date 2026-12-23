@@ -8,6 +8,7 @@ import io.github.dp3510.core.core.CoreStarterModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.BuildModulesCommand;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
@@ -76,7 +77,7 @@ public class FileLoggingRebuildIntegrationTest {
         Path runDirectoryBeforeRebuild = controller.getRunDirectory();
 
         ModuleManager.setEnvironmentVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
-        new BuildModulesCommand().processing();
+        new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertTrue(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
         assertSame(controller, ModuleManager.getFileLoggingControllerModule());
@@ -99,7 +100,7 @@ public class FileLoggingRebuildIntegrationTest {
 
         ModuleManager.setEnvironmentVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
         ModuleManager.setEnvironmentVariable("MAIN_MODULE_APP_PORT", "wrong");
-        new BuildModulesCommand().processing();
+        new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertTrue(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
         assertSame(controller, ModuleManager.getFileLoggingControllerModule());
@@ -120,7 +121,7 @@ public class FileLoggingRebuildIntegrationTest {
         FileLoggingControllerModule controller = startCore(environment);
 
         ModuleManager.setEnvironmentVariable("DEBUGGING_MODULE_INFO_OUT_PUT", "true");
-        new BuildModulesCommand().processing();
+        new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertTrue(ModuleManager.getDebuggingModule().INFO_OUT_PUT);
         assertFalse(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
@@ -138,7 +139,7 @@ public class FileLoggingRebuildIntegrationTest {
         FileLoggingControllerModule controller = startCore(environment);
 
         ModuleManager.setEnvironmentVariable("REBUILD_CONTINUITY_TEST", "changed");
-        new BuildModulesCommand().processing();
+        new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertSame(controller, ModuleManager.getFileLoggingControllerModule());
 
@@ -158,7 +159,7 @@ public class FileLoggingRebuildIntegrationTest {
         FileLoggingControllerModule controller = startCore(environment);
 
         ModuleManager.setEnvironmentVariable("FILE_LOGGING_MODE", FileLoggingModule.MODE_ALL_IN_ONE);
-        new BuildModulesCommand().processing();
+        new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         FileLoggingControllerModule replacementController = ModuleManager.getFileLoggingControllerModule();
         assertNotSame(controller, replacementController);

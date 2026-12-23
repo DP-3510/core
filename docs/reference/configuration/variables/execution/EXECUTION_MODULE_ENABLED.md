@@ -49,4 +49,4 @@ export EXECUTION_MODULE_ENABLED=false
 - [EXECUTION_MODULE_MAX_CONCURRENCY.md](EXECUTION_MODULE_MAX_CONCURRENCY.md) — worker ceiling
 - [core/execution/configuration.md](../../../../core/execution/configuration.md) — full configuration model
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

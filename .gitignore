@@ -33,7 +33,9 @@ target/
 .env
 *.env
 
-# Local pipeline planning artifacts
+# Local pipeline planning scratch — plan/ trees are LOCAL-ONLY working
+# state (initiative plans, sections, research, reviews, STATUS.md) and
+# are never committed to the repository.
 plan/
 
 # JCStress runner result blobs (written to module dir by org.openjdk.jcstress.Main)

@@ -339,4 +339,4 @@ dispatch across workers); `maxCycles=3` bounds the loop. Resolved values are
 visible read-only via `context.getProfile()` inside `processCycle` — see
 [contracts.md](../contracts.md#lxexecutionprofileint--resolved-per-task-profile).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

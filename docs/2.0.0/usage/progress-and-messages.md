@@ -96,7 +96,12 @@ ProcessingResult<Boolean> result = runner.processing(
 ```
 
 For `$` commands that must honor `$ interrupt`, swap the runner for
-`TerminalProgressCommandAdapter` (same session ownership, interrupt-aware). Both shapes are shown
+`TerminalProgressCommandAdapter` (same session ownership, interrupt-aware).
+The adapter implements the reworked `LxCommandInt` contract —
+`processing(TerminalCommandInvocation)` returns a truthful
+`ProcessingResult<Boolean>` (`data=true` only on clean completion) so `&&`
+chain segments see real success/failure, and `interrupt()` handles `$
+interrupt`. Both shapes are shown
 in [components/TerminalProgress.md](../components/TerminalProgress.md#recommended-usage-patterns).
 
 ## Scope

@@ -18,7 +18,7 @@ Optional in Phase 1.
 
 ## Default
 
-`80`
+`240`
 
 ## Purpose
 
@@ -27,7 +27,7 @@ available. `TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth()`
 reads the latched `ProgressModule` lazily at every use, so consumers honor
 the env value even when they were constructed before the module was built;
 an absent module or a non-positive resolved value reproduces the public
-`DEFAULT_TERMINAL_WIDTH` constant (`80`).
+`DEFAULT_TERMINAL_WIDTH` constant (`240`).
 
 The width feeds `SimpleTerminalProgressRendererModule` construction,
 `TerminalProgressModule` fallback/final line rendering, and
@@ -40,7 +40,7 @@ fails the Phase-1 bootstrap.
 ## Example
 
 ```bash
-export TERMINAL_PROGRESS_DEFAULT_WIDTH=120
+export TERMINAL_PROGRESS_DEFAULT_WIDTH=200
 ```
 
 ## Used by
@@ -63,4 +63,4 @@ export TERMINAL_PROGRESS_DEFAULT_WIDTH=120
 - [TERMINAL_PROGRESS_MIN_WIDTH.md](TERMINAL_PROGRESS_MIN_WIDTH.md) — minimum console width for the interactive renderer
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) / [TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) — rendered progress-line width bounds
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-22

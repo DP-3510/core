@@ -41,4 +41,4 @@ execution strategy vs scheduler vs batch generator) are documented in
 - `ExecutionTaskLogSupport` — per-task `tasks/<slug>.log` / `<slug>.perf.log` emission (see
   [TaskLogging](../logging/TaskLogging.md)).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

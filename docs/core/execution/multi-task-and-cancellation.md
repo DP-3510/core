@@ -8,11 +8,15 @@ machine (`execution/models/ExecutionLifecycleState`). States:
 ```text
 REGISTERED → READY → RUNNING → COMPLETED
                 │        ├→ STOP_REQUESTED → STOPPING → STOPPED
-                │        └→ FAILED
+                │        ├→ FAILED
+                │        └→ ABANDONED
                 └→ (validation failure) → FAILED
 
 FAILED is reachable from every non-terminal state: REGISTERED, READY,
 RUNNING, STOP_REQUESTED, and STOPPING may all transition to FAILED.
+ABANDONED is reachable by a DIRECT edge from every pre-terminal state
+(REGISTERED, READY, RUNNING, STOP_REQUESTED, STOPPING) — force-finalize paths
+go straight to it — and ABANDONED is itself terminal.
 ```
 
 | State | Meaning |
@@ -25,15 +29,18 @@ RUNNING, STOP_REQUESTED, and STOPPING may all transition to FAILED.
 | `STOPPED` | workers released permits, progress sessions finalized, data released — **terminal** |
 | `COMPLETED` | all task runs terminal with success — **terminal** |
 | `FAILED` | terminal failure (validation, dispatch, or aggregated task failure) — **terminal** |
+| `ABANDONED` | declared terminal while the worker may still run — force-finalize paths only (abandon watchdog, shutdown drain exceeded, registered dispatch escape); never means physical termination — **terminal** |
 
 Transitions are enforced by an explicit allowed-transition table
 (`LifecycleControllerModule.transition`); illegal transitions return
 `ProcessingResult.error` naming `[from] -> [to]`. Listeners are notified after
 the transition lock is released and must not block or throw.
 
-`fetchWorkloadStates()` returns immutable `WorkloadStateSnapshot`s
-(`runId`, `state`, `reason`, timestamps); `isTerminal()` covers `COMPLETED`,
-`STOPPED`, `FAILED`. These snapshots — driven by the validated transition
+`fetchWorkloadStates()`/`fetchWorkloadStateMap()` return immutable
+`WorkloadStateSnapshot`s (`runId`, `state`, `reason`, timestamps,
+`cancelRequestedAtNanos`, `cancelAcknowledgedAtNanos`,
+`lastCheckpointLocation`); `isTerminal()` covers `COMPLETED`, `STOPPED`,
+`FAILED`, `ABANDONED`. These snapshots — driven by the validated transition
 table — are the authoritative lifecycle view; the engine-internal run models
 no longer keep a divergent `state` mirror (`getState()` derives from the bound
 lifecycle controller since ki-12 / D6 — see
@@ -83,6 +90,22 @@ global root token (ExecutionCancellationTokenModule)
 Consumers obtain tokens only through the contexts — never construct or look
 them up. The global root token is available via
 `ModuleManager.getExecutionCancellationToken()` for engine-level use.
+
+### Requested vs acknowledged cancellation
+
+The snapshot stamps make the requested/acknowledged split observable (b-06):
+`cancelRequestedAtNanos > 0` means a cooperative cancel was requested
+(lifecycle `STOP_REQUESTED`); `cancelAcknowledgedAtNanos > 0` means the
+engine observed the token at a checkpoint/poll — the first observation hops
+the lifecycle `STOP_REQUESTED → STOPPING` (`cancel-acknowledged`) through
+`LifecycleControllerInt.recordCancellationObservation` (default no-op for
+foreign controllers). `0` with a request stamp means "still cancelling, or a
+foreign `LxCancellationTokenInt` the engine cannot observe" — cooperative-only
+by contract: interrupt escalation cannot reach untracked workers, the engine
+logs one WARNING per run, and
+`execution.cancellation.escalation.degraded` counts the degradation.
+`lastCheckpointLocation` names the last observed checkpoint location
+(`null` when none ran).
 
 ## `IS_APP_ACTIVE` propagation
 
@@ -139,8 +162,8 @@ enables a bounded **abandon**:
   finalized, the watchdog first escalates
   `workloadToken.requestCancellation(reason, interruptThreads=true)` once,
   waits a short grace (250 ms), then calls the **same** `forceFinalizeRun`
-  used by shutdown — the run reaches a terminal `FAILED` outcome with reason
-  `cancellation-abandoned` and exactly one `onWorkloadFinished`.
+  used by shutdown — the run reaches a terminal `ABANDONED` outcome with
+  reason `cancellation-abandoned` and exactly one `onWorkloadFinished`.
 - Exactly-once is preserved by the shared CAS claims: the zombie worker's
   late completion loses `trySetTerminalOutcome`,
   `tryClaimTerminalNotification` and `tryClaimFinishedNotification`, so it
@@ -148,9 +171,16 @@ enables a bounded **abandon**:
 
 Residual hazards of an abandoned run (opt-in only): the zombie keeps its pool
 worker thread and permit until it exits — the effective concurrency ceiling is
-reduced; shared-data strategies (`SharedMutableDataStrategyModule`) may
-observe writes after the run is declared dead; progress sessions and metrics
-are already finalized. With the default `0` none of this exists — no watchdog
+reduced while it lives, but the held permit units are now accounted by the
+`execution.permits.leaked.units` gauge (self-heals when the zombie releases)
+and `execution.permits.leaked.total` (monotonic); shared-data strategies
+(`SharedMutableDataStrategyModule`) may observe writes after the run is
+declared dead; progress sessions and metrics are already finalized. A
+permanently-blocked worker is **observe-only forever** — core never kills
+threads; the operator surface is `LxExecutionManagerInt.fetchAbandonedRuns()`
+(bounded by `EXECUTION_MODULE_ABANDONED_RUNS_MAX`, default `1024`, `-1` =
+unbounded opt-in, `0` = disabled) plus the `$ exe-stats` "Abandoned audit" and
+"Cancellation" rows. With the default `0` none of this exists — no watchdog
 thread is created and behavior is identical to the cooperative-only model.
 See [operations/known-issues.md](../../operations/known-issues.md) for the remaining documented
 limitations.
@@ -172,21 +202,22 @@ limitations.
   it applies outside shutdown (see
   [operations/known-issues.md](../../operations/known-issues.md)).
 - Shutdown finalization notifies **exactly once at workload level**:
-  `forceFinalizeRun` records the forced `FAILED`/`shutdown-drain-exceeded`
+  `forceFinalizeRun` records the forced `ABANDONED`/`shutdown-drain-exceeded`
   outcome on every still-open task slot through the atomic first-wins
   terminal-outcome claim, then emits the single `onWorkloadFinished` —
   shutdown-drained runs DO produce a workload-level terminal event. The same
   up-front claim covers every task slot's terminal notification, so a
   straggler worker that completes after force-finalize delivers **no**
   `onTaskRunFinished` — no post-finalize task events escape. Runs rejected
-  at admission or escaping dispatch unwind through the same claim +
-  synthesized `FAILED` result, so every built run reaches exactly one
+  at admission unwind through `discardUnadmittedRun` with a synthesized
+  `FAILED` result (a registered run escaping dispatch is instead
+  force-finalized to `ABANDONED`), so every built run reaches exactly one
   `onWorkloadFinished`. Exactly-once holds, but the delivered result may
   differ: both the force-finalize notify and a straggler `fireWorkloadFinished`
   race on the same `WorkloadRun.tryClaimFinishedNotification` CAS, so a
   straggler completing concurrently can win and deliver the
   honestly-aggregated result (e.g. `COMPLETED`/`CANCELLED`) instead of the
-  synthesized `FAILED`/`shutdown-drain-exceeded` outcome (see
+  synthesized `ABANDONED`/`shutdown-drain-exceeded` outcome (see
   [operations/known-issues.md](../../operations/known-issues.md) for the remaining documented
   limitations).
 - `LxExecutionManagerInt.awaitTermination(timeoutMillis)` blocks until every
@@ -197,8 +228,13 @@ limitations.
 - `ShutdownControllerModule.shutdown(int)` invokes
   `requestGlobalShutdown(EXECUTION_MODULE_SHUTDOWN_DRAIN_MS)` as its first
   step — execution drains before performance monitor and file logging stop.
-  Each subsequent step (performance monitor stop, perf-module stop,
-  file-logging stop, shutdown handler) runs in its own failure isolation, so
+  The sequence continues with the registry-driven **teardown walk**
+  (`TeardownWalkModule` stops every registered `LxTeardownInt`/`LxStoppableInt`
+  — APP before CORE_INFRA, `teardownOrder()` ascending, LIFO within a class,
+  EXTERNAL audit-only), then the **registry freeze** (Area-3 slot: mutations
+  denied, reads live), then performance monitor stop, perf-module stop,
+  file-logging stop, and the shutdown handler — each in its own failure
+  isolation, so
   a failing step can never skip the remaining cleanup or JVM exit; a
   `WARNING`-level step result is expected-but-unusual and does not count as
   a failure. Additionally, the first `runWorkload` registers an
@@ -207,6 +243,47 @@ limitations.
   when the JVM exits mid-run.
 - All engine worker threads are **daemon** threads
   (`execution-worker-<poolId>-<n>`) — they can never pin JVM exit.
+
+## Abandoned runs and leaked permits
+
+`ABANDONED` is the terminal vocabulary for **force-finalized** runs — the
+abandon watchdog's `cancellation-abandoned`, shutdown drain exceeded
+(`shutdown-drain-exceeded`), and a registered `runWorkload` dispatch escape —
+meaning "declared terminal while the worker may still be executing". It is
+never a claim of physical termination, and it replaced `FAILED` for these
+paths (see [guides/migration.md](../../guides/migration.md) and
+[operations/known-issues.md](../../operations/known-issues.md)).
+
+Exactly-once is preserved across finalization: the shared CAS claims
+(`trySetTerminalOutcome`, `tryClaimTerminalNotification`,
+`tryClaimFinishedNotification`) mean a zombie worker's late completion cannot
+re-fire `onTaskRunFinished`/`onWorkloadFinished` or mutate the finalized
+outcome — it only feeds the abandoned-run audit below.
+
+Observability (b-05/b-06) — a permanently-blocked worker is **observe-only
+forever**; core never kills threads:
+
+- `LxExecutionManagerInt.fetchAbandonedRuns()` — a **default** method
+  returning an empty success list, so foreign implementations keep compiling;
+  `ExecutionManagerModule` overrides it with the bounded `AbandonedRunRecord`
+  audit: abandon reason and timestamps, declared open worker-bound task slots,
+  an uncapped late-arrival counter plus a bounded
+  `MAX_LATE_OUTCOMES_PER_RUN = 16` forensic sample, and
+  `isWorkerObservedComplete()`. Retention is bounded by
+  `EXECUTION_MODULE_ABANDONED_RUNS_MAX` (default `1024`; `0` disables
+  retention, `-1` is an explicit unbounded-residency opt-in; overflow evicts
+  oldest-by-`abandonedAtNanos`, FIFO).
+- Leaked-permit accounting on the worker pool: gauges
+  `execution.permits.leaked.units` (held permit units of `ABANDONED` owners —
+  **self-heals** when the zombie finishes and releases) and
+  `execution.permits.leaked.total` (monotonic), exposed via
+  `getLeakedPermitUnits()`/`getTrackedAbandonedOwnerCount()` and the `$ exe-stats`
+  "Abandoned audit"/"Cancellation" rows — see
+  [observability.md](observability.md).
+- Foreign `LxCancellationTokenInt` workers can never be interrupt-escalated;
+  the engine logs one WARNING per run and counts
+  `execution.cancellation.escalation.degraded` (see
+  [Cancellation model](#cancellation-model)).
 
 ## Failure policies
 
@@ -224,4 +301,4 @@ Aggregate outcome is reported through `WorkloadRunResult`
 `itemsProcessed`, `errorMessage`) — see
 [contracts.md](contracts.md#listener--lxexecutionlistenerint).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

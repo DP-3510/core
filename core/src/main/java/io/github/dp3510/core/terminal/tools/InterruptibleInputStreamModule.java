@@ -138,6 +138,34 @@ public class InterruptibleInputStreamModule extends InputStream {
         }
     }
 
+    // c-05 masked-lane wake support: true when this session's reads
+    // would return -1 immediately — the session was closed, the shared
+    // source hit EOF, or a read failure is stored. Lets the terminal's
+    // parked-input poll distinguish "no input yet" from "input closed"
+    // without performing a blocking read
+    public boolean isEnded() {
+        synchronized (STATE.LOCK) {
+            return closed || STATE.endOfStream || STATE.readFailure != null;
+        }
+    }
+
+    // c-05 masked-lane wake support: true when the shared pump buffer
+    // already holds a complete '\n'-terminated line. Bytes still sitting
+    // in the OS pipe are drained into the ring by the pump thread
+    // eagerly, so a false here self-corrects on the next poll — it only
+    // delays readiness by one poll interval, never loses input
+    public boolean hasCompleteLine() {
+        synchronized (STATE.LOCK) {
+            for (int i = 0; i < STATE.bufferSize; i++) {
+                int bufferIndex = (STATE.bufferHead + i) % STATE.BYTE_BUFFER.length;
+                if (STATE.BYTE_BUFFER[bufferIndex] == '\n')
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
     // IMPL
     public void reopen() {
         synchronized (STATE.LOCK) {

@@ -13,9 +13,21 @@ import java.util.concurrent.atomic.AtomicLong;
 // items processed, total run duration) that feed the derived throughput.
 // Thread-safe: concurrent maps + atomic accumulators; timer stats serialize
 // internally. Produces immutable ExecutionMetricsSnapshot reads.
+//
+// residency bound (audit H4): each name map is capped at
+// MAX_METRIC_NAMES_PER_KIND entries; names past the cap aggregate into the
+// single OVERFLOW_METRIC_NAME bucket of the same kind so a consumer
+// generating per-item metric names cannot grow the series without limit.
+// The cap is enforced on the get-or-create path under a short per-map
+// monitor, so the bound is hard: a map holds at most
+// MAX_METRIC_NAMES_PER_KIND + 1 entries (the overflow bucket itself may
+// occupy one slot past the cap when the cap is reached before it exists).
 public final class ExecutionMetricSeries {
 
     // VARIABLES
+    public static final int MAX_METRIC_NAMES_PER_KIND = 512;
+    public static final String OVERFLOW_METRIC_NAME = "_overflow";
+
     private final String scopeKey;
     private final ConcurrentHashMap<String, AtomicLong> counters;
     private final ConcurrentHashMap<String, ExecutionTimerStats> timers;
@@ -133,7 +145,9 @@ public final class ExecutionMetricSeries {
         );
     }
 
-    // TOOLS — get-or-create without computeIfAbsent (no lambdas per style)
+    // TOOLS — get-or-create without computeIfAbsent (no lambdas per style);
+    // the create path runs under the map's monitor so the name cap is a
+    // hard bound — hot-path hits stay lock-free
     private AtomicLong counterFor(
         String metricName
     ) {
@@ -142,10 +156,17 @@ public final class ExecutionMetricSeries {
         if (counter != null)
             return counter;
 
-        AtomicLong created = new AtomicLong(0);
-        AtomicLong previous = this.counters.putIfAbsent(metricName, created);
+        synchronized (this.counters) {
+            counter = this.counters.get(metricName);
 
-        return previous == null ? created : previous;
+            if (counter != null)
+                return counter;
+
+            AtomicLong created = new AtomicLong(0);
+            AtomicLong previous = this.counters.putIfAbsent(resolveBoundedName(this.counters, metricName), created);
+
+            return previous == null ? created : previous;
+        }
     }
 
     private ExecutionTimerStats timerFor(
@@ -156,10 +177,17 @@ public final class ExecutionMetricSeries {
         if (stats != null)
             return stats;
 
-        ExecutionTimerStats created = new ExecutionTimerStats();
-        ExecutionTimerStats previous = this.timers.putIfAbsent(metricName, created);
+        synchronized (this.timers) {
+            stats = this.timers.get(metricName);
 
-        return previous == null ? created : previous;
+            if (stats != null)
+                return stats;
+
+            ExecutionTimerStats created = new ExecutionTimerStats();
+            ExecutionTimerStats previous = this.timers.putIfAbsent(resolveBoundedName(this.timers, metricName), created);
+
+            return previous == null ? created : previous;
+        }
     }
 
     private AtomicLong gaugeFor(
@@ -170,9 +198,29 @@ public final class ExecutionMetricSeries {
         if (gauge != null)
             return gauge;
 
-        AtomicLong created = new AtomicLong(0);
-        AtomicLong previous = this.gauges.putIfAbsent(metricName, created);
+        synchronized (this.gauges) {
+            gauge = this.gauges.get(metricName);
 
-        return previous == null ? created : previous;
+            if (gauge != null)
+                return gauge;
+
+            AtomicLong created = new AtomicLong(0);
+            AtomicLong previous = this.gauges.putIfAbsent(resolveBoundedName(this.gauges, metricName), created);
+
+            return previous == null ? created : previous;
+        }
+    }
+
+    // names at/over the cap collapse into the shared overflow bucket; a
+    // name that already exists always resolves to itself so established
+    // metrics keep their identity even after the cap is reached
+    private static String resolveBoundedName(
+        ConcurrentHashMap<String, ?> metricMap,
+        String metricName
+    ) {
+        if (metricMap.containsKey(metricName) || metricMap.size() < MAX_METRIC_NAMES_PER_KIND)
+            return metricName;
+
+        return OVERFLOW_METRIC_NAME;
     }
 }

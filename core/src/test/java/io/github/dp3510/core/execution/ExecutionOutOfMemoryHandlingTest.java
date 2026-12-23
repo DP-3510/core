@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.RuntimeDegradedState;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.execution.models.ExecutionTask;
 import io.github.dp3510.core.execution.models.TaskRun;
@@ -19,6 +20,9 @@ import io.github.dp3510.core.execution.models.WorkloadRun;
 import io.github.dp3510.core.execution.models.WorkloadRunResult;
 import io.github.dp3510.core.interfaces.configuration.LxTaskConfigurationInt;
 import io.github.dp3510.core.interfaces.configuration.LxWorkloadConfigurationInt;
+import io.github.dp3510.core.interfaces.execution.AdmissionContext;
+import io.github.dp3510.core.interfaces.execution.AdmissionDecision;
+import io.github.dp3510.core.interfaces.execution.LxAdmissionPolicyInt;
 import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionCheckpointInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionContextInt;
@@ -29,6 +33,11 @@ import io.github.dp3510.core.interfaces.execution.LxTaskInt;
 import io.github.dp3510.core.interfaces.execution.LxTaskProcessorInt;
 import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
+import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
+import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
+import io.github.dp3510.core.lifecycle.CoreLifecycleState;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
+import io.github.dp3510.core.tools.debugging.MemoryReserveModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -44,11 +53,13 @@ public class ExecutionOutOfMemoryHandlingTest {
 
     @BeforeEach
     public void clearDegradedFlag() {
+        MemoryReserveModule.resetForTests();
         ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
     @AfterEach
     public void clearDegradedFlagAfter() {
+        MemoryReserveModule.resetForTests();
         ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
@@ -79,6 +90,30 @@ public class ExecutionOutOfMemoryHandlingTest {
         assertEquals(TaskRunOutcome.FAILED, listener.taskResults.get(0).getOutcome());
         assertEquals("OutOfMemoryError", listener.taskResults.get(0).getFailureResultSummary());
         assertEquals(WorkloadOutcome.FAILED, listener.workloadResult.getOutcome());
+    }
+
+    // lifecycle-hardening c-02 — a held emergency memory reserve is
+    // released on the first caught OutOfMemoryError through the real
+    // task-run dispatch path, before the bounded emergency report runs
+    @Test
+    public void testTaskRunOutOfMemoryReleasesEmergencyReserve() {
+        MemoryReserveModule.installReserveForTests(new byte[4096]);
+        assertTrue(MemoryReserveModule.isReserveHeld());
+
+        WorkloadRun run = new WorkloadRun("run-oom-reserve", new OomWorkload());
+        OomTask task = new OomTask();
+        TaskRun taskRun = newTaskRun(run, 0, task);
+        run.addTaskRun(taskRun);
+
+        AtomicInteger remainingTaskRuns = new AtomicInteger(1);
+
+        TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, remainingTaskRuns);
+
+        assertTrue(ModuleManager.isOutOfMemoryDetected());
+        assertFalse(MemoryReserveModule.isReserveHeld(), "the first OOM must release the emergency reserve");
+        assertTrue(MemoryReserveModule.isReserveReleased());
+        assertEquals(0, remainingTaskRuns.get());
+        assertEquals(TaskRunOutcome.FAILED, taskRun.getOutcome());
     }
 
     // the processor adapter wraps the same OOM — dispatchOnce's OOM
@@ -138,8 +173,10 @@ public class ExecutionOutOfMemoryHandlingTest {
             assertEquals(1, taskRan.get(), "the task body must have run on the worker");
             assertTrue(ModuleManager.isOutOfMemoryDetected(), "the worker-path OOM must flip the degraded flag");
 
-            // the pool still accepts work after the OOM — the worker
-            // thread survived instead of dying silently
+            // lifecycle-hardening c-03: while the OOM has the runtime in
+            // EMERGENCY the admission gate must reject new workload
+            // submits — the worker thread survived, but new work is
+            // shed until the degraded state recovers
             final AtomicInteger secondRan = new AtomicInteger(0);
             ProcessingResult<Boolean> secondSubmit = pool.submit(new ExecutionTask(
                 "oom-owner-2",
@@ -152,17 +189,149 @@ public class ExecutionOutOfMemoryHandlingTest {
                 }
             ));
 
-            assertTrue(secondSubmit.getSuccess());
+            assertFalse(secondSubmit.getSuccess(), "EMERGENCY admission must reject the post-OOM submit");
+            assertEquals(0, secondRan.get(), "a rejected submit must never reach the worker");
+
+            // simulate recovery — the test-scoped reset restores the
+            // degraded controller to NORMAL; the pool must then accept
+            // and run work again, proving the worker survived the OOM
+            ModuleManager.resetOutOfMemoryDetectedForTests();
+
+            final AtomicInteger thirdRan = new AtomicInteger(0);
+            ProcessingResult<Boolean> thirdSubmit = pool.submit(new ExecutionTask(
+                "oom-owner-3",
+                "post-recovery-task",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        thirdRan.incrementAndGet();
+                    }
+                }
+            ));
+
+            assertTrue(thirdSubmit.getSuccess());
 
             deadline = System.nanoTime() + 10_000_000_000L;
-            while (secondRan.get() == 0 && System.nanoTime() < deadline)
+            while (thirdRan.get() == 0 && System.nanoTime() < deadline)
                 Thread.sleep(10L);
 
-            assertEquals(1, secondRan.get(), "the worker pool must keep running after an OOM");
+            assertEquals(1, thirdRan.get(), "the worker pool must keep running after an OOM and recovery");
         }
         finally {
             pool.shutdown(2000L);
         }
+    }
+
+    // lifecycle-hardening c-08 REQUIRED — post-exhaustion read-path
+    // verification. After a simulated exhaustion (injected OOM through
+    // the real task-run dispatch latching EMERGENCY) every hot read
+    // path shed guards and producers call under real heap pressure is
+    // invoked repeatedly while a COUNTING-Fake log sink is installed:
+    //   - LxDegradedModeInt.getState()/isDegraded()
+    //   - ModuleManager.isOutOfMemoryDetected()
+    //   - MemoryReserveModule.releaseForEmergency() (idempotent)
+    //   - LxAdmissionPolicyInt.evaluate()/evaluateWithDefer() for ADMIT
+    //     and every deterministically reachable rejection kind
+    //
+    // ACHIEVED LEVEL (documented per the c-08 spec): the committed
+    // counting-fake mechanism — the suite does NOT run a real
+    // allocation-failing JVM, so the assertions prove ZERO logging
+    // calls on those paths and, for the admission decisions, ZERO
+    // allocation by SINGLETON IDENTITY (a fresh AdmissionDecision
+    // could never == the shared ADMIT / per-kind rejection singletons).
+    // The POLICY / DEFER_TIMEOUT / INTERRUPTED rejection kinds are not
+    // deterministically reachable without a fault-injecting policy or
+    // a parked defer — they are covered by DefaultAdmissionPolicyModuleTest.
+    @Test
+    public void testPostExhaustionReadPathsAreLogAndAllocationFree() {
+        LogOutputModule logOutput = LogOutputModule.getInstance();
+        CountingLogSink countingSink = new CountingLogSink();
+        logOutput.setSink(countingSink);
+
+        try {
+            // simulate the exhaustion through the real dispatch path —
+            // the OOM report itself may legitimately log BEFORE the
+            // counting window opens
+            WorkloadRun run = new WorkloadRun("run-oom-readpaths", new OomWorkload());
+            OomTask task = new OomTask();
+            TaskRun taskRun = newTaskRun(run, 0, task);
+            run.addTaskRun(taskRun);
+
+            TaskRunExecutionSupport.runTaskRunAndNotify(taskRun, new AtomicInteger(1));
+
+            assertTrue(ModuleManager.isOutOfMemoryDetected(), "the injected OOM must latch the degraded state");
+
+            // open the counting window — only the read paths below may
+            // not log
+            countingSink.reset();
+
+            LxDegradedModeInt degradedMode = ModuleManager.getDegradedMode();
+            LxAdmissionPolicyInt policy = ModuleManager.getAdmissionPolicy();
+            assertNotNull(policy, "the seeded admission policy must be reachable");
+
+            for (int i = 0; i < 100; i++) {
+                // allocation-free degraded-state reads — pinned values
+                if (degradedMode != null) {
+                    assertEquals(RuntimeDegradedState.EMERGENCY, degradedMode.getState());
+                    assertTrue(degradedMode.isDegraded());
+                }
+                assertTrue(ModuleManager.isOutOfMemoryDetected());
+
+                // idempotent reserve release — allocation-free
+                MemoryReserveModule.releaseForEmergency();
+
+                // admission decisions — singleton identity IS the
+                // zero-allocation proof: evaluate() must return the
+                // shared ADMIT or a per-kind preallocated rejection,
+                // never a fresh object
+                assertSame(AdmissionDecision.ADMIT,
+                    policy.evaluate(context(RuntimeDegradedState.NORMAL, CoreLifecycleState.STARTED,
+                        AdmissionContext.WORK_KIND_WORKLOAD, false)));
+                assertSame(AdmissionDecision.AdmissionRejection.DEGRADED,
+                    policy.evaluate(context(RuntimeDegradedState.EMERGENCY, CoreLifecycleState.STARTED,
+                        AdmissionContext.WORK_KIND_WORKLOAD, false)));
+                assertSame(AdmissionDecision.ADMIT,
+                    policy.evaluate(context(RuntimeDegradedState.EMERGENCY, CoreLifecycleState.STARTED,
+                        AdmissionContext.WORK_KIND_WORKLOAD, true)));
+                assertSame(AdmissionDecision.AdmissionRejection.SHUTTING_DOWN,
+                    policy.evaluate(context(RuntimeDegradedState.NORMAL, CoreLifecycleState.SHUTTING_DOWN,
+                        AdmissionContext.WORK_KIND_WORKLOAD, false)));
+                assertSame(AdmissionDecision.AdmissionRejection.SHUTTING_DOWN,
+                    policy.evaluate(context(RuntimeDegradedState.NORMAL, CoreLifecycleState.FAILED,
+                        AdmissionContext.WORK_KIND_WORKLOAD, true)));
+                assertSame(AdmissionDecision.ADMIT,
+                    policy.evaluate(context(RuntimeDegradedState.PRESSURE, CoreLifecycleState.STARTED,
+                        AdmissionContext.WORK_KIND_TERMINAL_COMMAND, false)));
+                assertSame(AdmissionDecision.AdmissionRejection.DEGRADED,
+                    policy.evaluate(context(RuntimeDegradedState.PRESSURE, CoreLifecycleState.STARTED,
+                        AdmissionContext.WORK_KIND_NETWORK_REQUEST, false)));
+                assertSame(AdmissionDecision.AdmissionRejection.DEGRADED,
+                    policy.evaluateWithDefer(context(RuntimeDegradedState.PRESSURE, CoreLifecycleState.STARTED,
+                        AdmissionContext.WORK_KIND_WORKLOAD, false)));
+
+                // the live-snapshot entry point shed guards actually
+                // use — captures the real EMERGENCY state through
+                // ModuleManager and must also stay singleton + silent
+                assertSame(AdmissionDecision.AdmissionRejection.DEGRADED,
+                    policy.evaluate(AdmissionContext.snapshot(
+                        AdmissionContext.WORK_KIND_WORKLOAD, "post-exhaustion", false)));
+            }
+
+            assertEquals(0, countingSink.getPrintCount(),
+                "the post-exhaustion read paths must not emit a single log call");
+        }
+        finally {
+            logOutput.resetSink();
+        }
+    }
+
+    private static AdmissionContext context(
+        RuntimeDegradedState degradedState,
+        CoreLifecycleState lifecycleState,
+        String workKind,
+        boolean controlPlane
+    ) {
+        return new AdmissionContext(degradedState, lifecycleState, workKind, "post-exhaustion", controlPlane);
     }
 
     // HELPERS
@@ -175,6 +344,32 @@ public class ExecutionOutOfMemoryHandlingTest {
         taskRun.setContext(new FakeTaskContext(null));
         taskRun.setCancellationToken(null);
         return taskRun;
+    }
+
+    // counting-fake log sink — every print overload funnels into the
+    // 2-arg record via the interface defaults, so one counter covers
+    // console, status-aware and category-aware dispatch
+    private static class CountingLogSink implements LxLogSinkInt {
+
+        private final AtomicInteger printCount = new AtomicInteger();
+
+        @Override
+        public void print(
+            String output,
+            boolean errorStream
+        ) {
+            this.printCount.incrementAndGet();
+        }
+
+        public int getPrintCount(
+        ) {
+            return this.printCount.get();
+        }
+
+        public void reset(
+        ) {
+            this.printCount.set(0);
+        }
     }
 
     // FAKES

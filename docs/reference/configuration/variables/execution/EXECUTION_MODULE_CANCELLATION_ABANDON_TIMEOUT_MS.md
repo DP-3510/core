@@ -68,4 +68,4 @@ export EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS=30000
 - [EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md](EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md) — the separate bounded drain used by `requestGlobalShutdown`
 - [core/execution/multi-task-and-cancellation.md](../../../../core/execution/multi-task-and-cancellation.md#abandon-watchdog-opt-in) — abandon semantics and zombie-thread hazards
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

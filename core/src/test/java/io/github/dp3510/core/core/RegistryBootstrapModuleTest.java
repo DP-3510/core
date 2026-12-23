@@ -31,6 +31,7 @@ import io.github.dp3510.core.secrets.SecretManagerModule;
 import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.security.TokenScopeModule;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -61,8 +62,8 @@ public class RegistryBootstrapModuleTest {
         values.put("MAIN_MODULE_CORE_AUTO_START", String.valueOf(autoStart));
         values.put("MAIN_MODULE_IS_APP_ACTIVE", "true");
         values.put("MAIN_MODULE_APP_NAME", "ur-03-registry-bootstrap-test");
-        values.put("SSL_ENABLED", "false");
-        values.put("VAULT_USE", "false");
+        values.put("NETWORK_MODULE_SSL_ENABLED", "false");
+        values.put("VAULT_MODULE_USE", "false");
         values.put("BUILD_DEFAULT_HTTP_CLIENT", "false");
         values.put("BUILD_CUSTOM_HTTP_CLIENT", "false");
         values.put("BUILD_TRUST_EVERY_ONE_HTTP_CLIENT", "false");
@@ -154,8 +155,16 @@ public class RegistryBootstrapModuleTest {
         TerminalModule terminal = new TerminalModule();
         terminal.placeCommand("$ ur-07-command", new LxCommandInt() {
             @Override
-            public void processing() {
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                return ProcessingResult.success(LogStatus.INFO,
+                    "Test command finished.", true);
+            }
 
+            @Override
+            public boolean fetchInteractiveInput() {
+                return false;
             }
         });
         RegistryModule commandStore = terminal.getRegistryStore();
@@ -177,16 +186,26 @@ public class RegistryBootstrapModuleTest {
         // SecretManagerModuleTest's credentialed store assertions
         assertFalse(secretStore.getEntry("ur-07-secret").getSuccess());
         assertEquals(LogStatus.SECURITY, secretStore.getEntry("ur-07-secret").getLogStatus());
-        assertEquals("terminal-module", commandStore.getEntry("$ ur-07-command").getData().getOwner());
-        assertEquals(RegistryEntryState.ACTIVE, commandStore.getEntry("$ ur-07-command").getData().getState());
+        // canonical registry keys are bare kebab names — the "$" input
+        // alias is stripped by normalizeCommandName at registration
+        assertEquals("terminal-module", commandStore.getEntry("ur-07-command").getData().getOwner());
+        assertEquals(RegistryEntryState.ACTIVE, commandStore.getEntry("ur-07-command").getData().getState());
 
         // self-registration is idempotent — repeated uses do not duplicate
         // or reject the already-registered store ids
         assertTrue(secretManager.put("ur-07-secret-2", "value".toCharArray()).getSuccess());
         terminal.placeCommand("$ ur-07-command-2", new LxCommandInt() {
             @Override
-            public void processing() {
+            public ProcessingResult<Boolean> processing(
+                TerminalCommandInvocation invocation
+            ) {
+                return ProcessingResult.success(LogStatus.INFO,
+                    "Test command finished.", true);
+            }
 
+            @Override
+            public boolean fetchInteractiveInput() {
+                return false;
             }
         });
         assertEquals(6, registryManager.getRegistryIds().size(), "Only the root, the three module stores and the two consumer stores may be registered.");
@@ -454,6 +473,27 @@ public class RegistryBootstrapModuleTest {
         assertTrue(result.getSuccess(), "Post-COMPLETED issuance must stay permitted under DYNAMIC_ACCESS: " + result.getMessage());
         assertEquals(SecurityTokenState.ACTIVE, result.getData().getState());
         assertEquals(RegistryBootstrapModule.ROOT_REGISTRY_ID, result.getData().getScope().getTargetSecurityId());
+    }
+
+    // lifecycle-hardening a-04 TERMINATED row: after the registry
+    // management freeze the bootstrap completion can never run — the
+    // protection-mode latch inside completeBootstrap is rejected first,
+    // so phase, mode, root lock and registry set all stay untouched
+    @Test
+    public void testCompleteBootstrapRejectedAfterRegistryManagementTerminated() {
+        RegistryBootstrapModule registryBootstrap = new RegistryBootstrapModule();
+        assertTrue(registryBootstrap.processing().getSuccess());
+
+        LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
+        assertTrue(registryManager instanceof RegistryManagerModule);
+        assertTrue(((RegistryManagerModule) registryManager).terminateRegistryManagement().getSuccess());
+        assertEquals(RegistryBootstrapPhase.TERMINATED, registryManager.getBootstrapPhase());
+
+        ProcessingResult<RegistryBootstrapPhase> completed = registryBootstrap.completeBootstrap();
+        assertFalse(completed.getSuccess(), "completeBootstrap must be rejected on a TERMINATED manager.");
+        assertEquals(RegistryBootstrapPhase.TERMINATED, registryManager.getBootstrapPhase());
+        assertNull(registryManager.getProtectionMode(), "A terminated manager must not latch a protection mode.");
+        assertNotNull(registryManager.getRootRegistry(), "Reads stay open after termination.");
     }
 
     @Test

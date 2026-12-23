@@ -2,10 +2,7 @@ package io.github.dp3510.core.builders.clients;
 // java
 import java.net.http.HttpClient;
 import javax.net.ssl.*;
-import java.io.FileInputStream;
-import java.net.http.HttpClient.Version;
 import java.security.KeyStore;
-import java.time.Duration;
 import java.util.Arrays;
 // mvn
 // own
@@ -16,6 +13,9 @@ import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
+import io.github.dp3510.core.tools.network.OkHttpHttpClientConfig;
+import io.github.dp3510.core.tools.network.OkHttpHttpClientImpl;
+import io.github.dp3510.core.tools.network.TlsContextSupport;
 
 public class CustomHttpClientBuilder implements LxBuildableInt<HttpClient> {
 
@@ -60,13 +60,12 @@ public class CustomHttpClientBuilder implements LxBuildableInt<HttpClient> {
 
             trustStorePassword = trustStorePasswordResult.getData();
 
-            KeyStore trustStore = KeyStore.getInstance(networkModule.TRUST_STORE_TYPE);
-            try (FileInputStream fis = new FileInputStream(networkModule.TRUST_STORE_PATH)) {
-                trustStore.load(fis, trustStorePassword);
-            }
-
-            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            tmf.init(trustStore);
+            // TLS material assembly is shared with SslSetterModule via
+            // TlsContextSupport (secret-zero s5); passwords stay char[]
+            // and the finally-block wipes below are unchanged
+            KeyStore trustStore = TlsContextSupport.loadKeyStore(
+                networkModule.TRUST_STORE_PATH, networkModule.TRUST_STORE_TYPE, trustStorePassword);
+            TrustManager[] trustManagers = TlsContextSupport.buildTrustManagers(trustStore);
 
             KeyManager[] keyManagers = null;
             if (networkModule.mTLS_ENABLED) {
@@ -76,33 +75,43 @@ public class CustomHttpClientBuilder implements LxBuildableInt<HttpClient> {
 
                 keyStorePassword = keyStorePasswordResult.getData();
 
-                KeyStore keyStore = KeyStore.getInstance(networkModule.KEY_STORE_TYPE);
-                try (FileInputStream fis = new FileInputStream(networkModule.KEY_STORE_PATH)) {
-                    keyStore.load(fis, keyStorePassword);
-                }
+                KeyStore keyStore = TlsContextSupport.loadKeyStore(
+                    networkModule.KEY_STORE_PATH, networkModule.KEY_STORE_TYPE, keyStorePassword);
 
-                KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-                kmf.init(keyStore, keyStorePassword);
-
-                keyManagers = kmf.getKeyManagers();
+                keyManagers = TlsContextSupport.buildKeyManagers(keyStore, keyStorePassword);
             }
 
             // SSL context
-            SSLContext sslContext  = SSLContext.getInstance(networkModule.SSL_CONTEXT_NAME);
-            sslContext.init(keyManagers, tmf.getTrustManagers(), null);
+            SSLContext sslContext  = TlsContextSupport.buildSslContext(
+                networkModule.SSL_CONTEXT_NAME, keyManagers, trustManagers);
 
-            // SSL params
-            SSLParameters sslParameters = new SSLParameters();
-            sslParameters.setProtocols(new String[]{clientsModule.CUSTOM_HTTP_CLIENT_TLS_VERSION});
-            sslParameters.setEndpointIdentificationAlgorithm("HTTPS");
+            // OkHttp requires the (SSLSocketFactory, X509TrustManager) pair:
+            // which trust manager validates the peer chain is a security
+            // decision, so the selection is explicit — exactly one DISTINCT
+            // X509TrustManager must be present; zero or several fail the
+            // build instead of silently picking one
+            ProcessingResult<X509TrustManager> trustManagerResult = selectX509TrustManager(trustManagers);
+            if (!trustManagerResult.getSuccess())
+                return ProcessingResult.error(trustManagerResult.getLogStatus(), "Cannot build CUSTOM_HTTP_CLIENT because " + trustManagerResult.getMessage());
 
-            // HTTP client + SSL modules (rebuild in case of SSL_ENABLED).
-            HttpClient customHttpClient = HttpClient.newBuilder()
-                .version(Version.HTTP_2)
-                .connectTimeout(Duration.ofMillis(clientsModule.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS))
+            X509TrustManager trustManager = trustManagerResult.getData();
+
+            // HTTP client on the OkHttp transport; the pinned
+            // (sslContext.getSocketFactory(), trustManager) pair carries
+            // BOTH the truststore chain validation AND the mTLS client
+            // certificates (the same SSLSocketFactory is backed by the
+            // key managers above)
+            OkHttpHttpClientConfig config = OkHttpClientConfigFactory.baseTransport(clientsModule)
                 .sslContext(sslContext)
-                .sslParameters(sslParameters)
-            .build();
+                .sslSocketFactory(sslContext.getSocketFactory())
+                .trustManager(trustManager)
+                .tlsVersion(clientsModule.CUSTOM_HTTP_CLIENT_TLS_VERSION)
+                .endpointIdentificationAlgorithm("HTTPS")
+                .connectTimeoutMillis(clientsModule.CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS)
+                .threadNamePrefix("custom-http-client-async")
+                .build();
+
+            HttpClient customHttpClient = new OkHttpHttpClientImpl(config);
 
             return ProcessingResult.success(LogStatus.INFO, "CUSTOM_HTTP_CLIENT was built successfully.", customHttpClient);
         }
@@ -115,5 +124,13 @@ public class CustomHttpClientBuilder implements LxBuildableInt<HttpClient> {
             if (keyStorePassword != null)
                 Arrays.fill(keyStorePassword, '\0');
         }
+    }
+
+    // delegates to the shared TlsContextSupport selection (identical
+    // contract); kept as a package-visible seam for the existing tests
+    static ProcessingResult<X509TrustManager> selectX509TrustManager(
+        TrustManager[] trustManagers
+    ) {
+        return TlsContextSupport.selectX509TrustManager(trustManagers);
     }
 }

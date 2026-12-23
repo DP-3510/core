@@ -16,7 +16,9 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -97,8 +99,16 @@ public class TerminalKeepAliveModuleTest {
 
             LxCommandInt preservedCommand = new LxCommandInt() {
                 @Override
-                public void processing() {
+                public ProcessingResult<Boolean> processing(
+                    TerminalCommandInvocation invocation
+                ) {
+                    return ProcessingResult.success(LogStatus.INFO,
+                        "Test command finished.", true);
+                }
 
+                @Override
+                public boolean fetchInteractiveInput() {
+                    return false;
                 }
             };
             terminal.placeCommand("$ keep-alive-preserved-command", preservedCommand);

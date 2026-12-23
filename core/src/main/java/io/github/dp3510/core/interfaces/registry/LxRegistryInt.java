@@ -26,6 +26,16 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
  * <p>Thread safety is an implementation concern; the contract fixes the
  * lock-state gate but not the concurrency mechanism behind them.
  *
+ * <p>Implementations may additionally carry a terminal mutation freeze
+ * beyond the lock-state gate (lifecycle-hardening a-04): the universal
+ * {@code RegistryModule} latches a {@code MUTATIONS_TERMINATED} flag via
+ * its implementation-only {@code terminateMutations()} during shutdown,
+ * after which every entry mutation is rejected — token and privileged
+ * batch notwithstanding — while reads and lock-state transitions stay
+ * open. That freeze is implementation detail, not part of this
+ * contract; foreign implementations cannot be entry-frozen by the
+ * registry manager, only denied at registry-set level.
+ *
  * <p>The registry manager samples {@link #getRegistryId()} and
  * {@link #isRoot()} once at registration and relies on their lifetime
  * stability for its root-protection bookkeeping; an implementation that

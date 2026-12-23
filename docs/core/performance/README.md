@@ -52,4 +52,4 @@ Quick path: [guides/performance-tuning.md](../../guides/performance-tuning.md).
   (performance stats display) are registered in `CommandSetterModule`; see
   [terminal/README.md](../terminal/README.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

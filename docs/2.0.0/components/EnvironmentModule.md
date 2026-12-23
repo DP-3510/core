@@ -23,6 +23,20 @@ EnvironmentModule overlaid = isolated.with("MAIN_MODULE_CORE_AUTO_START", "false
 Override tracking lets inspection commands such as `$ env` and `$ env-var` mark variables edited at
 runtime without comparing values.
 
+Since secret-zero s4, `EnvironmentModule.system()` excludes the declared secret env keys
+(`tools.SecretEnvKeys`: `VAULT_MODULE_SECRET_PATH`, `VAULT_MODULE_SECRET_TOKEN`,
+`NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) from the snapshot entirely —
+`get`/`isSet`/`asMap` treat them as absent so core retains no second `String` copy. Secret
+consumers read them through `readSecretCharArray(key)` (default method on `LxEnvironmentInt`),
+which `EnvironmentModule` resolves live via `tools.SecretEnvProbe` — a one-shot
+`/proc/self/environ` byte-parse producing caller-owned `char[]` (wiped source bytes, no `String`
+for the value; `System.getenv` fallback only when `/proc` is unreadable). Runtime `with`/`withAll`
+overrides of declared keys still land in the snapshot and take precedence — a documented,
+operator-initiated `String` residual; the JVM's own `ProcessEnvironment` copies remain the floor
+either way. `$ env` renders live-only declared keys as masked `secret-env` rows
+(`VALUE=<hidden>`, `LEN=-`); `ModuleManager.existEnvironmentVariable` probes the live source for
+them so `$ env-edit` still finds them.
+
 All environment configuration builders accept an `LxEnvironmentInt` (implemented by `EnvironmentModule`)
 through their constructor and expose `build()` via `LxBuildableInt`, so tests and upper layers do not
 need to mutate process environment variables — for example
@@ -30,8 +44,8 @@ need to mutate process environment variables — for example
 also accept one.
 
 During bootstrap the selected `LxEnvironmentInt` is also passed through `DataLoadControllerModule` into
-`NetworkSecretsEnvLoaderModule` and `VaultSecretsEnvLoaderModule`, so `KEY_STORE_PWD`, `TRUST_STORE_PWD`,
-`NTW_VAULT_SECRET_PATH`, and `NTW_VAULT_SECRET_TOKEN` can be supplied programmatically without
+`NetworkSecretsEnvLoaderModule` and `VaultSecretsEnvLoaderModule`, so `NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`,
+`VAULT_MODULE_SECRET_PATH`, and `VAULT_MODULE_SECRET_TOKEN` can be supplied programmatically without
 process environment variables. No-argument runtime entry points read the runtime environment stored in
 `ModuleManager`; since 1.5.0 `$ env-edit` can update existing values in that module.
 
@@ -69,6 +83,8 @@ Available methods:
 
 - `parseString(key)` / `parseString(key, defaultValue)`
 - `parseCharArray(key)`
+- `readSecretCharArray(key)` / `getSecretCharArray(key)` — secret-grade `char[]` reads;
+  `readSecretCharArray` may resolve declared secret keys live (see above)
 - `parseInt(key)` / `parseInt(key, defaultValue)`
 - `parsePort(key)` / `parsePort(key, defaultValue)`
 - `parseLong(key)` / `parseLong(key, defaultValue)`

@@ -2,7 +2,7 @@
 
 `io.github.dp3510.core.tools.progress` and `io.github.dp3510.core.terminal.tools` — reusable
 terminal progress output for long-running bootstrap steps and terminal commands (since
-`2.0.0-beta-01-SNAPSHOT`), including nested session stacks rendered as stacked bars in a single
+`2.0.0`), including nested session stacks rendered as stacked bars in a single
 footer block.
 
 Core bootstrap uses this module to show its startup progress, and upper layers can reuse the same
@@ -27,8 +27,15 @@ NAME(24) [BAR(W)] PCT(13)% ETA(9) DESC(D)
 | `ETA` | 9 | `~HH:MM:SS` when a remaining-time estimate is computable, `~--:--:--` otherwise; hours are capped at 99 (`~99:59:59` maximum) so the column width never grows |
 | `DESC` | `D` | the optional progress description, left-aligned and space-padded; truncated to `D` characters with the last character replaced by `~` when longer |
 
-The whole line is padded with spaces to occupy the effective width — `min(max(terminalWidth - 1,
-71), 120)` — so columns never shift between frames, between sibling bars, or between nested bars.
+The whole line is padded with spaces to occupy the effective width —
+`min(max(terminalWidth - 1, minLineWidth), maxLineWidth)`, which defaults to
+`min(max(terminalWidth - 1, 71), 360)` — so columns never shift between frames, between sibling
+bars, or between nested bars. The width-budget defaults were tripled in `2.0.0-beta-01`
+(fallback terminal width `80 → 240`, max line width `120 → 360`); every value remains
+env-overridable through the `TERMINAL_PROGRESS_*` knobs (`TERMINAL_PROGRESS_DEFAULT_WIDTH`,
+`TERMINAL_PROGRESS_MIN_LINE_WIDTH`, `TERMINAL_PROGRESS_MAX_LINE_WIDTH`, …) resolved lazily from
+`ProgressModule`, and the console width probe's own `stty` fallback stays `80` columns — that
+fallback only applies when no TTY width can be read at all.
 The description column gets up to `PROGRESS_DESCRIPTION_MAX_LENGTH = 48` characters; whatever width
 remains after the fixed 53-column overhead (`NAME` + separators + `PCT%` + `ETA`) and the
 `MIN_BAR_WIDTH = 10` bar budget goes to the bar. Overlong names and descriptions are truncated with
@@ -84,6 +91,18 @@ The controller resolves the renderer once per session through `TerminalProgressR
 so renderers remain interchangeable modules selected by environment, not hardcoded branches; all
 sessions of one controller share a single composite display owner that renders them as one stacked
 footer block.
+
+`TerminalProgressControllerModule` also implements `LxTeardownInt`
+(`CORE_INFRA`, `teardownOrder` `+10`) so the shutdown teardown walk sweeps it:
+`stop()` drives every still-open session through the same
+`completeInterrupted()` abort path used for interrupted runs — final-frame
+render, blink-clock unsubscribe, and the `isFinal` latch all reuse proven code —
+then clears the session registry. Per-session failures are isolated and counted
+(`WARNING` result naming interrupted/failed counts); the `STOPPED` flag under the
+controller lock makes a second call a success no-op, and `stop()` never blocks
+indefinitely. Ordering `+10` places the sweep after the execution engine
+(manager `-1`, pool `0`) so drain-straggler workers can still emit progress,
+and before the terminal surface (`+20`) which renders the final frames.
 
 ## Starting a session
 
@@ -196,10 +215,15 @@ the one real backend renderer and assembles the stacked `TerminalFooterBlock`:
 
 Important behavior details:
 
-- In enhanced terminal mode the "bottom" position is a **continuously recomposed footer block** —
-  progress row plus input row, with an optional performance metrics row (`$ prf-stats`, see
-  [PerformanceMonitorModule](../performance/PerformanceMonitorModule.md)) above the progress row, erased and redrawn atomically
-  through `ConsoleControllerModule`. It is not a permanently fixed scroll-region row.
+- In enhanced terminal mode the "bottom" position is a **continuously recomposed footer region**
+  anchored at the bottom of the screen — top to bottom: the optional performance metrics row
+  (`$ prf-stats`, see [PerformanceMonitorModule](../performance/PerformanceMonitorModule.md)), the
+  progress rows (nested sessions stack one row each, root→leaf), the transient TAB-completion rows,
+  and the `> ` input row — erased and redrawn atomically through `ConsoleControllerModule`. The row
+  order **metrics → progress → completion → input** is a codified invariant of the line editor's
+  single composition point, verified by byte-level ordering tests
+  (`ConsoleFooterHierarchyTest`); scrollback always stays above the region. It is not a permanently
+  fixed scroll-region row.
 - Pre-terminal bootstrap frames are coordinated through the `System.out`/`System.err`
   footer wrapper: every application write on either stream erases the footer row before
   writing and redraws it after a newline, so frames stay on the bottom row without
@@ -220,7 +244,9 @@ Important behavior details:
   never underestimates the long-run pace. It reads `~--:--:--` at percent `<= 0` or `>= 100`, when
   under a second of work is estimated to remain, and on every non-`RUNNING` or interrupted line —
   including all final lines, which always emit `~--:--:--`.
-- Terminal width is read once at session creation; terminal resize during a session is unsupported.
+- Terminal width is read at console install and can be re-probed on demand via
+  `ConsoleControllerModule.refreshTerminalWidth()` / `TerminalInputStreamModule.refreshTerminalWidth()`
+  (no SIGWINCH hook — hosts call it after detecting a resize); there is no automatic resize handling.
 - Renderer failure degrades to state-only/no-op rendering and never fails the owning operation.
 
 ## Final output
@@ -278,9 +304,13 @@ If session creation itself fails the task is not run and an error is returned.
 
 For `$` commands that must honor `$ interrupt`, compose the task through
 `TerminalProgressCommandAdapter` (in `io.github.dp3510.core.terminal.tools`) and register the adapter
-as the command. It implements `LxInterruptibleCommandInt`: it runs the task on a daemon worker thread,
-detects interruption through the existing interrupt hook and join path, marks progress interrupted,
+as the command. It implements `LxCommandInt`: it runs the task on a daemon worker thread,
+detects interruption through the `interrupt()` hook and join path, marks progress interrupted,
 and finalizes **before** command cleanup — without changing `$ interrupt` controller mechanics.
+`processing(TerminalCommandInvocation)` returns the truthful `ProcessingResult<Boolean>` outcome
+(clean completion `data=true`; interruption, task failure and invalid input report `data=false`),
+and `fetchInteractiveInput()` explicitly returns `true` so the adapter occupies the
+interactive-input slot (the interface default is `false` since the 2.0.0 BC break).
 
 ```java
 TerminalModule terminal = ModuleManager.getTerminal();
@@ -323,11 +353,12 @@ never fails bootstrap, and `$ interrupt` cannot target it because the terminal s
 - Pre-terminal frames are best-effort transient; writes that bypass `System.out`/`System.err`
   entirely (for example direct file-descriptor output) are not coordinated with the footer.
 - Simple/non-interactive mode emits no live frames; only the final `ProcessingResult` line is visible.
-- Terminal width is sampled once; resize during a session is unsupported.
+- Terminal width is sampled at install; resizes are picked up only through the on-demand
+  `refreshTerminalWidth()` re-probe — there is no automatic SIGWINCH handling.
 - Live frames bypass the normal file log files by design; when terminal session capture is enabled
   they are mirrored into `terminal-session.log` (see [File logging](../logging/FileLogging.md)). The final bar
   line always reaches standard output directly and the normal file logs in plain-text form.
 - Direct session users must finalize exactly once and handle interruption cooperatively; only
   `TerminalProgressCommandAdapter` and `TerminalProgressRunnerModule` encode that discipline for you.
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

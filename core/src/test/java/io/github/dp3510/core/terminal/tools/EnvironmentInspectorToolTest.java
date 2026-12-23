@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.Map;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 // core
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.SecretEnvKeys;
+import io.github.dp3510.core.tools.SecretEnvProbe;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class EnvironmentInspectorToolTest {
@@ -147,5 +150,71 @@ public class EnvironmentInspectorToolTest {
 
         assertTrue(successHolder[0]);
         assertTrue(output.contains("MISSING"));
+    }
+
+    // secret-zero s4: a declared secret key present in the snapshot
+    // (e.g. injected via of()) is masked unconditionally — VALUE is
+    // <redacted> and the raw value never reaches the output
+    @Test
+    public void testPrintVariableDetailMasksDeclaredSecretKey() {
+        Map<String, String> environmentValues = new HashMap<>();
+        environmentValues.put("NETWORK_MODULE_TRUST_STORE_PWD", "inspect-secret-trust-pwd");
+        ModuleManager.setEnvironment(EnvironmentModule.of(environmentValues));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                EnvironmentInspectorTool.printVariableDetail("NETWORK_MODULE_TRUST_STORE_PWD");
+            }
+        });
+
+        assertTrue(output.contains("NETWORK_MODULE_TRUST_STORE_PWD"));
+        assertTrue(output.contains("SENSITIVE"));
+        assertTrue(output.contains("yes"));
+        assertTrue(output.contains("<redacted>"));
+        assertFalse(output.contains("inspect-secret-trust-pwd"),
+            "A declared secret env value must never be printed: " + output);
+    }
+
+    // secret-zero s4: a declared secret key present ONLY in the live
+    // source renders a masked "secret-env" detail instead of MISSING
+    @Test
+    public void testPrintVariableDetailShowsLiveSecretEnvMasked() {
+        String liveKey = null;
+        for (String declaredKey : SecretEnvKeys.DECLARED_SECRET_ENV_KEYS) {
+            if (SecretEnvProbe.exists(declaredKey)) {
+                liveKey = declaredKey;
+                break;
+            }
+        }
+        assumeTrue(liveKey != null, "No declared secret env key is set in this process env.");
+
+        // snapshot deliberately lacks the key — only the live probe sees it
+        ModuleManager.setEnvironment(EnvironmentModule.of(new HashMap<String, String>()));
+
+        ProcessingResult<char[]> liveValue = SecretEnvProbe.fetchCharArray(liveKey);
+        String liveValueString = liveValue.getSuccess() && liveValue.getData() != null
+            ? new String(liveValue.getData())
+            : null;
+        if (liveValue.getData() != null)
+            java.util.Arrays.fill(liveValue.getData(), '\0');
+
+        final boolean[] successHolder = new boolean[1];
+        final String inspectedKey = liveKey;
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                ProcessingResult<Boolean> result = EnvironmentInspectorTool.printVariableDetail(inspectedKey);
+                successHolder[0] = result.getSuccess() && Boolean.TRUE.equals(result.getData());
+            }
+        });
+
+        assertTrue(successHolder[0], "A live declared secret key must inspect as present, not missing: " + output);
+        assertTrue(output.contains("secret-env"), "Live secret detail must carry the secret-env state: " + output);
+        assertTrue(output.contains("<redacted>"));
+        assertFalse(output.contains("MISSING"));
+        if (liveValueString != null && !liveValueString.isEmpty())
+            assertFalse(output.contains(liveValueString),
+                "The live secret value must never be printed: " + output);
     }
 }

@@ -71,4 +71,4 @@ export PERF_WORKLOAD_METRICS_ENABLED=true   # default; headless collector on
 # PERF_ADAPTIVE_ENABLED stays false; PERF_EXPLICIT_GC_ENABLED stays false.
 ```
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

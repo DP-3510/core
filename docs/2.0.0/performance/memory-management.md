@@ -55,6 +55,39 @@ Entering CRITICAL fires one `requestCleanup(CleanupPoint.PRESSURE, null)`
 per escalation; the cleanup gates and the GC-controller rate limits decide
 what actually runs.
 
+## Adaptive MEMORY_THRESHOLD consult
+
+Every `sampleTick` (each `PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS` sample,
+not only on state transitions) also runs
+`consultAdaptiveMemoryThreshold(heapUsedPercent)`: when an adaptive
+`MEMORY_THRESHOLD` directive is applied — see
+[adaptive-policy.md](adaptive-policy.md) — and the **observed** heap-used %
+meets or exceeds the directive value, the breach is reported into the
+lifecycle-hardening degraded-mode controller via
+`LxDegradedModeInt.reportMemoryPressure`, which drives the c-03 admission
+shedding rules downstream.
+
+Honesty boundaries:
+
+- The trigger compares against the **observed** heap % of every capture —
+  it is an *additional, possibly tighter* PRESSURE-entry signal layered on
+  the `PERF_HEAP_*` classifier, never a mutation of those thresholds and
+  never a comparison against the dormant configured budgets
+  (`getMemoryBudgetBytes`/`maxHeapPercent`/`maxDirectMemoryMb` are never
+  consulted on this path).
+- The consult can only push the runtime **into PRESSURE — never
+  EMERGENCY**; it adds no recovery logic (recovery is entirely the c-01
+  probe's epoch-guarded streak).
+- Repeat reports are deduplicated: `reportMemoryPressure` is not
+  same-state idempotent (each call bumps the recovery epoch), so the same
+  threshold value is not re-reported while the runtime stays degraded; a
+  changed threshold value, a disarm, or an observed heap dip below the
+  trigger re-arms the report — recovery to NORMAL alone does NOT
+  re-arm (hysteresis prevents PRESSURE/NORMAL flapping).
+- Inert unless `PERF_ADAPTIVE_ENABLED=true` produced and the applier
+  stored a live directive; absent `LxAdaptiveRuntimeStateInt` /
+  `LxDegradedModeInt` modules degrade to warn-once + skip.
+
 ## Scope registry (per-workload allocation attribution)
 
 The JVM offers **no per-arbitrary-workload heap attribution**, so the scope
@@ -130,9 +163,24 @@ mechanisms are a documented limitation). When disabled, policy requests are
 denied with a logged reason — the interactive `$ gc` command remains an
 unconditional operator override regardless.
 
-Known limitation: core has only a minimal OOM cut — first-detection flag
-(`ModuleManager.isOutOfMemoryDetected()`), one bounded emergency report, and
-observability shed guards; there is still no memory reserve, admission freeze, or
-per-module shed policy, and under true heap exhaustion even the bounded report path
-can fail. See [known-issues.md](../known-issues.md#runtime-resilience) and
+OOM resilience: core catches `OutOfMemoryError` on the execution/terminal hot paths,
+reports it once through `RuntimeDegradedModeModule`/`RuntimeDegradedModeControllerModule`
+(`NORMAL → PRESSURE → EMERGENCY` with epoch-guarded recovery), and sheds observability
+work while degraded. Lifecycle-hardening c-02 adds a preallocated emergency memory
+reserve — `MemoryReserveModule` commits a single `byte[]` of
+`RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES` (default 4 MiB, `0` disables) once at
+bootstrap while the heap is healthy, and `releaseForEmergency()` drops the reference
+(allocation-free, idempotent) on the first OOM before the emergency report runs, on
+bootstrap rollback, and on controller teardown. Sizing guidance: the reserve should
+cover the worst-case emergency-report allocations plus GC headroom — the 4 MiB
+default is the reference point; residency is `O(reserveBytes)` for the process
+lifetime until first release, and the knob is committed at bootstrap (NOT reloadable —
+restart required; a size above 25% of `Runtime.maxMemory()` logs a one-time
+misconfiguration warning, and a failed allocation continues without a reserve). c-03
+adds the admission freeze (`LxAdmissionPolicyInt` rejects/bounded-defers new work under
+PRESSURE/EMERGENCY). Still missing: per-module shed policies beyond the existing
+emit/progress guards, and under true heap exhaustion even the bounded report path can
+fail. See [known-issues.md](../known-issues.md#runtime-resilience) and
 [platform-support.md](../platform-support.md#out-of-memory-behavior).
+
+**Last verified:** 2.0.0 — 2026-12-23

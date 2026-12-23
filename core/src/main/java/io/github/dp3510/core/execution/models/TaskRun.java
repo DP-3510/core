@@ -73,6 +73,9 @@ public final class TaskRun {
         if (this.outcome == TaskRunOutcome.FAILED)
             return ExecutionLifecycleState.FAILED;
 
+        if (this.outcome == TaskRunOutcome.ABANDONED)
+            return ExecutionLifecycleState.ABANDONED;
+
         if (this.outcome == null)
             return ExecutionLifecycleState.REGISTERED;
 

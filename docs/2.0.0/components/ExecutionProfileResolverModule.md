@@ -10,6 +10,13 @@ exposed as `ModuleManager.getExecutionResolver()` / `initExecutionResolver()`.
   task > workload > `ExecutionDefaults` > global clamps documented in
   [../execution/configuration.md](../execution/configuration.md), including the composed
   concurrency `min()` formula and live tighten-only perf-module ceiling re-reads.
+- Adaptive `BATCH_SIZE` (adaptive-policy-targets s10): each resolution performs one
+  quiet, fail-safe `ModuleManager.getAdaptiveRuntimeState()` read and min-clamps the
+  resolved `batchSize` — configured `0` (unbounded) takes the applied directive,
+  configured `> 0` takes `min(configured, directive)`; `<=0`/absent module/getter
+  failure means no directive. Baked into the immutable profile → subsequent
+  resolutions only. This is the single pinned ambient `ModuleManager` read in the
+  otherwise pure resolver (same class as the worker pool's `resolveLiveCeiling()`).
 - `UnconstrainedPerformanceConstraints` — fallback `LxPerformanceConstraintsInt` used when the
   perf module is absent (all ceilings `0` = unconstrained).
 

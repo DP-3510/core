@@ -20,6 +20,8 @@ import io.github.dp3510.core.modules.PerformanceModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.EnvironmentModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
@@ -85,11 +87,24 @@ public class BuildModulesCommandTest {
         String output = runWithCapturedOutput(new Runnable() {
             @Override
             public void run() {
-                new BuildModulesCommand().processing();
+                new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
             }
         });
 
         assertTrue(output.contains("=== Modules rebuild"));
         assertTrue(output.contains("MODULES"));
+    }
+
+    @Test
+    public void testCommandContractDeclaresNonInteractiveDocs() {
+        BuildModulesCommand command = new BuildModulesCommand();
+
+        assertFalse(command.fetchInteractiveInput());
+
+        TerminalCommandDocs docs = command.fetchCommandDocs();
+        assertNotNull(docs);
+        assertEquals("Modules & secrets management", docs.fetchGroup());
+        assertEquals("rebuilds core modules from environment.", docs.fetchShortDescription());
+        assertTrue(docs.fetchArgs().isEmpty());
     }
 }

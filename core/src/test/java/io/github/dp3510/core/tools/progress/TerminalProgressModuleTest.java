@@ -656,14 +656,21 @@ public class TerminalProgressModuleTest {
 
         assertFalse(renderedColoredLines.isEmpty());
 
-        ProcessingResult<TerminalFooterLine> expectedLineResult = new TerminalProgressLineBuilderModule().processing(
-            new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 90, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 2, System.nanoTime(), null, -1, 0, System.nanoTime()),
-            80
-        );
-        assertTrue(expectedLineResult.getSuccess());
+        // the live frame samples the shared blink clock phase at build time,
+        // so the frontier cell legitimately renders as '#' or '.'; both
+        // variants are accepted as long as the newest state won the race
+        TerminalProgressState expectedState = new TerminalProgressState("terminal-progress-1", "test-progress", TerminalProgressMode.PERCENT, 90, 0, 0, 0, TerminalProgressStatus.RUNNING, false, 2, System.nanoTime(), null, -1, 0, System.nanoTime());
+        ProcessingResult<TerminalFooterLine> expectedLineResultPhaseOff = new TerminalProgressLineBuilderModule().processing(expectedState, 80, false);
+        ProcessingResult<TerminalFooterLine> expectedLineResultPhaseOn = new TerminalProgressLineBuilderModule().processing(expectedState, 80, true);
+        assertTrue(expectedLineResultPhaseOff.getSuccess());
+        assertTrue(expectedLineResultPhaseOn.getSuccess());
 
         String lastRenderedColored = renderedColoredLines.get(renderedColoredLines.size() - 1);
-        assertEquals(expectedLineResult.getData().getColoredText(), lastRenderedColored);
+        assertTrue(
+            lastRenderedColored.equals(expectedLineResultPhaseOff.getData().getColoredText()) ||
+            lastRenderedColored.equals(expectedLineResultPhaseOn.getData().getColoredText()),
+            "The newest frame must match the 90% line under either shared blink phase. Actual: [" + lastRenderedColored + "]"
+        );
     }
 
     @Test
@@ -985,7 +992,8 @@ public class TerminalProgressModuleTest {
         TerminalProgressModule progress = buildPercentProgress(renderer);
 
         // renderInitial is the canonical session entry point; it renders the
-        // first live frame and starts the blink driver without breaking updates
+        // first live frame and subscribes the session to the shared blink
+        // clock without breaking updates
         ProcessingResult<TerminalProgressState> initialResult = progress.renderInitial();
         assertTrue(initialResult.getSuccess());
         assertEquals(0, initialResult.getData().getPercent());
@@ -997,5 +1005,65 @@ public class TerminalProgressModuleTest {
         assertTrue(finalResult.getSuccess());
         assertEquals(TerminalProgressStatus.COMPLETED, finalResult.getData().getStatus());
         assertEquals(1, renderer.fetchCommitInvocationCount());
+    }
+
+    @Test
+    public void testSharedBlinkClockTickRerendersLiveSessionWithoutUpdates() throws Exception {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgressModule progress = buildPercentProgress(renderer);
+
+        assertTrue(progress.renderInitial().getSuccess());
+        assertTrue(progress.updatePercent(38).getSuccess());
+
+        int renderCountBeforeTick = renderer.fetchRenderInvocationCount();
+        int renderedLineCountBeforeTick = renderer.fetchRenderedLines().size();
+
+        // the shared clock ticks every TERMINAL_PROGRESS_BLINK_PERIOD_MS
+        // (500 ms built-in default); a live session with a frontier cell
+        // must repaint on each tick even though no update ever arrives
+        long deadlineMillis = System.currentTimeMillis() + 10000;
+
+        while (renderer.fetchRenderInvocationCount() <= renderCountBeforeTick && System.currentTimeMillis() < deadlineMillis)
+            Thread.sleep(50);
+
+        assertTrue(renderer.fetchRenderInvocationCount() > renderCountBeforeTick,
+            "A shared blink clock tick must re-render the live session.");
+        assertTrue(renderer.fetchRenderedLines().size() > renderedLineCountBeforeTick,
+            "A shared blink clock tick must produce a new rendered frame.");
+
+        // consecutive tick frames differ because the shared phase flips the
+        // frontier cell on every tick
+        ArrayList<TerminalFooterLine> renderedLines = renderer.fetchRenderedLines();
+        assertTrue(renderedLines.size() >= 2);
+        assertNotEquals(
+            renderedLines.get(renderedLines.size() - 2).getPlainText(),
+            renderedLines.get(renderedLines.size() - 1).getPlainText(),
+            "Consecutive blink frames must flip the frontier cell."
+        );
+
+        assertTrue(progress.complete().getSuccess());
+    }
+
+    @Test
+    public void testCompletedSessionStopsReceivingBlinkTicks() throws Exception {
+        RecordingTerminalProgressRenderer renderer = new RecordingTerminalProgressRenderer(80);
+        TerminalProgressModule progress = buildPercentProgress(renderer);
+
+        assertTrue(progress.renderInitial().getSuccess());
+        assertTrue(progress.updatePercent(38).getSuccess());
+        assertTrue(progress.complete().getSuccess());
+
+        // settle any blink tick that was already in-flight inside complete()
+        // before taking the baseline
+        Thread.sleep(300);
+        int renderCountAfterFinalize = renderer.fetchRenderInvocationCount();
+
+        // unsubscribe happens synchronously inside complete(); no tick may
+        // reach the session afterwards, so waiting beyond two default
+        // 500 ms periods must show a frozen render count
+        Thread.sleep(1300);
+
+        assertEquals(renderCountAfterFinalize, renderer.fetchRenderInvocationCount(),
+            "A finalized session must be unsubscribed from the shared blink clock.");
     }
 }

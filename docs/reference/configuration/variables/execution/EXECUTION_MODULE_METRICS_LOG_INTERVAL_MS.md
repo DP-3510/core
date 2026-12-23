@@ -48,4 +48,4 @@ export EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS=0   # disable the periodic line
 
 - [EXECUTION_MODULE_METRICS_ENABLED.md](EXECUTION_MODULE_METRICS_ENABLED.md) — registry switch
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-16

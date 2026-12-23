@@ -28,10 +28,12 @@ public class ProgressModule implements LxConfigurableInt {
     public final boolean ARE_SET;
 
     public ProgressModule() {
-        this.TERMINAL_PROGRESS_DEFAULT_WIDTH = 80;
+        // width-budget defaults tripled (80 -> 240, 120 -> 360) per
+        // plan/terminal-rework A-prog-1; env overrides still win
+        this.TERMINAL_PROGRESS_DEFAULT_WIDTH = 240;
         this.TERMINAL_PROGRESS_MIN_WIDTH = 13;
         this.TERMINAL_PROGRESS_MIN_LINE_WIDTH = 71;
-        this.TERMINAL_PROGRESS_MAX_LINE_WIDTH = 120;
+        this.TERMINAL_PROGRESS_MAX_LINE_WIDTH = 360;
         this.TERMINAL_PROGRESS_NAME_MAX_LENGTH = 24;
         this.TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH = 48;
         this.TERMINAL_PROGRESS_BLINK_PERIOD_MS = 500;

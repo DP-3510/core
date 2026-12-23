@@ -198,6 +198,42 @@ public class ExecutionMetricsRegistryModuleTest {
         assertEquals(15_000_000.0, after.getThroughputItemsPerSecond(), 0.001);
     }
 
+    // b-04 — ABANDONED outcomes get their OWN counters (tasks.abandoned /
+    // workloads.abandoned); an abandoned run must never inflate the
+    // *.failed counters — terminal counters tell the truth
+    @Test
+    public void abandonedOutcomesIncrementDedicatedCountersNotFailed() {
+        ExecutionMetricsRegistryModule registry = new ExecutionMetricsRegistryModule(false, 0);
+        assertTrue(registry.updateMetricsConfiguration(true, 0).getSuccess());
+
+        WorkloadRun workloadRun = fakeWorkloadRun("run-abandoned");
+        TaskRun abandonedTask = fakeTaskRun("task-run-abandoned", 0, workloadRun);
+
+        assertTrue(registry.recordTaskCompletion(abandonedTask, TaskRunOutcome.ABANDONED, 100, 10).getSuccess());
+
+        ProcessingResult<ExecutionMetricsSnapshot> taskSnapshotResult = registry.fetchMetricsSnapshot(
+            ExecutionMetricsRegistryModule.taskScopeKey("run-abandoned", "task-run-abandoned")
+        );
+        assertTrue(taskSnapshotResult.getSuccess());
+        assertEquals(1L, taskSnapshotResult.getData().getCounters().get("tasks.abandoned").longValue());
+        assertNull(taskSnapshotResult.getData().getCounters().get("tasks.failed"),
+            "an ABANDONED task outcome must not increment tasks.failed");
+
+        ProcessingResult<ExecutionMetricsSnapshot> workloadSnapshotResult = registry.fetchMetricsSnapshot("run-abandoned");
+        assertTrue(workloadSnapshotResult.getSuccess());
+        assertEquals(1L, workloadSnapshotResult.getData().getCounters().get("tasks.abandoned").longValue());
+
+        assertTrue(registry.recordWorkloadCompletion(
+            fakeWorkloadRunResult("run-abandoned", WorkloadOutcome.ABANDONED, 500, 10)
+        ).getSuccess());
+
+        ProcessingResult<ExecutionMetricsSnapshot> afterResult = registry.fetchMetricsSnapshot("run-abandoned");
+        assertTrue(afterResult.getSuccess());
+        assertEquals(1L, afterResult.getData().getCounters().get("workloads.abandoned").longValue());
+        assertNull(afterResult.getData().getCounters().get("workloads.failed"),
+            "an ABANDONED workload outcome must not increment workloads.failed");
+    }
+
     @Test
     public void disabledRegistrySkipsRecordingAndFileLine() {
         ExecutionMetricsRegistryModule registry = new ExecutionMetricsRegistryModule(false, 0);

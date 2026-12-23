@@ -254,7 +254,10 @@ public class AppActivityControllerModuleTest {
 
         assertTrue(this.controller.stop().getSuccess());
         assertFalse(this.controller.isWatchdogRunning());
-        assertFalse(this.controller.stop().getSuccess());
+        // lifecycle-hardening b-03: re-entrant stop() is a clean
+        // success no-op under the LxTeardownInt contract — the walk
+        // may invoke stop() after an explicit step already ran it
+        assertTrue(this.controller.stop().getSuccess());
     }
 
     @Test

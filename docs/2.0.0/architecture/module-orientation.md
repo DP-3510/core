@@ -38,8 +38,7 @@ the same package as the class they replace.
 
 | Interface | Role | Typical implementors |
 |---|---|---|
-| `LxCommandInt` | terminal command contract (redesigned onto `LxExecutableInt`); `void processing()` kept for terminal dispatch | all `*Command` classes |
-| `LxNonInteractiveCommandInt`, `LxInterruptibleCommandInt` | command variants, re-based on `LxExecutableInt` | command classes, `TerminalProgressCommandAdapter` |
+| `LxCommandInt` | terminal command contract (`processing(TerminalCommandInvocation) → ProcessingResult<Boolean>`); interactive eligibility via `fetchInteractiveInput()`, cooperative interruption via `interrupt()` | all `*Command` classes |
 | `LxCommandControllerInt` | command dispatch/input role | `TerminalCommandControllerModule` |
 | `LxTerminalInt` | terminal command-registry and lifecycle role | `TerminalModule` |
 | `LxTerminalLeaseOwnerInt` | terminal ownership/lease role | terminal tools |
@@ -62,7 +61,8 @@ the same package as the class they replace.
 |---|---|---|
 | `LxNetworkClientInt` | universal request-sender role | `NetworkRequestSenderModule` (fixed root `network-request-sender`) |
 | `LxSecretStoreInt` | secret storage role | `SecretManagerModule` |
-| `LxRemoteSecretsSourceInt` | remote (Vault) secrets source role | `VaultServerAdapterModule` |
+| `LxRemoteSecretsSourceInt` | remote (Vault) secrets source role (legacy `JsonNode` contract — external callers only) | `VaultServerAdapterModule` |
+| `LxRemoteSecretsEntriesInt` | String-minimizing remote secrets contract — `byte[]` body, `char[]` entries (secret-zero s1) | `VaultServerAdapterModule` |
 | `LxDataLoadControllerInt` | secrets/data loading orchestration role | `DataLoadControllerModule` |
 | `LxEnvironmentInt` | env overlay/parsing role | `EnvironmentModule` |
 
@@ -73,7 +73,19 @@ the same package as the class they replace.
 | `LxPerformanceMonitorInt` | performance monitor role (start/stop + metrics) | `PerformanceMonitorModule` |
 | `LxMetricsRowProviderInt` / `LxMetricsLineBuilderInt` | live metrics footer row / snapshot→line builder | `PerformanceMonitorModule`, `PerformanceLineBuilderModule` |
 | `LxPerfModuleInt` / `LxPerfMetricsInt` | perf-module facade / headless metrics registry | `PerfCoordinatorModule`, `PerfMetricsRegistryModule`, `NullPerfMetrics` |
-| `LxMemoryManagementInt` / `LxGcMonitoringInt` / `LxAdaptivePolicyInt` / `LxAdaptiveDirectiveConsumerInt` | memory, GC, adaptive-policy roles | `MemoryManagerModule`, `GcControllerModule`, `AdaptivePolicyEngineModule`; directive consumer = consumer implementations |
+| `LxMemoryManagementInt` / `LxGcMonitoringInt` / `LxAdaptivePolicyInt` / `LxAdaptiveDirectiveConsumerInt` / `LxAdaptiveRuntimeStateInt` | memory, GC, adaptive-policy roles | `MemoryManagerModule`, `GcControllerModule`, `AdaptivePolicyEngineModule`; directive consumer + applied-state reader = `AdaptiveDirectiveApplierModule` (execution plane, sole consumer) |
+
+`AdaptiveDirectiveApplierModule` (`core/execution/`) is the single bridge
+between the planes: the sole `LxAdaptiveDirectiveConsumerInt` (validates,
+clamps, stores per-target applied state — `O(5)` slots) and the only writer
+behind the read-only `LxAdaptiveRuntimeStateInt` contract every effect path
+consumes (worker-pool ceiling/priority/delay, memory-threshold consult). It
+is the **first perf→execution contract read**: `MemoryManagerModule`
+(perf plane) consults `LxAdaptiveRuntimeStateInt` inside `sampleTick` — a
+registered-contract seam through `ModuleManager`, not an internal
+dependency on the execution plane (the contract lives in
+`interfaces/execution`, the implementation in `execution/`). See
+[../performance/adaptive-policy.md](../performance/adaptive-policy.md).
 
 ### Execution engine (consumer-facing, `interfaces/` role subpackages)
 
@@ -113,7 +125,7 @@ modules. Consumers never implement them.
   service picks a domain-qualified name.
 - `*Command` classes are role-named already and keep the `Command` suffix
   (naming-rule exception, see [conventions/command-naming.md](../conventions/command-naming.md)); they implement
-  `LxCommandInt`/`LxNonInteractiveCommandInt`.
+  `LxCommandInt` (with `fetchInteractiveInput()`/`interrupt()` flags).
 - `*Builder` classes keep the `Builder` suffix and implement `LxBuildableInt<T>`
   (naming-rule exception).
 - Execution model classes that ARE the contract implementation keep their model
@@ -172,46 +184,70 @@ Registers (populated during bootstrap):
   factory producing the module instance, used by fixed-root wiring and
   upper-layer replacement.
 
-## Orientation audit (2.0.0-beta-01)
+## Orientation audit (recount 2026-12-22, post-terminal-rework)
 
 Audit rule: every public top-level type in `core/src/main` is a `*Module`
 implementing ≥1 role interface (directly or via `extends`), a value type, an
-enum, an annotation, or a role interface itself. Sweep over 305 public types:
+enum, an annotation, or a role interface itself. Sweep over 387 public types:
 
-- **91 interfaces** — 78 in `interfaces/` across the 11 role subpackages
-  (incl. `Processing`), 11 engine-internal
+- **105 interfaces** — 92 in `interfaces/` across the 13 role subpackages
+  (commands, configuration, environment, execution, lifecycle — incl.
+  `Processing`, logging, modules, network, performance, progress, registry,
+  security, terminal), 11 engine-internal
   `...Int` in `execution/spi/`, `lifecycle/ShutdownHandler`, and
-  `modules/perf/MemoryAllocationProbeInt` (perf-plane probe SPI).
-- **20 enums/annotations** — `LogStatus`, `CoreLifecycleState`,
-  `ExecutionLifecycleState`, `DataStrategyType`, `ExecutionStrategyType`,
-  `BatchDistributionMode`, `TaskSchedulingMode`, `MemoryPressureState`,
-  `GcPauseKind`, `TaskLogFinishStatus`, `TerminalProgressMode`,
-  `TerminalProgressStatus`, `NetworkRequestStage`, config enums, `@Sensitive`,
-  `package-info` excluded.
-- **118 classes** implementing ≥1 interface directly (all `*Module` service
+  `modules/perf/MemoryAllocationProbeInt` (perf-plane probe SPI). The removed
+  `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` markers were
+  replaced by `LxTerminalMetaFlagInt` plus members on `LxCommandInt`.
+- **34 enums/annotations** — top-level enums incl. `CoreLifecycleState`,
+  `ExecutionLifecycleState`, the `execution/models` outcome/state enums
+  (`TaskRunState`, `TaskRunOutcome`, `WorkloadOutcome`, `CycleRunOutcome`,
+  `ExecutionFailurePolicy`, `DataStrategyType`, `ExecutionStrategyType`,
+  `BatchDistributionMode`, `TaskSchedulingMode`, `TaskDispatchState`), the
+  registry state enums (`RegistryLockState`, `RegistryEntryState`,
+  `RegistryBootstrapPhase`, `RegistryOperationKind`, `RootProtectionMode`),
+  the security enums (`ModuleProtectionState`, `SecurityOperationKind`,
+  `SecurityTokenState`, `TokenOperationKind`), the core-output enums
+  (`LogEventCategory`, `CoreOperationKind`), perf enums
+  (`MemoryPressureState`, `GcPauseKind`, `AdaptiveDirectiveTarget`,
+  `CleanupPoint`), `TaskLogFinishStatus`, `NetworkRequestStage`,
+  `TerminalProgressMode`, `TerminalProgressStatus`, the terminal-invocation
+  enums (`TerminalCompletionContext`, `ChainGate`),
+  and the `@Sensitive` annotation. (`LogStatus` is a nested enum inside
+  `ProcessingResult`, not a top-level type.)
+- **147 classes** implementing ≥1 interface directly (all `*Module` service
   classes, all `*Command`, all `*Builder`, execution model contract impls,
   `BufferedHttpResponse implements HttpResponse<T>`, `ExecutionTask implements
-  Runnable`, `TerminalProgressCommandAdapter`).
+  Runnable`, `TerminalProgressCommandAdapter`, `SslSetterModule implements
+  WebServerFactoryCustomizer`, the `security/` policy and token modules
+  (`OpenSecurityPolicyModule`, `TokenAuthorizationPolicyModule`,
+  `RootRegistrySecurityPolicyModule`, `TokenManagerModule`, `TokenModule`,
+  `TokenScopeModule`, `TokenSecretModule`, `RegistryUnlockTokenTypeModule`),
+  `RootProtectionModule`/`RootProtectionModuleBuilder`, and the
+  terminal-engine modules/meta-flag commands (`TerminalChainExecutorModule`,
+  `TerminalApprovalControllerModule`, the `terminal/engine/metaflags/*`
+  modules, `TerminalStatsCommand`)).
 - **5 classes** conforming via `extends` (role interface inherited):
   4 data-strategy modules via
   `AbstractDataStrategyModule implements LxDataStrategyInt`
   (`CopyPerTask`/`ReloadPerTask`/`SharedMutable`/`SharedReadOnly`),
   `ExecutionCancellationTokenModule` via `ExecutionCancellationToken implements
   LxCancellationTokenInt`.
-- **Remainder — 71 classes**: value types, snapshots, statics, and utilities
+- **Remainder — 96 classes**: value types, snapshots, statics, and utilities
   (`ProcessingResult`, `Output`, `Parse`, `CoreVersion`, `ModuleManager`,
-  `CoreRuntimeStatus`, `BuilderRegistry`, `ModuleFactoryRegistry`, all
+  `CoreRuntimeStatus`, `BuilderRegistry`, `ModuleFactoryRegistry`, the
+  terminal `invocation/` value types (`TerminalCommandInvocation`,
+  `TerminalCommandDocs`, `TerminalMetaFlagContext`, argument-spec types), all
   `execution/models/*` and `modules/perf/models/*` POJOs/snapshots,
   `PerformanceMetrics`, `CallerUtil`, `ExceptionDiagnostics`,
   `LogSessionDirectoryNaming`, `AnsiText`, `EnvironmentInspectorTool`,
   `TaskRunExecutionSupport`, `ExecutionTaskLogSupport`,
   `ExecutionStrategySelector`, `AdaptivePolicyEngine`, `MemoryPressureMachine`,
   `MemoryScopeRegistry`, `TempResourceRegistry`, `PerfMetricsFacade`,
-  footer/value helpers) — plus the 5 `*Module` JDK-I/O wrappers counted as
+  footer/value helpers) — plus the `*Module` JDK-I/O wrappers counted as
   documented exceptions below (`ConsoleControllerModule`,
   `CommandInputStreamModule`, `InterruptibleInputStreamModule`,
   `TerminalInputStreamModule`, `TransientProgressFooterControllerModule`).
-  Sum: 91 + 20 + 118 + 5 + 71 = 305.
+  Sum: 105 + 34 + 147 + 5 + 96 = 387.
 
 ### Documented exceptions
 

@@ -82,6 +82,13 @@ public interface WorkerPoolInt {
     /**
      * Drain + stop; idempotent.
      *
+     * <p>lifecycle-hardening b-03 note: only pools registered as
+     * {@code WorkerPoolInt} typed modules participate in the shutdown
+     * teardown walk. A consumer-built pool that was never registered is
+     * unmanaged — the walk cannot discover it (EXTERNAL-by-omission) —
+     * so its owner MUST call {@link #shutdown} itself or accept that its
+     * daemon workers outlive a non-exiting shutdown.
+     *
      * @param timeoutMillis the drain budget in milliseconds
      * @return {@code true} when the pool stopped; an error
      *         {@link ProcessingResult} on failure

@@ -9,7 +9,7 @@ implements `LxExecutableInt`: `execute()` resolves `ModuleManager.getTerminal()`
 | Group | Commands |
 |-------|----------|
 | main | `$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate` |
-| status | `$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ prf-stats`, `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ exe-stats`, `$ exe-status` |
+| status | `$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ prf-stats`, `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ exe-stats`, `$ exe-status`, `$ term-stats` |
 | modules & secrets management | `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ rb-modules`, `$ ld-ntw-sec`, `$ rm-sec` |
 
 `$ help` prints the same grouping. Layers above core replace `$ help` / `$ all-stats` and add
@@ -21,4 +21,4 @@ The legacy `Command_Setter` spelling was removed in `2.0.0` — use `CommandSett
 Command names, scope codes, and the full registry of every `$` command are owned by
 [reference/conventions/command-naming.md](../../reference/conventions/command-naming.md).
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-22

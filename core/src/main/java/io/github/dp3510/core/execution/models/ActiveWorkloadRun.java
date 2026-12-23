@@ -34,6 +34,21 @@ public final class ActiveWorkloadRun {
     private final AtomicInteger terminalTaskCount;
     private final AtomicBoolean finalized;
     private final AtomicLong cancelRequestedAtNanos;
+    // b-06 — cancellation acknowledgement: cancelAcknowledgedAtNanos is
+    // the first-write-wins nanoTime at which an ENGINE checkpoint/poll
+    // observed the cancel (stamped via the workload token's once-only
+    // observation callback); 0 = requested but never observed — the
+    // honest distinction for foreign LxCancellationTokenInt runs whose
+    // workers may still be cancelling cooperatively. cancelAckRecorded
+    // is the once-only guard so the STOP_REQUESTED -> STOPPING hop and
+    // the controller observation record are attempted exactly once even
+    // when cancel and first checkpoint race
+    private final AtomicLong cancelAcknowledgedAtNanos;
+    private final AtomicBoolean cancelAckRecorded;
+    // b-06 — once-only guard for the foreign-token escalation-degraded
+    // WARNING + metric: emitted at most once per run no matter how many
+    // watchdog polls observe the same untrackable task tokens
+    private final AtomicBoolean foreignTokenWarned;
     private volatile long abandonInterruptAtNanos;
     private volatile WorkloadRunResult workloadResult;
 
@@ -57,6 +72,9 @@ public final class ActiveWorkloadRun {
         this.terminalTaskCount = new AtomicInteger(0);
         this.finalized = new AtomicBoolean(false);
         this.cancelRequestedAtNanos = new AtomicLong(0L);
+        this.cancelAcknowledgedAtNanos = new AtomicLong(0L);
+        this.cancelAckRecorded = new AtomicBoolean(false);
+        this.foreignTokenWarned = new AtomicBoolean(false);
         this.abandonInterruptAtNanos = 0L;
     }
 
@@ -72,6 +90,7 @@ public final class ActiveWorkloadRun {
     public WorkloadRunResult getWorkloadResult() { return this.workloadResult; }
     public void setWorkloadResult(WorkloadRunResult workloadResult) { this.workloadResult = workloadResult; }
     public long getCancelRequestedAtNanos() { return this.cancelRequestedAtNanos.get(); }
+    public long getCancelAcknowledgedAtNanos() { return this.cancelAcknowledgedAtNanos.get(); }
     public long getAbandonInterruptAtNanos() { return this.abandonInterruptAtNanos; }
 
     // OTHER
@@ -88,6 +107,39 @@ public final class ActiveWorkloadRun {
             if (this.cancelRequestedAtNanos.compareAndSet(0L, nowNanos))
                 return;
         }
+    }
+
+    // b-06 — first-write-wins stamp of the first ENGINE-observed
+    // cancellation on this run (driven by the workload token's
+    // once-only observation callback); a value <= 0 is ignored so a
+    // malformed callback can never stamp a bogus acknowledgement
+    public void markCancellationAcknowledged(
+        long acknowledgedAtNanos
+    ) {
+        if (acknowledgedAtNanos <= 0L)
+            return;
+
+        while (true) {
+            if (this.cancelAcknowledgedAtNanos.get() != 0L)
+                return;
+
+            if (this.cancelAcknowledgedAtNanos.compareAndSet(0L, acknowledgedAtNanos))
+                return;
+        }
+    }
+
+    // b-06 — once-only guard for the acknowledgement side effects
+    // (STOP_REQUESTED -> STOPPING transition + controller observation
+    // record): returns true for exactly one caller so a cancel racing
+    // the first checkpoint can never double-drive the lifecycle hop
+    public boolean tryRecordCancelAcknowledgement() {
+        return this.cancelAckRecorded.compareAndSet(false, true);
+    }
+
+    // b-06 — once-only guard for the foreign-token escalation-degraded
+    // WARNING + metric emission at abandon-escalation time
+    public boolean tryMarkForeignTokenWarned() {
+        return this.foreignTokenWarned.compareAndSet(false, true);
     }
 
     // first-write-wins stamp of the watchdog's interrupt escalation — a

@@ -44,10 +44,10 @@ public class VaultModuleBuilder implements LxBuildableInt<VaultModule> {
         if (!isCustomResult.getData())
             return new VaultModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
 
-        ProcessingResult<Boolean> vaultUseResult = environment.parseBoolean("VAULT_USE", false);
+        ProcessingResult<Boolean> vaultUseResult = environment.parseBoolean("VAULT_MODULE_USE", false);
 
-        ProcessingResult<String> vaultProtocolResult = environment.parseString("VAULT_PROTOCOL", DEFAULT_VAULT_PROTOCOL);
-        ProcessingResult<Integer> vaultPortResult = environment.parsePort("VAULT_PORT", DEFAULT_VAULT_PORT);
+        ProcessingResult<String> vaultProtocolResult = environment.parseString("VAULT_MODULE_PROTOCOL", DEFAULT_VAULT_PROTOCOL);
+        ProcessingResult<Integer> vaultPortResult = environment.parsePort("VAULT_MODULE_PORT", DEFAULT_VAULT_PORT);
 
         if (!vaultUseResult.getSuccess() ||
             !vaultProtocolResult.getSuccess() ||
@@ -56,7 +56,7 @@ public class VaultModuleBuilder implements LxBuildableInt<VaultModule> {
             return null;
 
         if (!isSupportedProtocol(vaultProtocolResult.getData())) {
-            ProcessingResult.error(LogStatus.ERROR, "Variable [VAULT_PROTOCOL] must be [http] or [https].");
+            ProcessingResult.error(LogStatus.ERROR, "Variable [VAULT_MODULE_PROTOCOL] must be [http] or [https].");
             return null;
         }
 
@@ -69,7 +69,7 @@ public class VaultModuleBuilder implements LxBuildableInt<VaultModule> {
             );
         }
 
-        ProcessingResult<String> vaultHostResult = environment.parseString("VAULT_HOST");
+        ProcessingResult<String> vaultHostResult = environment.parseString("VAULT_MODULE_HOST");
 
         if (!vaultHostResult.getSuccess())
             return null;

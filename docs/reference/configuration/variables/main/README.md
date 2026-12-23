@@ -26,4 +26,4 @@ cross-module `CORE_DEFAULT_PRESET_FALLBACK` lives in the sibling
 
 ---
 
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-19

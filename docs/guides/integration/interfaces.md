@@ -41,31 +41,54 @@ layer setup.
 ```java
 public interface LxCommandInt extends LxExecutableInt {
 
-    public void processing();
+    public ProcessingResult<Boolean> processing(TerminalCommandInvocation invocation);
 
-    // default ProcessingResult<Boolean> execute() adapts processing()
+    public default TerminalCommandDocs fetchCommandDocs() {
+        return TerminalCommandDocs.empty(getClass().getSimpleName());
+    }
+    public default boolean fetchInteractiveInput() { return false; } // default false since 2.0.0; interactive commands override to true
+    // default: no-op success ProcessingResult<Boolean>
+    public default ProcessingResult<Boolean> interrupt() { /* default success */ }
+
+    // default execute()/execute(invocation) bridge the no-arg form
     // for non-terminal callers
 }
 ```
 
-Implemented once per terminal command. The terminal dispatch contract stays `void processing()`;
-the inherited `execute()` bridges it to `ProcessingResult<Boolean>` for non-terminal callers.
-Command implementations should catch exceptions and report failures through `ProcessingResult`.
+Implemented once per terminal command. The terminal dispatch contract is
+`processing(TerminalCommandInvocation) → ProcessingResult<Boolean>`; the boolean data is the
+truthful success signal that gates `&&` chain successors, and the invocation carries the resolved
+command name, bound arguments and the raw input line. `execute()` bridges the no-arg form for
+non-terminal callers. `fetchInteractiveInput()==false` marks commands that never read stdin so
+they stay available while an interactive command holds the single input slot (the former
+`LxNonInteractiveCommandInt` marker). `interrupt()` is the cooperative-cancellation hook the
+controller invokes on the ACTIVE command after thread interruption (the former
+`LxInterruptibleCommandInt` marker) and returns a `ProcessingResult<Boolean>`; long-running
+commands should also check `Thread.currentThread().isInterrupted()`. Command implementations should catch
+exceptions and report failures through `ProcessingResult`.
 
 ```java
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
-import java.util.Scanner;
+import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class ValidateIntegrityCommand implements LxCommandInt {
 
     @Override
-    public void processing() {
-        Scanner scanner = ModuleManager.getScanner();
+    public ProcessingResult<Boolean> processing(TerminalCommandInvocation invocation) {
         System.out.println("Input asset:");
-        String asset = scanner.nextLine();
+        String asset = ModuleManager.getScanner().nextLine();
 
         // Continue interactive steps or abort when the user inputs [quit].
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+            "Integrity validated.", true);
+    }
+
+    @Override
+    public boolean fetchInteractiveInput() {
+        return true;   // reads stdin through the terminal input slot
     }
 }
 ```
@@ -85,7 +108,8 @@ terminal.placeCommand("$ val-integrity", new ValidateIntegrityCommand());
 terminal.placeCommand("$ ld-bn-spot", new LoadBinanceMarketDataCommand("spot"));
 ```
 
-Command names are normalized case-insensitively.
+Command names are normalized to bare lowercase kebab keys `[a-z0-9][a-z0-9-]*`; a single leading
+`$` is accepted as a cosmetic sigil and stripped.
 
 ## `LxDataLoadControllerInt`
 
@@ -179,4 +203,4 @@ The exact startup order can differ by application, but lower layers must be init
 commands, adapters, and modules that depend on them.
 
 See [Lx modules and shared module registration](modules.md) for examples showing that modules can be any class type, not only interfaces.
-**Last verified:** 2.0.0-beta-01-SNAPSHOT — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-22

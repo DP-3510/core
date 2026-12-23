@@ -118,7 +118,10 @@ public class AdaptivePolicyEngineTest {
         AdaptiveEvaluationResult result = evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 2);
         List<AdaptiveDirective> directives = result.getDirectives();
 
-        assertEquals(2, directives.size());
+        // all five targets emit once stabilized — CONCURRENCY only when
+        // its processor-seeded ceiling can actually step down
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "directive-count assertions need at least 2 visible processors");
+        assertEquals(5, directives.size());
 
         // BATCH_SIZE: seed 1024, step 25% → floor(1024 * 0.75) = 768
         AdaptiveDirective batchDirective = findDirective(directives, AdaptiveDirectiveTarget.BATCH_SIZE);
@@ -131,7 +134,6 @@ public class AdaptivePolicyEngineTest {
         // CONCURRENCY: seed = min(constraints, availableProcessors);
         // unconstrained → processor count, one 25% step down
         int processors = Runtime.getRuntime().availableProcessors();
-        assumeTrue(processors >= 2, "concurrency assertions need at least 2 visible processors");
 
         AdaptiveDirective concurrencyDirective = findDirective(directives, AdaptiveDirectiveTarget.CONCURRENCY);
         assertNotNull(concurrencyDirective);
@@ -143,9 +145,10 @@ public class AdaptivePolicyEngineTest {
         AdaptivePolicyEngine engine = new AdaptivePolicyEngine();
         PerformanceTuningModule tuningModule = buildDefaultTuningModule();
 
-        assertEquals(2, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS).getDirectives().size());
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "directive-count assertions need at least 2 visible processors");
+        assertEquals(5, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS).getDirectives().size());
 
-        // inside PERF_ADAPTIVE_COOLDOWN_MS (30 s) → silent
+        // inside PERF_ADAPTIVE_COOLDOWN_MS (30 s) → silent for ALL targets
         assertTrue(evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 1_000_000_000L).getDirectives().isEmpty());
 
         // after the cooldown the step continues multiplicatively:
@@ -186,7 +189,8 @@ public class AdaptivePolicyEngineTest {
         assertTrue(evaluate(engine, tuningModule, 70.0, MemoryPressureState.NORMAL, NOW_NANOS + 2).getDirectives().isEmpty());
         assertTrue(evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 3).getDirectives().isEmpty());
         assertTrue(evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 4).getDirectives().isEmpty());
-        assertEquals(2, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 5).getDirectives().size());
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "directive-count assertions need at least 2 visible processors");
+        assertEquals(5, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 5).getDirectives().size());
     }
 
     @Test
@@ -296,7 +300,7 @@ public class AdaptivePolicyEngineTest {
         PerformanceTuningModule tuningModule = buildTuningModule(values);
         AdaptivePolicyEngine engine = new AdaptivePolicyEngine();
 
-        // the first REDUCE emits CONCURRENCY + BATCH_SIZE only when the
+        // the first REDUCE emits all five targets only when the
         // processor-seeded concurrency ceiling can actually step down
         assumeTrue(Runtime.getRuntime().availableProcessors() >= 2);
 
@@ -304,7 +308,7 @@ public class AdaptivePolicyEngineTest {
         long now = NOW_NANOS;
 
         // REDUCE emits and starts the per-target cooldown
-        assertEquals(2, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, now).getDirectives().size());
+        assertEquals(5, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, now).getDirectives().size());
         now += 1_000_000_000L;
 
         // RELAX stabilizes inside the cooldown window: the flip counts
@@ -347,6 +351,179 @@ public class AdaptivePolicyEngineTest {
 
         // the unavailable reading did not count toward stabilization —
         // the first valid above-band reading already stabilizes (stab=1)
-        assertEquals(2, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 1).getDirectives().size());
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "directive-count assertions need at least 2 visible processors");
+        assertEquals(5, evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS + 1).getDirectives().size());
+    }
+
+    @Test
+    public void testAboveBandEmitsAllFiveTargetsWithInvertedSchedulingDelay() {
+        // s2: a stabilized REDUCE emits all five targets; SCHEDULING_DELAY
+        // is direction-inverted — above-band pressure GROWS the delay —
+        // while every other target shrinks
+        AdaptivePolicyEngine engine = new AdaptivePolicyEngine();
+        PerformanceTuningModule tuningModule = buildDefaultTuningModule();
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "concurrency emission needs at least 2 visible processors");
+
+        AdaptiveEvaluationResult result = evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS);
+        List<AdaptiveDirective> directives = result.getDirectives();
+
+        assertEquals(5, directives.size());
+
+        // BATCH_SIZE 1024 → floor(1024 * 0.75) = 768
+        assertEquals(768L, findDirective(directives, AdaptiveDirectiveTarget.BATCH_SIZE).getSuggestedValue());
+
+        // WORKER_PRIORITY seed 5 → floor(5 * 0.75) = 3
+        assertEquals(3L, findDirective(directives, AdaptiveDirectiveTarget.WORKER_PRIORITY).getSuggestedValue());
+
+        // MEMORY_THRESHOLD seed PERF_HEAP_WARNING_PERCENT=75 → floor(75 * 0.75) = 56
+        assertEquals(56L, findDirective(directives, AdaptiveDirectiveTarget.MEMORY_THRESHOLD).getSuggestedValue());
+
+        // SCHEDULING_DELAY seed 100, INVERTED → ceil(100 * 1.25) = 125
+        AdaptiveDirective delayDirective = findDirective(directives, AdaptiveDirectiveTarget.SCHEDULING_DELAY);
+        assertNotNull(delayDirective);
+        assertEquals(125L, delayDirective.getSuggestedValue());
+        // reason reports the RAW policy direction (pressure side), not
+        // the per-target inverted step direction
+        assertTrue(delayDirective.getReason().contains("above"));
+    }
+
+    @Test
+    public void testBelowBandRelaxesNewTargetsTowardTheirCeilings() {
+        // s2: sustained RELAX grows WORKER_PRIORITY toward 10 and
+        // MEMORY_THRESHOLD toward PERF_HEAP_CRITICAL_PERCENT, and
+        // SHRINKS the inverted SCHEDULING_DELAY toward its floor
+        AdaptivePolicyEngine engine = new AdaptivePolicyEngine();
+        PerformanceTuningModule tuningModule = buildDefaultTuningModule();
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "concurrency emission needs at least 2 visible processors");
+
+        // one REDUCE seeds every target one step down first
+        evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS);
+
+        long now = NOW_NANOS + COOLDOWN_NANOS + 1L;
+        AdaptiveDirective lastPriority = null;
+        AdaptiveDirective lastMemory = null;
+        AdaptiveDirective lastDelay = null;
+        long previousDelay = Long.MAX_VALUE;
+
+        // ~16 relaxed emissions: priority 3→…→10, memory 56→…→90,
+        // delay 125→…→1 (inverted REDUCE steps)
+        for (int i = 0; i < 16; i++) {
+            AdaptiveEvaluationResult step = evaluate(engine, tuningModule, 50.0, MemoryPressureState.NORMAL, now);
+
+            AdaptiveDirective priority = findDirective(step.getDirectives(), AdaptiveDirectiveTarget.WORKER_PRIORITY);
+            AdaptiveDirective memory = findDirective(step.getDirectives(), AdaptiveDirectiveTarget.MEMORY_THRESHOLD);
+            AdaptiveDirective delay = findDirective(step.getDirectives(), AdaptiveDirectiveTarget.SCHEDULING_DELAY);
+
+            if (priority != null)
+                lastPriority = priority;
+            if (memory != null)
+                lastMemory = memory;
+            if (delay != null) {
+                assertTrue(delay.getSuggestedValue() < previousDelay, "scheduling delay must keep shrinking under RELAX");
+                previousDelay = delay.getSuggestedValue();
+                lastDelay = delay;
+            }
+
+            now += COOLDOWN_NANOS + 1L;
+        }
+
+        assertNotNull(lastPriority);
+        assertEquals(10L, lastPriority.getSuggestedValue());
+
+        assertNotNull(lastMemory);
+        assertEquals(90L, lastMemory.getSuggestedValue());
+
+        assertNotNull(lastDelay);
+        // the inverted delay shrinks toward — and reaches — the floor
+        // of 1 ms; it never disarms to 0 via RELAX
+        assertEquals(1L, lastDelay.getSuggestedValue());
+        assertTrue(lastDelay.getSuggestedValue() >= 1L);
+    }
+
+    @Test
+    public void testNewTargetBoundsUnderSustainedReduce() {
+        // s2: repeated REDUCE keeps SCHEDULING_DELAY ≤ 30000 and
+        // WORKER_PRIORITY inside 1..10; both saturate at their bounds
+        AdaptivePolicyEngine engine = new AdaptivePolicyEngine();
+        PerformanceTuningModule tuningModule = buildDefaultTuningModule();
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "concurrency emission needs at least 2 visible processors");
+
+        long now = NOW_NANOS;
+        AdaptiveDirective lastDelay = null;
+        AdaptiveDirective lastPriority = null;
+        AdaptiveDirective lastMemory = null;
+
+        for (int i = 0; i < 30; i++) {
+            AdaptiveEvaluationResult step = evaluate(engine, tuningModule, 95.0, MemoryPressureState.CRITICAL, now);
+
+            AdaptiveDirective delay = findDirective(step.getDirectives(), AdaptiveDirectiveTarget.SCHEDULING_DELAY);
+            AdaptiveDirective priority = findDirective(step.getDirectives(), AdaptiveDirectiveTarget.WORKER_PRIORITY);
+            AdaptiveDirective memory = findDirective(step.getDirectives(), AdaptiveDirectiveTarget.MEMORY_THRESHOLD);
+
+            if (delay != null) {
+                assertTrue(delay.getSuggestedValue() <= 30_000L);
+                lastDelay = delay;
+            }
+            if (priority != null) {
+                assertTrue(priority.getSuggestedValue() >= 1L);
+                assertTrue(priority.getSuggestedValue() <= 10L);
+                lastPriority = priority;
+            }
+            if (memory != null) {
+                assertTrue(memory.getSuggestedValue() >= 1L);
+                lastMemory = memory;
+            }
+
+            now += COOLDOWN_NANOS + 1L;
+        }
+
+        // delay saturates at the 30000 ms ceiling; priority bottoms at 1;
+        // memory threshold bottoms at the floor 1
+        assertNotNull(lastDelay);
+        assertEquals(30_000L, lastDelay.getSuggestedValue());
+        assertNotNull(lastPriority);
+        assertEquals(1L, lastPriority.getSuggestedValue());
+        assertNotNull(lastMemory);
+        assertEquals(1L, lastMemory.getSuggestedValue());
+    }
+
+    @Test
+    public void testMemoryThresholdSeedAndCeilingComeFromTuningModule() {
+        // s2: MEMORY_THRESHOLD seed = PERF_HEAP_WARNING_PERCENT and
+        // ceiling = PERF_HEAP_CRITICAL_PERCENT, read live from the
+        // tuning module — custom values move both bounds
+        Map<String, String> values = new HashMap<>();
+        values.put("PERF_ADAPTIVE_STABILIZATION_SAMPLES", "1");
+        values.put("PERF_HEAP_WARNING_PERCENT", "80");
+        values.put("PERF_HEAP_CRITICAL_PERCENT", "95");
+        PerformanceTuningModule tuningModule = buildTuningModule(values);
+        AdaptivePolicyEngine engine = new AdaptivePolicyEngine();
+        assumeTrue(Runtime.getRuntime().availableProcessors() >= 2, "concurrency emission needs at least 2 visible processors");
+
+        // above the default adaptive high bound (85) → REDUCE;
+        // seed 80 → floor(80 * 0.75) = 60
+        AdaptiveEvaluationResult reduce = evaluate(engine, tuningModule, 90.0, MemoryPressureState.NORMAL, NOW_NANOS);
+        AdaptiveDirective memoryReduce = findDirective(reduce.getDirectives(), AdaptiveDirectiveTarget.MEMORY_THRESHOLD);
+
+        assertNotNull(memoryReduce);
+        assertEquals(60L, memoryReduce.getSuggestedValue());
+
+        // sustained RELAX walks the threshold up to the custom
+        // ceiling 95 (60→75→94→95 cap)
+        long now = NOW_NANOS + COOLDOWN_NANOS + 1L;
+        AdaptiveDirective lastMemory = null;
+
+        for (int i = 0; i < 6; i++) {
+            AdaptiveEvaluationResult step = evaluate(engine, tuningModule, 50.0, MemoryPressureState.NORMAL, now);
+            AdaptiveDirective memory = findDirective(step.getDirectives(), AdaptiveDirectiveTarget.MEMORY_THRESHOLD);
+
+            if (memory != null)
+                lastMemory = memory;
+
+            now += COOLDOWN_NANOS + 1L;
+        }
+
+        assertNotNull(lastMemory);
+        assertEquals(95L, lastMemory.getSuggestedValue());
     }
 }
