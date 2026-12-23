@@ -164,8 +164,14 @@ Enhanced console mode (a real TTY) provides a character editor:
   `Ctrl+C` clears the whole line.
 - `↑`/`↓` recall history (see below).
 - `Tab` completes the current token (see below).
-- Modified arrow keys (e.g. `Shift+←`) are not supported; their escape-sequence
-  tail may be inserted as literal characters — a known limitation.
+- Modified arrow keys are recognized through the xterm `ESC[1;<mod><A-D>`
+  parameterization (any modifier value): modified `←`/`→` move word-wise
+  (readline `M-b`/`M-f` semantics), modified `↑` jumps to the oldest history
+  entry, modified `↓` exits history browsing to the current line, and
+  modified `Home`/`End` keep their plain bounds. Modified `Delete`
+  (`ESC[3;<mod>~`) erases word-wise forward. Other modified-key
+  combinations (e.g. modified `Tab`, F-keys) are consumed and ignored —
+  they never reach the line buffer as literal characters.
 
 ### History
 
@@ -337,4 +343,4 @@ mode it prints a one-shot `Output.printSection` performance snapshot instead —
 The raw-mode console stream that protects typed input is platform-dependent; simple mode does not
 provide the same input redraw isolation. See [platform support](platform-support.md).
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.1 — 2026-12-23

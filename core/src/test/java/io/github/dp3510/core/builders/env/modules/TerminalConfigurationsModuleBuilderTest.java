@@ -194,6 +194,72 @@ public class TerminalConfigurationsModuleBuilderTest {
         assertNull(result.getData());
     }
 
+    // TESTS — width-watch knobs (known-issues ws-b): the opt-in resize
+    // watcher pair. ENABLED is a boolean (default false), the poll
+    // interval defaults to 2000 ms and has a stricter >= 100 floor than
+    // the >= 1 sibling knobs because every tick spawns an `stty size`
+    // probe — a sub-100 ms cadence would be a busy subprocess loop
+    @Test
+    public void testWidthWatchDefaultsAreDisabledAnd2000ms() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(new HashMap<String, String>());
+
+        assertTrue(result.getSuccess());
+        assertFalse(result.getData().TERMINAL_WIDTH_WATCH_ENABLED);
+        assertEquals(2000, result.getData().TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS);
+    }
+
+    @Test
+    public void testWidthWatchExplicitValuesOverrideDefaults() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(env(
+                "TERMINAL_WIDTH_WATCH_ENABLED", "true",
+                "TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS", "5000"));
+
+        assertTrue(result.getSuccess());
+        assertTrue(result.getData().TERMINAL_WIDTH_WATCH_ENABLED);
+        assertEquals(5000, result.getData().TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS);
+    }
+
+    @Test
+    public void testWidthWatchPollIntervalBelowFloorIsRejected() {
+        for (String invalidValue : new String[] { "0", "50", "99" }) {
+            ProcessingResult<TerminalConfigurationsModule> result =
+                build(env("TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS", invalidValue));
+
+            assertFalse(result.getSuccess(),
+                "TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS [" + invalidValue
+                    + "] is below the 100 ms floor and must fail the build.");
+        }
+    }
+
+    @Test
+    public void testWidthWatchPollIntervalFloorIsAccepted() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(env("TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS", "100"));
+
+        assertTrue(result.getSuccess());
+        assertEquals(100, result.getData().TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS);
+    }
+
+    @Test
+    public void testWidthWatchEnabledRejectsUnparsableBoolean() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(env("TERMINAL_WIDTH_WATCH_ENABLED", "not-a-boolean"));
+
+        assertFalse(result.getSuccess());
+        assertNull(result.getData());
+    }
+
+    @Test
+    public void testWidthWatchEnabledFalseExplicit() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(env("TERMINAL_WIDTH_WATCH_ENABLED", "false"));
+
+        assertTrue(result.getSuccess());
+        assertFalse(result.getData().TERMINAL_WIDTH_WATCH_ENABLED);
+    }
+
     // TESTS — default preset
     @Test
     public void testBuildDefaultPresetYieldsDefaults() {

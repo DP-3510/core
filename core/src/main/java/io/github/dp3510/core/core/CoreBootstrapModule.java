@@ -9,6 +9,18 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class CoreBootstrapModule {
 
+    // single-flight claim for start() (known-issues ws-a): the
+    // BootstrapTransactionModule claim inside CoreStarterModule already
+    // rejects a concurrent processing(), but start() also owns the
+    // post-core terminal-start tail — two racing start() calls must not
+    // interleave there either. Same dedicated-monitor check-and-set
+    // pattern as BOOTSTRAP_IN_PROGRESS: the monitor covers ONLY the flag
+    // flip, never the bootstrap work, and no ProcessingResult is
+    // constructed inside it (T-0002). The claim is released on EVERY
+    // exit so a sequential re-run stays allowed
+    private static final Object BOOTSTRAP_START_LOCK = new Object();
+    private static boolean BOOTSTRAP_START_IN_PROGRESS = false;
+
     private final String appVersion;
     private final LxEnvironmentInt environment;
     private final boolean startTerminal;
@@ -26,11 +38,36 @@ public class CoreBootstrapModule {
     }
 
     public ProcessingResult<Boolean> start() {
+        // the monitor covers ONLY the flag flip; the rejection result is
+        // built after the block so logging/emission never runs under the
+        // lock (T-0002). A loser gets a WARNING result — the in-flight
+        // bootstrap owns the lifecycle trajectory, so the rejection must
+        // NOT mark FAILED and must NOT engage the failsafe keep-alive
+        boolean claimAcquired = false;
+
+        synchronized (BOOTSTRAP_START_LOCK) {
+            if (!BOOTSTRAP_START_IN_PROGRESS) {
+                BOOTSTRAP_START_IN_PROGRESS = true;
+                claimAcquired = true;
+            }
+        }
+
+        if (!claimAcquired)
+            return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "Core bootstrap was rejected because a core bootstrap is already in progress.");
+
         try {
             CoreStarterModule coreStarter = new CoreStarterModule(appVersion, environment);
             ProcessingResult<Boolean> coreStartResult = coreStarter.processingWithResult();
 
             if (!coreStartResult.getSuccess()) {
+                // a WARNING-status failure is the bootstrap transaction's
+                // single-flight rejection (a direct CoreStarterModule
+                // processing() won the claim): propagate it unchanged —
+                // contention is not a bootstrap failure, so the failsafe
+                // terminal keep-alive must not engage for it
+                if (coreStartResult.getLogStatus() == LogStatus.WARNING)
+                    return coreStartResult;
+
                 ProcessingResult<Boolean> bootstrapFailureResult = ProcessingResult.error(LogStatus.ERROR, "Cannot complete core bootstrap because core startup failed.");
                 tryFailsafeTerminalKeepAlive(bootstrapFailureResult.getMessage());
                 return bootstrapFailureResult;
@@ -53,6 +90,14 @@ public class CoreBootstrapModule {
             ProcessingResult<Boolean> bootstrapExceptionResult = ProcessingResult.error(LogStatus.EXCEPTION, "Exception while processing core bootstrap.", e);
             tryFailsafeTerminalKeepAlive(bootstrapExceptionResult.getMessage());
             return bootstrapExceptionResult;
+        }
+        finally {
+            // the claim is released on EVERY exit — success, failure or
+            // an escaped Throwable — so a later sequential bootstrap is
+            // never wedged by a leaked flag
+            synchronized (BOOTSTRAP_START_LOCK) {
+                BOOTSTRAP_START_IN_PROGRESS = false;
+            }
         }
     }
 

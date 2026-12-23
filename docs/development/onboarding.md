@@ -38,8 +38,9 @@ mvn -B -ntp -f core/pom.xml clean verify
 
 This compiles with `-Xlint:all -Werror`, runs the JUnit suite through Surefire,
 and writes a JaCoCo coverage report to `core/target/site/jacoco/index.html`
-(advisory only — no coverage thresholds, decision D21). To install the snapshot
-into your local Maven repository for consumption by another project:
+(advisory only — no coverage thresholds, decision D21). To install the current
+build into your local Maven repository for consumption by another project
+(the released `2.0.x` already resolves from Maven Central):
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install
@@ -78,8 +79,8 @@ lifecycle, so plain `clean verify` never runs them:
 
 Core is a library — there is no `core` server to start. To see it run, either:
 
-- **Consume it from a small application.** Add the locally installed snapshot
-  as a dependency and bootstrap it; the worked example lives in
+- **Consume it from a small application.** Add the released artifact as a dependency
+  (install core locally only when developing core itself) and bootstrap it; the worked example lives in
   [`docs/2.0.0/getting-started.md`](../guides/getting-started.md) (minimal
   `CoreBootstrapModule.builder()...start()` entry point).
 - **Deploy through the Docker template.** `docker/java-27/` is a reusable
@@ -163,4 +164,4 @@ subsystem pages, [templates/subsystem-page.md](../templates/subsystem-page.md)
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23

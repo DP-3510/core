@@ -292,9 +292,11 @@ public class SecretInputModule implements LxSecretInputInt {
         return this.lastWipedBufferSize;
     }
 
-    // READ LOOP — accumulates into the caller-provided char[] buffer;
-    // never constructs a String from secret chars. Returns the outcome
-    // (char count on submit, failure reason otherwise)
+    // READ LOOP DRIVER — owns the decoder and the two intermediate
+    // staging buffers; the loop itself never constructs a String from
+    // secret chars. Both intermediates held secret material during the
+    // read, so they are wiped on EVERY exit path — submit, error,
+    // interrupt, EOF and cancel — before the outcome is returned
     private SecretReadOutcome readSecretChars(
         char[] accumulation,
         int maxLength
@@ -305,6 +307,31 @@ public class SecretInputModule implements LxSecretInputInt {
 
         CharBuffer decodeScratch = CharBuffer.allocate(DECODE_SCRATCH_CHARS);
         byte[] sequenceBytes = new byte[MAX_UTF8_SEQUENCE_BYTES];
+
+        try {
+            return readSecretCharsLoop(decoder, decodeScratch, sequenceBytes, accumulation, maxLength);
+        }
+        finally {
+            // wipe contract: zero the FULL backing array of the decode
+            // scratch (array() exposes every capacity slot regardless of
+            // position/limit) and the UTF-8 sequence staging bytes
+            Arrays.fill(decodeScratch.array(), '\0');
+            Arrays.fill(sequenceBytes, (byte) 0);
+        }
+    }
+
+    // READ LOOP — accumulates into the caller-provided char[] buffer;
+    // never constructs a String from secret chars. Returns the outcome
+    // (char count on submit, failure reason otherwise). The decoder,
+    // decode scratch and sequence staging array are caller-owned and
+    // wiped by readSecretChars on every exit path.
+    private SecretReadOutcome readSecretCharsLoop(
+        CharsetDecoder decoder,
+        CharBuffer decodeScratch,
+        byte[] sequenceBytes,
+        char[] accumulation,
+        int maxLength
+    ) throws IOException {
         int sequencePosition = 0;
         int sequenceLength = 0;
         int charCount = 0;

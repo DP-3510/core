@@ -3,6 +3,8 @@ package io.github.dp3510.core.terminal.available_commands.status;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.net.http.HttpClient;
+import javax.net.ssl.SSLContext;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
@@ -14,14 +16,18 @@ import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.network.OkHttpHttpClientConfig;
+import io.github.dp3510.core.tools.network.OkHttpHttpClientImpl;
 
 public class ClientsStatusCommandTest {
 
     private final ClientsModule originalClientsModule = ModuleManager.getClientsModule();
+    private final HttpClient originalDefaultHttpClient = ModuleManager.getDefaultHttpClient();
 
     @AfterEach
     public void restoreRuntimeState() {
         ModuleManager.setClientsModule(this.originalClientsModule);
+        ModuleManager.setDefaultHttpClient(this.originalDefaultHttpClient);
     }
 
     // SUPPORT
@@ -120,5 +126,50 @@ public class ClientsStatusCommandTest {
         assertTrue(output.contains("HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE"));
         assertTrue(output.contains("HTTP_CLIENT_REDIRECT_POLICY"));
         assertTrue(output.contains("HTTP_CLIENT_REQUEST_MAX_BODY_BYTES"));
+    }
+
+    @Test
+    public void testProcessingPrintsLiveOkHttpAdmissionCounters() throws Exception {
+        ModuleManager.setClientsModule(new ClientsModule(
+            1000L,
+            "TLSv1.3",
+            false,
+            2000L,
+            "TLSv1.2",
+            true,
+            3000L,
+            "TLSv1.3",
+            false,
+            5000L
+        ));
+
+        OkHttpHttpClientImpl defaultClient = new OkHttpHttpClientImpl(
+            OkHttpHttpClientConfig.builder()
+                .sslContext(SSLContext.getDefault())
+                .tlsVersion("TLSv1.2")
+                .maxRequests(3)
+                .build());
+        ModuleManager.setDefaultHttpClient(defaultClient);
+
+        String output;
+        try {
+            output = runWithCapturedOutput(new Runnable() {
+                @Override
+                public void run() {
+                    new ClientsStatusCommand().processing(TerminalCommandInvocation.EMPTY);
+                }
+            });
+        }
+        finally {
+            defaultClient.shutdownNow();
+        }
+
+        assertTrue(output.contains("=== Clients modules"));
+        assertTrue(output.contains("OkHttp admission (live)"));
+        assertTrue(output.contains("ADMISSION_MAX_REQUESTS"));
+        assertTrue(output.contains("ADMISSION_IN_FLIGHT"));
+        assertTrue(output.contains("ADMISSION_REJECTED"));
+        assertTrue(output.contains("ASYNC_ACTIVE_THREADS"));
+        assertTrue(output.contains("ASYNC_QUEUED_TASKS"));
     }
 }

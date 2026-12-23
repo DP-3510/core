@@ -1383,6 +1383,178 @@ public class TerminalInputStreamModuleTest {
         }
     }
 
+    // TESTS — modified-arrow CSI sequences (known-issues ws-a): the
+    // xterm "ESC[1;<mod><final>" parameterized form must parse as a
+    // distinct editor action instead of degrading to the escape
+    // timeout or leaking tail bytes into the buffer
+
+    @Test
+    public void testModifiedArrowLeftMovesCursorWordWise() throws Exception {
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+            harness.type("one two three");
+
+            // ESC[1;5D = Ctrl+Left: word-wise backward — cursor lands on
+            // the start of "three"; inserting 'X' proves the position
+            // and that NO sequence tail byte reached the buffer
+            harness.typeBytes(27, '[', '1', ';', '5', 'D');
+            harness.type("X\n");
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("one two Xthree", harness.fetchSubmittedLines().get(0));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testModifiedArrowRightMovesCursorWordWise() throws Exception {
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+            harness.type("ab cd");
+
+            // Home then ESC[1;2C = Shift+Right: word-wise forward lands
+            // on the start of "cd"
+            harness.typeBytes(27, '[', 'H');
+            harness.typeBytes(27, '[', '1', ';', '2', 'C');
+            harness.type("X\n");
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("ab Xcd", harness.fetchSubmittedLines().get(0));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testModifiedArrowUpJumpsToOldestHistoryEntry() throws Exception {
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+            harness.type("first\n");
+            harness.type("second\n");
+            assertTrue(harness.awaitSubmittedCount(2, 3000));
+
+            // ESC[1;2A = Shift+Up: straight to the OLDEST entry — one
+            // recall would land on "second", the modified form must
+            // land on "first"
+            harness.typeBytes(27, '[', '1', ';', '2', 'A');
+            harness.type("\n");
+
+            assertTrue(harness.awaitSubmittedCount(3, 3000));
+            assertEquals("first", harness.fetchSubmittedLines().get(2));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testModifiedArrowDownExitsHistoryAndNeverWipesFreshLine() throws Exception {
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+            harness.type("cmd1\n");
+            harness.type("cmd2\n");
+            assertTrue(harness.awaitSubmittedCount(2, 3000));
+
+            // browse back to the oldest entry, then ESC[1;2B = Shift+Down
+            // exits history browsing to the cleared current line
+            harness.typeBytes(27, '[', 'A');
+            harness.typeBytes(27, '[', 'A');
+            harness.typeBytes(27, '[', '1', ';', '2', 'B');
+            harness.type("x\n");
+
+            assertTrue(harness.awaitSubmittedCount(3, 3000));
+            assertEquals("x", harness.fetchSubmittedLines().get(2));
+
+            // a modified Down on a FRESH line (not browsing history) must
+            // be a no-op — it must NOT wipe the typed buffer
+            harness.type("keep");
+            harness.typeBytes(27, '[', '1', ';', '2', 'B');
+            harness.type("!\n");
+
+            assertTrue(harness.awaitSubmittedCount(4, 3000));
+            assertEquals("keep!", harness.fetchSubmittedLines().get(3));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testModifiedDeleteErasesWordForward() throws Exception {
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+            harness.type("foo bar");
+
+            // Home then ESC[3;5~ = Ctrl+Delete: word-wise forward erase
+            // removes "foo " leaving "bar"
+            harness.typeBytes(27, '[', 'H');
+            harness.typeBytes(27, '[', '3', ';', '5', '~');
+            harness.type("\n");
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("bar", harness.fetchSubmittedLines().get(0));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testUnmodifiedTildeFormsStillDispatch() throws Exception {
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+            harness.type("abc");
+
+            // Home then ESC[3~ = plain Delete removes 'a'
+            harness.typeBytes(27, '[', 'H');
+            harness.typeBytes(27, '[', '3', '~');
+            harness.type("\n");
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("bc", harness.fetchSubmittedLines().get(0));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
+    public void testParameterizedSequenceTailNeverReachesBuffer() throws Exception {
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+
+            // an unknown parameterized sequence (bracketed-paste marker
+            // ESC[200~) plus a modified arrow must be consumed whole —
+            // no parameter byte may surface as a literal character
+            harness.typeBytes(27, '[', '2', '0', '0', '~');
+            harness.typeBytes(27, '[', '1', ';', '9', 'D');
+            harness.type("q\n");
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("q", harness.fetchSubmittedLines().get(0));
+        }
+        finally {
+            harness.close();
+        }
+    }
+
     @Test
     public void testUtf8MultibyteSplitAcrossChunkedDelivery() throws Exception {
         EditorHarness harness = new EditorHarness();

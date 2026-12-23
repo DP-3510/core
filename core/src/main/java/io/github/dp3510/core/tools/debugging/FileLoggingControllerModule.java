@@ -9,7 +9,9 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
@@ -22,6 +24,11 @@ import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 public class FileLoggingControllerModule implements LxStartableInt, LxStoppableInt, AutoCloseable {
 
     private static final Object LIFECYCLE_LOCK = new Object();
+
+    // known-issues ws-b: quarantine target for orphaned pre-2.0.0
+    // flat-layout run directories found directly below the base
+    // directory; created lazily, only when at least one orphan exists
+    private static final String ORPHANED_FLAT_LAYOUT_DIRECTORY_NAME = "orphaned-flat-layout";
 
     private volatile static FileLoggingControllerModule ACTIVE_CONTROLLER;
     private volatile static Thread SHUTDOWN_HOOK;
@@ -122,6 +129,11 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
                 Files.createDirectories(baseDirectory);
 
                 recoverInterruptedRuns(baseDirectory);
+
+                // known-issues ws-b: one-shot quarantine of orphaned
+                // pre-2.0.0 flat-layout run directories — best-effort,
+                // never fails the start
+                quarantineOrphanedFlatLayoutRuns(baseDirectory);
 
                 // level 1: one app-session directory per application run,
                 // named <app-slug>-<yyyy.MM.dd-HHmmss> and never renamed
@@ -241,6 +253,79 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
         finally {
             stream.close();
         }
+    }
+
+    // known-issues ws-b — orphaned flat-layout quarantine: runs created
+    // before the two-level tree stored date-session directories
+    // (`current-run[-N]`, legacy `<run>[-N]`, archived
+    // `[!]yyyy.MM.dd-NN`) DIRECTLY below the base directory, where the
+    // interrupted-run scan never looks. They are QUARANTINED, never
+    // deleted: each orphan is moved into
+    // `<base>/orphaned-flat-layout/` keeping its name (fetchUniquePath
+    // resolves collisions). The quarantine directory is itself a
+    // free-form level-1 name, so the regular scan treats it as an
+    // app-session on later starts — a still-active `current-run`
+    // inside it is then archived with the usual `!yyyy.MM.dd-NN`
+    // recovery rename, and `$ log-sessions`/`$ log-audit` keep the
+    // quarantined logs reachable. Detection is by EXCLUSION symmetry
+    // with the level-1 rule: a level-1 directory whose name satisfies
+    // isDateSessionDirectoryName can only be a flat-layout leftover —
+    // valid app-session names are defined as everything else. The pass
+    // is strictly best-effort: the base listing failure and every
+    // per-item move failure are logged and skipped, and file-logging
+    // start is never failed by housekeeping
+    private void quarantineOrphanedFlatLayoutRuns(
+        Path baseDirectory
+    ) {
+        List<Path> orphanedDirectories = new ArrayList<>();
+
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(baseDirectory)) {
+            for (Path entry : stream) {
+                try {
+                    if (!Files.isDirectory(entry))
+                        continue;
+
+                    String directoryName = entry.getFileName().toString();
+                    if (LogSessionDirectoryNaming.isDateSessionDirectoryName(directoryName))
+                        orphanedDirectories.add(entry);
+                }
+                catch (Exception e) {
+                    ProcessingResult.error(LogStatus.WARNING, "Cannot inspect a base-directory entry while quarantining orphaned flat-layout log folders.", e);
+                }
+            }
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.WARNING, "Cannot scan the file-logging base directory for orphaned flat-layout log folders; they are left in place.", e);
+            return;
+        }
+
+        if (orphanedDirectories.isEmpty())
+            return;
+
+        Path quarantineDirectory = null;
+        int movedCount = 0;
+        int failedCount = 0;
+
+        for (Path orphanedDirectory : orphanedDirectories) {
+            try {
+                if (quarantineDirectory == null) {
+                    quarantineDirectory = baseDirectory.resolve(ORPHANED_FLAT_LAYOUT_DIRECTORY_NAME);
+                    Files.createDirectories(quarantineDirectory);
+                }
+
+                Path quarantineTarget = fetchUniquePath(quarantineDirectory, orphanedDirectory.getFileName().toString());
+                Files.move(orphanedDirectory, quarantineTarget);
+                movedCount++;
+
+                ProcessingResult.success(LogStatus.INFO, "Moved orphaned flat-layout log folder [" + orphanedDirectory.getFileName() + "] into [" + quarantineDirectory + "].");
+            }
+            catch (Exception e) {
+                failedCount++;
+                ProcessingResult.error(LogStatus.WARNING, "Cannot quarantine orphaned flat-layout log folder [" + orphanedDirectory + "]; it is left in place.", e);
+            }
+        }
+
+        ProcessingResult.error(LogStatus.WARNING, "Quarantined [" + movedCount + "] orphaned flat-layout log folder(s) into [" + (quarantineDirectory != null ? quarantineDirectory.toString() : ORPHANED_FLAT_LAYOUT_DIRECTORY_NAME) + "]" + (failedCount > 0 ? "; [" + failedCount + "] could not be moved and were left in place." : "."));
     }
 
     private boolean isActiveRunDirectoryName(

@@ -6,6 +6,7 @@ import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.security.LxSecretHandleInt;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -353,5 +354,56 @@ public class SecretManagerModuleTest {
         LxSecretStoreInt secretManager = new SecretManagerModule();
 
         assertFalse(secretManager.openHandle("missing").getSuccess());
+    }
+
+    // audit P2 wipe-gap regression: put() stages a defensive copy for
+    // the store replace(); when the store REJECTS the mutation the
+    // staged copy must be zeroed on the failure path — a store double
+    // captures the exact array reference handed to replace() so the
+    // test can prove the wipe. On success the store owns the array and
+    // it must NOT be wiped by put() (covered by the live-array tests
+    // above).
+    @Test
+    public void testRejectedPutWipesStagedSecretCopy() throws Exception {
+        SecretManagerModule secretManager = new SecretManagerModule();
+        FailingReplaceRegistryModule failingStore = new FailingReplaceRegistryModule();
+
+        // the store is a private final field with no injection seam;
+        // swap in the double reflectively (same-package test support)
+        java.lang.reflect.Field storeField = SecretManagerModule.class.getDeclaredField("SECRET_STORE");
+        storeField.setAccessible(true);
+        storeField.set(secretManager, failingStore);
+
+        assertFalse(secretManager.put("key", "secret".toCharArray()).getSuccess());
+
+        char[] stagedCopy = failingStore.capturedEntry;
+        assertNotNull(stagedCopy, "The store double must observe the staged secret copy.");
+        assertEquals("secret".length(), stagedCopy.length);
+        for (int i = 0; i < stagedCopy.length; i++)
+            assertEquals('\0', stagedCopy[i]);
+    }
+
+    // store double: captures the exact char[] handed to the keyed
+    // replace() overload SecretManagerModule.put() uses, then rejects
+    // the mutation so the put() failure path runs. The open default
+    // security policy (null at construction) permits the module's
+    // get()/exists() reads the put() flow performs first.
+    private static final class FailingReplaceRegistryModule extends RegistryModule {
+        volatile char[] capturedEntry;
+
+        FailingReplaceRegistryModule() {
+            super("secret-manager-failing-store", false);
+        }
+
+        @Override
+        public ProcessingResult<Boolean> replace(
+            String owner,
+            String key,
+            Object entry,
+            Object authorization
+        ) {
+            this.capturedEntry = (char[]) entry;
+            return ProcessingResult.error(LogStatus.ERROR, "Test store rejected the replace.");
+        }
     }
 }

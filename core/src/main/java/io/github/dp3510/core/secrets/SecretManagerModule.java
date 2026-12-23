@@ -145,12 +145,28 @@ public class SecretManagerModule implements LxSecretStoreInt, LxTeardownInt {
             // store) must neither zero the still-ACTIVE replaced array nor
             // report success — the displaced array is wiped only after the
             // swap actually happened
-            ProcessingResult<Boolean> storeResult;
-            synchronized (this.SECRET_LOCK) {
-                char[] replacedSecret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
-                storeResult = this.SECRET_STORE.replace(OWNER_SECRET_MANAGER, key, Arrays.copyOf(secret, secret.length), this.STORE_CREDENTIAL);
-                if (storeResult.getSuccess() && replacedSecret != null)
-                    Arrays.fill(replacedSecret, '\0');
+            // the defensive copy is hoisted out of the replace() argument
+            // so it can be wiped on EVERY failure exit: a rejected replace
+            // or a thrown exception would otherwise strand the staged
+            // secret material. On success ownership transfers to the
+            // store (which holds the live array) — it is NOT wiped here
+            char[] secretCopy = Arrays.copyOf(secret, secret.length);
+            ProcessingResult<Boolean> storeResult = null;
+            boolean storeAccepted = false;
+            try {
+                synchronized (this.SECRET_LOCK) {
+                    char[] replacedSecret = (char[]) this.SECRET_STORE.get(key, this.STORE_CREDENTIAL);
+                    storeResult = this.SECRET_STORE.replace(OWNER_SECRET_MANAGER, key, secretCopy, this.STORE_CREDENTIAL);
+                    if (storeResult.getSuccess()) {
+                        storeAccepted = true;
+                        if (replacedSecret != null)
+                            Arrays.fill(replacedSecret, '\0');
+                    }
+                }
+            }
+            finally {
+                if (!storeAccepted)
+                    Arrays.fill(secretCopy, '\0');
             }
 
             if (!storeResult.getSuccess())

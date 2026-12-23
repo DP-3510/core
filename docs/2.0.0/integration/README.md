@@ -10,7 +10,8 @@ plain long-running Java process.
 
 ## 1. Install the library
 
-Build and install locally until public release publication is completed:
+The released `2.0.0` artifact resolves from Maven Central as a normal dependency. When developing
+core itself, install it locally first:
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install

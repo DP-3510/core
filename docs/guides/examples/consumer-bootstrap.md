@@ -9,8 +9,9 @@ pattern in [Lx layers](../integration/lx-layers.md) and
 
 ## Prerequisites
 
-Java 27 and the core dependency (`io.github.dp-3510:core:2.0.0`,
-installed locally during snapshot development — see
+Java 27 and the core dependency (`io.github.dp-3510:core:2.0.1`,
+resolved from Maven Central — install core locally only when developing
+core itself; see
 [Getting started §2](../getting-started.md#2-create-the-application-project)).
 
 ## 1. Bootstrap core and defer the terminal
@@ -327,4 +328,4 @@ A typical operator session then starts with `$ help` — see the
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23

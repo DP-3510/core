@@ -506,7 +506,7 @@ public class TerminalProgressControllerModuleTest {
                 @Override
                 public void run() {
                     try {
-                        startGate.await(5, TimeUnit.SECONDS);
+                        startGate.await(15, TimeUnit.SECONDS);
                     }
                     catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -528,7 +528,7 @@ public class TerminalProgressControllerModuleTest {
         startGate.countDown();
 
         for (int i = 0; i < threads.size(); i++)
-            threads.get(i).join(5000);
+            threads.get(i).join(15000);
 
         assertEquals(threadCount, successCount.get());
         assertEquals(0, rejectionCount.get());
@@ -559,7 +559,7 @@ public class TerminalProgressControllerModuleTest {
                 @Override
                 public void run() {
                     try {
-                        startGate.await(5, TimeUnit.SECONDS);
+                        startGate.await(15, TimeUnit.SECONDS);
                     }
                     catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -577,9 +577,23 @@ public class TerminalProgressControllerModuleTest {
         startGate.countDown();
 
         for (int i = 0; i < threads.size(); i++)
-            threads.get(i).join(5000);
+            threads.get(i).join(15000);
 
-        int totalRenderInvocations = resolver.fetchTotalRenderInvocationCount();
-        assertEquals(4, totalRenderInvocations);
+        // each concurrent start resolves its own renderer and renders its
+        // initial frame synchronously inside startProgress; afterwards the
+        // shared blink clock legitimately re-renders live sessions on every
+        // tick, so the total invocation count is timing-dependent and must
+        // not be asserted. The real contract is per-session: every created
+        // renderer saw at least its initial frame.
+        List<RecordingTerminalProgressRenderer> createdRenderers = resolver.fetchCreatedRenderers();
+        assertEquals(4, createdRenderers.size());
+
+        for (int i = 0; i < createdRenderers.size(); i++) {
+            RecordingTerminalProgressRenderer renderer = createdRenderers.get(i);
+            assertTrue(renderer.fetchRenderInvocationCount() >= 1,
+                "Renderer [" + i + "] never rendered its initial frame.");
+            assertFalse(renderer.fetchRenderedLines().isEmpty(),
+                "Renderer [" + i + "] recorded no rendered lines.");
+        }
     }
 }

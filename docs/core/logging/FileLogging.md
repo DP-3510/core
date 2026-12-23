@@ -188,10 +188,19 @@ to continue at `current-run-2`, which becomes the active folder only when that e
 when both `current-run` and `current-run-2` exist, the result is `current-run-3`, and so on, while a regular file
 named `current-run-2` matters only when `current-run` itself is also occupied.
 
-**Pre-change flat layout is not recovered.** Runs created before the two-level tree used the flat
-layout — `current-run` and `yyyy.MM.dd-NN` folders directly below the base directory. The recovery
-scan now looks only inside level-1 app-session directories, so orphaned flat-layout folders are left
-in place: they are neither renamed nor removed. Delete them manually when they are no longer needed.
+**Pre-change flat layout is quarantined, not recovered into the live tree.** Runs created before
+the two-level tree used the flat layout — `current-run` and `yyyy.MM.dd-NN` folders directly below
+the base directory. The interrupted-run scan still looks only inside level-1 app-session
+directories, but `FileLoggingControllerModule.start()` additionally runs a one-shot quarantine
+pass: every level-1 **directory** whose name has date-session shape (active `current-run[-N]`,
+legacy `<run>[-N]`, or archived `[!]yyyy.MM.dd-NN`) is moved into
+`<base>/orphaned-flat-layout/` — created lazily only when orphans exist, with `fetchUniquePath`
+collision suffixes — and never deleted. Regular files are ignored, and the pass is strictly
+best-effort: listing or move failures are logged and never fail file-logging start. Because the
+quarantine directory is itself a valid app-session name, the regular interrupted-run scan treats
+it as an app session on later starts — a still-active `current-run` inside it is archived with
+the usual `!yyyy.MM.dd-NN` rename — and `$ log-sessions`/`$ log-audit` list it like any other
+app-session, so quarantined logs stay reachable. New sessions never write into the flat names.
 
 A base directory must belong to one application instance; otherwise one instance can interpret
 another instance's active `current-run` folder as an interrupted run.
@@ -228,8 +237,8 @@ The audit surface matches the two-level tree and is split into two terminal comm
   below the base directory as one strict table — `NAME`, `STARTED`, `SESSIONS`, `ACTIVE`,
   `FILES`, `SIZE` — newest first. The scan is shared with `$ log-audit` through
   `LogAuditTargetResolverModule.listAuditableSessions`; only directories whose names satisfy
-  the app-session naming rules are candidates, so flat-layout folders from earlier builds are
-  never listed.
+  the app-session naming rules are candidates; flat-layout folders from earlier builds are
+  quarantined into `orphaned-flat-layout/` at start and listed there like any app-session.
 - `$ log-audit` (`LogsAuditCommand`) is interactive: it prompts for an app-session when more
   than one exists, resolves the date-session to audit (live controller run directory wins,
   then an in-progress `current-run[-N]`, then archived date-sessions — multiple archived

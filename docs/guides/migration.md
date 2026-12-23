@@ -5,9 +5,8 @@ This guide is the breaking-change reference for consumers upgrading core from th
 
 ## Status and scope
 
-- `2.0.0` is a development snapshot, not a Maven Central release. Build and install it
-  locally during development; do not write consumer documentation that assumes it can already be
-  downloaded from Maven Central.
+- `2.0.0` is published on Maven Central as `io.github.dp-3510:core:2.0.0` — consumers can declare
+  it as a normal dependency.
 - **There is no backward compatibility.** Every rename, package move, signature change, and removed API
   listed below is final for the `2.0.0` line: old names do not exist, no deprecation shims or dual
   packages are provided, and already-compiled `1.5.x` bytecode does not link against `2.0.0`.
@@ -339,7 +338,7 @@ contract pages):
   module build — like every sibling `EXECUTION_MODULE_*` knob, an env edit takes effect
   only after a `$ rb-modules` rebuild; `BatchDistributionStrategyModule` resolves the
   latched module per run via `ModuleManager.getExecutionModule()`.
-- `PERF_*` (36 vars under ``arguments/perf-module/``, incl. `PERF_MODULE_IS_CUSTOM`) — perf-module policies: CPU/core ceilings,
+- `PERF_*` (37 vars under ``arguments/perf-module/``, incl. `PERF_MODULE_IS_CUSTOM`) — perf-module policies: CPU/core ceilings,
   memory/GC thresholds, adaptive policy, metrics persistence.
 - HTTP client additions: retry policy (`HTTP_REQUESTS_RETRY_DELAY_MS`,
   `HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS`, `HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS`,
@@ -466,17 +465,18 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 
 ## 10. Consumer migration checklist (`1.5.x` → `2.0.0`)
 
-1. Bump the dependency version (coordinate unchanged):
+1. Bump the dependency version (coordinate unchanged; use the latest `2.0.x` patch):
 
    ```xml
    <dependency>
        <groupId>io.github.dp-3510</groupId>
        <artifactId>core</artifactId>
-       <version>2.0.0</version>
+       <version>2.0.1</version>
    </dependency>
    ```
 
-2. Build and install the snapshot locally until an approved non-SNAPSHOT release exists.
+2. Declare the released artifact as a normal Maven dependency — `2.0.0` is already published on
+   Maven Central; install core locally only when developing core itself.
 3. Rewrite imports for the package moves in §2 (`main` → `core`, `configs` → `modules`,
    `builders.env.configurations` → `builders.env.modules`,
    `configurations_secrets_managment` → `modules_secrets_management`, `tools.other` →
@@ -491,7 +491,7 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
    contract was fully reworked; follow §11.
 7. Replace `new HttpRequestSender(...)` usage with `ModuleManager.getNetworkClient()`
    (`LxNetworkClientInt.trySend`); align error handling with the `NetworkRequestStage` taxonomy.
-8. Rename the 13 env vars in §6 in deployment config, `.env` files, and `docker/`/`expl/` examples;
+8. Rename the 30 env vars in §6 in deployment config, `.env` files, and `docker/`/`expl/` examples;
    review the new `EXECUTION_MODULE_*`, `PERF_*`, and `FILE_LOGGING_TASK_*` vars for opt-in features.
 9. Update terminal automation/scripts: `$ rb-config` → `$ rb-modules`; optionally adopt
    `$ log-sessions`/`$ log-audit` and `$ exe-stats`/`$ exe-status`.
@@ -775,4 +775,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23

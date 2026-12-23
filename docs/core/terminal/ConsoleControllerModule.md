@@ -56,7 +56,11 @@ wedge the footer. See [Terminal progress](TerminalProgress.md).
 - `refreshTerminalWidth()` — on-demand `stty size` re-probe returning the new width as a
   `ProcessingResult<Integer>`; there is no SIGWINCH hook, so hosts that detect a resize (or poll on
   a timer) call it — a changed width repaints a drawn footer under the console lock so erase
-  geometry stays correct. Also reachable as `TerminalInputStreamModule.refreshTerminalWidth()`;
+  geometry stays correct. Also reachable as `TerminalInputStreamModule.refreshTerminalWidth()`.
+  Core ships an opt-in built-in watcher (`TerminalWidthWatcherModule`, engaged by
+  `TerminalModule.start()` when `TERMINAL_WIDTH_WATCH_ENABLED=true`) that polls the same probe on
+  a bounded daemon thread and calls this hook on change — see
+  [../../reference/configuration/variables/terminal/TERMINAL_WIDTH_WATCH_ENABLED.md](../../reference/configuration/variables/terminal/TERMINAL_WIDTH_WATCH_ENABLED.md);
 - `fetchTerminalInputStream()`, `fetchInputPrompt()`, `fetchTerminalWidth()`.
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

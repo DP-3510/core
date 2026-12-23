@@ -1,6 +1,6 @@
 # jlink runtime image
 
-Core `2.0.0` requires a Java 27 runtime (class-file version 71). For deployments where the
+Core `2.0.x` requires a Java 27 runtime (class-file version 71). For deployments where the
 consumer host has **no local JDK/JRE**, core ships a recipe that builds a stripped, self-contained
 JDK 27 runtime image with `jlink` — the application then runs on the image's own `bin/java`.
 
@@ -17,7 +17,9 @@ app.jar           <- the consumer application jar
 ## Prerequisites
 
 - A **JDK 27** on the build machine (`jlink` ships with every full JDK).
-- Core installed to the local Maven repository when building a consumer against the snapshot:
+- Core `2.0.0` or later resolves from Maven Central as a normal dependency. Install core to the
+  local Maven repository only when building a consumer against unreleased local changes (i.e.
+  when developing core itself):
 
   ```bash
   mvn -B -ntp -f core/pom.xml install -DskipTests
@@ -144,4 +146,4 @@ For the bytecode-floor rationale behind this image, see
 [migration §12](../migration.md#12-jdk-27-runtime-migration); runtime caveats are in
 [operations/known-issues.md](../../operations/known-issues.md).
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23

@@ -46,10 +46,12 @@ public class ExecutionModuleBuilder implements LxBuildableInt<ExecutionModule> {
             return false;
         }
 
-        if (executionModuleMaxWorkloads < 1) {
-            ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_MAX_WORKLOADS] must be greater than or equal to [1].");
-            return false;
-        }
+        // EXECUTION_MODULE_MAX_WORKLOADS has NO lower bound: <= 0 means
+        // unlimited concurrent workloads, matching the programmatic
+        // ExecutionModule contract enforced by
+        // ExecutionManagerModule.tryReserveInFlightSlot (known-issues
+        // ws-a env parity). Non-numeric values are still rejected by
+        // parseInt upstream.
 
         if (executionModuleQueueCapacity < 1) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [EXECUTION_MODULE_QUEUE_CAPACITY] must be greater than or equal to [1].");

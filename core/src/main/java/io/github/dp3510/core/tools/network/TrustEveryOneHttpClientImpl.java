@@ -200,6 +200,13 @@ public class TrustEveryOneHttpClientImpl extends HttpClient {
         return this.delegate.sendAsync(request, responseBodyHandler, pushPromiseHandler);
     }
 
+    // LIVE INTROSPECTION — delegates the admission snapshot to the wrapped
+    // OkHttpHttpClientImpl so `$ cli-stats` can read live counters through
+    // the same seam as the other OkHttp-backed clients
+    public OkHttpAdmissionStats fetchAdmissionStats() {
+        return this.delegate.fetchAdmissionStats();
+    }
+
     // LIFECYCLE
     @Override
     public void shutdown() {

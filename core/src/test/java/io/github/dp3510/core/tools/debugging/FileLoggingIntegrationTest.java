@@ -276,10 +276,12 @@ public class FileLoggingIntegrationTest {
     }
 
     @Test
-    public void testFlatLayoutInterruptedRunIsNotRecovered() {
+    public void testFlatLayoutInterruptedRunIsQuarantined() {
         try {
             // pre-change flat layout: a current-run directory directly under the
-            // base directory is not an app-session child and stays untouched
+            // base directory is not an app-session child — the ws-b
+            // quarantine pass moves it into orphaned-flat-layout/ (never
+            // deletes it, never merges it into the live tree)
             Path flatDirectory = Files.createDirectories(tempDir.resolve("current-run"));
             Files.write(flatDirectory.resolve("preserved.log"), "preserved".getBytes(StandardCharsets.UTF_8));
 
@@ -290,14 +292,21 @@ public class FileLoggingIntegrationTest {
             controller.start();
             ModuleManager.setFileLoggingControllerModule(controller);
 
-            assertTrue(Files.isDirectory(flatDirectory));
-            assertTrue(Files.exists(flatDirectory.resolve("preserved.log")));
+            Path quarantineDirectory = tempDir.resolve("orphaned-flat-layout");
+            Path quarantinedDirectory = quarantineDirectory.resolve("current-run");
+
+            assertFalse(Files.isDirectory(flatDirectory),
+                "The flat current-run must be moved out of the base directory.");
+            assertTrue(Files.isDirectory(quarantinedDirectory));
+            assertTrue(Files.exists(quarantinedDirectory.resolve("preserved.log")),
+                "Quarantine must preserve the folder content.");
             assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
             assertNotEquals(tempDir, controller.getRunDirectory().getParent());
 
             controller.stop();
 
-            assertTrue(Files.isDirectory(flatDirectory));
+            assertTrue(Files.isDirectory(quarantinedDirectory),
+                "The quarantined folder must survive the run finish.");
         }
         catch (Exception e) {
             fail(e);

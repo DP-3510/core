@@ -570,6 +570,7 @@ public class TerminalInputStreamModule extends InputStream {
         if (thirdByte == -1)
             return false;
 
+        // unmodified single-byte finals (ESC[A/B/C/D/H/F)
         // arrow up
         if (thirdByte == 'A') { loadHistoryEntry(-1); return false; }
         // arrow down
@@ -580,15 +581,275 @@ public class TerminalInputStreamModule extends InputStream {
         if (thirdByte == 'D') { moveCursorLeft(); return false; }
         // home
         if (thirdByte == 'H') { moveCursorHome(); return false; }
-        if (thirdByte == '1' || thirdByte == '7') { skipSequenceTail(); moveCursorHome(); return false; }
         // end
         if (thirdByte == 'F') { moveCursorEnd(); return false; }
-        if (thirdByte == '4' || thirdByte == '8') { skipSequenceTail(); moveCursorEnd(); return false; }
-        // delete
-        if (thirdByte == '3') { skipSequenceTail(); deleteAtCursor(); return false; }
+
+        // parameterized CSI (ESC[<params><final>): a digit or ';' opens
+        // the parameter field — ESC[3~, ESC[1~, ESC[200~ (bracketed
+        // paste markers) and the modified-key forms ESC[1;<mod>A-D all
+        // flow through the same collector so split deliveries still
+        // parse and NO parameter tail can leak into the line buffer as
+        // literal characters (the pre-2.0.1 degradation documented in
+        // known-issues: modified arrows timed out or inserted their
+        // tail bytes)
+        if (isCsiParameterByte(thirdByte))
+            return processParameterizedSequence(thirdByte);
 
         skipSequenceTail();
         return false;
+    }
+
+    // CSI parameter bytes are digits and semicolons only — the same set
+    // skipSequenceTail historically accepted
+    private static boolean isCsiParameterByte(
+        int inputByte
+    ) {
+        return inputByte == ';' || (inputByte >= '0' && inputByte <= '9');
+    }
+
+    // collects <params> until the first non-parameter byte — that byte IS
+    // the sequence final and is consumed, never pushed back. Every read
+    // goes through waitForInputByte so a sequence split across pump
+    // deliveries still parses; a grace-window timeout drops the partial
+    // sequence quietly (the documented lone-ESC degrade). The parameter
+    // field is capped at CSI_PARAMS_MAX_LENGTH chars: on overflow the
+    // collector keeps consuming parameter bytes WITHOUT appending until
+    // the final byte arrives, so an absurdly long field still cannot
+    // grow RAM or leak tail bytes into the buffer — the sequence is then
+    // ignored wholesale
+    private static final int CSI_PARAMS_MAX_LENGTH = 32;
+
+    private boolean processParameterizedSequence(
+        int firstParameterByte
+    ) throws IOException {
+        StringBuilder params = new StringBuilder();
+        params.append((char) firstParameterByte);
+
+        boolean paramsOverflow = false;
+        int finalByte = -1;
+
+        while (waitForInputByte()) {
+            int nextByte = INPUT_STREAM.read();
+            if (nextByte == -1)
+                return false;
+
+            if (isCsiParameterByte(nextByte)) {
+                if (!paramsOverflow) {
+                    if (params.length() < CSI_PARAMS_MAX_LENGTH)
+                        params.append((char) nextByte);
+                    else
+                        paramsOverflow = true;
+                }
+
+                continue;
+            }
+
+            finalByte = nextByte;
+            break;
+        }
+
+        if (finalByte == -1 || paramsOverflow)
+            return false;
+
+        // a CSI final byte lives in 0x40-0x7E; anything outside that
+        // range is NOT part of the sequence (a UTF-8 lead byte, a
+        // control char) — push it back so it is reprocessed as a normal
+        // key instead of being swallowed, mirroring skipSequenceTail's
+        // contract for non-parameter followers
+        if (finalByte < 0x40 || finalByte > 0x7E) {
+            this.pushedBackByte = finalByte;
+            return false;
+        }
+
+        return dispatchParameterizedSequence(params.toString(), finalByte);
+    }
+
+    // dispatch on <params><final>: '~'-terminated forms are the
+    // ESC[<n>~ family (home/end/delete/insert/page keys — only the keys
+    // the editor models are acted on, the rest are consumed and
+    // ignored); letter finals are cursor/editing keys where a
+    // "1;<mod>" parameter field marks a MODIFIED key (xterm modifier
+    // encoding: 2=Shift, 3=Alt, 4=Shift+Alt, 5=Ctrl, 6=Shift+Ctrl,
+    // 7=Alt+Ctrl, 8=all). The recognized modified subset maps onto
+    // existing editor semantics: modified Left/Right = word-wise cursor
+    // movement (readline M-b/M-f), modified Up/Down = jump to the
+    // oldest/newest history boundary, modified Home/End = line bounds,
+    // modified Delete (3;<mod>~) = word-wise forward delete. Any other
+    // modifier or key combination is consumed and ignored — never
+    // inserted as literal text
+    private boolean dispatchParameterizedSequence(
+        String params,
+        int finalByte
+    ) {
+        if (finalByte == '~') {
+            String keyNumber = params;
+            int separatorIndex = params.indexOf(';');
+            if (separatorIndex >= 0)
+                keyNumber = params.substring(0, separatorIndex);
+
+            // home
+            if ("1".equals(keyNumber) || "7".equals(keyNumber)) { moveCursorHome(); return false; }
+            // end
+            if ("4".equals(keyNumber) || "8".equals(keyNumber)) { moveCursorEnd(); return false; }
+            // delete — modified form (3;<mod>~) erases word-wise forward
+            if ("3".equals(keyNumber)) {
+                if (separatorIndex >= 0)
+                    deleteWordForward();
+                else
+                    deleteAtCursor();
+
+                return false;
+            }
+
+            return false;
+        }
+
+        if (finalByte != 'A' && finalByte != 'B' && finalByte != 'C' && finalByte != 'D'
+            && finalByte != 'H' && finalByte != 'F')
+            return false;
+
+        // single numeric parameter (ESC[1A-style) decodes to the plain
+        // key; "1;<mod>" decodes to the modified form; anything else is
+        // an unrecognized parameterization — consumed, ignored
+        int modifier = 1;
+        if (params.indexOf(';') >= 0) {
+            String[] parts = params.split(";", -1);
+            if (parts.length != 2 || !"1".equals(parts[0]))
+                return false;
+
+            try {
+                modifier = Integer.parseInt(parts[1]);
+            }
+            catch (NumberFormatException e) {
+                return false;
+            }
+        }
+
+        boolean modified = modifier >= 2;
+
+        switch (finalByte) {
+            // arrow up — modified jumps straight to the oldest entry
+            case 'A':
+                if (modified) jumpToOldestHistoryEntry();
+                else loadHistoryEntry(-1);
+                return false;
+            // arrow down — modified jumps to the newest boundary (the
+            // same "past the end" state plain Down reaches stepwise)
+            case 'B':
+                if (modified) jumpToNewestHistoryEntry();
+                else loadHistoryEntry(1);
+                return false;
+            // arrow right — modified = word-wise forward
+            case 'C':
+                if (modified) moveCursorWordRight();
+                else moveCursorRight();
+                return false;
+            // arrow left — modified = word-wise backward
+            case 'D':
+                if (modified) moveCursorWordLeft();
+                else moveCursorLeft();
+                return false;
+            // home / end — identical bounds under any modifier
+            case 'H': moveCursorHome(); return false;
+            case 'F': moveCursorEnd(); return false;
+            default: return false;
+        }
+    }
+
+    // modified-arrow history boundaries (word-wise analogues of the
+    // stepwise Up/Down recalls): oldest jumps directly to index 0,
+    // newest exits history browsing to the cleared current line —
+    // both keep the same bookkeeping loadHistoryEntry maintains
+    // (completion list cleared, continuation state reset, full redraw)
+    private void jumpToOldestHistoryEntry() {
+        if (HISTORY.isEmpty())
+            return;
+
+        clearCompletionList();
+
+        this.historyPosition = 0;
+        BUFFER.setLength(0);
+        BUFFER.append(HISTORY.get(0));
+        this.cursorPosition = BUFFER.length();
+
+        this.continuationActive = false;
+        this.committedEchoLength = 0;
+
+        drawInputLine();
+    }
+
+    private void jumpToNewestHistoryEntry() {
+        // only meaningful while browsing history — a modified Down on a
+        // freshly typed line must NOT wipe the buffer
+        if (this.historyPosition == -1)
+            return;
+
+        clearCompletionList();
+
+        this.historyPosition = HISTORY.size();
+        BUFFER.setLength(0);
+        this.cursorPosition = 0;
+
+        this.continuationActive = false;
+        this.committedEchoLength = 0;
+
+        drawInputLine();
+    }
+
+    // word-wise cursor movement (readline M-b/M-f semantics): words are
+    // maximal non-whitespace runs; Left skips trailing whitespace then
+    // the word, Right skips the word then following whitespace so the
+    // cursor lands on the next word start
+    private void moveCursorWordLeft() {
+        int target = this.cursorPosition;
+
+        while (target > 0 && Character.isWhitespace(BUFFER.charAt(target - 1)))
+            target--;
+        while (target > 0 && !Character.isWhitespace(BUFFER.charAt(target - 1)))
+            target--;
+
+        if (target != this.cursorPosition) {
+            this.cursorPosition = target;
+            positionCursorRespectingCompletion();
+        }
+    }
+
+    private void moveCursorWordRight() {
+        int target = this.cursorPosition;
+        int length = BUFFER.length();
+
+        while (target < length && !Character.isWhitespace(BUFFER.charAt(target)))
+            target++;
+        while (target < length && Character.isWhitespace(BUFFER.charAt(target)))
+            target++;
+
+        if (target != this.cursorPosition) {
+            this.cursorPosition = target;
+            positionCursorRespectingCompletion();
+        }
+    }
+
+    // modified-Delete (ESC[3;<mod>~): erase from the cursor to the end
+    // of the current/next word plus trailing whitespace — the
+    // word-wise counterpart of deleteAtCursor
+    private void deleteWordForward() {
+        if (this.cursorPosition >= BUFFER.length())
+            return;
+
+        clearCompletionList();
+
+        int deleteEnd = this.cursorPosition;
+        int length = BUFFER.length();
+
+        while (deleteEnd < length && !Character.isWhitespace(BUFFER.charAt(deleteEnd)))
+            deleteEnd++;
+        while (deleteEnd < length && Character.isWhitespace(BUFFER.charAt(deleteEnd)))
+            deleteEnd++;
+
+        BUFFER.delete(this.cursorPosition, deleteEnd);
+        clampCommittedEchoLength();
+
+        drawInputLine();
     }
 
     // parameter tails are digits and semicolons (ESC[<n>~ forms):

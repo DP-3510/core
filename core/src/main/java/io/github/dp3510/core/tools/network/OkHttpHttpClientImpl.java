@@ -30,7 +30,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Flow;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
@@ -163,7 +162,7 @@ public class OkHttpHttpClientImpl extends HttpClient {
     private final OkHttpClient okHttpClient;
     private final SSLParameters sslParameters;
     private final CookieManager cookieManager;
-    private final ExecutorService asyncExecutor;
+    private final ThreadPoolExecutor asyncExecutor;
     private final Semaphore admission;
     private final AtomicLong admissionRejections;
     private volatile boolean closed;
@@ -443,6 +442,25 @@ public class OkHttpHttpClientImpl extends HttpClient {
     @Override
     public boolean isTerminated() {
         return this.asyncExecutor.isTerminated();
+    }
+
+    // LIVE INTROSPECTION — point-in-time admission + dispatcher snapshot
+    // for `$ cli-stats` (module-class public like the worker pool's
+    // leaked-permit getters, NOT part of the java.net.http.HttpClient
+    // contract). IN_FLIGHT_REQUESTS counts every acquired-but-unreleased
+    // admission permit — running exchanges AND queued hop tasks alike,
+    // since the permit is taken on the caller thread before the executor
+    // hop. All readings are sampled without locks; a snapshot never
+    // blocks an in-flight exchange
+    public OkHttpAdmissionStats fetchAdmissionStats() {
+        return new OkHttpAdmissionStats(
+            this.config.maxRequests,
+            this.config.maxRequests - this.admission.availablePermits(),
+            this.admissionRejections.get(),
+            this.config.asyncPoolSize,
+            this.asyncExecutor.getActiveCount(),
+            this.asyncExecutor.getQueue().size()
+        );
     }
 
     // TRANSLATION — java.net.http -> okhttp3

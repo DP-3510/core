@@ -69,6 +69,29 @@ every step failure sets `CoreLifecycleStatus` to `FAILED` and returns an
 Steps 10–11 detail: see [secrets-management.md](secrets-management.md) and
 [http-clients.md](http-clients.md).
 
+## Bootstrap transaction and rollback
+
+`CoreStarterModule.processing()` is a transaction owned by
+`BootstrapTransactionModule` (lifecycle-hardening a-03). `begin()` takes a
+dedicated-monitor single-flight claim — a concurrent `processing()` call is
+rejected with a `WARNING` result and never marks the lifecycle `FAILED` — and
+captures pre-bootstrap snapshots of the three module-domain stores (payload
+references), the secret store's key set (never values), and the three shared
+`HttpClient` refs. Every bootstrap step that starts a side effect outside
+those stores records a compensation; on any step failure `failBootstrap()`
+runs `rollback()` FIRST — compensations in reverse record order, then the
+built-in secret-key diff and `HttpClient` restore — while the a-02 mutation
+gate still permits the undo mutations, and only then marks the lifecycle
+`FAILED`. The registry bootstrap window close is a phase-guarded
+compensation (a no-op success note once the phase is `COMPLETED`/`TERMINATED`).
+Per-compensation failures are isolated, aggregated into a
+`BootstrapRollbackReport`, and emitted once as a `BOOTSTRAP_ROLLBACK` event —
+rollback never masks the original failure, and the claim is released on every
+exit so a later sequential bootstrap is never wedged. Documented bound:
+secret keys overwritten during bootstrap are not restored (key-set diff only).
+`CoreBootstrapModule.start()` adds its own single-flight guard around the
+post-core terminal-start tail.
+
 ## Usage
 
 ```java

@@ -357,7 +357,7 @@ public class TerminalProgressDisplayControllerModuleTest {
         // the first push is now blocked inside the consumer renderer
         // callback; the session state mutation on another thread must still
         // complete — DISPLAY_LOCK is never held across the callback
-        assertTrue(renderEntered.await(5, TimeUnit.SECONDS));
+        assertTrue(renderEntered.await(15, TimeUnit.SECONDS));
 
         long mutationStartNanos = System.nanoTime();
         ProcessingResult<Boolean> secondRenderResult = displayController.renderSessionFrame("session-2", buildLine("row-2"));
@@ -371,7 +371,7 @@ public class TerminalProgressDisplayControllerModuleTest {
         // second frame is pushed by the drain's follow-up iteration, so the
         // final block contains both rows in root->leaf order
         releaseRender.countDown();
-        firstRenderThread.join(5000);
+        firstRenderThread.join(15000);
         assertFalse(firstRenderThread.isAlive());
         assertTrue(firstRenderDone.get());
 

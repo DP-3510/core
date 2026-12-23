@@ -37,7 +37,8 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
         int approvalMaxAttempts,
         int chainSegmentTimeoutMs,
         int commandTrackerMaxEntries,
-        int maxConcurrentCommands
+        int maxConcurrentCommands,
+        int widthWatchPollIntervalMs
     ) {
         if (historyMaxSize < 1) {
             ProcessingResult.error(LogStatus.ERROR, "Variable [TERMINAL_HISTORY_MAX_SIZE] must be greater than or equal to [1].");
@@ -89,6 +90,14 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             return false;
         }
 
+        // the watcher floor is deliberately stricter than the sibling
+        // >= 1 knobs: each tick spawns an `stty size` probe, so a
+        // sub-100 ms cadence would be a busy subprocess loop
+        if (widthWatchPollIntervalMs < 100) {
+            ProcessingResult.error(LogStatus.ERROR, "Variable [TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS] must be greater than or equal to [100].");
+            return false;
+        }
+
         return true;
     }
 
@@ -108,6 +117,11 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
         // the live resolver in TerminalConcurrencyGateModule, so the
         // latched module value and the gate's effective value agree
         ProcessingResult<Integer> maxConcurrentCommandsResult = environment.parseInt("TERMINAL_MAX_CONCURRENT_COMMANDS", 32);
+        // width-watch knobs (known-issues ws-b): opt-in resize watcher —
+        // default OFF, 2000 ms probe cadence; the floor is enforced in
+        // validateInputArgs because each tick spawns an `stty size` probe
+        ProcessingResult<Boolean> widthWatchEnabledResult = environment.parseBoolean("TERMINAL_WIDTH_WATCH_ENABLED", false);
+        ProcessingResult<Integer> widthWatchPollIntervalMsResult = environment.parseInt("TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS", 2000);
 
         if (!historyMaxSizeResult.getSuccess() ||
             !completionMaxRowsResult.getSuccess() ||
@@ -118,7 +132,9 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             !approvalMaxAttemptsResult.getSuccess() ||
             !chainSegmentTimeoutMsResult.getSuccess() ||
             !commandTrackerMaxEntriesResult.getSuccess() ||
-            !maxConcurrentCommandsResult.getSuccess()
+            !maxConcurrentCommandsResult.getSuccess() ||
+            !widthWatchEnabledResult.getSuccess() ||
+            !widthWatchPollIntervalMsResult.getSuccess()
         )
             return null;
 
@@ -132,7 +148,8 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             approvalMaxAttemptsResult.getData(),
             chainSegmentTimeoutMsResult.getData(),
             commandTrackerMaxEntriesResult.getData(),
-            maxConcurrentCommandsResult.getData()
+            maxConcurrentCommandsResult.getData(),
+            widthWatchPollIntervalMsResult.getData()
         ))
             return null;
 
@@ -146,7 +163,9 @@ public class TerminalConfigurationsModuleBuilder implements LxBuildableInt<Termi
             approvalMaxAttemptsResult.getData(),
             chainSegmentTimeoutMsResult.getData(),
             commandTrackerMaxEntriesResult.getData(),
-            maxConcurrentCommandsResult.getData()
+            maxConcurrentCommandsResult.getData(),
+            widthWatchEnabledResult.getData(),
+            widthWatchPollIntervalMsResult.getData()
         );
     }
 

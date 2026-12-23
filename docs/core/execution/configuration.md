@@ -132,7 +132,7 @@ consolidated index covering every core env var is
 |---------|------|---------|------|
 | `EXECUTION_MODULE_ENABLED` | boolean | `true` | master switch — `false` rejects `runWorkload`/`runWorkloadSync` |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | int ≥ 1 | `availableProcessors()` | global worker/permit ceiling; composed-formula input |
-| `EXECUTION_MODULE_MAX_WORKLOADS` | int ≥ 1 | `8` | max simultaneously RUNNING workloads — a positive value is a hard atomic ceiling; `<= 0` in a programmatically built `ExecutionModule` means unlimited (the env builder rejects `< 1`, so unlimited is reachable only programmatically) |
+| `EXECUTION_MODULE_MAX_WORKLOADS` | int (any; `<= 0` = unlimited) | `8` | max simultaneously RUNNING workloads — a positive value is a hard atomic ceiling; `<= 0` means unlimited on both the env and programmatic paths |
 | `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | int | `4` | per-workload fan-out ceiling; composed-formula input |
 | `EXECUTION_MODULE_MAX_CYCLES` | long | `-1` | global cycle cap (`-1` = unlimited); clamps resolved `maxCycles` when ≥ 0 |
 | `EXECUTION_MODULE_QUEUE_CAPACITY` | int ≥ 1 | `1024` | worker-pool queue bound (shared across all priority lanes of `PriorityAwareWorkerQueue`) |
@@ -194,4 +194,4 @@ Per-workload requests that exceed global safety keys are **clamped, never
 honored upward** — e.g. `maxParallelTasks=64` against a composed ceiling of 8
 resolves to 8 and the clamp is logged.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23

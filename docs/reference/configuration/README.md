@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**196 variables**, each parsed from the runtime `LxEnvironmentInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
+**198 variables**, each parsed from the runtime `LxEnvironmentInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -230,7 +230,8 @@ when their feature flag is `true` — see group notes in the per-var index).
 
 Workload/task/cycle scheduling, concurrency ceilings, queue bounds,
 cancellation, activity watching, drain budget, and metrics. Validation gates:
-`MAX_CONCURRENCY`, `MAX_WORKLOADS`, `QUEUE_CAPACITY` ≥ `1`;
+`MAX_CONCURRENCY`, `QUEUE_CAPACITY` ≥ `1` (`MAX_WORKLOADS` accepts any
+integer — `<= 0` means unlimited);
 `SHUTDOWN_DRAIN_MS`, `CANCELLATION_ABANDON_TIMEOUT_MS`,
 `METRICS_LOG_INTERVAL_MS`, `PERMIT_WAIT_MILLIS` ≥ `0`; `ACTIVITY_WATCH_INTERVAL_MS` ≥ `50`;
 `FAILURE_POLICY` ∈ `FAIL_FAST` | `CONTINUE_INDEPENDENT` | `RETRY_ONCE`
@@ -243,7 +244,7 @@ execution guide.
 |----------|------|---------|--------|---------|
 | `EXECUTION_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `EXECUTION_MODULE_*` variable and builds `ExecutionModule` with pure defaults. | [page](variables/execution/EXECUTION_MODULE_IS_CUSTOM.md) |
 | `EXECUTION_MODULE_ENABLED` | boolean | `true` | Master switch for the execution engine; `false` keeps core booted without accepting workload runs. | [page](variables/execution/EXECUTION_MODULE_ENABLED.md) |
-| `EXECUTION_MODULE_MAX_WORKLOADS` | int | `8` | Maximum simultaneously RUNNING workload runs; enforced atomically at admission (`runWorkload`/`runWorkloadSync` fail past the ceiling). Env path requires ≥ `1`; see non-env note below for `<= 0` semantics. | [page](variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
+| `EXECUTION_MODULE_MAX_WORKLOADS` | int | `8` | Maximum simultaneously RUNNING workload runs; enforced atomically at admission (`runWorkload`/`runWorkloadSync` fail past the ceiling). `<= 0` means unlimited, on both the env and programmatic paths. | [page](variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | int | `availableProcessors()` | Global ceiling on concurrently granted execution permits; one input of the composed concurrency clamp. Must be ≥ `1`. | [page](variables/execution/EXECUTION_MODULE_MAX_CONCURRENCY.md) |
 | `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | int | `4` | Per-workload fan-out ceiling on parallel task runs. | [page](variables/execution/EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD.md) |
 | `EXECUTION_MODULE_QUEUE_CAPACITY` | int | `1024` | Bound of the worker pool's work queue; `submit` on a full queue returns an error. Must be ≥ `1`. | [page](variables/execution/EXECUTION_MODULE_QUEUE_CAPACITY.md) |
@@ -326,14 +327,15 @@ the latched module lazily at every use.
 Process-wide tuning for the interactive terminal line editor and the
 command-line engine (`TerminalConfigurationsModule`): history and completion
 bounds, escape-sequence grace, chain/parser caps, approval attempts, the
-per-segment completion timeout, the bounded command-tracker map, and the
-process-wide dispatch concurrency cap. All
+per-segment completion timeout, the bounded command-tracker map, the
+process-wide dispatch concurrency cap, and the opt-in width-watch pair gating
+the `TerminalWidthWatcherModule` resize daemon. All
 variables are optional and parsed all-or-nothing; an absent
 `TerminalConfigurationsModule` reproduces the documented defaults exactly.
 Consumers (`TerminalInputStreamModule`, `TerminalCompletionProviderModule`,
 `TerminalCommandLineParserModule`, `TerminalApprovalControllerModule`,
 `TerminalChainExecutorModule`, `TerminalCommandControllerModule`,
-`TerminalConcurrencyGateModule`) resolve the
+`TerminalConcurrencyGateModule`, `TerminalModule`) resolve the
 latched module lazily at every use — the gate additionally re-reads
 `TERMINAL_MAX_CONCURRENT_COMMANDS` live per dispatch so an `$ env-edit`
 applies without a rebuild; `$ term-stats` prints every effective
@@ -351,6 +353,8 @@ applies without a rebuild; `$ term-stats` prints every effective
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | int | `300000` | Per-segment `awaitCommandCompletion` timeout (ms); a timed-out segment fails `&&` gating. Must be `>= 1`. | [page](variables/terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | int | `64` | Bound on the invocationId→command-thread tracking maps. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
 | `TERMINAL_MAX_CONCURRENT_COMMANDS` | int | `32` | Process-wide cap on in-flight command + `&&`-chain threads (`TerminalConcurrencyGateModule` permit gate, fail-fast on saturation). Tenth `TerminalConfigurationsModule` knob (`>= 1`, all-or-nothing); the gate also live-resolves the same env name per dispatch so `$ env-edit` applies without rebuild — invalid values degrade to `32` + WARNING on that path only. | [page](variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
+| `TERMINAL_WIDTH_WATCH_ENABLED` | bool | `false` | Opt-in built-in terminal resize watcher (`TerminalWidthWatcherModule` daemon probing `stty size` and calling `refreshTerminalWidth()` on change); engages only with a real console controller, read once per `TerminalModule.start()`. Eleventh `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_WIDTH_WATCH_ENABLED.md) |
+| `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS` | int | `2000` | Watcher probe cadence (ms); every tick spawns an `stty size` probe so the floor is `>= 100`, stricter than the `>= 1` sibling knobs. Twelfth `TerminalConfigurationsModule` knob (`>= 100`, all-or-nothing). | [page](variables/terminal/TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md) |
 
 ## Runtime resilience configuration — `RuntimeResilienceConfigurationsModuleBuilder` (Phase 1)
 
@@ -528,10 +532,10 @@ Not every knob is an env var. Verified against source:
 - **Programmatic module config.** `modules/*Module.java` POJOs are
   `LxConfigurableInt` data holders; the full constructor sets `ARE_SET=true`
   and can be registered directly, bypassing env parsing entirely.
-- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` = unlimited.** The env builder
-  validates `>= 1`, but a programmatically built `ExecutionModule` may carry
-  `<= 0`; `ExecutionManagerModule` treats `> 0` as a hard atomic ceiling and
-  `<= 0` as unlimited (D20 semantics, fix-01).
+- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` = unlimited.** Both the env builder
+  and a programmatically built `ExecutionModule` accept `<= 0`;
+  `ExecutionManagerModule` treats `> 0` as a hard atomic ceiling and
+  `<= 0` as unlimited (D20 semantics, fix-01; env parity landed in 2.0.1).
 - **Runtime environment overrides.** `ModuleManager.setEnvironmentVariable(key,
   value)`, `CoreBootstrapModule.Builder.property(key, value)`, and
   `LxEnvironmentInt.with(...)` produce overridden environments without touching
@@ -576,4 +580,4 @@ Not every knob is an env var. Verified against source:
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23

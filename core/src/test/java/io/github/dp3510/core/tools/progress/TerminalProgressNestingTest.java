@@ -824,6 +824,8 @@ public class TerminalProgressNestingTest {
 
         LxProgressSessionInt parentProgress = null;
         LxProgressSessionInt childProgress = null;
+        Path sessionFile = tempDir.resolve("nested-session.log");
+        String sessionContent = "";
 
         try {
             ProcessingResult<Boolean> captureStartResult = captureController.start(tempDir, "nested-session.log");
@@ -848,6 +850,28 @@ public class TerminalProgressNestingTest {
             assertTrue(childProgress.complete().getSuccess());
             assertTrue(parentProgress.complete().getSuccess());
 
+            // the final comment lines ("Terminal progress [..] [caption]
+            // completed in ..") reach the console through the shared ASYNC
+            // log sink, so they can still be queued when complete() returns;
+            // the capture writer flushes every captured write, so poll the
+            // session file until both captions have landed — stopping the
+            // capture first would race the async writer and lose the lines
+            long captureDeadlineMillis = System.currentTimeMillis() + 15000L;
+
+            while (System.currentTimeMillis() < captureDeadlineMillis) {
+                sessionContent = Files.exists(sessionFile)
+                    ? new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8)
+                    : "";
+
+                if (sessionContent.contains("capture-parent-caption") && sessionContent.contains("capture-child-caption"))
+                    break;
+
+                Thread.sleep(50);
+            }
+
+            assertTrue(sessionContent.contains("capture-parent-caption") && sessionContent.contains("capture-child-caption"),
+                "Timed out waiting for the async console sink to deliver the final comment lines into the session capture.");
+
             assertTrue(captureController.stop().getSuccess());
         }
         finally {
@@ -861,10 +885,9 @@ public class TerminalProgressNestingTest {
             System.setErr(this.realErrStream);
         }
 
-        Path sessionFile = tempDir.resolve("nested-session.log");
         assertTrue(Files.exists(sessionFile));
 
-        String sessionContent = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        sessionContent = new String(Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
 
         // application bytes, sanitized live frames and the final lines all
         // reached the session file exactly through the capture paths

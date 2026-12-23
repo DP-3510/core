@@ -1,6 +1,6 @@
 # Getting started with core from zero
 
-This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.0` from an empty project to a running, configurable service.
+This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.1` from an empty project to a running, configurable service.
 
 ## 1. What core provides
 
@@ -33,11 +33,12 @@ A minimal Maven project needs Java 27 and the core dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
-During snapshot development, install core locally first:
+The released `2.0.x` artifact resolves from Maven Central. Install core locally only when developing
+core itself:
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install
@@ -299,4 +300,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-23
