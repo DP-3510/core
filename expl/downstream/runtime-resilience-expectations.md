@@ -129,6 +129,6 @@ public final class AuditTrailSink implements LxLogSinkInt {
 state, every effective `RUNTIME_RESILIENCE_*` value (with reload semantics),
 the memory-reserve held/released state, admission admit/reject counters per
 `RejectionKind`, and the log-saturation counters. Knobs are enumerated in
-[../docs/2.0.0/arguments/runtime-resilience/(../../docs/2.0.0/arguments/runtime-resilience/);
+[the runtime-resilience arguments reference](../../docs/2.0.0/arguments/runtime-resilience/);
 `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES` is the only restart-required
 knob — the reserve is committed once at bootstrap.
