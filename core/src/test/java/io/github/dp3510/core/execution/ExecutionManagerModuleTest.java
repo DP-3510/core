@@ -768,7 +768,16 @@ public class ExecutionManagerModuleTest {
         ExecutionManagerModule manager = new ExecutionManagerModule(workerPool, scheduler, cycleController, resolver);
 
         CountDownLatch releaseLatch = new CountDownLatch(1);
-        FakeWorkload workload = new FakeWorkload("wl-admission-notify", new BlockingTask("admission-blocker", releaseLatch));
+        // both callers must pass the advisory ceiling fast-path BEFORE
+        // either can reserve the in-flight slot: fetchTasks runs ahead of
+        // the atomic reservation, so parking both callers inside it makes
+        // the loser deterministically rejected by the reservation CAS —
+        // the only path that emits the FAILED onWorkloadFinished this
+        // test asserts (the advisory fast-path returns before the run is
+        // built and never notifies, which made this test flaky under load)
+        CountDownLatch fetchEntered = new CountDownLatch(2);
+        CountDownLatch fetchRelease = new CountDownLatch(1);
+        BlockingFetchWorkload workload = new BlockingFetchWorkload("wl-admission-notify", fetchEntered, fetchRelease, new BlockingTask("admission-blocker", releaseLatch));
         FakeListener listener = new FakeListener();
 
         assertTrue(manager.registerWorkload(workload).getSuccess());
@@ -787,6 +796,9 @@ public class ExecutionManagerModuleTest {
                 }));
             }
 
+            assertTrue(fetchEntered.await(15L, TimeUnit.SECONDS), "both runs must reach fetchTasks before the admission race");
+            fetchRelease.countDown();
+
             int admitted = 0;
             int rejected = 0;
 
@@ -801,6 +813,7 @@ public class ExecutionManagerModuleTest {
             assertEquals(1, rejected, "the loser must be rejected by the atomic reservation");
         }
         finally {
+            fetchRelease.countDown();
             callersPool.shutdownNow();
         }
 

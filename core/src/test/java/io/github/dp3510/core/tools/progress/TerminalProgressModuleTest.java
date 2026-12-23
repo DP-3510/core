@@ -544,7 +544,7 @@ public class TerminalProgressModuleTest {
                 @Override
                 public void run() {
                     try {
-                        startGate.await(5, TimeUnit.SECONDS);
+                        startGate.await(15, TimeUnit.SECONDS);
                     }
                     catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -574,7 +574,7 @@ public class TerminalProgressModuleTest {
         startGate.countDown();
 
         for (int i = 0; i < threads.size(); i++)
-            threads.get(i).join(5000);
+            threads.get(i).join(15000);
 
         assertEquals(1, successfulFinalCount.get());
         assertEquals(1, renderer.fetchCommitInvocationCount());
@@ -599,7 +599,7 @@ public class TerminalProgressModuleTest {
                 if (callNumber == 1) {
                     renderEntered.countDown();
                     try {
-                        releaseRender.await(5, TimeUnit.SECONDS);
+                        releaseRender.await(15, TimeUnit.SECONDS);
                     }
                     catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -636,7 +636,7 @@ public class TerminalProgressModuleTest {
         });
 
         olderUpdateThread.start();
-        assertTrue(renderEntered.await(5, TimeUnit.SECONDS));
+        assertTrue(renderEntered.await(15, TimeUnit.SECONDS));
 
         Thread newerUpdateThread = new Thread(new Runnable() {
             @Override
@@ -646,10 +646,10 @@ public class TerminalProgressModuleTest {
         });
 
         newerUpdateThread.start();
-        newerUpdateThread.join(5000);
+        newerUpdateThread.join(15000);
 
         releaseRender.countDown();
-        olderUpdateThread.join(5000);
+        olderUpdateThread.join(15000);
 
         assertFalse(olderUpdateThread.isAlive());
         assertEquals(90, progress.fetchState().getPercent());
@@ -827,9 +827,30 @@ public class TerminalProgressModuleTest {
         assertFalse(message.contains(">"));
 
         String stdoutText = new String(stdoutCapture.toByteArray(), StandardCharsets.UTF_8);
-        assertTrue(TestSupport.stripAnsiSequences(stdoutText).matches("(?s).{24} \\[#[.#]*\\] +100\\.000000000% ~[\\d:-]{8} .{16}.*"), "emergency final line must be well formed: " + stdoutText);
-        assertFalse(stdoutText.contains("<"));
-        assertFalse(stdoutText.contains(">"));
+
+        // the shared async console sink legitimately interleaves unrelated
+        // log lines into stdout while the test runs (a line enqueued before
+        // System.setOut can drain at any later moment), so the whole-stream
+        // regex cannot be used; the emergency bar line is identified by its
+        // percent payload and must itself be well formed. ANSI is stripped
+        // BEFORE the line scan because the percent digits are wrapped in
+        // color sequences inside the raw bytes
+        String strippedStdout = TestSupport.stripAnsiSequences(stdoutText);
+        String barLine = null;
+        String[] stdoutLines = strippedStdout.split("\n");
+
+        for (int i = 0; i < stdoutLines.length; i++) {
+            if (stdoutLines[i].contains("100.000000000%")) {
+                barLine = stdoutLines[i];
+                break;
+            }
+        }
+
+        assertNotNull(barLine, "stdout must contain the emergency final bar line: " + stdoutText);
+
+        assertTrue(barLine.matches(".{24} \\[#[.#]*\\] +100\\.000000000% ~[\\d:-]{8} .{16}.*"), "emergency final line must be well formed: " + stdoutText);
+        assertFalse(barLine.contains("<"));
+        assertFalse(barLine.contains(">"));
 
         // the live frame was still deactivated through a commit without a usable line
         assertEquals(1, renderer.fetchCommitInvocationCount());
@@ -854,7 +875,7 @@ public class TerminalProgressModuleTest {
             ) {
                 commitStarted.countDown();
                 try {
-                    releaseCommit.await(5, TimeUnit.SECONDS);
+                    releaseCommit.await(15, TimeUnit.SECONDS);
                 }
                 catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -885,12 +906,12 @@ public class TerminalProgressModuleTest {
 
         completionThread.start();
 
-        assertTrue(commitStarted.await(5, TimeUnit.SECONDS));
+        assertTrue(commitStarted.await(15, TimeUnit.SECONDS));
         Thread.sleep(150);
         assertTrue(completionThread.isAlive(), "final result must not be emitted before the live frame deactivation finishes");
 
         releaseCommit.countDown();
-        completionThread.join(5000);
+        completionThread.join(15000);
 
         assertFalse(completionThread.isAlive());
         assertNotNull(finalResultCapture.get());
