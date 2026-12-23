@@ -32,6 +32,7 @@ the task set may differ between runs.
 | [configuration.md](configuration.md) | The two configuration planes (global `EXECUTION_MODULE_*` env constraints + programmatic per-workload/task config), the `task > workload > core defaults > global clamps` resolution chain, the composed concurrency ceiling, and every `EXECUTION_MODULE_*` variable |
 | [batch-and-data-strategies.md](batch-and-data-strategies.md) | The four `DataStrategyType` data strategies, `ExecutionStrategyType` execution strategies (`BATCH_DISTRIBUTION` / `PARTITIONING` / `SEQUENTIAL_SINGLE`), task scheduling modes, and batch distribution modes |
 | [multi-task-and-cancellation.md](multi-task-and-cancellation.md) | Lifecycle states and transitions, cooperative cancellation tokens and the `IS_APP_ACTIVE` link, failure policies, drain/shutdown behavior |
+| [admission-control.md](admission-control.md) | `LxAdmissionPolicyInt` contract, allocation-free `AdmissionDecision` kinds, degraded-state/lifecycle gating, the control-plane exemption list, and every admission gate |
 | [observability.md](observability.md) | Per-task progress bars, per-task log/perf files, the metrics registry, `$ exe-stats` / `$ exe-status`, and `LxExecutionListenerInt` run results |
 | [examples/](examples/) | Runnable-shaped consumer examples: [minimal](examples/minimal-workload.md), [batched](examples/batched-workload.md), [multi-task](examples/multi-task-workload.md), [cancelling](examples/cancelling-workload.md) |
 

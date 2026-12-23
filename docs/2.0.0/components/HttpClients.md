@@ -4,8 +4,8 @@
 
 | Builder | Product | Needs |
 |---------|---------|-------|
-| `CustomHttpClientBuilder` | TLS `HttpClient`; one-way TLS by default or mTLS when `NETWORK_MODULE_MTLS_ENABLED=true` | `BUILD_CUSTOM_HTTP_CLIENT=true`, `NETWORK_MODULE_SSL_ENABLED=true`, a valid truststore and `TRUST_STORE_PWD` in `SecretManagerModule`; a valid keystore and `KEY_STORE_PWD` are additionally required only for mTLS; protocol from `CUSTOM_HTTP_CLIENT_TLS_VERSION` |
-| `DefaultHttpClientBuilder` | standard secure JDK `HttpClient` | `BUILD_DEFAULT_HTTP_CLIENT=true`; protocol from `DEFAULT_HTTP_CLIENT_TLS_VERSION` |
+| `CustomHttpClientBuilder` | TLS `HttpClient` on the shared OkHttp transport; one-way TLS by default or mTLS when `NETWORK_MODULE_MTLS_ENABLED=true` | `BUILD_CUSTOM_HTTP_CLIENT=true`, `NETWORK_MODULE_SSL_ENABLED=true`, a valid truststore and `TRUST_STORE_PWD` in `SecretManagerModule`; a valid keystore and `KEY_STORE_PWD` are additionally required only for mTLS; protocol from `CUSTOM_HTTP_CLIENT_TLS_VERSION` |
+| `DefaultHttpClientBuilder` | standard secure `HttpClient` on the shared OkHttp transport (platform trust material) | `BUILD_DEFAULT_HTTP_CLIENT=true`; protocol from `DEFAULT_HTTP_CLIENT_TLS_VERSION` |
 | `TrustEveryOneHttpClientBuilder` | development-only `HttpClient` trusting **any** certificate | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` **and** `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` (double opt-in, SEC-001); protocol from `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` |
 
 Fetch them through `ModuleManager.getCustomHttpClient()`, `getDefaultHttpClient()`, and
@@ -35,6 +35,11 @@ both store passwords when SSL is enabled and Vault is disabled, and `SslSetterMo
 server-side SSL wiring. Do not interpret one-way custom-client behavior as removing those separate
 server/bootstrap requirements.
 
-TLS versions are validated (`TLSv1.2` or `TLSv1.3`) and are honored by the builders. Secure custom
-and default clients use the default JDK endpoint identification; the trust-all builder explicitly
-disables hostname verification and must not be used in production.
+TLS versions are validated (`TLSv1.2` or `TLSv1.3`) and are honored by the builders. All three
+clients are OkHttp-backed `java.net.http.HttpClient` adapters (`OkHttpHttpClientImpl`, shared
+`HTTP_CLIENT_*` transport knobs); secure custom and default clients report HTTPS endpoint
+identification via `sslParameters()` while OkHttp performs its own hostname verification. The
+trust-all builder produces a `java.net.http.HttpClient` adapter whose always-true
+`HostnameVerifier` genuinely disables hostname/SAN verification — the stock JDK client always
+enforced it, so the previous trust-all build was never actually trust-all. The SEC-001 double
+opt-in and `SECURITY` logs are unchanged; the client must not be used in production.

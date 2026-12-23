@@ -33,17 +33,19 @@ This guide is the breaking-change reference for consumers upgrading core from th
 | Area | `1.5.x` | `2.0.0` | Migration consequence |
 | --- | --- | --- | --- |
 | Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
-| Java | Java 21 (build enforces `[21,)`) | unchanged | Core bytecode still requires a Java 21-or-newer runtime. |
+| Java | Java 21 (build enforces `[21,)`) | Java 27 (build enforces `[27,)`) | Core bytecode is class-file version 71 — a Java 27-or-newer runtime is required, or the bundled jlink runtime image (§12). |
 | Spring Boot | Boot BOM `4.2.0` | unchanged | `SslSetterModule` is compiled against Boot 4 packages; Boot 3 consumers remain incompatible with this surface. |
 | Jackson | `tools.jackson.core:jackson-databind`, effective `3.3.1` via the imported `tools.jackson:jackson-bom:3.3.1` (listed before the Spring Boot BOM, so it wins) | unchanged | `ObjectMapper`/`JsonNode` coupling points are still Jackson 3 types, not Jackson 2. |
 | JUnit | `junit-jupiter` `6.1.3`, test scope | unchanged | Affects consumer test alignment only. |
 
 Because the dependency generation is unchanged, a `1.5.x` consumer does **not** need to realign Spring
-Boot, Jackson, or the JDK — only the core artifact version and the API surface below.
+Boot or Jackson — but the JDK floor moved to 27 (§12), so the runtime JDK **does** need realignment.
 **Consumer compatibility floor (API-M4).** `2.0.0` hard-requires three platform generations
 (unchanged from `1.5.x`, but absolute for any consumer) — there is no fallback:
 
-- **Java 21+** — bytecode is compiled with `maven.compiler.release=21`; older runtimes cannot load it.
+- **Java 27+** — bytecode is compiled with `maven.compiler.release=27` (class-file version 71);
+  runtimes older than Java 27 cannot load it. Consumers pinned to JDK 21–26 can instead run on the
+  bundled jlink runtime image (§12).
 - **Jackson 3** (`tools.jackson.core:jackson-databind`, BOM `tools.jackson:jackson-bom:3.3.1`) —
   every `ObjectMapper`/`JsonNode`/`JsonFactory` type in the public surface is a Jackson 3 type.
   Jackson 2 (`com.fasterxml.jackson`) artifacts are **not** compatible; consumers must migrate
@@ -249,6 +251,52 @@ now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgres
 the execution `Lx*Int` contracts, and the `execution/spi/` internal contracts) is documented in
 [architecture/module-orientation.md](architecture/module-orientation.md).
 
+### 5.3 lifecycle-hardening (Areas 4-5) contract changes
+
+Within the `2.0.0` line the lifecycle-hardening steps (plan/lifecycle-hardening
+b-01..b-07) changed the execution and shutdown contracts below. Consumers who
+implemented against an earlier `2.0.0` pre-release build must adjust; consumers
+migrating from `1.5.x` see these as part of the new contracts.
+
+| Contract | Change |
+| --- | --- |
+| `ExecutionLifecycleState`, `TaskRunOutcome`, `WorkloadOutcome` | new `ABANDONED` constant — force-finalized runs (abandon watchdog, shutdown drain exceeded, dispatch escape) now report `ABANDONED` instead of `FAILED`: "declared terminal while the worker may still run". `onWorkloadFinished`, `WorkloadRunResult.outcome`, `fetchWorkloadStates()` snapshots, and the `tasks.*`/`workloads.*` outcome counters may return `ABANDONED` where `FAILED` appeared |
+| `WorkloadStateSnapshot` | constructor gained three trailing fields — `cancelRequestedAtNanos`, `cancelAcknowledgedAtNanos`, `lastCheckpointLocation`; direct constructor callers must pass them (BC break). Snapshot consumers should prefer the getters via `fetchWorkloadStates()` |
+| `LxStoppableInt.stop()` | contract hardened — implementations MUST now be idempotent, re-entrant (concurrent and post-failure calls included), and MUST NOT block indefinitely. The shutdown teardown walk invokes `stop()` on every registered stoppable module, including on non-exiting shutdowns |
+| `LxTeardownInt` *(new)* | optional `LxStoppableInt` extension adding `teardownOwnership()` (`TeardownOwnership`: `APP`/`CORE_INFRA`/`EXTERNAL`) and `teardownOrder()` (default `0`). Teardown order: `APP` before `CORE_INFRA`, `teardownOrder()` ascending, reverse registration (LIFO) within a class, `EXTERNAL` audit-logged but never invoked. An unmigrated `LxStoppableInt` is classified `CORE_INFRA`/`0` with a one-time WARNING |
+| `LxExecutionManagerInt.fetchAbandonedRuns()` *(new)* | **default** method returning an empty success list — foreign implementations keep compiling; override it to expose the bounded abandoned-run audit (`AbandonedRunRecord`) |
+| `LifecycleControllerInt.recordCancellationObservation(...)` *(new)* | default no-op observation hook used by the engine to record cancel acknowledgement (`STOP_REQUESTED → STOPPING`, `cancel-acknowledged`) |
+| env knobs *(new)* | `EXECUTION_MODULE_ABANDONED_RUNS_MAX` (abandoned-audit bound; default `1024`, `-1` = unbounded residency opt-in, `0` = disabled) and `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` (body-reader executor drain on shutdown; default `5000`). Pages: `docs/2.0.0/arguments/execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md`, `docs/2.0.0/arguments/clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md` |
+
+No interface signature was removed; `LxAppActivityInt.unsubscribe(String)` is
+unchanged (the execution manager's teardown now calls the pre-existing method).
+
+### 5.4 lifecycle-hardening (Areas 6-8) contract changes
+
+The lifecycle-hardening steps (plan/lifecycle-hardening c-01..c-07) added the
+runtime-resilience surface — degraded-mode state model, memory reserve,
+admission control, async logging discipline, terminal secret input, log
+redaction, and secret-hygiene residuals. Consumers who implemented against an
+earlier `2.0.0` pre-release build must adjust for the behavioral changes
+below; all new contracts are additive.
+
+| Contract / surface | Change |
+| --- | --- |
+| `ModuleManager.isOutOfMemoryDetected()` | now DERIVED from `LxDegradedModeInt.getState() != NORMAL` once `RuntimeDegradedModeControllerModule` is registered (the legacy `OUT_OF_MEMORY_DETECTED` volatile remains the pre-registration fallback). PRESSURE sheds identically to EMERGENCY; `setOutOfMemoryDetected(true)` still latches and now also drives the EMERGENCY transition. Shed-guard behavior is unchanged — compatible semantics, new derivation |
+| `LxLogSinkInt` | documentation-level contract clause added (c-04): sinks on lock-held dispatch paths SHOULD complete in bounded time — prefer bounded enqueue + dedicated writer. No signature change; foreign sink implementations should audit for unbounded blocking |
+| Route sinks (`LxLogRouterInt.registerRoute`) | ordering change (behavioral): routes dispatch through `AsyncLogRouteDispatcher` when `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED=true` (default) — per-sink FIFO preserved, ordering vs the built-in console/file fan-out is best-effort. `=false` restores synchronous dispatch, still off `OUTPUT_LOCK` |
+| CORE-category log delivery | behavioral: a stalled sink no longer blocks `OUTPUT_LOCK` forever — CORE entries get a bounded `RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS` offer (default 250 ms) then a COUNTED drop; ROUTINE entries evict-oldest then bounded-offer. Drops surface via `CoreRuntimeStatus.LOG_SATURATION_*` and `$ res-stats` |
+| `SecretManagerModule.getRegistryStore()` | semantics narrowed (c-07): the live stored `char[]` is reachable only through the package-private owner credential on the policy-gated `RegistryModule` — foreign packages get `SECURITY` denials. Cross-boundary secret material uses the new `LxSecretHandleInt` (`LxSecretStoreInt.openHandle`) |
+| `LxDegradedModeInt` *(new)* | degraded-mode observation/control contract (`interfaces/runtime`); `RuntimeDegradedState` enum (`NORMAL`/`PRESSURE`/`EMERGENCY`) in `io.github.dp3510.core.core`; default `RuntimeDegradedModeControllerModule`; `ModuleManager.getDegradedMode()` |
+| `LxAdmissionPolicyInt`, `AdmissionContext`, `AdmissionDecision` *(new)* | allocation-free admission verdicts consulted before queue/thread/dispatch allocation; default `DefaultAdmissionPolicyModule`; `ModuleManager.getAdmissionPolicy()`; see [core/execution/admission-control.md](../core/execution/admission-control.md) |
+| `LxLogOverflowPolicyInt`, `LogOverflowPolicies`, `LogOverflowPolicyResolverInt`, `LogQueueEntryInt`, `LogEnqueueOutcome`, `LogOverflowAction`, `LxLogSaturationMetricsInt`, `LogSaturationMetrics`, `LogSaturationSnapshot` *(new)* | per-category overflow policies + shared saturation counters for the async log pipeline (`interfaces/logging`) |
+| `LogEvent.withMessage`/`withStackTrace` *(new)* | copy-on-write methods for pipeline stages that rewrite content (the built-in `SecretRedactionInterceptor`); additive |
+| `LxSecretInputInt`, `SecretInputModule` *(new)* | masked `char[]` terminal secret-input lane (`interfaces/terminal`); `ModuleManager.getSecretInput()`; command-side markers `LxCommandInt.fetchSecretInputExpected()`/`consumeSecretInputExpected()` (default methods — additive); `CommandInputStreamModule.writeSecret(char[])` consume-and-destroy queueing (new method — additive) |
+| `LxSecretHandleInt`, `SecretHandleModule`, `LxSecretStoreInt.openHandle` *(new)* | secret-material container for cross-module-boundary crossings (`interfaces/security`); `openHandle` is a default method — additive |
+| `LxEnvironmentInt.getSecretCharArray` *(new)* | default method returning env values as an owned wipeable `char[]`; narrows the wire representation only — the `String` env residual is JVM-inherent |
+| env knobs *(new)* | `RUNTIME_RESILIENCE_*` family (17 knobs): degraded-mode probe/recovery (`PRESSURE_HEAP_PERCENT`, `RECOVERY_PROBE_INTERVAL_MS`, `RECOVERY_PROBE_COUNT`, `RECOVERY_HEAP_THRESHOLD_PERCENT`), memory reserve (`OOM_MEMORY_RESERVE_BYTES` — NOT reloadable, restart required), admission (`ADMISSION_ENABLED`, `ADMISSION_DEFER_TIMEOUT_MS`, `CONTROL_PLANE_EXTRA_COMMAND_IDS`), logging (`LOG_QUEUE_CAPACITY`, `LOG_ROUTE_QUEUE_CAPACITY`, `LOG_ROUTE_ASYNC_ENABLED`, `LOG_MAX_ROUTES`, `LOG_ENQUEUE_TIMEOUT_MS`, `LOG_SATURATION_REPORT_INTERVAL_MS`, `CONSOLE_ASYNC_ENABLED`), secrets (`SECRET_REDACTION_ENABLED`, `TERMINAL_SECRET_INPUT_MAX_LENGTH`). Reference: [arguments/runtime-resilience/](arguments/runtime-resilience/) |
+| `$ res-stats` *(new command)* | `RuntimeResilienceStatsCommand` prints the live degraded state, every effective `RUNTIME_RESILIENCE_*` value, reserve held/released state, admission counters, and log saturation counters |
+
 ## 6. Environment variable renames
 
 Env vars are still parsed by the `builders/env/modules/*ModuleBuilder` classes and the env secret
@@ -355,7 +403,7 @@ contract pages):
   custom variable of that module and build it with pure defaults.
 
 Deployment artifacts carrying env literals were updated in the same release:
-`docker/java-21/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
+`docker/java-27/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
 
 ## 7. Terminal command changes
 
@@ -616,6 +664,40 @@ stray args must declare them or expect rejections.
 - Audit terminal automation for the approval prompt: commands invoked with
   args now prompt unless `-y` is supplied on the command line.
 
+## 12. JDK 27 runtime migration
+
+`2.0.0` builds and runs on Java 27. Consumers on `1.5.x` (Java 21) must upgrade their runtime —
+there is no Java 21–26 fallback:
+
+- **Bytecode floor.** `maven.compiler.release=27` emits class-file version 71; a Java 21–26
+  runtime cannot load core classes. The escape hatch is the bundled
+  [jlink runtime image](integration/jlink-runtime.md): a self-contained JDK 27 runtime ships as a
+  release artifact, so the consumer host needs no JDK at all — launch with
+  `runtime/bin/java -cp "app.jar:deps/*" <main-class>`.
+- **Build enforcer.** Building core itself requires Java `[27,)` (was `[21,)`); Maven `[3.8,)`
+  is unchanged.
+- **TLS (JEP 527).** JDK 27 negotiates post-quantum hybrid key exchange where peers support it —
+  transparent through `javax.net.ssl`, so core's HTTP clients inherit it with no code change and
+  no consumer action. Classical-only peers keep classical handshakes.
+- **G1 GC work (JEP 523).** Transparent to core: production code references no GC names. Consumers
+  pinning `-XX:+UseParallelGC`/`-XX:+UseZGC`/etc. keep their explicit flags.
+- **Compact object headers (JEP 534).** Object headers shrink roughly 10–20%, so heap footprints
+  are smaller for the same workload. Core's memory thresholds are percent-based (`PERF_*`
+  knobs) and self-adjust; absolute-byte alerts or dashboards tuned on JDK 21 heap sizes should be
+  re-baselined — see [known-issues.md](known-issues.md).
+- **Feature audit outcomes (no consumer action).** Stream Gatherers (JEP 485) were audited and
+  rejected — `core/src/main` contains no `java.util.stream` pipelines for a gatherer to serve.
+  Scoped Values (JEP 506) audited to a no-op — core has no `ThreadLocal` on a hot path (the only
+  one is a cold reentrancy guard) and already propagates context explicitly through immutable
+  parameter objects. Virtual threads were evaluated and deferred — the named platform-thread
+  worker model and consumer `ThreadLocal` expectations are a behavioral contract. The Vector API
+  (JEP 537, incubator) is deferred: adopting it would force
+  `--add-modules jdk.incubator.vector` on every consumer's compile and run command, breaking the
+  plain-jar contract. Revisit triggers: the API leaving incubation, core adopting real
+  `module-info`/moditect, or a JMH-measured hotspot proving the scalar loops
+  (`TokenSecretModule` constant-time compare, `Parse.toSha256` hex encoding) are a real
+  bottleneck.
+
 ## Appendix A — Legacy coordinate migration (pre-`1.5.x` `core.*` consumers)
 
 This appendix preserves the earlier migration guide for consumers still on
@@ -639,7 +721,7 @@ references must be updated manually. There is no dual-package compatibility laye
 
 | Area | Current core line | Migration consequence |
 | --- | --- | --- |
-| Java | Java 21 | Core bytecode requires a Java 21-or-newer runtime; building core enforces Java `[21,)`. |
+| Java | Java 27 | Core bytecode is class-file version 71 and requires a Java 27-or-newer runtime (or the jlink runtime image); building core enforces Java `[27,)`. |
 | Spring Boot | Spring Boot BOM `4.2.0` | `SslSetterModule` is compiled against Boot 4 packages. Boot 3 consumers are not compatible with this integration surface. |
 | Optional Spring web integration | `org.springframework.boot:spring-boot-starter-webmvc`, optional | Consumers using Spring must provide a compatible Boot web stack; core does not force it transitively. |
 | Jackson | `tools.jackson.core:jackson-databind` `3.3.0` (Jackson 3, managed by the `tools.jackson:jackson-bom:3.3.1` import that precedes the Spring Boot BOM) | Public or effectively public `ObjectMapper`/`JsonNode` types are Jackson 3 types, not Jackson 2. |
@@ -717,3 +799,5 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
+
+**Last verified:** 2.0.0 — 2026-12-23

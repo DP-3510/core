@@ -69,6 +69,10 @@ Available methods:
 
 - `parseString(key)` / `parseString(key, defaultValue)`
 - `parseCharArray(key)`
+- `readSecretCharArray(key)` / `getSecretCharArray(key)` — secret-grade `char[]` reads;
+  `EnvironmentModule.system()` excludes the declared secret env keys
+  (`tools.SecretEnvKeys`) from its snapshot and resolves them live through
+  `tools.SecretEnvProbe` (secret-zero s4)
 - `parseInt(key)` / `parseInt(key, defaultValue)`
 - `parsePort(key)` / `parsePort(key, defaultValue)`
 - `parseLong(key)` / `parseLong(key, defaultValue)`
@@ -80,4 +84,4 @@ only when the value is missing or empty; invalid supplied values still fail vali
 core's explicit `ProcessingResult` error model while reducing repeated infrastructure code in upper
 layers.
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

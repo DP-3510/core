@@ -41,6 +41,17 @@ Note: the in-place upgrade changes only `TerminalModule`'s thread daemon flag.
 Per-command worker threads spawned by `TerminalCommandControllerModule` keep their
 construction-time daemon setting and are not upgraded.
 
+**Shutdown teardown (lifecycle-hardening b-03):** `TerminalKeepAliveModule` is a
+static utility, so it cannot be discovered by the teardown walk directly — the
+seeded `TerminalKeepAliveTeardownModule` (`LxTeardownInt`, `CORE_INFRA`,
+`teardownOrder` `+15`) delegates to the shared `stopTeardown()` seam above. On a
+non-exiting shutdown it releases a keep-alive-engaged terminal session
+(deterministically, before `TerminalModule.stop()` at `+20`), never kills a
+normal operator session (`NORMAL_TERMINAL_SESSION_ESTABLISHED` latched), is a
+success no-op when the keep-alive was never engaged, and deliberately leaves the
+one-way `KEEP_ALIVE_TERMINAL_ENGAGED` latch set — it records that an engagement
+was observed, which shutdown suppression still needs.
+
 ---
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-23

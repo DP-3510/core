@@ -21,6 +21,7 @@ bootstrap/execution/shutdown diagrams, and the perf plane — see
 | Page | Covers |
 |------|--------|
 | [secrets-management.md](secrets-management.md) | `LxSecretStoreInt` store, env→Vault secret loading order, `char[]` lifecycle, secret terminal commands — runnable walkthrough: [secrets-management.example.md](secrets-management.example.md) |
+| [secret-lifecycle.md](secret-lifecycle.md) | Central JVM-erasure-limits doc: per-area secret representation (`char[]`/handles/`String` residuals), wipe guarantees, redaction cross-refs |
 | [module-registry.md](module-registry.md) | `ModuleManager` facade, typed/keyed registries, fixed-root contract, builder/factory registries — runnable walkthrough: [module-registry/examples/custom-locked-store.md](module-registry/examples/custom-locked-store.md) |
 | [bootstrap-and-lifecycle.md](bootstrap-and-lifecycle.md) | `CoreBootstrapModule`/`CoreStarterModule` boot sequence, lifecycle states, shutdown |
 | [network-request-sender.md](network-request-sender.md) | `LxNetworkClientInt` fixed root, retry/stage-classified sender, response-body cap and reader |
@@ -75,4 +76,4 @@ config default cited is verified against `modules/*Module.java` and
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-23

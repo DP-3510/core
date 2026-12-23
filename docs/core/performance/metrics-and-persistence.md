@@ -148,6 +148,13 @@ Display stays interactive-only and degrades gracefully:
   effectively lists open scopes only). Missing or inactive engines render
   `MISSING`/
   `INACTIVE`/`UNAVAILABLE` rows instead of failing.
+- The same command also prints a **"Performance tuning (effective)"**
+  section: every `PERF_*` value of the registered
+  `PerformanceTuningModule` as explicit rows (including
+  `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS`), falling back to fresh
+  defaults when no tuning module is registered — the §7 effective-knob
+  dump. The values are build-time latches: an env edit appears here only
+  after a `$ rb-modules` rebuild.
 - **Footer**: `PerformanceLineBuilderModule` gained `[alloc …]`,
   `[direct …]` and `[rss …]` segments fed by `PerformanceMetrics` (which
   now captures direct-buffer used, allocation rate and process RSS);
@@ -161,4 +168,4 @@ Display stays interactive-only and degrades gracefully:
   not the perf-module — see
   [reference/configuration/variables/performance/](../../reference/configuration/variables/performance/).
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

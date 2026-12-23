@@ -17,7 +17,7 @@ All parsed by `builders/env/modules/NetworkModuleBuilder.java`:
 | `NETWORK_MODULE_SSL_ENABLED` | `false` | Gates the whole SSL block **and** the secret-loading paths. |
 | `NETWORK_MODULE_SSL_CONTEXT_NAME` | `"TLS"` | `SSLContext` name used by `CustomHttpClientBuilder`. |
 | `NETWORK_MODULE_TLS_VERSION` | `"TLSv1.3"` | Only `TLSv1.2` / `TLSv1.3` accepted; applied as the single enabled protocol. |
-| `NETWORK_MODULE_MTLS_ENABLED` | `false` | Maps to `Ssl.ClientAuth.NEED` — client certificate **required** at handshake. |
+| `NETWORK_MODULE_MTLS_ENABLED` | `false` | Sets the connector's certificate verification to `required` — client certificate **required** at handshake (secret-zero s5). |
 | `NETWORK_MODULE_KEY_STORE_PATH` | required when `NETWORK_MODULE_SSL_ENABLED` | PKCS12 keystore holding the server/client key. |
 | `NETWORK_MODULE_KEY_STORE_TYPE` | `"PKCS12"` | |
 | `NETWORK_MODULE_KEY_STORE_ALIAS` | required when `NETWORK_MODULE_SSL_ENABLED` | Key alias inside the keystore. |
@@ -59,24 +59,28 @@ export NETWORK_MODULE_KEY_STORE_PWD=change-me-keystore
 export NETWORK_MODULE_TRUST_STORE_PWD=change-me-truststore
 ```
 
-With `VAULT_MODULE_USE` unset/false, `NetworkSecretsEnvLoaderModule` parses
-`NETWORK_MODULE_KEY_STORE_PWD`/`NETWORK_MODULE_TRUST_STORE_PWD` via `environment.parseCharArray` **only when
+With `VAULT_MODULE_USE` unset/false, `NetworkSecretsEnvLoaderModule` reads
+`NETWORK_MODULE_KEY_STORE_PWD`/`NETWORK_MODULE_TRUST_STORE_PWD` via
+`environment.readSecretCharArray` **only when
 the key is not already in the store**; a missing or unparseable var fails the
-load step and bootstrap aborts. `SslSetterModule` then applies everything to
-the embedded Tomcat factory:
+load step and bootstrap aborts. `SslSetterModule` then wires the embedded
+Tomcat factory — since secret-zero s5 there is no `Ssl` bean; passwords stay
+`char[]`, the stores/`SSLContext` are built via `TlsContextSupport`, and a
+connector customizer hands Tomcat a `CoreTlsSSLImplementation`:
 
 ```java
-// simplified view of SslSetterModule.customize — passwords via scoped use()
-ssl.setEnabled(networkModule.NETWORK_MODULE_SSL_ENABLED);
-ssl.setKeyStore(networkModule.NETWORK_MODULE_KEY_STORE_PATH);
-ssl.setTrustStore(networkModule.NETWORK_MODULE_TRUST_STORE_PATH);
-ssl.setKeyStoreType(networkModule.NETWORK_MODULE_KEY_STORE_TYPE);
-ssl.setTrustStoreType(networkModule.NETWORK_MODULE_TRUST_STORE_TYPE);
-ssl.setKeyAlias(networkModule.NETWORK_MODULE_KEY_STORE_ALIAS);
-ssl.setEnabledProtocols(new String[] { networkModule.NETWORK_MODULE_TLS_VERSION });
-if (networkModule.NETWORK_MODULE_MTLS_ENABLED)
-    ssl.setClientAuth(Ssl.ClientAuth.NEED);   // client cert REQUIRED
+// simplified view of SslSetterModule.customize — passwords as char[], wiped in finally
 factory.setPort(networkModule.APP_PORT);
+// SSL enabled:
+KeyStore keyStore   = TlsContextSupport.loadKeyStore(KEY_STORE_PATH,   KEY_STORE_TYPE,   keyStorePassword);
+KeyStore trustStore = TlsContextSupport.loadKeyStore(TRUST_STORE_PATH, TRUST_STORE_TYPE, trustStorePassword);
+// key alias wraps the key manager (JSSEKeyManager); TLS_VERSION is the single enabled protocol
+SSLContext sslContext = TlsContextSupport.buildSslContext(SSL_CONTEXT_NAME, keyManagers, trustManagers);
+factory.addConnectorCustomizers(connector -> {
+    // HTTPS on protocol + connector, SSLHostConfig with enabledProtocols=[TLS_VERSION],
+    // certificateVerification="required" when MTLS_ENABLED, CoreTlsCertificate(sslContext,...)
+    // consumed through CoreTlsSSLImplementation — no password String reaches Tomcat
+});
 ```
 
 ## Custom HTTP client with mTLS
@@ -107,8 +111,8 @@ export CUSTOM_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 - `SslSetterModule` is a Spring `WebServerFactoryCustomizer` — import it via
   `@Import(SslSetterModule.class)` or scan `io.github.dp3510.core` exactly;
   see [../SslSetterModule.md](../SslSetterModule.md) for the scan-string pitfall.
-- Known hygiene boundary: `SslSetterModule` converts `char[]` passwords to
-  `String` for Spring's `Ssl` setters — immutable `String` escapes remain;
+- Hygiene boundary: `SslSetterModule` keeps passwords as `char[]` end-to-end
+  (secret-zero s5); remaining `String` escapes are JVM/TLS-internal copies —
   see [../../../operations/known-issues.md](../../../operations/known-issues.md).
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

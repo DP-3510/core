@@ -36,6 +36,7 @@ Valid stage tags (see `NetworkRequestStage`):
 | Tag | Failure class |
 |-----|---------------|
 | `validation` | request precondition failures |
+| `admission` | OkHttp async-admission saturation — `sendAsync` rejected before the request left this JVM (`HttpClientAdmissionSaturatedException`); provably pre-send, so non-idempotent retries follow the standard pre-send opt-in rule |
 | `dns-resolve` | `UnknownHostException`, `UnresolvedAddressException`, `ConnectException` caused by `UnresolvedAddressException` |
 | `connect` | `ConnectException` (without an `UnresolvedAddressException` cause), `NoRouteToHostException`, `PortUnreachableException` |
 | `tls-handshake` | `SSLException`, `CertificateException` |
@@ -75,4 +76,4 @@ export HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES="connect,timeout"
 - [HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md](HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md) — exponential backoff cap
 - [HTTP_REQUESTS_RETRY_JITTER_MS.md](HTTP_REQUESTS_RETRY_JITTER_MS.md) — random jitter added to the retry delay
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

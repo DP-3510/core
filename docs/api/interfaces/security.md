@@ -212,6 +212,29 @@ concurrent `useSecret` calls. No `String` is ever created for the secret.
 JVM limitation (documented): `char[]` discipline cannot defeat `String`
 intermediates, heap dumps, or reflection.
 
+## `LxSecretHandleInt` — secret material container (c-07)
+
+```java
+public interface LxSecretHandleInt {
+    public String getSecretId();
+    public ProcessingResult<Boolean> copyTo(char[] target);   // caller owns + wipes target
+    public int length();
+    public ProcessingResult<Boolean> destroy();               // idempotent
+    public boolean isDestroyed();
+}
+```
+
+The dedicated container for secret material that must be held across a scope
+longer than one callback — e.g. Vault coordinates crossing the `String`-based
+`HttpRequest` boundary (`VaultServerAdapterModule` opens handles via
+`LxSecretStoreInt.openHandle`). The handle never aliases the stored array:
+construction takes a defensive copy, `copyTo` writes into a caller-owned
+target the caller must wipe, and `destroy()` is idempotent. Produced by the
+`LxSecretStoreInt.openHandle(key)` default (`SecretHandleModule` is the
+built-in implementation). See
+[core/secret-lifecycle.md](../../core/secret-lifecycle.md) for the per-area
+wipe guarantees and JVM-inherent `String` residuals.
+
 ## `LxTokenTypeInt` — extensible type SPI
 
 ```java
@@ -284,4 +307,4 @@ LxTokenInt token = issued.getData();
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-23

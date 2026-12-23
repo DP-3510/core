@@ -37,6 +37,7 @@ public interface LxPerformanceConstraintsInt {
     public int getMaxRealCores();          // 0 = unconstrained
     public int getReservedCores();         // cores reserved for non-engine work
     public int getDefaultWorkerPriority(); // scheduling priority hint for worker threads
+    public default long getAdaptiveMaxSchedulingDelayMillis() { return 0L; } // 0/<=0 = unconstrained -> consumer built-in cap (30 000 ms)
 }
 ```
 
@@ -46,6 +47,17 @@ parameter, never via `ModuleManager` inside `resolve`) and the worker pool
 `PerformanceConstraintsModule` delegating to `PerformanceTuningModule`;
 `0` means unconstrained/unlimited. When the perf module is absent, consumers
 pass an `UnconstrainedPerformanceConstraints` sentinel (0 on every getter).
+
+`getAdaptiveMaxSchedulingDelayMillis()` (added 2.0.0, adaptive-policy-targets
+s6) is the cross-plane read of `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS`:
+`PerformanceConstraintsModule` re-reads the **registered**
+`PerformanceTuningModule` per call (ctor-injected instance is only the
+fallback), so a `performance-tuning-module` rebuild via `$ rb-modules` is
+picked up without rebuilding the constraints module. The execution-plane
+`AdaptiveDirectiveApplierModule` reads it per directive application and per
+`SCHEDULING_DELAY` read — `<= 0`/absent contract → the built-in 30 000 ms
+cap, never unbounded. It is a `default` method returning `0L` so foreign
+implementations stay source-compatible.
 
 **Usage** — the worker pool's live re-read
 (`execution/ExecutionWorkerPoolModule.java`):
@@ -113,11 +125,17 @@ public interface LxAdaptiveDirectiveConsumerInt {
 ```
 
 Implemented by `AdaptivePolicyEngineModule`. The engine emits bounded
-adjustment directives; the execution engine registers itself as the consumer
-and **re-clamps `suggestedValue` through the composed formula** before
-applying (perf ceilings are pre-clamped, EXE-05 resolver re-clamps at apply
-time). The consumer callback runs on the adaptive engine's thread —
-implementations must return quickly and isolate their own failures.
+adjustment directives for all five `AdaptiveDirectiveTarget`s; the
+execution-plane `AdaptiveDirectiveApplierModule` is the **sole registered
+consumer** (at most one — the engine's register is an unconditional
+volatile set, and a foreign consumer overwriting it on the same policy
+instance is unrecoverable by design) and re-clamps `suggestedValue`
+through its apply table before storing per-target applied state, which
+effect paths read live via `LxAdaptiveRuntimeStateInt`
+([execution.md](execution.md)). The pull API remains the stats/diagnostics
+surface (`$ prf-stats`). The consumer callback runs on the adaptive
+engine's thread — implementations must return quickly and isolate their
+own failures.
 
 ## `LxPerfMetricsInt` — headless metrics registry
 
@@ -177,4 +195,4 @@ renderer ownership). Supplies the live metrics footer row via
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

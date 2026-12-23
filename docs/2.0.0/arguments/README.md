@@ -248,6 +248,7 @@ missing values fall back to the documented defaults. Directory-level index:
 | `PERF_ADAPTIVE_MAX_STEP_PERCENT` | `25` | [perf-module/PERF_ADAPTIVE_MAX_STEP_PERCENT.md](perf-module/PERF_ADAPTIVE_MAX_STEP_PERCENT.md) |
 | `PERF_ADAPTIVE_COOLDOWN_MS` | `30000` | [perf-module/PERF_ADAPTIVE_COOLDOWN_MS.md](perf-module/PERF_ADAPTIVE_COOLDOWN_MS.md) |
 | `PERF_ADAPTIVE_STABILIZATION_SAMPLES` | `3` | [perf-module/PERF_ADAPTIVE_STABILIZATION_SAMPLES.md](perf-module/PERF_ADAPTIVE_STABILIZATION_SAMPLES.md) |
+| `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS` | `30000` | [perf-module/PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS.md](perf-module/PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS.md) |
 
 ### Monitoring / metrics persistence
 
@@ -267,6 +268,7 @@ Validation gates enforced by `PerformanceTuningModuleBuilder`:
 - When `PERF_ADAPTIVE_ENABLED=true`: `PERF_ADAPTIVE_CHECK_INTERVAL_MS` and `PERF_ADAPTIVE_COOLDOWN_MS` must be greater than `0`.
 - When `PERF_GC_AUTO_REQUEST_ENABLED=true`: `PERF_GC_REQUEST_COOLDOWN_MS` must be greater than `0`.
 - When `PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED=true`: `PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS` must be greater than `0`.
+- `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS` must be greater than or equal to `100` (the `SCHEDULING_DELAY` seed) — enforced independently of `PERF_ADAPTIVE_ENABLED`.
 
 **Loaded in:** Phase 1 (always)
 
@@ -289,6 +291,7 @@ defaults. Feature guide: [../execution/](../execution/).
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | `availableProcessors()` | [execution/EXECUTION_MODULE_MAX_CONCURRENCY.md](execution/EXECUTION_MODULE_MAX_CONCURRENCY.md) |
 | `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | `4` | [execution/EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD.md](execution/EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD.md) |
 | `EXECUTION_MODULE_QUEUE_CAPACITY` | `1024` | [execution/EXECUTION_MODULE_QUEUE_CAPACITY.md](execution/EXECUTION_MODULE_QUEUE_CAPACITY.md) |
+| `EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS` | `500` | [execution/EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS.md](execution/EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS.md) |
 | `EXECUTION_MODULE_MAX_CYCLES` | `-1` | [execution/EXECUTION_MODULE_MAX_CYCLES.md](execution/EXECUTION_MODULE_MAX_CYCLES.md) |
 | `EXECUTION_MODULE_FAILURE_POLICY` | `FAIL_FAST` | [execution/EXECUTION_MODULE_FAILURE_POLICY.md](execution/EXECUTION_MODULE_FAILURE_POLICY.md) |
 | `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | `5000` | [execution/EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md](execution/EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md) |
@@ -304,6 +307,12 @@ defaults. Feature guide: [../execution/](../execution/).
 | `EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS` | `60000` | [execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md](execution/EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md) |
 | `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | `false` | [execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md](execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
 | `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | `30000` | [execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md](execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
+
+### Abandoned-run audit bound
+
+| Variable | Default | File |
+|----------|---------|------|
+| `EXECUTION_MODULE_ABANDONED_RUNS_MAX` | `1024` (`-1` = unlimited, `0` = disabled) | [execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md](execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md) |
 
 ### Batch distributor hand-off (build-time module fields)
 
@@ -497,10 +506,87 @@ Controls the three built-in `HttpClient`s and default request timeouts.
 | `HTTP_BODY_READER_QUEUE_CAPACITY` | `256` | [clients/HTTP_BODY_READER_QUEUE_CAPACITY.md](clients/HTTP_BODY_READER_QUEUE_CAPACITY.md) |
 | `HTTP_BODY_READER_WAIT_ENABLED` | `false` (opt-in) | [clients/HTTP_BODY_READER_WAIT_ENABLED.md](clients/HTTP_BODY_READER_WAIT_ENABLED.md) |
 | `HTTP_BODY_READER_WAIT_MILLIS` | `0` | [clients/HTTP_BODY_READER_WAIT_MILLIS.md](clients/HTTP_BODY_READER_WAIT_MILLIS.md) |
+| `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` | `5000` | [clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md](clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md) |
+| `HTTP_CLIENT_PROTOCOLS` | `h2,http/1.1` | [clients/HTTP_CLIENT_PROTOCOLS.md](clients/HTTP_CLIENT_PROTOCOLS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS` | `5` | [clients/HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md](clients/HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS` | `300000` | [clients/HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS.md](clients/HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS` | `64` | [clients/HTTP_CLIENT_MAX_REQUESTS.md](clients/HTTP_CLIENT_MAX_REQUESTS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS_PER_HOST` | `5` | [clients/HTTP_CLIENT_MAX_REQUESTS_PER_HOST.md](clients/HTTP_CLIENT_MAX_REQUESTS_PER_HOST.md) |
+| `HTTP_CLIENT_ASYNC_POOL_SIZE` | `16` (max `1024`) | [clients/HTTP_CLIENT_ASYNC_POOL_SIZE.md](clients/HTTP_CLIENT_ASYNC_POOL_SIZE.md) |
+| `HTTP_CLIENT_READ_TIMEOUT_MS` | `0` (disabled) | [clients/HTTP_CLIENT_READ_TIMEOUT_MS.md](clients/HTTP_CLIENT_READ_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_WRITE_TIMEOUT_MS` | `0` (disabled) | [clients/HTTP_CLIENT_WRITE_TIMEOUT_MS.md](clients/HTTP_CLIENT_WRITE_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_CALL_TIMEOUT_MS` | `0` (disabled) | [clients/HTTP_CLIENT_CALL_TIMEOUT_MS.md](clients/HTTP_CLIENT_CALL_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE` | `false` | [clients/HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE.md](clients/HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE.md) |
+| `HTTP_CLIENT_REDIRECT_POLICY` | `NEVER` | [clients/HTTP_CLIENT_REDIRECT_POLICY.md](clients/HTTP_CLIENT_REDIRECT_POLICY.md) |
+| `HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` | `1073741824` (1 GiB) | [clients/HTTP_CLIENT_REQUEST_MAX_BODY_BYTES.md](clients/HTTP_CLIENT_REQUEST_MAX_BODY_BYTES.md) |
 
 Per-client values are required only when that client is enabled.
 
 **Loaded in:** Phase 2 (when `MAIN_MODULE_CORE_AUTO_START=true`)
+
+---
+
+## Runtime resilience configuration
+
+Shared knobs of `RuntimeResilienceConfigurationsModule` (lifecycle-hardening c-01): the
+degraded-state heap probe plus knobs consumed by the c-02 emergency memory reserve, the
+c-03 admission policy, the c-04 async logging pipeline, the c-05 secret input
+lane, and the c-06 secret redaction pipeline. All variables are optional; a
+single invalid value fails the whole module build. Effective values are printed by the `$ res-stats` terminal command. An `$ env-edit`
+followed by `$ rb-modules` applies without a restart for every knob EXCEPT
+`RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES`, which is committed once at bootstrap and
+requires a restart.
+
+### Degraded-state probe
+
+| Variable | Default | File |
+|----------|---------|------|
+| `RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT` | `70` | [runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT.md](runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT.md) |
+| `RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT` | `3` | [runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT.md](runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT.md) |
+| `RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS` | `30000` | [runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS.md](runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS.md) |
+| `RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT` | `85` | [runtime-resilience/RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT.md](runtime-resilience/RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT.md) |
+
+### Emergency memory reserve (consumed by `MemoryReserveModule`, c-02)
+
+| Variable | Default | File |
+|----------|---------|------|
+| `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES` | `4194304` | [runtime-resilience/RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES.md](runtime-resilience/RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES.md) |
+
+Committed once at bootstrap — NOT reloadable (restart required).
+
+### Admission control (consumed by `DefaultAdmissionPolicyModule` / `ControlPlaneCommandIds`, c-03)
+
+| Variable | Default | File |
+|----------|---------|------|
+| `RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS` | `0` | [runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md](runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md) |
+| `RUNTIME_RESILIENCE_ADMISSION_ENABLED` | `true` | [runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_ENABLED.md](runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_ENABLED.md) |
+| `RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS` | *(empty)* | [runtime-resilience/RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS.md](runtime-resilience/RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS.md) |
+
+### Async logging lock discipline (consumed by `AsyncFileLogSinkModule` / `BoundedConsoleLogSinkModule` / `AsyncLogRouteDispatcher`, c-04)
+
+| Variable | Default | File |
+|----------|---------|------|
+| `RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS` | `250` | [runtime-resilience/RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md](runtime-resilience/RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md) |
+| `RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS` | `60000` | [runtime-resilience/RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS.md](runtime-resilience/RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS.md) |
+| `RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED` | `true` | [runtime-resilience/RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED.md](runtime-resilience/RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED.md) |
+| `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED` | `true` | [runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED.md](runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED.md) |
+| `RUNTIME_RESILIENCE_LOG_MAX_ROUTES` | `32` | [runtime-resilience/RUNTIME_RESILIENCE_LOG_MAX_ROUTES.md](runtime-resilience/RUNTIME_RESILIENCE_LOG_MAX_ROUTES.md) |
+| `RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY` | `1024` | [runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY.md](runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY.md) |
+| `RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY` | `8192` | [runtime-resilience/RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY.md](runtime-resilience/RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY.md) |
+
+### Secret lifecycle (consumed by `SecretRedactionInterceptor` / `LogOutputModule` redaction paths, c-06)
+
+| Variable | Default | File |
+|----------|---------|------|
+| `RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED` | `true` | [runtime-resilience/RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED.md](runtime-resilience/RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED.md) |
+
+### Secret input lane (consumed by `SecretInputModule.readSecret` / `CommandInputStreamModule.writeSecret`, c-05)
+
+| Variable | Default | File |
+|----------|---------|------|
+| `RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH` | `1024` | [runtime-resilience/RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH.md](runtime-resilience/RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH.md) |
+
+**Loaded in:** Phase 1 (always)
 
 ---
 
@@ -517,3 +603,5 @@ Secrets are never given defaults. They are required only for the active secret-l
 
 **Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
 remote loader and removed from memory after successful loading.
+
+**Last verified:** 2.0.0 — 2026-12-23

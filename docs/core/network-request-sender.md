@@ -120,11 +120,12 @@ never reported as the cause.
 | `NetworkRequestStage` (tag) | Inferred from |
 |-----------------------------|---------------|
 | `INTERRUPTED` | `InterruptedException` |
-| `TIMEOUT` | `TimeoutException`, `HttpTimeoutException`, `SocketTimeoutException` |
+| `TIMEOUT` | `TimeoutException`, `HttpTimeoutException`, `SocketTimeoutException`, OkHttp `InterruptedIOException` timeout signals (`"timeout"` message or `SocketTimeoutException`/`TimeoutException` cause); every other `InterruptedIOException` stays unmatched |
+| `ADMISSION` | `HttpClientAdmissionSaturatedException` — the OkHttp adapter's bounded `sendAsync` queue rejected the call before it was enqueued (provably pre-send) |
 | `DNS_RESOLVE` | `UnknownHostException`, `UnresolvedAddressException`, `ConnectException` whose cause chain contains `UnresolvedAddressException` (the real `java.net.http` DNS signature) |
 | `TLS_HANDSHAKE` | `SSLException`, `CertificateException` |
 | `CONNECT` | `ConnectException` (any other cause), `NoRouteToHostException`, `PortUnreachableException` |
-| `BODY_READ` | body-window context (stall, size cap, stream errors) |
+| `BODY_READ` | body-window context (stall, size cap, stream errors) **or** `HttpResponseBodyReadException` — ANY post-header body-materialization failure inside the OkHttp adapter (transport read errors and per-response/aggregate cap rejections alike) |
 | `UNKNOWN` / context stage | unmatched `IOException` subtypes and unclassified failures |
 
 Per-attempt results are built **quiet** (`errorWithoutOutput`) so retries do
@@ -231,4 +232,4 @@ flowchart TD
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

@@ -14,27 +14,35 @@ built-in implementation) and shows real usage patterns taken from core's own
 
 | Page | Package | Types covered | Audience |
 |------|---------|---------------|----------|
-| [interfaces/lifecycle.md](interfaces/lifecycle.md) | `interfaces/lifecycle` | 9 | Layer starters (L0–L2), module authors |
+| [interfaces/lifecycle.md](interfaces/lifecycle.md) | `interfaces/lifecycle` | 10 | Layer starters (L0–L2), module authors |
 | [interfaces/modules.md](interfaces/modules.md) | `interfaces/modules` | 4 | Module authors, framework integrators |
 | [interfaces/environment.md](interfaces/environment.md) | `interfaces/environment` | 4 | Consumers of env vars and secrets |
-| [interfaces/commands.md](interfaces/commands.md) | `interfaces/commands` | 4 | Terminal command authors |
-| [interfaces/terminal.md](interfaces/terminal.md) | `interfaces/terminal` | 7 | Command authors, renderer implementers |
+| [interfaces/commands.md](interfaces/commands.md) | `interfaces/commands` | 3 | Terminal command authors |
+| [interfaces/terminal.md](interfaces/terminal.md) | `interfaces/terminal` | 8 | Command authors, renderer implementers |
 | [interfaces/progress.md](interfaces/progress.md) | `interfaces/progress` | 4 | Long-running work reporters |
-| [interfaces/logging.md](interfaces/logging.md) | `interfaces/logging` | 10 | Logging/audit integrators |
+| [interfaces/logging.md](interfaces/logging.md) | `interfaces/logging` | 17 | Logging/audit integrators |
 | [interfaces/network.md](interfaces/network.md) | `interfaces/network` | 1 | HTTP callers |
 | [interfaces/configuration.md](interfaces/configuration.md) | `interfaces/configuration` | 10 | Execution-engine consumers |
-| [interfaces/execution.md](interfaces/execution.md) | `interfaces/execution` | 20 | Execution-engine consumers |
+| [interfaces/execution.md](interfaces/execution.md) | `interfaces/execution` | 23 | Execution-engine consumers |
 | [interfaces/performance.md](interfaces/performance.md) | `interfaces/performance` | 9 | Perf-module consumers |
-| [interfaces/registry.md](interfaces/registry.md) | `interfaces/registry` | 7 | Universal registry (ur wave) — see [core/universal-registry.md](../core/universal-registry.md) |
-| [interfaces/security.md](interfaces/security.md) | `interfaces/security` | 10 | Module security contract + token infrastructure (core-2.0 stage 1) — see [core/module-security.md](../core/module-security.md) |
-| [spi/execution-spi.md](spi/execution-spi.md) | `execution/spi` | 11 | Contributors — engine-internal, NOT consumer contracts |
+| [interfaces/registry.md](interfaces/registry.md) | `interfaces/registry` | 8 | Universal registry (ur wave) — see [core/universal-registry.md](../core/universal-registry.md) |
+| [interfaces/security.md](interfaces/security.md) | `interfaces/security` | 11 | Module security contract + token infrastructure (core-2.0 stage 1) — see [core/module-security.md](../core/module-security.md) |
+| [interfaces/runtime.md](interfaces/runtime.md) | `interfaces/runtime` | 1 | Degraded-mode state machine (`LxDegradedModeInt` + `RuntimeDegradedState`) — lifecycle-hardening c-01; admission policy lives under [interfaces/execution.md](interfaces/execution.md#admission-control-c-03) |
+| [spi/execution-spi.md](spi/execution-spi.md) | `execution/spi` | 12 | Contributors — engine-internal, NOT consumer contracts |
 
-Totals: **110 types** — 99 files in `interfaces/` (91 `Lx*Int` contracts +
-`Processing` + 7 enums: 4 `interfaces/registry` + 3 `interfaces/security`) plus
-11 `execution/spi/` interfaces. The ur wave added 7 contracts after the mat-02
-baseline (3 registry + 4 log-pipeline); the core-2.0 stage-1 security wave added
-the 10-type `interfaces/security` package plus the `RootProtectionMode` registry
-enum.
+Totals: **128 types** across 13 contract pages — 116 files in `interfaces/`
+(100 `Lx*Int` contracts + `Processing` + supporting types and enums:
+`AdmissionContext`/`AdmissionDecision`, `TeardownOwnership`,
+`LogEnqueueOutcome`/`LogOverflowAction`/`LogOverflowPolicyResolverInt`/
+`LogQueueEntryInt`/`LogSaturationSnapshot`, and the registry/security/lifecycle
+enums) plus 12 `execution/spi/` interfaces. The ur wave added 7 contracts after
+the mat-02 baseline (3 registry + 4 log-pipeline); the core-2.0 stage-1
+security wave added the `interfaces/security` package plus the
+`RootProtectionMode` registry enum; lifecycle-hardening added the
+`interfaces/runtime` package (`LxDegradedModeInt`), the c-03 admission
+contracts (`LxAdmissionPolicyInt`, `AdmissionContext`, `AdmissionDecision`),
+the c-04 log overflow/saturation contracts, `LxSecretInputInt`, and
+`LxSecretHandleInt`.
 
 ## Utility components
 
@@ -72,4 +80,4 @@ Concrete public utility classes consumers call directly (migrated from
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-23

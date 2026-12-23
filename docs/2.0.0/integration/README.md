@@ -28,8 +28,9 @@ Dependency:
 </dependency>
 ```
 
-Requirements: Java 21. `spring-boot-starter-webmvc` is optional in core; Spring applications provide
-their own Spring Boot dependency.
+Requirements: Java 27. `spring-boot-starter-webmvc` is optional in core; Spring applications provide
+their own Spring Boot dependency. Deployments without a local JDK can use the
+[jlink runtime image](jlink-runtime.md) instead of a full JDK/JRE.
 
 ## 2. Compatibility and imports
 
@@ -276,7 +277,10 @@ Restore the default behavior with `ShutdownControllerModule.resetToDefault()`.
 
 ## Additional integration guides
 
-- [Java 21 Docker application setup](docker-java-21.md)
+- [Java 27 Docker application setup](docker-java-27.md)
+- [jlink runtime image](jlink-runtime.md) — self-contained JDK 27 runtime for JDK-free deployments
 - [Core interfaces and upper-layer examples](interfaces.md)
 - [Lx layers](lx-layers.md)
 - [Lx modules and shared module registration](modules.md)
+
+**Last verified:** 2.0.0 — 2026-12-23

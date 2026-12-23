@@ -143,6 +143,50 @@ Liveness probe for whoever currently owns the interactive terminal renderer —
 used so a stale owner (e.g. a dead monitor) does not block renderer takeover.
 Implemented by `PerformanceMonitorModule`.
 
+## `LxSecretInputInt` — masked secret input lane (c-05)
+
+```java
+public interface LxSecretInputInt {
+    public String getSecretInputId();
+    public ProcessingResult<char[]> readSecret(char[] prompt, int maxLength);
+    public boolean isInteractiveSecretInputAvailable();
+}
+```
+
+Consumer-optional role for interactive masked secret prompts. Implemented by
+`SecretInputModule` (`terminal/tools`), seeded as a typed module and fetched
+via `ModuleManager.getSecretInput()`; L1/L2 substitute their own
+implementation through the typed-module replace path.
+
+`readSecret(prompt, maxLength)` prompts and reads ONE secret line directly
+into a `char[maxLength]` accumulation buffer with mask-glyph feedback — NO
+`String` is ever constructed from the secret characters, including inside
+error messages. The returned `char[]` is a fresh defensive copy owned by the
+caller; the implementation wipes its internal buffers before returning on
+EVERY exit. `maxLength` is enforced DURING accumulation — over-length input
+is rejected, never truncated (the effective cap is live-resolved from
+`RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH`, default 1024).
+`isInteractiveSecretInputAvailable()` reports LANE READINESS, not TTY
+presence (secret-zero s2): the default `SecretInputModule` answers `true`
+unconditionally because the masked byte loop has no TTY dependency and
+echo suppression already degrades to its WARNING path — piped/non-TTY
+stdin engages the same `char[]` lane. Only custom implementations that
+genuinely cannot read report `false`; when `false` the typed line still
+flows through `writeSecret(char[])` for buffer hygiene but exists
+transiently as a `String` — a documented residual warned once per session.
+
+**Delivery path:** the terminal input loop polls the ACTIVE command's
+`LxCommandInt.fetchSecretInputExpected()` before each line read; when it
+holds, the answer is collected through this lane and queued via
+`CommandInputStreamModule.writeSecret(char[])`, which converts `char[]` →
+UTF-8 `byte[]` with no `String` intermediate into the bounded
+`PENDING_SECRET_LINES` queue (cap `MAX_PENDING_LINES` = 1000, fail-fast
+overflow). `writeSecret` takes OWNERSHIP of the input array — it is zeroed on
+every exit path. The lane deliberately bypasses degraded-state admission
+(control-plane input) but still rejects under lifecycle `TERMINATED`/`FAILED`.
+See [core/module-security.md](../../core/module-security.md) "Secret input
+lane" and [core/secret-lifecycle.md](../../core/secret-lifecycle.md).
+
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

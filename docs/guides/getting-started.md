@@ -23,11 +23,11 @@ Core does not provide business logic, REST controllers, database access, or a ma
 
 ## 2. Create the application project
 
-A minimal Maven project needs Java 21 and the core dependency:
+A minimal Maven project needs Java 27 and the core dependency:
 
 ```xml
 <properties>
-    <maven.compiler.release>21</maven.compiler.release>
+    <maven.compiler.release>27</maven.compiler.release>
 </properties>
 
 <dependency>
@@ -299,4 +299,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

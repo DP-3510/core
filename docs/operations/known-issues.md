@@ -122,7 +122,8 @@ certificate and hostname verification — the builder now produces
 adapter whose trust-all `X509TrustManager` **and** always-true
 `HostnameVerifier` genuinely bypass both checks (the stock JDK client always
 enforced SAN/hostname verification, so the previous build was never actually
-trust-all; the `DEFAULT`/`CUSTOM` clients are unaffected plain JDK clients) —
+trust-all; the `DEFAULT`/`CUSTOM` clients are unaffected — they run the same
+OkHttp transport with normal verification) —
 but only when the second explicit opt-in
 `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` is also set (SEC-001 double opt-in; the
 build is refused in every environment without both flags), and
@@ -142,14 +143,22 @@ Core stores secrets as `char[]` and clears every mutable copy it controls:
 
 - keystore/truststore passwords are zeroed with `Arrays.fill` in the
   `CustomHttpClientBuilder` `finally` block after the SSL context is built;
+- the env secret loaders (`NetworkSecretsEnvLoaderModule`,
+  `VaultSecretsEnvLoaderModule`) wipe every `readSecretCharArray` intermediate in
+  `finally` on all paths since lifecycle-hardening c-07 — `put` stores a
+  defensive copy, so the stored secret survives the source-array wipe;
 - the Vault coordinate `char[]`s (`NTW_VAULT_SECRET_PATH`, `NTW_VAULT_SECRET_TOKEN`)
   are zeroed in the `VaultServerAdapterModule` `finally` block after the request
-  is built;
+  is built — since c-07 the coordinates cross the module boundary as
+  `LxSecretHandleInt` handles (`LxSecretStoreInt.openHandle`), destroyed in the
+  same `finally`;
 - `SecretManagerModule` copies secrets defensively inside its monitor and zeroes
   replaced/removed arrays (see
   [core/SecretManagerModule.md](../core/SecretManagerModule.md));
-- `NetworkSecretsLoaderModule` keeps the Vault `[/data/data]` JSON strictly
-  method-local — no field retains the secret-bearing response after `execute()`;
+- `NetworkSecretsLoaderModule` keeps the fetched Vault entries strictly
+  method-local — the `List<RemoteSecretEntry>` never survives `execute()`,
+  and every entry's `char[]` (used, unused and extra) is wiped in `finally`
+  after `put`'s defensive copies land in the store;
 - requests carrying the `X-Vault-Token` header have their URI **path** replaced
   by a `/***` marker in every sanitized log target (`NetworkRequestSenderModule`),
   so the secret-store coordinate never reaches INFO logs; scheme, host and port
@@ -162,27 +171,90 @@ Core stores secrets as `char[]` and clears every mutable copy it controls:
   `<redacted>` — but a secret embedded without a recognizable key name
   cannot be detected, so echoed cause messages remain untrusted log content
   (see [core/secrets-management.md](../core/secrets-management.md) trust
-  boundary).
+  boundary). Since lifecycle-hardening c-06 the same scrubber also runs as
+  the built-in FIRST stage of the `LogEvent` pipeline
+  (`SecretRedactionInterceptor`) plus the flattened `print()` entry and
+  stream-failure reports, so heuristic coverage is pipeline-wide, not just
+  call-site — still heuristic-only, never a proof of absence.
 
 Strings created by Vault JSON parsing, TLS APIs, or external systems cannot always
 be erased reliably on the JVM — immutable `String`s cannot be cleared. These
-escapes are unavoidable and documented, not bugs:
+escapes are unavoidable and documented, not bugs. The canonical per-area
+treatment (representation, wipe guarantee, residual for env loading, Vault,
+terminal input, token management, and network/SSL) lives in
+[core/secret-lifecycle.md](../core/secret-lifecycle.md):
 
-- Spring `Ssl.setKeyStorePassword(String)`/`setTrustStorePassword(String)` in
-  `SslSetterModule` accept only `String`;
-- `HttpRequest` construction in `VaultServerAdapterModule` requires `String` URI
-  and header values;
-- Jackson `JsonNode.asString()` in `NetworkSecretsLoaderModule.requireText`
-  produces `String` intermediates (the `char[]` stored afterwards is wiped on
-  replacement/rotation by `SecretManagerModule`);
-- `System.getenv` values surface as `String` through `EnvironmentModule` /
-  `Parse.toCharArray`.
+- `HttpRequest` construction in `VaultServerAdapterModule` requires `String`
+  URI and header values — the only accepted residual. Since secret-zero s1
+  the response body travels as `byte[]` (`BodyHandlers.ofByteArray()`, wiped
+  on every path after parsing) and `VaultSecretEntriesParser` copies secret
+  values out of the streaming Jackson parser directly into `char[]` — no
+  `JsonNode`/`asString()`/`ofString` on the core path. The `String` copies
+  (secret path + token) are created at the last moment inside
+  `buildVaultRequest`, nulled immediately, and live only inside the
+  immutable `HttpRequest` until GC;
+- the legacy `LxRemoteSecretsSourceInt.fetchSecrets → JsonNode` contract is
+  `String`-valued by definition — kept unchanged for backward
+  compatibility and reserved for EXTERNAL callers; core's internal path
+  uses `LxRemoteSecretsEntriesInt.fetchSecretEntries` and never builds the
+  tree;
+- `System.getenv` values are the JVM floor: `ProcessEnvironment` holds
+  `String` copies for the process lifetime and cannot be erased. Since
+  secret-zero s4 the four declared secret env keys
+  (`VAULT_MODULE_SECRET_PATH`, `VAULT_MODULE_SECRET_TOKEN`,
+  `NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) are
+  excluded from the `EnvironmentModule.system()` snapshot — core retains no
+  second `String` copy — and are read live through
+  `LxEnvironmentInt.readSecretCharArray`/`SecretEnvProbe` as `char[]`
+  (one-shot `/proc/self/environ` byte-parse, wiped in `finally`). Runtime
+  overrides of declared keys via `with`/`withAll` remain `String`-typed by
+  contract — an operator-initiated residual;
+- keystore/truststore passwords reach the TLS stack as `char[]` only —
+  since secret-zero s5 `SslSetterModule` no longer uses Spring's `Ssl`
+  bean (whose `setKeyStorePassword(String)`/`setTrustStorePassword(String)`
+  API forced process-lifetime `String`s); it loads pre-built `KeyStore`s
+  and hands Tomcat a core-built `SSLContext` through a connector
+  customizer. `KeyStore.load`/`SSLContext`/Tomcat/JVM crypto internals may
+  still retain their own copies — third-party/JVM floor;
+- interactive secret prompts (lifecycle-hardening c-05, ungated for
+  piped/non-TTY input by secret-zero s2, late-flag routed by s3) collect
+  answers as `char[]` end-to-end on the masked lane —
+  `LxSecretInputInt.readSecret` → `CommandInputStreamModule.writeSecret(char[])`
+  → wiped `byte[]` queue — on a console or a pipe alike (echo suppression
+  degrades to a WARNING when `stty` is unavailable; piped stdin has no tty
+  echo anyway). A pending flag is also pushed onto the line editor's
+  volatile snapshot each await cycle and re-checked LIVE after the line
+  read, so a committed secret line is delivered through
+  `decodeSecretLineChars` → `writeSecretCommandInput` as `char[]` — never
+  re-materialized. Two documented residuals remain: (a) a flag rising
+  WHILE a line is being edited — the editor's `read()` parks inside
+  `readNewLine` for the whole edit with no further snapshot publishes, so
+  the commit takes the normal `String` branch (`BUFFER.toString()` +
+  concat) and the typed characters were echoed live; delivery still lands
+  on the `char[]` lane via the loop's live check, but the transient
+  `String`s and the on-screen echo already happened; (b) a flag rising
+  between that live check and the interactive guard — the `toCharArray()`
+  fallback, a true micro-window. In all cases session capture records only
+  the `<secret>` marker and every buffer the lane controls is still wiped;
+  see [core/module-security.md](../core/module-security.md) "Secret input
+  lane".
 
 ## Output redaction is heuristic plus annotation-based
 
 `Output` redacts fields annotated with `@Sensitive` and names that look secret-like. This reduces
 accidental disclosure but cannot prove that every application-specific value is safe. Do not print
 raw secret managers, Vault responses, or security configuration objects.
+
+**Command output (`printCommandOutput`) is unscrubbed by design** — the interactive stream channel
+writes bytes faithfully and bypasses both the `LogEvent` pipeline and its `SecretRedactionInterceptor`
+(lifecycle-hardening c-06). Secret safety on that channel is masking at source: `Output.isSensitiveName`,
+`@Sensitive`, `argSpec.sensitive`, or explicit `<redacted>` substitution before the value is printed.
+Audited 2026-12-23: in-tree commands mask correctly — `$ env` (sensitive-name redaction), `$ env-var` /
+`EnvironmentInspectorTool` (VALUE redacted for sensitive names), `$ env-edit` (value arg marked sensitive,
+never echoed), `$ sec-stats` / `$ rm-sec` (key names only), `$ ld-ntw-sec` (banner only), `$ rb-modules` /
+`$ rb-tools` / `$ vlt-stats` / `$ gc` / `$ tok-stats` (status rows only), `$ logs-audit` "Top messages"
+(now `SecretScrubber`-scrubbed at display since it replays stored log text). Consumer/L2 commands are
+responsible for their own masking — core cannot scrub this channel without breaking byte fidelity.
 
 ## Spring SSL wiring remains in core
 
@@ -208,12 +280,12 @@ here is the contract.
 - **Workload terminal notification is exactly-once, including shutdown.** Every built run
   reaches exactly one `onWorkloadFinished` — normal completion, dispatch failure, ceiling
   rejection, and shutdown `forceFinalizeRun` alike — claimed through the shared
-  `tryClaimFinishedNotification` CAS. The shutdown path forces `FAILED`/
+  `tryClaimFinishedNotification` CAS. The shutdown path forces `ABANDONED`/
   `shutdown-drain-exceeded` outcomes on still-open slots; a straggler completing
   concurrently can still win the CAS and deliver the honestly-aggregated result instead —
   exactly-once holds, the delivered outcome may differ. Per-task notifications stay
   suppressed for post-finalize stragglers: force-finalize claims every slot's terminal
-  notification up front, still-open slots record the forced `FAILED` outcome through the
+  notification up front, still-open slots record the forced `ABANDONED` outcome through the
   same atomic first-wins claim (`TaskRun.trySetTerminalOutcome`) the worker path uses, and
   the recorded outcome can no longer diverge from the notified one.
 - **Cooperative-only cancellation by default; opt-in bounded abandon.** A task that never calls
@@ -222,10 +294,13 @@ here is the contract.
   worker threads (they are tracked on their cancellation token); foreign `LxCancellationTokenInt`
   implementations and interrupt-blind consumer code stay cooperative-only. The opt-in
   `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` (`0` = disabled) lets the
-  `execution-abandon-watchdog` daemon declare such a run terminal `FAILED`/
+  `execution-abandon-watchdog` daemon declare such a run terminal `ABANDONED`/
   `cancellation-abandoned` after interrupt escalation + grace — the zombie worker keeps running
-  detached (worker + permit held until it exits, shared-data writes may land post-finalize), and
-  its late completion emits nothing thanks to the exactly-once CAS claims. See
+  detached (worker + permit held until it exits — leaked permit units are now
+  tracked by the `execution.permits.leaked.*` gauges and self-heal on release —
+  shared-data writes may land post-finalize), and its late completion emits
+  nothing thanks to the exactly-once CAS claims; the real outcome lands in the
+  bounded abandoned-run audit record instead. See
   [core/execution/multi-task-and-cancellation.md](../core/execution/multi-task-and-cancellation.md#abandon-watchdog-opt-in).
 - **State tracks consolidated (ki-12 / D6).** The volatile `WorkloadRun.state`/`TaskRun.state`
   mirror fields and their public `setState` writers are gone: `getState()` on both engine-internal
@@ -266,6 +341,51 @@ here is the contract.
   SPI Javadoc documents the marking contract implementers must follow. See
   [api/spi/execution-spi.md](../api/spi/execution-spi.md#dispatch-accounting-contract-engine-internal).
 
+### Shutdown teardown, abandonment & cancellation (Areas 4-5)
+
+- **Non-exiting shutdown now tears down core resources.** The shutdown sequence
+  gained a registry-driven teardown walk (`TeardownWalkModule`) between execution
+  drain and registry freeze: every registered `LxTeardownInt`/`LxStoppableInt`
+  module's `stop()` is invoked polymorphically — previously only four modules were
+  stopped, so a custom `ShutdownHandler` host kept the body-reader executor,
+  token and secret-store `char[]` material, the app-activity subscription, the JVM
+  shutdown hook, the abandon watchdog, open progress sessions, metrics series,
+  terminal/liveness threads, and log-sink async writers alive for the JVM lifetime.
+  Consumer `LxStoppableInt` modules are now invoked too — a custom `stop()` MUST
+  be idempotent, re-entrant (including concurrent and post-failure calls), and
+  MUST NOT block indefinitely; that is now contractual. Teardown ordering is
+  governed by `TeardownOwnership`: `APP` (consumers) before `CORE_INFRA`
+  (infrastructure), `teardownOrder()` ascending, reverse registration (LIFO)
+  within a class, and `EXTERNAL` modules are audit-logged but never invoked.
+- **Permanently-blocked workers are never killed (by design).** An abandoned zombie
+  worker runs observe-only forever — core cannot kill foreign task threads. Its
+  held permit unit stays counted until the worker actually exits (then the
+  `execution.permits.leaked.units` gauge self-heals). Detect and audit through
+  `LxExecutionManagerInt.fetchAbandonedRuns()` (bounded by
+  `EXECUTION_MODULE_ABANDONED_RUNS_MAX`, default `1024`), the
+  `execution.permits.leaked.*` gauges, and the `$ exe-stats` "Abandoned audit" /
+  "Cancellation" rows. A periodic abandoned re-report daemon was considered and
+  rejected (cost and log spam); gauges + stats were deemed sufficient operator
+  surface.
+- **Cancellation requested is not the same as acknowledged.** `fetchWorkloadStates()`
+  snapshots carry `cancelRequestedAtNanos` (first cooperative request),
+  `cancelAcknowledgedAtNanos` (first engine-observed checkpoint/poll — `0` means
+  "requested, never observed"), and `lastCheckpointLocation`; the first
+  observation hops the lifecycle `STOP_REQUESTED → STOPPING`
+  (`cancel-acknowledged`). Foreign `LxCancellationTokenInt` implementations are
+  cooperative-only — interrupt escalation cannot reach untracked workers; the
+  engine logs one WARNING per run and counts
+  `execution.cancellation.escalation.degraded`.
+- **`ABANDONED` vocabulary.** Force-finalized runs (abandon watchdog, shutdown
+  drain exceeded, dispatch escape) report `ABANDONED` — "declared terminal while
+  the worker may still run" — instead of `FAILED`, in `TaskRunOutcome`,
+  `WorkloadOutcome`, `fetchWorkloadStates()` snapshots, and the
+  `tasks.*`/`workloads.*` `*.abandoned` counters (never `*.failed`). Zombie late
+  completions cannot re-fire events or mutate finalized outcomes (unchanged
+  exactly-once CAS claims); their real outcomes are appended to the
+  abandoned-run audit record. `WorkloadStateSnapshot` gained three trailing
+  constructor fields — a BC break for direct constructor callers.
+
 ### Registry and lifecycle
 
 - **Seeded modules are removable — but bootstrap validates them.** `MainModule`,
@@ -278,12 +398,17 @@ here is the contract.
   `FileLoggingModule`/`MainModule` via post-build guards) and fails bootstrap with a named
   error. Other seeded modules are rebuilt by the builders, recreated by setters, or fixed-root
   protected. Treat removal as consumer misuse — it still breaks the affected phase.
-- **No core-level lifecycle gating.** `CoreLifecycleState` now includes `SHUTTING_DOWN` and
-  `TERMINATED`, and `ShutdownControllerModule.shutdown` is re-entry safe — a concurrent caller
-  gets an in-progress result and a completed shutdown returns the stored result — but the
-  status object is still write-only telemetry that gates nothing. Registry mutations stay
-  legal during bootstrap and shutdown, a failed bootstrap leaves partially registered modules
-  (no rollback), and concurrent bootstrap is unguarded.
+- **No core-level lifecycle gating on the status object.** `CoreLifecycleState` now includes
+  `SHUTTING_DOWN` and `TERMINATED`, and `ShutdownControllerModule.shutdown` is re-entry safe —
+  a concurrent caller gets an in-progress result and a completed shutdown returns the stored
+  result — but the status object is still write-only telemetry that gates nothing by itself.
+  Registry mutations stay legal during bootstrap, but are **denied** during shutdown: the a-02
+  gate rejects module-domain mutations once the lifecycle marks `SHUTTING_DOWN`, and the
+  shutdown sequence's `registry-freeze` step
+  (`RegistryManagerModule.terminateRegistryManagement()` → `RegistryModule.terminateMutations()`,
+  latching `MUTATIONS_TERMINATED`) makes the freeze terminal while reads stay live. A failed
+  bootstrap still leaves partially registered modules (no rollback), and concurrent bootstrap
+  is unguarded.
 - **Static registry retention after shutdown.** With a custom `ShutdownHandler` (embedded/test
   hosts) the module registries are never cleared — every module and class stays reachable for
   the JVM lifetime. A test-scoped reset exists — `ModuleManager.resetForTests()` /
@@ -378,17 +503,27 @@ here is the contract.
   achievable leaks are fixed — the Vault `/data/data` JSON stays method-local (no retained
   field) and requests carrying `X-Vault-Token` get their URI path redacted in sanitized log
   targets — but `char[]` hygiene is still defeated downstream by unavoidable `String`
-  escapes (Spring `Ssl` API, `HttpRequest` URI/header construction, Jackson parsing, env
-  parsing). Strings cannot be cleared on the JVM.
-- **`OUTPUT_LOCK` still serializes console writes and the file enqueue.** Blocking file I/O
-  no longer runs inside the lock — `FileLoggingControllerModule` installs
-  `AsyncFileLogSinkModule`, an ordered bounded-queue (capacity 8192) wrapper drained by a
-  daemon writer thread, so `fileSink.print` under `OUTPUT_LOCK` is a bounded enqueue (see
-  [core/logging/FileLogging.md](../core/logging/FileLogging.md)). The lock still covers the
-  console/primary sink write and the enqueue itself; a full queue applies backpressure — the
-  blocking put parks the `OUTPUT_LOCK` holder until the writer drains — and orderly shutdown
-  drains before the run-directory rename, while a hard JVM kill can lose the queued-but-unwritten
-  tail.
+  escapes narrowed by the secret-zero initiative to: the JVM env floor
+  (`ProcessEnvironment`), the `HttpRequest` URI/`X-Vault-Token` header held
+  until GC, the legacy `JsonNode` fetch contract for external callers,
+  TLS/JVM internals, runtime env overrides of declared secret keys, and the
+  terminal late-flag micro-window. Strings cannot be cleared on the JVM.
+- **`OUTPUT_LOCK` blocking queue operations removed (lifecycle-hardening c-04).** Every enqueue
+  reachable under `OUTPUT_LOCK` is now a bounded-time offer resolved through the polymorphic
+  `LxLogOverflowPolicyInt` contract — the former block-forever `queue.put` paths (CORE audit
+  entries and the all-CORE-backlog routine fallback) are gone. CORE lines CAN now be dropped
+  under sustained sink stall, but every drop is counted (`droppedCoreTimeout`) and
+  throttled-reported; `printStreamFailure`'s dedicated reporter remains the guaranteed channel
+  for emergencies. The built-in console writes through `BoundedConsoleLogSinkModule`
+  (bounded queue + daemon writer, drop-oldest counted) when
+  `RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED=true` (default), and user-registered route sinks
+  dispatch through `AsyncLogRouteDispatcher` — one shared daemon writer + per-route bounded
+  sub-queues, capped by `RUNTIME_RESILIENCE_LOG_MAX_ROUTES` — OFF `OUTPUT_LOCK` when
+  `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED=true` (default). Route sinks are now explicitly
+  unordered relative to console (BC note). Residual: `printCommandOutput` stays synchronous
+  under `OUTPUT_LOCK` by design (interactive stream contract) — a dead/blocked pipe can still
+  stall producers; orderly shutdown drains before the run-directory rename, while a hard JVM
+  kill can lose the queued-but-unwritten tail.
 - **`success(WARNING)` vs `error(WARNING)` is now a codified convention.** The rule —
   `error(WARNING)` for refused/failed/missing-target operations, `success(WARNING)` for
   end-state-reached-but-degraded results — is owned by
@@ -415,18 +550,111 @@ here is the contract.
 
 ### Runtime resilience
 
-- **OOM handling is a minimal cut, not a degraded mode.** Core now catches
-  `OutOfMemoryError` on the execution/terminal hot paths, flips
-  `ModuleManager.isOutOfMemoryDetected()` on first detection, emits exactly one bounded
-  emergency report (`RuntimeDegradedModeModule` — quiet `ProcessingResult` with a
-  preallocated `System.err` fallback), and sheds observability work (task/workload emit
-  bridge, `PerfMetricsFacade.record*`, progress-session creation) while the flag is set.
-  What is still missing is a real degraded state: no memory reserve, no admission freeze,
-  no per-module shed policies — under true heap exhaustion the bounded report path can
-  still fail, and engine work continues after an OOM. Operators may prefer JVM-level
+- **Degraded mode is a state model, not yet a full degradation policy.** Core catches
+  `OutOfMemoryError` on the execution/terminal hot paths and reports it to
+  `RuntimeDegradedModeControllerModule` (`LxDegradedModeInt`), which runs a
+  `NORMAL → PRESSURE → EMERGENCY` model: a heap-pressure probe daemon (started at
+  module registration, `RUNTIME_RESILIENCE_*`-tuned) is the sole automatic PRESSURE
+  producer, `reportMemoryPressure` is a manual hook, and only a real OOM reaches
+  EMERGENCY. Downward transitions require N consecutive qualifying probe samples
+  through an epoch-guarded CAS and are refused during shutdown; `isOutOfMemoryDetected()`
+  is derived as `state != NORMAL`, so every legacy shed guard (task/workload emit
+  bridge, `PerfMetricsFacade.record*`, progress-session creation) behaves identically.
+  The first OOM still emits exactly one bounded emergency report
+  (`RuntimeDegradedModeModule` — quiet `ProcessingResult` with a preallocated
+  `System.err` fallback). Since lifecycle-hardening c-02/c-03 the model is backed by a
+  preallocated emergency memory reserve (`RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES`,
+  default 4 MiB, `0` disables) committed once at bootstrap by
+  `MemoryReserveModule.initialize()` — while the heap is still healthy, before file
+  logging, additional modules, secret loading, HTTP clients and the perf daemons — and
+  released exactly once on the first OOM (after the EMERGENCY latch, before any report
+  allocation), on bootstrap rollback, and on controller teardown; the knob is NOT
+  reloadable (`$ env-edit` + `$ rb-modules` does not resize a live reserve — restart
+  required, `$ res-stats` prints held/released state), a size above 25% of max heap logs
+  a one-time misconfiguration warning, and a failed allocation degrades to no-reserve
+  rather than failing bootstrap. It is also backed by a real admission policy
+  (`LxAdmissionPolicyInt` / `DefaultAdmissionPolicyModule`): new workloads, terminal
+  commands, and input lines are rejected or bounded-deferred under PRESSURE/EMERGENCY
+  and once the core lifecycle stops accepting work, while the control-plane allowlist
+  (`gc`, `*-stats`, shutdown/help/usage + `RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS`)
+  stays reachable — see [core/execution/admission-control.md](../core/execution/admission-control.md).
+  Still missing: per-module shed policies beyond the existing emit/progress guards. The
+  `RUNTIME_RESILIENCE_LOG_*` consumers landed with lifecycle-hardening c-04 (bounded-offer
+  overflow policies, counted drops, async console/route dispatch — see the `OUTPUT_LOCK`
+  bullet above); the secret-redaction knob landed with lifecycle-hardening c-06
+  (`SecretRedactionInterceptor` pipeline stage + flattened-print scrub) and the
+  secret-input lane knobs landed with c-05 (`LxSecretInputInt`/`writeSecret`,
+  `RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH`); c-07 added the
+  `LxSecretHandleInt` container and closed the loader wipe gaps — see
+  [core/secret-lifecycle.md](../core/secret-lifecycle.md).
+  Under true heap exhaustion even the bounded report path can still fail.
+  Operators may prefer JVM-level
   fail-fast via `-XX:+ExitOnOutOfMemoryError` and `-XX:+HeapDumpOnOutOfMemoryError`
-  (see [platform-support.md](platform-support.md#out-of-memory-behavior)); a full
-  degraded-mode design remains a separate future initiative.
+  (see [platform-support.md](platform-support.md#out-of-memory-behavior));
+  `$ res-stats` prints the live degraded state and every effective knob.
+
+## HTTP clients run on the OkHttp transport (2.0.0)
+
+All three shared clients (`DEFAULT_HTTP_CLIENT`, `CUSTOM_HTTP_CLIENT`,
+`TRUST_EVERY_ONE_HTTP_CLIENT`) are `OkHttpHttpClientImpl` adapters behind the
+unchanged `java.net.http.HttpClient` contract; the shared `HTTP_CLIENT_*` knobs
+are documented in [core/http-clients.md](../core/http-clients.md) and
+[reference/configuration/variables/clients/](../reference/configuration/variables/clients/).
+The intentional residuals:
+
+- **Response bodies are fully buffered — WITH enforced caps.** The adapter
+  materializes every response body through `HttpResponseBodyReaderModule`'s
+  capped+budgeted loop, so `HTTP_RESPONSE_MAX_BODY_BYTES` (per response) and
+  `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` (aggregate in-flight) are enforced
+  DURING the read for every `BodyHandler` — `ofString`/`ofByteArray` are newly
+  bounded too. Transient residency is ~2× body per in-flight response (adapter
+  `byte[]` + the sender's downstream re-buffer); the declared bound is
+  `O(asyncPoolSize × (2 × maxResponseBodyBytes + maxRequestBodyBytes) + maxRequests admitted calls + maxRequests queued executor slots)`.
+- **Request bodies are drained under a cap — BC note.** The JDK client streamed
+  `BodyPublisher`s; the adapter buffers them under
+  `HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` (default 1 GiB). Request bodies larger
+  than the cap now fail where they previously streamed — an intentional
+  tightening, documented on the knob page.
+- **`[body-read]` marker covers adapter materialization.** Any post-header
+  body failure inside the adapter — transport read errors AND per-response /
+  aggregate cap rejections — surfaces as `HttpResponseBodyReadException` →
+  `BODY_READ`, restoring the stage the JDK streaming path produced.
+- **Async saturation fails fast at `[admission]`.** `sendAsync` admits at most
+  `HTTP_CLIENT_MAX_REQUESTS` calls (semaphore = dispatcher cap = executor
+  queue capacity); overflow completes exceptionally with
+  `HttpClientAdmissionSaturatedException` — provably pre-send, so non-idempotent
+  retries follow the standard opt-in rule
+  (`HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS` + pre-send stages). Rejections
+  emit a rate-limited `WARNING` (first + every 100th). Coverage gap:
+  `$ cli-stats` prints the configured knobs but there is NO live admission
+  counter — saturation is observable only via the WARNING log and the
+  `[admission]`-classified failures.
+- **Wire differences vs the JDK client.** OkHttp adds `User-Agent: okhttp/5.5.1`
+  and `Connection: Keep-Alive` bridge headers when absent;
+  `Accept-Encoding: identity` is pinned when the caller sets none (no
+  transparent gzip); the JDK restricted-header `IllegalArgumentException` is
+  NOT reproduced (only `Host`/`Content-Length` are skipped — `connection`,
+  `expect`, `upgrade` pass through); cleartext `http://` is always HTTP/1.1
+  (no h2c upgrade — `h2` negotiates via TLS ALPN only); `sslSession()` is
+  empty; HTTP/2 push promises and `newWebSocketBuilder()` are unsupported;
+  `sslContext()` reports the configured context while the DEFAULT transport
+  uses platform trust material (diverges if the app calls
+  `SSLContext.setDefault()` post-build). `HTTP_CLIENT_PROTOCOLS` dedups
+  duplicate tokens keeping first-seen order.
+- **`NetworkRequestStage.ADMISSION` shifted enum ordinals.** The additive
+  constant was inserted after `VALIDATION`, so `ordinal()` values of every
+  later stage changed. Persisted/transported stage identity is the tag string
+  (`admission`, `body-read`, …), not the ordinal — only code calling
+  `NetworkRequestStage.ordinal()` directly is affected.
+- **No runtime transport rollback.** There is deliberately no
+  `HTTP_CLIENT_TRANSPORT` switch — rollback means redeploying the previous
+  release (operator-signed-off decision, plan `okhttp-http-clients` critic-2
+  finding 3, option b).
+- **Rebuild displaces AND shuts down.** Client rebuilds
+  (`$ rb-modules` + `$ rb-tools`) swap the `HttpClientModules` slot
+  atomically and `shutdownNow()` the displaced client — in-flight requests on
+  it are cancelled by design; a disabled (`null`) build result still clears
+  the slot.
 
 ## Intentional bounds and fail-fast limits (2.0.0 hardening)
 
@@ -470,9 +698,10 @@ the overflow behavior is intentional, not a defect:
   - `\` line-continuation buffer: `MAX_CONTINUATION_FRAGMENTS = 64` /
     `MAX_CONTINUATION_LINE_LENGTH = 16384` — overflow drops the pending continuation with a
     loud warning;
-  - async file-log sink queue: capacity 8192 with the per-category overflow policy described
-    in the `OUTPUT_LOCK` bullet above (CORE audit events block; routine entries evict
-    oldest non-CORE).
+  - async file-log sink queue: capacity `RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY` (default 8192)
+    with the per-category `LxLogOverflowPolicyInt` overflow policy described in the
+    `OUTPUT_LOCK` bullet above (CORE bounded offer then counted drop; routine evict-oldest
+    then bounded offer);
 - **`fetchInteractiveInput()` now defaults to `false`.** A command that reads stdin MUST
   override it to `true` or it loses interactive-input eligibility — this is the replacement
   for the deleted `LxNonInteractiveCommandInt` marker and a deliberate BC break. Former
@@ -496,9 +725,35 @@ the overflow behavior is intentional, not a defect:
   raw `getAdditionalModules` cast. See
   [core/module-registry.md](../core/module-registry.md).
 
+## Java 27 runtime notes
+
+- **JEP 500 deep-reflection warnings (JDK 26+ runtimes).** JDK 26+ warns on deep reflection that
+  mutates `final` fields. Core does not use that mechanism, but consumer applications built on
+  Spring/Jackson may emit warning noise in their logs when running on a JDK 26/27 runtime — it is
+  informational, not a failure, and core does not gate on it.
+- **Compact object headers (JEP 534) shrink the heap footprint.** Object headers are roughly
+  10–20% smaller on JDK 27, so the same workload uses less heap. Core's memory thresholds are
+  percent-based (`PERF_*` knobs) and self-adjust; absolute-byte alerts, dashboards, or capacity
+  plans tuned on JDK 21 heap sizes should be re-baselined.
+- **jlink runtime image tracks the JDK it was built with.** The image under
+  [guides/integration/jlink-runtime.md](../guides/integration/jlink-runtime.md) embeds the exact
+  JDK 27.x it was linked from — rebuild it with the latest `27.x` before each release, and extend
+  `JLINK_MODULES` if a consumer hits `ClassNotFoundException`/`NoClassDefFoundError` for a lazily
+  used JDK module.
+- **Vector API (JEP 537) deferred.** The incubator module would force
+  `--add-modules jdk.incubator.vector` on every consumer's compile and run command, breaking the
+  plain-jar contract. Revisit if the API leaves incubation, core adopts real `module-info`/
+  moditect, or a measured hotspot proves the scalar loops
+  (`TokenSecretModule` constant-time compare, `Parse.toSha256`) are a real bottleneck — see
+  [migration §12](../guides/migration.md#12-jdk-27-runtime-migration).
+- **Virtual threads deferred.** Core's execution workers remain named platform threads
+  (`execution-worker-<pool>-<n>`) — thread identity, priority, and `ThreadLocal` semantics are a
+  consumer-visible contract. A virtual-thread executor variant is a possible future opt-in, not a
+  `2.0.0` behavior.
+
 ## Release publication is not yet complete
 
 The Maven build is prepared for open-source release quality, but publication still requires external
 namespace verification, credentials/signing setup, repository visibility decisions, and a release
 workflow execution.
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

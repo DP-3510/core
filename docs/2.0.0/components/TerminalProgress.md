@@ -92,6 +92,18 @@ so renderers remain interchangeable modules selected by environment, not hardcod
 sessions of one controller share a single composite display owner that renders them as one stacked
 footer block.
 
+`TerminalProgressControllerModule` also implements `LxTeardownInt`
+(`CORE_INFRA`, `teardownOrder` `+10`) so the shutdown teardown walk sweeps it:
+`stop()` drives every still-open session through the same
+`completeInterrupted()` abort path used for interrupted runs — final-frame
+render, blink-clock unsubscribe, and the `isFinal` latch all reuse proven code —
+then clears the session registry. Per-session failures are isolated and counted
+(`WARNING` result naming interrupted/failed counts); the `STOPPED` flag under the
+controller lock makes a second call a success no-op, and `stop()` never blocks
+indefinitely. Ordering `+10` places the sweep after the execution engine
+(manager `-1`, pool `0`) so drain-straggler workers can still emit progress,
+and before the terminal surface (`+20`) which renders the final frames.
+
 ## Starting a session
 
 ```java
@@ -340,3 +352,5 @@ never fails bootstrap, and `$ interrupt` cannot target it because the terminal s
   line always reaches standard output directly and the normal file logs in plain-text form.
 - Direct session users must finalize exactly once and handle interruption cooperatively; only
   `TerminalProgressCommandAdapter` and `TerminalProgressRunnerModule` encode that discipline for you.
+
+**Last verified:** 2.0.0 — 2026-12-23

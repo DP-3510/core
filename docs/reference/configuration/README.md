@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every environment variable core reads** —
-**165 variables**, each parsed from the runtime `LxEnvironmentInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
+**196 variables**, each parsed from the runtime `LxEnvironmentInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
 (see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
@@ -263,6 +263,12 @@ execution guide.
 | `EXECUTION_MODULE_PERMIT_WAIT_ENABLED` | boolean | `false` | Opt-in bounded permit-acquisition wait; `false` keeps the historical unbounded wait (still bounded in practice by queue capacity, pool ceiling and workload ceiling). | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_ENABLED.md) |
 | `EXECUTION_MODULE_PERMIT_WAIT_MILLIS` | long | `30000` | Upper bound (ms) on one permit-acquisition wait; meaningful only when `PERMIT_WAIT_ENABLED=true`. Must be ≥ `0`. | [page](variables/execution/EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md) |
 
+### Abandoned-run audit bound
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `EXECUTION_MODULE_ABANDONED_RUNS_MAX` | int | `1024` | Bound of the force-finalized (`ABANDONED`) run audit registry behind `fetchAbandonedRuns()`/`$ exe-stats`; `0` disables retention, `-1` is an explicit unbounded residency opt-in, overflow evicts oldest-by-`abandonedAtNanos` (FIFO). Must be ≥ `-1`. | [page](variables/execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md) |
+
 ### Batch distributor hand-off (build-time module fields)
 
 Two `EXECUTION_MODULE_*` variables are `ExecutionModule` fields like every
@@ -346,6 +352,44 @@ applies without a rebuild; `$ term-stats` prints every effective
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | int | `64` | Bound on the invocationId→command-thread tracking maps. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
 | `TERMINAL_MAX_CONCURRENT_COMMANDS` | int | `32` | Process-wide cap on in-flight command + `&&`-chain threads (`TerminalConcurrencyGateModule` permit gate, fail-fast on saturation). Tenth `TerminalConfigurationsModule` knob (`>= 1`, all-or-nothing); the gate also live-resolves the same env name per dispatch so `$ env-edit` applies without rebuild — invalid values degrade to `32` + WARNING on that path only. | [page](variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
 
+## Runtime resilience configuration — `RuntimeResilienceConfigurationsModuleBuilder` (Phase 1)
+
+Shared `RUNTIME_RESILIENCE_*` knobs of `RuntimeResilienceConfigurationsModule`
+(lifecycle-hardening c-01): the degraded-state heap probe consumed by
+`RuntimeDegradedModeControllerModule`, the c-02 emergency memory reserve consumed by
+`MemoryReserveModule`, the c-03 admission-control knobs consumed by
+`DefaultAdmissionPolicyModule`, the c-04 async-logging knobs, the c-05
+secret-input knob, and the c-06
+secret-redaction knob. All variables are
+optional and parsed all-or-nothing; an absent module reproduces the documented defaults
+exactly. Consumers resolve the latched module lazily via
+`ModuleManager.getRuntimeResilienceConfigurations()`; the probe re-resolves
+the supplier every tick, so `$ env-edit` + `$ rb-modules` applies without a
+restart — EXCEPT `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES`, which is committed
+once at bootstrap by `MemoryReserveModule.initialize()` and requires a restart.
+`$ res-stats` prints every effective value plus the live degraded
+state and the reserve held/released state.
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT` | int | `70` | Heap-used % below which a recovery evaluation qualifies for a downward degraded-state step. `1..99`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT.md) |
+| `RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT` | int | `3` | Consecutive qualifying evaluations required per downgrade step; a non-qualifying tick or epoch invalidation resets the streak. `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT.md) |
+| `RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS` | long | `30000` | Probe daemon tick interval; re-resolved every tick. `>= 1000`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS.md) |
+| `RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT` | int | `85` | Heap-used % at or above which a probe tick escalates NORMAL to PRESSURE (sole automatic escalation). `1..99`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT.md) |
+| `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES` | bytes | `4194304` (4 MiB) | Emergency memory reserve committed once at bootstrap by `MemoryReserveModule.initialize()`; released on first OOM / rollback / teardown. `>= 0`; `0` disables; NOT reloadable (restart required); `> 25%` of max heap warns once. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES.md) |
+| `RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS` | long | `0` | Workload defer budget under PRESSURE (`0` = reject). `>= 0`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md) |
+| `RUNTIME_RESILIENCE_ADMISSION_ENABLED` | boolean | `true` | Admission-policy escape hatch — `false` bypasses degraded admission decisions. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_ADMISSION_ENABLED.md) |
+| `RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS` | string | *(empty)* | Comma-separated embedder extension of the control-plane command allowlist kept reachable while degraded. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS.md) |
+| `RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS` | long | `250` | Bounded log-queue enqueue wait for CORE entries / final routine offer (c-04). `>= 0`; `0` = fail-fast. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md) |
+| `RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS` | long | `60000` | Log-saturation drop-report throttle cadence (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS.md) |
+| `RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED` | boolean | `true` | Dispatch the built-in console sink through the bounded async writer off `OUTPUT_LOCK` (c-04). | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED.md) |
+| `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED` | boolean | `true` | Dispatch registered route sinks through `AsyncLogRouteDispatcher` off `OUTPUT_LOCK` (c-04). | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED.md) |
+| `RUNTIME_RESILIENCE_LOG_MAX_ROUTES` | int | `32` | Hard cap on concurrently registered log routes (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_MAX_ROUTES.md) |
+| `RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY` | int | `1024` | Per-route sub-queue bound inside the route dispatcher (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY.md) |
+| `RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY` | int | `8192` | `AsyncFileLogSinkModule` queue bound, resolved at sink construction (c-04). `>= 1`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY.md) |
+| `RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED` | boolean | `true` | Log-redaction pipeline toggle (c-06 `SecretRedactionInterceptor` + flattened-print scrub); resolved live per emission. Value redacted in listings by `Output.isSensitiveName`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED.md) |
+| `RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH` | int | `1024` | Masked secret-input lane buffer cap, live-resolved by `SecretInputModule.readSecret` / `CommandInputStreamModule.writeSecret` (c-05). `>= 1`. Value redacted in listings by `Output.isSensitiveName`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH.md) |
+
 ## Network module — `NetworkModuleBuilder` (Phase 2)
 
 Server port, SSL/TLS, and keystore/truststore wiring for Tomcat
@@ -370,7 +414,7 @@ required (types default to `PKCS12` but are parsed unconditionally).
 | `NETWORK_MODULE_KEY_STORE_TYPE` | string | `PKCS12` | Keystore type for `KeyStore.getInstance(...)`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_TYPE.md) |
 | `NETWORK_MODULE_TRUST_STORE_PATH` | string | none (`"not-set"`) | Truststore path for Tomcat and the mTLS client; required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_TRUST_STORE_PATH.md) |
 | `NETWORK_MODULE_TRUST_STORE_TYPE` | string | `PKCS12` | Truststore type for `KeyStore.getInstance(...)`. | [page](variables/network/NETWORK_MODULE_TRUST_STORE_TYPE.md) |
-| `NETWORK_MODULE_KEY_STORE_ALIAS` | string | none (`"not-set"`) | Keystore entry alias applied by `SslSetterModule` (`ssl.setKeyAlias`); required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_ALIAS.md) |
+| `NETWORK_MODULE_KEY_STORE_ALIAS` | string | none (`"not-set"`) | Keystore entry alias applied by `SslSetterModule` (key manager wrapped in `JSSEKeyManager`); required when `NETWORK_MODULE_SSL_ENABLED=true`. | [page](variables/network/NETWORK_MODULE_KEY_STORE_ALIAS.md) |
 
 ## Vault module — `VaultModuleBuilder` (Phase 2)
 
@@ -396,9 +440,16 @@ values must be `TLSv1.2` or `TLSv1.3`; connection timeouts and
 `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` must be `> 0`; the
 four retry timing knobs must be `>= 0`; `HTTP_BODY_READER_QUEUE_CAPACITY`
 must be `> 0` and `<= 2147483647`; `HTTP_BODY_READER_WAIT_MILLIS` must be
-`>= 0`; `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
+`>= 0`; `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` must be `>= 0`; `HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES`
 is a comma-separated allowlist of `NetworkRequestStage` tags (empty = every
-classified stage retryable).
+classified stage retryable). The shared `HTTP_CLIENT_*` OkHttp transport knobs
+are also validated: `HTTP_CLIENT_PROTOCOLS` accepts only `h2`/`http/1.1`
+tokens (non-empty, duplicates removed), `HTTP_CLIENT_REDIRECT_POLICY` accepts
+only `NEVER`/`NORMAL`/`ALWAYS`, the connection-pool integer knobs are
+non-negative/positive as documented per page and bounded by
+`Integer.MAX_VALUE`, `HTTP_CLIENT_ASYNC_POOL_SIZE` must be `<= 1024`, the three
+`HTTP_CLIENT_*_TIMEOUT_MS` values are `>= 0` (`0` disables), and
+`HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` must be `> 0`.
 
 Per-client `BUILD_*`/`CONNECTION_TIME_OUT`/`NETWORK_MODULE_TLS_VERSION` variables apply only
 when that client is enabled.
@@ -409,7 +460,7 @@ when that client is enabled.
 | `BUILD_CUSTOM_HTTP_CLIENT` | boolean | `false` | Builds the custom mTLS `HttpClient` (requires `NETWORK_MODULE_SSL_ENABLED=true`, truststore, `NETWORK_MODULE_TRUST_STORE_PWD`). | [page](variables/clients/BUILD_CUSTOM_HTTP_CLIENT.md) |
 | `CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the custom mTLS client; must be `> 0`. | [page](variables/clients/CUSTOM_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `CUSTOM_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the custom mTLS client's `SSLParameters` (SSLContext name comes from `NETWORK_MODULE_SSL_CONTEXT_NAME`); HTTPS endpoint identification is always set. | [page](variables/clients/CUSTOM_HTTP_CLIENT_TLS_VERSION.md) |
-| `BUILD_DEFAULT_HTTP_CLIENT` | boolean | `true` | Builds the plain JDK `HttpClient` (no TLS settings). | [page](variables/clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
+| `BUILD_DEFAULT_HTTP_CLIENT` | boolean | `true` | Builds the standard secure `HttpClient` on the OkHttp transport (platform trust material, no custom TLS settings). | [page](variables/clients/BUILD_DEFAULT_HTTP_CLIENT.md) |
 | `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the default client; must be `> 0`. | [page](variables/clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `DEFAULT_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the default client's `SSLParameters`; HTTPS endpoint identification is always set. | [page](variables/clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
 | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | boolean | `false` | Builds the trust-everything client (accepts any certificate); insecure — trusted networks only. Requires `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` as a second opt-in. | [page](variables/clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
@@ -432,6 +483,19 @@ when that client is enabled.
 | `HTTP_BODY_READER_QUEUE_CAPACITY` | integer | `256` | Bounds the queued backlog of the shared body-reader executor; a full queue rejects the send at `[body-read]` with WARNING (added by F-28). Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_BODY_READER_QUEUE_CAPACITY.md) |
 | `HTTP_BODY_READER_WAIT_ENABLED` | boolean | `false` (opt-in) | Bounded backpressure: a full body-reader queue waits up to `HTTP_BODY_READER_WAIT_MILLIS` for a slot before rejecting (added by F-28). | [page](variables/clients/HTTP_BODY_READER_WAIT_ENABLED.md) |
 | `HTTP_BODY_READER_WAIT_MILLIS` | long | `0` | Max milliseconds to wait for a free body-reader queue slot when `HTTP_BODY_READER_WAIT_ENABLED=true`; `0` = non-blocking try. Must be `>= 0`. | [page](variables/clients/HTTP_BODY_READER_WAIT_MILLIS.md) |
+| `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` | long | `5000` | Bounded drain (ms) awaited when `NetworkRequestSenderModule.stop()` shuts the shared body-reader executor down during the shutdown teardown walk; `<= 0`/unset falls back to the `5000` default. Must be `>= 0`. | [page](variables/clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md) |
+| `HTTP_CLIENT_PROTOCOLS` | string | `h2,http/1.1` | Allowed protocols for the shared OkHttp transport behind all three `HttpClient`s; tokens `h2`/`http/1.1` only, duplicates removed. `h2` negotiates via TLS ALPN only — cleartext `http://` is always HTTP/1.1. | [page](variables/clients/HTTP_CLIENT_PROTOCOLS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS` | long | `5` | OkHttp `ConnectionPool` idle-connection cap; `0` disables idle reuse. Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md) |
+| `HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS` | long | `300000` | Idle pooled-connection keep-alive (ms); must be `> 0` — `0` is rejected by OkHttp, use `MAX_IDLE_CONNECTIONS=0` to disable reuse. | [page](variables/clients/HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS` | long | `64` | OkHttp dispatcher global cap AND the adapter's `sendAsync` admission bound; saturation fails fast at `[admission]` with a rate-limited WARNING. Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_MAX_REQUESTS.md) |
+| `HTTP_CLIENT_MAX_REQUESTS_PER_HOST` | long | `5` | OkHttp dispatcher per-host cap; effectively `min(value, HTTP_CLIENT_MAX_REQUESTS)`. Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_MAX_REQUESTS_PER_HOST.md) |
+| `HTTP_CLIENT_ASYNC_POOL_SIZE` | long | `16` | Bounded daemon-thread pool serving `sendAsync` (queue capacity = `HTTP_CLIENT_MAX_REQUESTS`). Must be `> 0` and `<= 1024`. | [page](variables/clients/HTTP_CLIENT_ASYNC_POOL_SIZE.md) |
+| `HTTP_CLIENT_READ_TIMEOUT_MS` | long | `0` (disabled) | OkHttp socket read timeout; `0` disables (JDK parity). Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_READ_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_WRITE_TIMEOUT_MS` | long | `0` (disabled) | OkHttp socket write timeout; `0` disables (JDK parity). Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_WRITE_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_CALL_TIMEOUT_MS` | long | `0` (disabled) | OkHttp whole-call timeout covering enqueue through body materialization; `0` disables. Per-request `HttpRequest.timeout()` wins. Must be `>= 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_CALL_TIMEOUT_MS.md) |
+| `HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE` | boolean | `false` | OkHttp `retryOnConnectionFailure` — retries recoverable connection failures; `false` = JDK parity, sender retry policy is the operator mechanism. | [page](variables/clients/HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE.md) |
+| `HTTP_CLIENT_REDIRECT_POLICY` | string | `NEVER` | `NEVER`/`NORMAL`/`ALWAYS` redirect handling; `ALWAYS` also follows HTTPS→HTTP downgrades (insecure). | [page](variables/clients/HTTP_CLIENT_REDIRECT_POLICY.md) |
+| `HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` | long | `1073741824` (1 GiB) | Cap on the request-body drain buffer (the adapter buffers `BodyPublisher`s; the JDK client streamed them — BC note: oversized bodies now fail). Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_REQUEST_MAX_BODY_BYTES.md) |
 
 Retry **attempt count is not env-configurable** — it is the
 `NetworkRequestSenderModule` constructor `maxAttempts` argument (default `5`),
@@ -496,7 +560,9 @@ Not every knob is an env var. Verified against source:
 - `ProcessingResult` contract for builders: `null` POJO → `ERROR` ("Failed to
   build the ... module."), exception → `EXCEPTION`; a single bad variable
   fails the entire module build.
-- Secret variables parse via `parseCharArray` — see
+- Secret variables are read as `char[]` via `readSecretCharArray` (declared
+  secret keys are excluded from the environment snapshot and probed live —
+  secret-zero s4) — see
   [core/secrets-management.md](../../core/secrets-management.md).
 
 ## Related
@@ -510,4 +576,4 @@ Not every knob is an env var. Verified against source:
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

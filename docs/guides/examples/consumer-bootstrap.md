@@ -9,7 +9,7 @@ pattern in [Lx layers](../integration/lx-layers.md) and
 
 ## Prerequisites
 
-Java 21 and the core dependency (`io.github.dp-3510:core:2.0.0`,
+Java 27 and the core dependency (`io.github.dp-3510:core:2.0.0`,
 installed locally during snapshot development — see
 [Getting started §2](../getting-started.md#2-create-the-application-project)).
 
@@ -327,4 +327,4 @@ A typical operator session then starts with `$ help` — see the
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

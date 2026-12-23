@@ -115,7 +115,8 @@ Do not confuse this with `LifecycleControllerModule`
 (`execution/LifecycleControllerModule.java`) — that is the **per-run**
 execution state machine (`ExecutionLifecycleState`: REGISTERED → READY →
 RUNNING, with STOP_REQUESTED → STOPPING → STOPPED as the cooperative stop
-path and COMPLETED/FAILED as the terminal outcomes) created per
+path and COMPLETED/FAILED/ABANDONED as the terminal outcomes — `ABANDONED`
+means "declared terminal while the worker may still run") created per
 workload/task run, not a ModuleManager module.
 
 ## Shutdown
@@ -131,7 +132,11 @@ verification entirely):
 - Step order (each isolated — one step's failure never skips the rest or the
   JVM exit): drain execution workloads (`EXECUTION_MODULE_SHUTDOWN_DRAIN_MS`,
   default `5000` ms, quiet typed fetch so shutdown never lazily builds the
-  engine) → `LxPerformanceMonitorInt.stop()` → `LxPerfModuleInt.stop()` →
+  engine) → **teardown walk** (registry-driven `stop()` on every registered
+  `LxTeardownInt`/`LxStoppableInt` module — APP before CORE_INFRA,
+  `teardownOrder()` ascending, LIFO within a class, EXTERNAL audit-only) →
+  **registry freeze** (Area-3 slot: registry mutations denied, reads stay
+  live) → `LxPerformanceMonitorInt.stop()` → `LxPerfModuleInt.stop()` →
   `FileLoggingControllerModule.stop()` → `SHUTDOWN_HANDLER.shutdown(status)`.
 - `SHUTDOWN_HANDLER` defaults to `System.exit(status)`;
   `setShutdownHandler(...)` lets embedders substitute (tests, app servers);
@@ -281,16 +286,58 @@ flowchart TD
     A["shutdown(status) evaluates survivable-mode suppression first"] -->|"status != 0 and suppressed"| S["return WARNING — latch, markers and teardown untouched"]
     A -->|"status == 0 or not suppressed"| B["claims the once-only latch, marks SHUTTING_DOWN"]
     B --> C["drainExecutionWorkloads: STOP_REQUESTED, cooperative cancel, bounded await EXECUTION_MODULE_SHUTDOWN_DRAIN_MS (5000 ms default), interrupt escalation, pool shutdown"]
-    C --> D["LxPerformanceMonitorInt.stop"]
-    D --> E["LxPerfModuleInt.stop (perf summaries still flush to file logging)"]
-    E --> F["FileLoggingControllerModule.stop"]
-    F --> G["SHUTDOWN_HANDLER.shutdown(status) — default System.exit, replaceable via setShutdownHandler"]
-    G --> H["mark TERMINATED + store result for re-entry callers"]
+    C --> D["teardown walk: TeardownWalkModule stops every registered LxTeardownInt/LxStoppableInt — APP before CORE_INFRA, teardownOrder asc, LIFO, EXTERNAL audit-only"]
+    D --> E["registry freeze: registry mutations denied, reads stay live (Area-3 slot)"]
+    E --> F["LxPerformanceMonitorInt.stop"]
+    F --> G["LxPerfModuleInt.stop (perf summaries still flush to file logging)"]
+    G --> H["FileLoggingControllerModule.stop"]
+    H --> I["SHUTDOWN_HANDLER.shutdown(status) — default System.exit, replaceable via setShutdownHandler"]
+    I --> J["mark TERMINATED + store result for re-entry callers"]
     C -.->|step failure isolated| D
     D -.->|step failure isolated| E
     E -.->|step failure isolated| F
     F -.->|step failure isolated| G
+    G -.->|step failure isolated| H
+    H -.->|step failure isolated| I
 ```
+
+## lifecycle-hardening (Areas 4-5) — shutdown teardown & lifecycle contract
+
+- **Teardown ownership model.** `LxTeardownInt` (`interfaces/lifecycle/`)
+  extends `LxStoppableInt` with `teardownOwnership()` (`TeardownOwnership`:
+  `APP`, `CORE_INFRA`, `EXTERNAL`) and `teardownOrder()` (default `0`). The
+  teardown walk stops `APP` candidates first, then `CORE_INFRA` — consumers
+  release their holds on infrastructure while it is still alive —
+  `teardownOrder()` ascending and reverse registration (LIFO) within a class.
+  `EXTERNAL` modules are audit-logged but never invoked. A `LxStoppableInt`
+  that never migrated defaults to `CORE_INFRA`/`0` with a one-time WARNING.
+- **`stop()` is now contractual.** `LxStoppableInt.stop()` MUST be idempotent,
+  re-entrant (concurrent and post-failure calls included), and MUST NOT block
+  indefinitely — the walk invokes it on every registered stoppable module,
+  including consumer `LxStoppableInt`s, on non-exiting shutdowns. Custom
+  `ShutdownHandler` hosts therefore actually release resources now.
+- **What teardown releases** (previously surviving for the JVM lifetime): the
+  HTTP body-reader executor (`HTTP_BODY_READER_SHUTDOWN_DRAIN_MS`, default
+  `5000`), token and secret-store `char[]` copies (in-place wipes), the
+  app-activity subscription, the execution JVM shutdown hook and abandon
+  watchdog, open terminal-progress sessions, execution metrics series,
+  terminal/liveness threads, and log-sink async writers. **Surviving by
+  design:** module registries (the freeze denies mutations, it does not clear),
+  `CoreLifecycleStatus`/`APP_VERSION`/`OUT_OF_MEMORY_DETECTED`/keep-alive
+  latches, and the bounded abandoned-run audit registry.
+- **`ABANDONED` lifecycle/outcome vocabulary.** Force-finalized runs (abandon
+  watchdog, shutdown drain exceeded, dispatch escape) record `ABANDONED` —
+  "declared terminal while the worker may still run" — reachable from
+  REGISTERED/READY/RUNNING/STOP_REQUESTED/STOPPING and itself terminal.
+  `WorkloadStateSnapshot` gained `cancelRequestedAtNanos`/
+  `cancelAcknowledgedAtNanos`/`lastCheckpointLocation` (BC break for direct
+  constructor callers); `fetchWorkloadStates()` exposes the requested /
+  acknowledged / still-cancelling split, and
+  `LxExecutionManagerInt.fetchAbandonedRuns()` (new default method, empty
+  list) exposes the bounded audit bounded by
+  `EXECUTION_MODULE_ABANDONED_RUNS_MAX`. See
+  [execution/multi-task-and-cancellation.md](execution/multi-task-and-cancellation.md)
+  and [execution/observability.md](execution/observability.md).
 
 ## Related
 
@@ -309,4 +356,4 @@ flowchart TD
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-23

@@ -2,7 +2,7 @@
 
 Documentation for the **`io.github.dp-3510:core`** library, version `2.0.0`.
 
-Core is a Java 21 library for JVM applications. It reads configuration from environment variables,
+Core is a Java 27 library for JVM applications. It reads configuration from environment variables,
 manages secrets directly from the environment or through HashiCorp Vault, builds HTTP clients with
 optional mTLS, wires SSL into compatible Spring Boot embedded Tomcat applications when Spring is used,
 provides an interactive terminal that can run in its own console stream, and exposes runtime/module
@@ -131,3 +131,5 @@ Central release version. Any future non-SNAPSHOT release requires the manual ver
 namespace, migration, and portal-review decisions documented in [RELEASING.md](../../RELEASING.md).
 The use of `2.0.0` despite breaking migration is intentional but tense with strict
 semantic-versioning expectations; see [migration.md](migration.md).
+
+**Last verified:** 2.0.0 — 2026-12-23

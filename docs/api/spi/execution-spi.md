@@ -118,7 +118,16 @@ Implemented by `ExecutionWorkerPoolModule`. Owns permit gating, daemon worker
 threads and drain shutdown; submitters only queue `ExecutionTask` units.
 `acquirePermit` blocks with cancellation checks until a permit is granted or
 the wait is cancelled; the granted count is `min(demand, pool ceiling, live
-perf ceiling)`. `ModuleManager.getExecutionWorkerPool()` was removed in 2.0.0 — a
+perf ceiling)` — since adaptive-policy-targets s1 that min also includes the
+live `LxAdaptiveRuntimeStateInt.getConcurrencyCeiling()` directive (tighten-only
+for held permits). The work queue is `PriorityAwareWorkerQueue` (s3): 10 FIFO
+lanes on the Thread priority scale sharing the `EXECUTION_MODULE_QUEUE_CAPACITY`
+bound, with time-based aging (`EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS`)
+bounding starvation at ≈ 9 × step. `ExecutionTask` gained an additive
+`priorityHint` ctor arg (1..10; `<= 0` = unspecified → adaptive
+`WORKER_PRIORITY` directive or default lane) — a forward seam, no producer
+sets it yet; the level is stamped into the queue entry at submit time, so
+directive changes affect only subsequently submitted tasks. `ModuleManager.getExecutionWorkerPool()` was removed in 2.0.0 — a
 dangerous-use internal wiring surface; consumers must obtain execution
 capability through `ModuleManager.getExecutionManager()`
 (`LxExecutionManagerInt`) or `ModuleManager.getModule(WorkerPoolInt.class)`
@@ -223,6 +232,7 @@ public interface LifecycleControllerInt {
     public ProcessingResult<String> subscribe(LifecycleListenerInt listener);      // returns subscription id
     public ProcessingResult<Boolean> unsubscribe(String subscriptionId);
     public ProcessingResult<WorkloadStateSnapshot> fetchSnapshot();
+    public default ProcessingResult<Boolean> recordCancellationObservation(long requestedAtNanos, long acknowledgedAtNanos, String lastCheckpointLocation);
 }
 ```
 
@@ -231,6 +241,13 @@ manager — never a `ModuleManager` module. `transition` is a check-and-set
 against the allowed-transition table; illegal transitions return an error
 naming `[from] -> [to]`. This is the authoritative lifecycle track behind
 `LxExecutionManagerInt.fetchWorkloadStates()`.
+
+`recordCancellationObservation` (lifecycle-hardening b-06) is a **default**
+no-op success so foreign implementations of this engine-internal SPI stay
+source-compatible; `LifecycleControllerModule` overrides it to store the
+cancel requested/acknowledged stamps that surface through `fetchSnapshot()`
+(the first acknowledgement hops the lifecycle `STOP_REQUESTED → STOPPING`,
+`cancel-acknowledged`). Non-positive stamps leave recorded values untouched.
 
 ### `LifecycleListenerInt` — transition notifications
 
@@ -246,4 +263,4 @@ never throw into the transitioning thread.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-23

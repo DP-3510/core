@@ -27,8 +27,10 @@ export NETWORK_MODULE_TRUST_STORE_PWD=change-me-truststore
 
 Rules (verified against `NetworkSecretsEnvLoaderModule`):
 
-- `NETWORK_MODULE_KEY_STORE_PWD` and `NETWORK_MODULE_TRUST_STORE_PWD` are parsed via
-  `environment.parseCharArray` and stored as `char[]` — **only when the key is
+- `NETWORK_MODULE_KEY_STORE_PWD` and `NETWORK_MODULE_TRUST_STORE_PWD` are read via
+  `environment.readSecretCharArray` (secret-zero s4 — the declared secret keys
+  are excluded from the environment snapshot and probed live as `char[]`)
+  and stored as `char[]` — **only when the key is
   not already in the store** (a pre-seeded key wins).
 - A missing or unparseable var fails the step (`ERROR`) and bootstrap aborts —
   core never starts with half-loaded secrets.
@@ -74,13 +76,16 @@ export NETWORK_MODULE_TRUST_STORE_TYPE=PKCS12
 Fetch flow (`NetworkSecretsLoaderModule` + `VaultServerAdapterModule`):
 
 1. `VaultSecretsEnvLoaderModule` reads `VAULT_MODULE_SECRET_PATH` and
-   `VAULT_MODULE_SECRET_TOKEN` from env as `char[]` and stores them under the
+   `VAULT_MODULE_SECRET_TOKEN` from env as `char[]` (via
+   `readSecretCharArray`/`SecretEnvProbe`) and stores them under the
    `NTW_VAULT_SECRET_*` coordinate keys.
-2. `VaultServerAdapterModule.fetchSecrets` issues
+2. `VaultServerAdapterModule.fetchSecretEntries` (the
+   `LxRemoteSecretsEntriesInt` contract — secret-zero s1) issues
    `GET {VAULT_ADDR}/v1/{secret-path}` with the `X-Vault-Token` header through
-   an `LxNetworkClientInt`, requires HTTP 200, and reads the `/data/data` JSON
-   node — the node must contain `KEY_STORE_PWD` and `TRUST_STORE_PWD` text
-   fields.
+   an `LxNetworkClientInt`, requires HTTP 200, and stream-parses the
+   `/data/data` node — the `byte[]` body is wiped after parsing and secret
+   values land directly in caller-owned `char[]` entries (never a `JsonNode`
+   tree). The node must contain `KEY_STORE_PWD` and `TRUST_STORE_PWD` fields.
 3. The client fallback chain tries **CUSTOM → DEFAULT → TRUST_EVERY_ONE**,
    each gated by its `*_HTTP_CLIENT_FALLBACK_ENABLED` flag; secure defaults
    (custom+default on, trust-every-one off) apply when `CLIENTS_MODULE` is
@@ -114,15 +119,21 @@ all registered in `setters/CommandSetterModule.java`.
 
 ## ki-13 hygiene notes
 
-- **`char[]` where core controls it:** env parsing (`parseCharArray`), store
-  entries, `use`/`useAndClear` copies, and the Vault `/data/data` node are all
-  method-local/`char[]` — the `JsonNode` is never retained as a field and the
-  coordinate keys are wiped after a successful fetch.
-- **Documented `String` escapes:** env vars arrive as `String`
-  (`System.getenv`/`Map<String,String>`), `SslSetterModule`'s Spring `Ssl`
-  setters take `String` passwords, the Vault request URI/header carry
-  `String` values, and `NetworkSecretsLoaderModule`'s Jackson intermediates
-  retain `String`s — these are uncleanable by design. Treat anything printed
+- **`char[]` where core controls it:** env parsing (`readSecretCharArray`),
+  store entries, `use`/`useAndClear` copies, the Vault response `byte[]`
+  body, and the parsed `RemoteSecretEntry` values are all
+  method-local/`char[]` — the entries list is never retained as a field and
+  the coordinate keys are wiped after a successful fetch.
+- **Documented `String` escapes (secret-zero residual set):** env vars
+  arrive as `String` (`ProcessEnvironment` is the JVM floor — declared
+  secret keys are excluded from the core snapshot and probed live), the
+  Vault request URI/`X-Vault-Token` header carry `String` values inside the
+  immutable `HttpRequest` until GC, the legacy
+  `LxRemoteSecretsSourceInt.fetchSecrets → JsonNode` contract stays
+  `String`-valued for external callers, TLS/JVM internals retain their own
+  copies, runtime `with`/`withAll` overrides of declared secret keys are
+  `String`-typed, and the terminal late-flag micro-window can leave one
+  transient `String` — these are uncleanable by design. Treat anything printed
   through `Output` as redacted only when the *name* matches the sensitive
   heuristic (`password|pwd|token|secret|credential|privatekey|apikey|accesskey`);
   see [../operations/known-issues.md](../operations/known-issues.md) "Secret material
@@ -141,4 +152,4 @@ all registered in `setters/CommandSetterModule.java`.
   coordinate keys present; any loader failure fails bootstrap.
 - Vault auth/permission failures surface as `LogStatus.SECURITY`, not `ERROR`.
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

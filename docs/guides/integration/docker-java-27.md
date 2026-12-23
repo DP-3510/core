@@ -1,10 +1,10 @@
-# Java 21 Docker application setup
+# Java 27 Docker application setup
 
 Core is a library, not a standalone executable. The Docker configuration in
-`docker/java-21/` is a reusable template for applications that use core and produce an executable
+`docker/java-27/` is a reusable template for applications that use core and produce an executable
 application JAR.
 
-The template mirrors the `DP-3510/docker-images` repository, directory `java-21`.
+The template mirrors the `DP-3510/docker-images` repository, directory `java-27`.
 
 ## Files
 
@@ -12,9 +12,9 @@ The repository tracks `.example` templates only. Docker Compose references the o
 files shown in the copy instructions below.
 
 ```text
-docker/java-21/
+docker/java-27/
 ├── .env.example                # template for container, paths, network, JVM, and JAR values
-├── docker-compose.yml          # Java 21 container definition
+├── docker-compose.yml          # Java 27 container definition
 ├── add-env/
 │   ├── add.env.example         # template for application-specific additional configuration
 │   └── infr.env.example        # template for infrastructure integration configuration
@@ -50,7 +50,7 @@ in particular must never carry real secret values.
 
 ## Copy the templates before editing
 
-Copy `docker/java-21/` into the application deployment workspace or keep it in the application
+Copy `docker/java-27/` into the application deployment workspace or keep it in the application
 repository. From the directory containing `docker-compose.yml`, create the real environment files
 with these exact commands:
 
@@ -92,7 +92,7 @@ are intentionally not committed templates, and real values must never be committ
 docker compose --env-file .env up -d
 ```
 
-The compose file uses `eclipse-temurin:21-jdk`, enables `tty` and `stdin_open` for the interactive
+The compose file uses `eclipse-temurin:27-jdk`, enables `tty` and `stdin_open` for the interactive
 core terminal, mounts application data/TLS directories, and starts the application through:
 
 ```bash

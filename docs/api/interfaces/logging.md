@@ -50,6 +50,18 @@ Minimal sink contract — one `print` is enough; the `LogStatus` overload has a
 default so simple sinks keep compiling. Implemented by the console/file/async
 sink modules.
 
+**Blocking contract (lifecycle-hardening c-04):** sinks invoked from
+lock-held dispatch paths (notably `OUTPUT_LOCK` inside `LogOutputModule`)
+SHOULD NOT block indefinitely — prefer a bounded-time enqueue onto an
+internal queue drained by a dedicated writer (the `Async*` wrappers:
+`AsyncFileLogSinkModule`, `AsyncLogRouteDispatcher`,
+`BoundedConsoleLogSinkModule`). Route sinks registered through
+`LxLogRouterInt.registerRoute` are dispatched OFF `OUTPUT_LOCK` on a shared
+daemon writer when `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED` is on, so
+their `print` implementations SHOULD still complete in bounded time but are
+no longer on the logging lock path; ordering relative to the built-in
+console/file channels is best-effort, not serialized.
+
 ## `LxLogFileReaderInt`
 
 ```java
@@ -169,6 +181,75 @@ routes. `registerRoute`/`unregisterRoute` manage the route table;
 `LogEventRouterModule`; the whole generate → intercept → process → route
 sequence is driven by `LogEventPipelineModule.emit`/`emitRaw`.
 
+**Async dispatch (c-04):** route registrations are owned by
+`AsyncLogRouteDispatcher` — one shared daemon writer drains per-route bounded
+sub-queues (capacity `RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY`, default
+1024), preserving per-sink FIFO; registrations are capped at
+`RUNTIME_RESILIENCE_LOG_MAX_ROUTES` (default 32) with excess rejected and
+counted. Overflow applies the per-category `LxLogOverflowPolicyInt` (see
+below). `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED=false` restores
+synchronous dispatch — still off `OUTPUT_LOCK` — as the documented
+ordering/debug escape hatch.
+
+## Async overflow & saturation (c-04)
+
+```java
+public interface LxLogOverflowPolicyInt {
+    public String getPolicyId();
+    public <T extends LogQueueEntryInt> LogEnqueueOutcome tryEnqueue(
+        BlockingQueue<T> queue, T entry, long timeoutMillis);
+    public LogOverflowAction onOverflow(LogEventCategory category, int queueSize);
+}
+```
+
+Per-category overflow contract behind every bounded async log queue
+(`AsyncFileLogSinkModule`, `AsyncLogRouteDispatcher`,
+`BoundedConsoleLogSinkModule`). `tryEnqueue` MUST complete within
+`timeoutMillis` (`<= 0` = fail-fast single offer) — it is never called under
+`OUTPUT_LOCK` with an unbounded wait; that block-forever path is the removed
+defect. Supporting types in the same package:
+
+- `LogOverflowPolicyResolverInt` — maps `LogEventCategory` → policy;
+  `LogOverflowPolicies.DEFAULT_RESOLVER` is the built-in mapping
+  (`CORE → bounded-offer`, everything else → `evict-oldest-then-bounded-offer`).
+  L1/L2 substitute their own resolver via the sink constructor.
+- `LogQueueEntryInt` — minimal entry surface (`getCategory()` + close-marker
+  protection) the eviction scan honors.
+- `LogEnqueueOutcome` — `ENQUEUED` / `DROPPED_EVICTED` (accepted after
+  evicting an older entry; the evicted entry counts as a policy drop) /
+  `DROPPED_POLICY` (bounded wait expired or fail-fast drop; counted).
+- `LogOverflowAction` — `EVICT_ROUTINE_ENTRY` / `BOUNDED_OFFER` / `DROP`.
+
+```java
+public interface LxLogSaturationMetricsInt {
+    public long getEnqueuedTotal();
+    public long getWrittenTotal();
+    public long getDroppedCoreTimeout();
+    public long getDroppedRoutineEvicted();
+    public long getDroppedRoutineTimeout();
+    public long getRouteSinkFailures();
+    public long getRouteSinkTimeboxedDrops();
+    public long getConsoleDrops();
+    public long getConsoleSinkFailures();
+    public LogSaturationSnapshot snapshot();
+}
+```
+
+ONE shared counter set for the whole async logging pipeline — the async file
+sink, console sink and route dispatcher all aggregate into the same
+`LogSaturationMetrics` (`LogOutputModule.getLogSaturationMetrics()`). The
+plain-`long` `LogSaturationSnapshot` is also surfaced read-only through
+`CoreRuntimeStatus.LOG_SATURATION_*` and the `$ res-stats` log-saturation
+section; `LogSaturationSnapshot.deltaSince(...)` gives per-interval deltas.
+Drop reports are throttled to at most one human-readable line per kind per
+`RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS` (default 60000) — the
+counters carry the truth, never a per-drop flood.
+
+`LogEvent` gained copy-on-write `withMessage(String)` /
+`withStackTrace(String)` (c-06): pipeline stages that rewrite content — the
+built-in `SecretRedactionInterceptor` — return a new event preserving every
+other field, so the original event is never mutated.
+
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

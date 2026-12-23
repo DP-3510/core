@@ -33,24 +33,57 @@ preserved for external callers such as `GracefulStop`).
 It runs an
 ordered sequence where **every step has its own failure isolation** —
 a `RuntimeException` or failed `ProcessingResult` from one step is logged and never skips the
-remaining steps or JVM exit:
+remaining steps or JVM exit. Step names are stable and their position is contract:
+`execution-drain` → `teardown-walk` → `registry-freeze` → `performance-monitor-stop` →
+`perf-module-stop` → `file-logging-stop` → `shutdown-handler`.
 
 1. **Execution drain** — `LxExecutionManagerInt.requestGlobalShutdown(EXECUTION_MODULE_SHUTDOWN_DRAIN_MS)`
    (skipped quietly when no execution manager was ever initialized). Best-effort by design.
-2. **Performance monitor stop** — `ModuleManager.getPerformanceMonitor()`.
-3. **Perf-module stop** — `ModuleManager.getPerfModule()`; ordered before file logging so in-flight
+2. **Teardown walk** (lifecycle-hardening b-02) — registry-driven: `TeardownWalkModule`
+   captures an immutable module snapshot via `ModuleManagerModule.snapshotModules()`,
+   classifies every registered stoppable candidate (`TeardownCandidate`), and invokes
+   `stop()` polymorphically — `LxTeardownInt` modules honor `teardownOwnership()` +
+   `teardownOrder()`; a plain `LxStoppableInt` runs as `CORE_INFRA` order `0` with a
+   one-time WARNING. Order: `APP` candidates before `CORE_INFRA`, `teardownOrder()`
+   ascending, reverse registration order (LIFO) within a class; `EXTERNAL` modules are
+   audit-logged but never invoked. Candidates are deduplicated by instance and each
+   `stop()` gets its own failure isolation. `ShutdownControllerModule`,
+   `FileLoggingControllerModule`, `LxPerformanceMonitorInt`, and `LxPerfModuleInt` are
+   excluded because they have dedicated steps. `LxStoppableInt.stop()` is now contractual:
+   idempotent, re-entrant (concurrent and post-failure calls included), and never
+   blocking indefinitely.
+3. **Registry freeze** (Area-3 slot, a-05) — the registry-management freeze
+   (`RegistryManagerModule.terminateRegistryManagement()`) denies further registry
+   mutations while reads stay live; it occupies this exact position — after the drain
+   and the teardown walk, before the perf/file-logging stops and the exit handler.
+4. **Performance monitor stop** — `ModuleManager.getPerformanceMonitor()`.
+5. **Perf-module stop** — `ModuleManager.getPerfModule()`; ordered before file logging so in-flight
    perf summaries can still be flushed to the log pipeline.
-4. **File-logging stop** — `ModuleManager.getFileLoggingControllerModule()`, gracefully archiving
+6. **File-logging stop** — `ModuleManager.getFileLoggingControllerModule()`, gracefully archiving
    the run folder.
-5. **Shutdown handler** — invoked unconditionally as the last isolated step; by default it
+7. **Shutdown handler** — invoked unconditionally as the last isolated step; by default it
    delegates to `System.exit(status)`.
 
 A step counts as failed when it throws, returns no result, or returns a non-`WARNING` failure —
 `WARNING`-level results are expected-but-unusual and stay non-fatal. The aggregate result is
 `ProcessingResult.error` when any step failed, `success` otherwise; the handler runs either way.
 
+**What the teardown walk releases** (lifecycle-hardening b-01..b-03 — previously these
+survived a non-exiting shutdown for the JVM lifetime): the HTTP body-reader executor
+(`NetworkRequestSenderModule.stop()`, bounded by `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS`);
+every token and secret-store `char[]` copy (`TokenManagerModule`/`SecretManagerModule`
+in-place wipes); the app-activity subscription and the execution manager's JVM shutdown
+hook and abandon watchdog; open terminal-progress sessions; execution metrics series;
+terminal/liveness threads; and the log-sink async writers
+(`LogOutputModule.shutdownAsyncChannels()` via `LogOutputTeardownModule`).
+**Deliberately surviving** (freeze ≠ clear): the module registries themselves,
+`CoreLifecycleStatus`/`APP_VERSION`/`OUT_OF_MEMORY_DETECTED`/keep-alive latches, and the
+bounded abandoned-run audit registry — so a non-exiting host can still answer
+`fetchWorkloadStates()`/`fetchAbandonedRuns()` after shutdown.
+
 Embedded applications can install a custom handler so `$ terminate` does not forcibly kill the
-host process:
+host process — with lifecycle-hardening, a non-exiting shutdown now actually releases
+the resources above instead of leaving them alive for the JVM lifetime:
 
 ```java
 ShutdownControllerModule.setShutdownHandler(new ShutdownHandler() {
@@ -63,4 +96,4 @@ ShutdownControllerModule.setShutdownHandler(new ShutdownHandler() {
 
 Use `ShutdownControllerModule.resetToDefault()` to restore normal process termination behavior.
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-23

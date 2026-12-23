@@ -3,7 +3,7 @@
 One file per environment variable consumed by `PerformanceTuningModuleBuilder` — the
 app-level performance-tuning surface (`PerformanceTuningModule` in
 `io.github.dp3510.core.modules`, consumed by the `io.github.dp3510.core.modules.perf` engine).
-All 36
+All 37
 variables are optional; missing or empty values fall back to the documented defaults.
 
 The canonical index with types, defaults, and cross-variable validation gates is the
@@ -70,6 +70,7 @@ is the directory-level map of the same files.
 | `PERF_ADAPTIVE_MAX_STEP_PERCENT` | [PERF_ADAPTIVE_MAX_STEP_PERCENT.md](PERF_ADAPTIVE_MAX_STEP_PERCENT.md) |
 | `PERF_ADAPTIVE_COOLDOWN_MS` | [PERF_ADAPTIVE_COOLDOWN_MS.md](PERF_ADAPTIVE_COOLDOWN_MS.md) |
 | `PERF_ADAPTIVE_STABILIZATION_SAMPLES` | [PERF_ADAPTIVE_STABILIZATION_SAMPLES.md](PERF_ADAPTIVE_STABILIZATION_SAMPLES.md) |
+| `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS` | [PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS.md](PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS.md) |
 
 ## Monitoring / metrics persistence
 
@@ -95,4 +96,4 @@ is the directory-level map of the same files.
   `PERFORMANCE_MODULE_*` stats-log variables of the `tools/performance` monitor —
   a different module; see [README.md](../README.md) "Performance configuration".
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

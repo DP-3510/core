@@ -29,14 +29,51 @@ replaceable sink installed through `setSink(...)` is the console/primary sink. `
 installs and removes the file sink separately; see [File logging](logging/FileLogging.md).
 
 The installed file sink is `AsyncFileLogSinkModule`, an ordered asynchronous wrapper around
-`FileLogSinkModule`: `print` under the output lock performs a queue enqueue (capacity 8192) that is
-drained FIFO by a dedicated daemon writer thread, so blocking file I/O no longer serializes every
-log line JVM-wide. Per-sink ordering is preserved — enqueue order equals write order — while
-console↔file temporal correlation can lag by the queue depth. When the queue is full the blocking
-put applies backpressure to producers; audit lines are never dropped silently — an entry that loses
-the race with `close()` is either still written by the draining writer or reported through the
-stream-failure channel. `FileLoggingControllerModule.stop()`/`close()` drains the queue before closing the
+`FileLogSinkModule`: `print` under the output lock performs a bounded-time offer onto a bounded
+queue (capacity `RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY`, default 8192) that is drained FIFO by a
+dedicated daemon writer thread, so blocking file I/O no longer serializes every log line
+JVM-wide. Per-sink ordering is preserved — enqueue order equals write order — while
+console↔file temporal correlation can lag by the queue depth. **No enqueue under
+`OUTPUT_LOCK` blocks forever** (lifecycle-hardening c-04): overflow is resolved through the
+polymorphic `LxLogOverflowPolicyInt` contract — CORE-category entries take a bounded
+`RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS` wait then a counted drop, while routine entries
+evict the oldest non-CORE entry then take a bounded offer; every drop increments the
+`LxLogSaturationMetricsInt` counters and is throttled-reported through the stream-failure
+channel. An entry that loses the race with `close()` is either still written by the draining
+writer or reported through the stream-failure channel — never dropped silently.
+`FileLoggingControllerModule.stop()`/`close()` drains the queue before closing the
 delegate and renaming the run directory; a hard JVM kill can lose the queued-but-unwritten tail.
+
+The built-in console sink can likewise be dispatched off `OUTPUT_LOCK`: when
+`RUNTIME_RESILIENCE_CONSOLE_ASYNC_ENABLED=true` (default), `BoundedConsoleLogSinkModule`
+enqueues each line onto a bounded queue drained by a dedicated daemon writer with the same
+drop-oldest overflow policy, so a backpressured terminal pipe can never stall producers.
+Custom sinks installed via `setSink(...)` always stay synchronous regardless of this toggle.
+
+User-registered route sinks (`LxLogRouterInt.registerRoute`) dispatch through
+`AsyncLogRouteDispatcher` when `RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED=true` (default):
+one shared daemon writer plus per-route bounded sub-queues (capacity
+`RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY`, default 1024), capped at
+`RUNTIME_RESILIENCE_LOG_MAX_ROUTES` registrations. Route delivery happens **off
+`OUTPUT_LOCK`** and is unordered relative to the console fan-out — a documented BC note;
+setting the toggle to `false` restores synchronous dispatch, still off the lock, for embedders
+that need write ordering.
+
+## Saturation counters
+
+Every enqueue/drop/rejection on the log path is counted in the shared
+`LxLogSaturationMetricsInt` (`LogSaturationSnapshot` plain-`long` fields, visible via
+`CoreRuntimeStatus.LOG_SATURATION_*` and the `$ res-stats` log-saturation section):
+
+| Counter | Meaning |
+|---------|---------|
+| `ENQUEUED_TOTAL` / `WRITTEN_TOTAL` | entries accepted onto async queues / confirmed written by daemon writers |
+| `DROPPED_CORE_TIMEOUT` | CORE-category entries that exhausted the bounded enqueue wait |
+| `DROPPED_ROUTINE_EVICTED` | oldest routine entries evicted from the file queue to admit a new line |
+| `DROPPED_ROUTINE_TIMEOUT` | routine entries dropped by the final bounded offer or withdrawn after racing `close()` |
+| `ROUTE_SINK_FAILURES` | route sink exceptions, rejected registrations (route cap), dispatch failures |
+| `ROUTE_SINK_TIMEBOXED_DROPS` | route deliveries dropped by the per-route queue bound or left undrained at teardown |
+| `CONSOLE_DROPS` / `CONSOLE_SINK_FAILURES` | async-console queue drops / console writer failures |
 
 `printCommandOutput(String)` is the shared console boundary for non-log terminal command blocks. It
 uses the same output lock but never reaches the `FileLogSinkModule` status files, because command output is
@@ -58,4 +95,4 @@ processor error suppresses it, while router failures degrade to the stream-failu
 without propagating to the producer. Lock order is `OUTPUT_LOCK → ROUTES_LOCK` (the route table
 is the only nested acquisition; `ROUTES_LOCK` is a leaf).
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

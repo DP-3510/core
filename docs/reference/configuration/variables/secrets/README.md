@@ -1,6 +1,6 @@
 # Secret variables (store passwords + Vault coordinates)
 
-Secret env vars are **never given defaults** — they are read as `char[]` by the env secret loaders during `DataLoadControllerModule` execution (bootstrap Phase 2) and stored in `LxSecretStoreInt`. Required only for the active secret-loading path.
+Secret env vars are **never given defaults** — they are read as `char[]` via `LxEnvironmentInt.readSecretCharArray` by the env secret loaders (declared secret keys are excluded from the environment snapshot and probed live — secret-zero s4) during `DataLoadControllerModule` execution (bootstrap Phase 2) and stored in `LxSecretStoreInt`. Required only for the active secret-loading path.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -20,4 +20,4 @@ remote loader and removed from memory after successful loading.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

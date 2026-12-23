@@ -31,7 +31,7 @@ export VAULT_MODULE_SECRET_PATH=secret/data/apps/my-app
 
 | Class | Method |
 |-------|--------|
-| `VaultSecretsEnvLoaderModule` | `execute()` — via `Parse.toCharArray()` |
+| `VaultSecretsEnvLoaderModule` | `execute()` — via `LxEnvironmentInt.readSecretCharArray()` |
 | `NetworkSecretsLoaderModule` | `execute()` — passes to `VaultServerAdapterModule` |
 
 ## Stored in

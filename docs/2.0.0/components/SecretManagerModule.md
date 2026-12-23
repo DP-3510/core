@@ -41,11 +41,16 @@ populated copy or a not-found error — never a partially cleared array.
 ## Hygiene boundary
 
 The `char[]` discipline above covers every secret core controls, but immutable
-`String` escapes remain unavoidable downstream: Spring `Ssl` password setters,
-`HttpRequest` URI/header values for Vault calls, Jackson `asString()`
-intermediates, and `System.getenv` values cannot be cleared on the JVM. Log
+`String` escapes remain unavoidable downstream — narrowed by the secret-zero
+initiative to: the JVM env floor (`ProcessEnvironment`; declared secret keys
+are excluded from the `EnvironmentModule.system()` snapshot and probed live as
+`char[]`), the `HttpRequest` URI/`X-Vault-Token` header held until GC, the
+legacy `LxRemoteSecretsSourceInt.fetchSecrets → JsonNode` contract for
+external callers, TLS/JVM internals, runtime env overrides of declared secret
+keys, and the terminal late-flag micro-window. Log
 output is sanitized separately — `NetworkRequestSenderModule` redacts the URI
 path of requests carrying `X-Vault-Token`, and `NetworkSecretsLoaderModule`
-keeps the Vault JSON response method-local. See
+keeps the fetched Vault entries method-local (`List<RemoteSecretEntry>`, every
+`char[]` wiped after `put`'s defensive copies). See
 [known issues — Secret material in immutable strings](../known-issues.md#secret-material-in-immutable-strings)
 for the full enumeration.

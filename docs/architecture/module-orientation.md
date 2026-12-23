@@ -68,7 +68,8 @@ the same package as the class they replace.
 |---|---|---|
 | `LxNetworkClientInt` | universal request-sender role | `NetworkRequestSenderModule` (fixed root `network-request-sender`) |
 | `LxSecretStoreInt` | secret storage role | `SecretManagerModule` |
-| `LxRemoteSecretsSourceInt` | remote (Vault) secrets source role | `VaultServerAdapterModule` |
+| `LxRemoteSecretsSourceInt` | remote (Vault) secrets source role (legacy `JsonNode` contract — external callers only) | `VaultServerAdapterModule` |
+| `LxRemoteSecretsEntriesInt` | String-minimizing remote secrets contract — `byte[]` body, `char[]` entries (secret-zero s1) | `VaultServerAdapterModule` |
 | `LxDataLoadControllerInt` | secrets/data loading orchestration role | `DataLoadControllerModule` |
 | `LxEnvironmentInt` | env overlay/parsing role | `EnvironmentModule` |
 
@@ -92,7 +93,19 @@ operation events (`RegistryOperationEvent`) feed the log pipeline via
 | `LxPerformanceMonitorInt` | performance monitor role (start/stop + metrics) | `PerformanceMonitorModule` |
 | `LxMetricsRowProviderInt` / `LxMetricsLineBuilderInt` | live metrics footer row / snapshot→line builder | `PerformanceMonitorModule`, `PerformanceLineBuilderModule` |
 | `LxPerfModuleInt` / `LxPerfMetricsInt` | perf-module facade / headless metrics registry | `PerfCoordinatorModule`, `PerfMetricsRegistryModule`, `NullPerfMetrics` |
-| `LxMemoryManagementInt` / `LxGcMonitoringInt` / `LxAdaptivePolicyInt` / `LxAdaptiveDirectiveConsumerInt` | memory, GC, adaptive-policy roles | `MemoryManagerModule`, `GcControllerModule`, `AdaptivePolicyEngineModule`; directive consumer = consumer implementations |
+| `LxMemoryManagementInt` / `LxGcMonitoringInt` / `LxAdaptivePolicyInt` / `LxAdaptiveDirectiveConsumerInt` / `LxAdaptiveRuntimeStateInt` | memory, GC, adaptive-policy roles | `MemoryManagerModule`, `GcControllerModule`, `AdaptivePolicyEngineModule`; directive consumer + applied-state reader = `AdaptiveDirectiveApplierModule` (execution plane, sole consumer) |
+
+`AdaptiveDirectiveApplierModule` (`core/execution/`) is the single bridge
+between the planes: the sole `LxAdaptiveDirectiveConsumerInt` (validates,
+clamps, stores per-target applied state — `O(5)` slots) and the only writer
+behind the read-only `LxAdaptiveRuntimeStateInt` contract every effect path
+consumes (worker-pool ceiling/priority/delay, memory-threshold consult). It
+is the **first perf→execution contract read**: `MemoryManagerModule`
+(perf plane) consults `LxAdaptiveRuntimeStateInt` inside `sampleTick` — a
+registered-contract seam through `ModuleManager`, not an internal
+dependency on the execution plane (the contract lives in
+`interfaces/execution`, the implementation in `execution/`). See
+[core/performance/adaptive-policy.md](../core/performance/adaptive-policy.md).
 
 ### Execution engine (consumer-facing, `interfaces/` role subpackages)
 
@@ -302,4 +315,4 @@ execution-model contract implementations listed above.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

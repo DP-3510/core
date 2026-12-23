@@ -316,8 +316,8 @@ flowchart TB
     end
 
     subgraph egress["egress path"]
-        VSA["VaultServerAdapterModule.fetchSecrets(client, secretManager, keys)<br/>reads VaultModule + ObjectMapper (:32-33)<br/>secretManager.get (:59-60)"]
-        SND1["new NetworkRequestSenderModule(client)<br/>tools/adapters/VaultServerAdapterModule.java:74<br/>per-client sender, NOT the fixed root"]
+        VSA["VaultServerAdapterModule.fetchSecretEntries(client, secretManager, keys)<br/>implements LxRemoteSecretsEntriesInt + legacy LxRemoteSecretsSourceInt<br/>reads VaultModule + ObjectMapper"]
+        SND1["new NetworkRequestSenderModule(client)<br/>tools/adapters/VaultServerAdapterModule.java<br/>per-client sender, NOT the fixed root"]
         SND2["fixed-root NetworkRequestSenderModule (no-arg)<br/>resolveClient -> getPreferredHttpClient()<br/>tools/network/NetworkRequestSenderModule.java:115-122"]
         PREF["getPreferredHttpClient(): CUSTOM -> DEFAULT -> TRUST_EVERY_ONE<br/>core/ModuleManager.java:426-436"]
         HCM["HttpClientModules holder slots<br/>core/ModuleManagerModule.java:605-618"]
@@ -426,8 +426,8 @@ Representative anchors for every edge kind above (paths relative to
 | starter → file logging controller | composition | `core/CoreStarterModule.java:130-138`; internals `tools/debugging/FileLoggingControllerModule.java:46,137-152` |
 | starter → data load controller → secret loaders | composition | `core/CoreStarterModule.java:189-197,234-241`; `loaders/DataLoadControllerModule.java:40-70` |
 | env/remote loaders → secret store + config modules | runtime lookup | `loaders/env/secrets/NetworkSecretsEnvLoaderModule.java:31-32,74`; `loaders/env/secrets/VaultSecretsEnvLoaderModule.java:30,50-53`; `loaders/remote/secrets/NetworkSecretsLoaderModule.java:22-28,121-147` |
-| remote loader → vault adapter → per-client sender | composition | `loaders/remote/secrets/NetworkSecretsLoaderModule.java` (`new VaultServerAdapterModule`), `tools/adapters/VaultServerAdapterModule.java:74` |
-| vault adapter → vault config + object mapper + secret store | runtime lookup | `tools/adapters/VaultServerAdapterModule.java:32-33,59-60` |
+| remote loader → vault adapter (entries contract) → per-client sender | composition | `loaders/remote/secrets/NetworkSecretsLoaderModule.java` (`new VaultServerAdapterModule`, `fetchSecretEntries`), `tools/adapters/VaultServerAdapterModule.java` |
+| vault adapter → vault config + object mapper + secret store | runtime lookup | `tools/adapters/VaultServerAdapterModule.java` (`validateFetchContext`, `fetchResponseBytes`) |
 | facade → network sender | lazy init / fixed root | `core/ModuleManager.java:447-463` |
 | facade → terminal progress controller | lazy init / fixed root | `core/ModuleManager.java:551-566` |
 | facade → terminal | lazy init / fixed root | `core/ModuleManager.java:922-939`, gated by `core/CoreBootstrapModule.java:35-42` |
@@ -512,4 +512,4 @@ LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

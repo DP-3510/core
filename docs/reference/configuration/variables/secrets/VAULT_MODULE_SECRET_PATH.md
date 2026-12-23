@@ -32,7 +32,7 @@ export VAULT_MODULE_SECRET_PATH=secret/data/apps/my-app
 
 | Class | Method |
 |-------|--------|
-| `VaultSecretsEnvLoaderModule` | `execute()` — via `Parse.toCharArray()` |
+| `VaultSecretsEnvLoaderModule` | `execute()` — via `LxEnvironmentInt.readSecretCharArray()` |
 | `NetworkSecretsLoaderModule` | `execute()` — passes to `VaultServerAdapterModule` |
 
 ## Stored in
@@ -43,4 +43,4 @@ export VAULT_MODULE_SECRET_PATH=secret/data/apps/my-app
 
 - [VAULT_MODULE_SECRET_TOKEN.md](VAULT_MODULE_SECRET_TOKEN.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

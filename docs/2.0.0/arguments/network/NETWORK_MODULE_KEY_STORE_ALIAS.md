@@ -22,7 +22,7 @@ Required only when `NETWORK_MODULE_SSL_ENABLED=true`.
 
 ## Purpose
 
-Keystore entry alias applied by `SslSetterModule` (`ssl.setKeyAlias`) when Tomcat picks its
+Keystore entry alias applied by `SslSetterModule` — the configured alias wraps the key manager in Tomcat's `JSSEKeyManager` (secret-zero s5) when Tomcat picks its
 certificate.
 
 ## Example
@@ -36,7 +36,7 @@ export NETWORK_MODULE_KEY_STORE_ALIAS=server
 | Class | Method |
 |-------|--------|
 | `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
-| `SslSetterModule` | `customize()` — `ssl.setKeyAlias()` |
+| `SslSetterModule` | `customize()` — wraps the key manager in `JSSEKeyManager` for the alias |
 
 ## Stored in
 

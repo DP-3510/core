@@ -36,6 +36,7 @@ Valid stage tags (see `NetworkRequestStage`):
 | Tag | Failure class |
 |-----|---------------|
 | `validation` | request precondition failures |
+| `admission` | OkHttp async-admission saturation — `sendAsync` rejected before the request left this JVM (`HttpClientAdmissionSaturatedException`); provably pre-send, so non-idempotent retries follow the standard pre-send opt-in rule |
 | `dns-resolve` | `UnknownHostException` |
 | `connect` | `ConnectException`, `NoRouteToHostException`, `PortUnreachableException` |
 | `tls-handshake` | `SSLException`, `CertificateException` |

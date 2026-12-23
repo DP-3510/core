@@ -21,4 +21,18 @@ Metrics persistence and the `tasks/*.perf.log` pair are documented in
 [observability.md](observability.md) and
 [performance/metrics-and-persistence.md](../performance/metrics-and-persistence.md).
 
-**Last verified:** 2.0.0 — 2026-12-16
+## lifecycle-hardening (Areas 4-5)
+
+- Implements `LxTeardownInt` (`TeardownOwnership.CORE_INFRA`, `teardownOrder() = +30` —
+  late in the walk so modules that still emit metrics during their own `stop()` keep a
+  live registry). `stop()` clears the bounded per-scope series maps
+  (`seriesByScope`/`scopeOrder`, FIFO-evicted at `MAX_TRACKED_SCOPES`) and latches
+  `stopped`; idempotent per the `LxStoppableInt` contract.
+- Outcome counters now count force-finalized runs under `*.abandoned`, never `*.failed`;
+  the registry also carries the new engine metric names
+  `execution.permits.leaked.units` (gauge — self-heals as zombie workers release),
+  `execution.permits.leaked.total` (monotonic), and
+  `execution.cancellation.escalation.degraded` (foreign `LxCancellationTokenInt`
+  escalation degradation — one WARNING per run).
+
+**Last verified:** 2.0.0 — 2026-12-23

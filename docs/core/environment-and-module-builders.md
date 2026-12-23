@@ -14,15 +14,23 @@ plain `LxConfigurableInt` data holder; each `builders/env/modules/*Builder.java`
 implements `LxBuildableInt<T>` and turns env vars into a configured instance.
 `ModuleBuilderControllerModule` orchestrates registration and build order at
 bootstrap. Per-var reference:
-[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (152 per-var pages).
+[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (196 per-var pages).
 
 ## `LxEnvironmentInt` / `EnvironmentModule`
 
 `EnvironmentModule` (`tools/EnvironmentModule.java`) wraps an **unmodifiable
 copy** of a `Map<String,String>`:
 
-- `EnvironmentModule.system()` — snapshot of `System.getenv()` (seeded default).
-- `EnvironmentModule.of(map)` — explicit map (tests, embedders).
+- `EnvironmentModule.system()` — snapshot of `System.getenv()` **minus the
+  declared secret env keys** (`tools.SecretEnvKeys`, secret-zero s4): the
+  four secret variables are filtered out during the copy so the snapshot
+  never references their `String` values, and `get`/`isSet`/`asMap` treat
+  them as absent. Secret consumers read them live through
+  `readSecretCharArray` → `SecretEnvProbe` (`char[]`, wiped environ bytes);
+  runtime `with`/`withAll` overrides of declared keys still land in the
+  snapshot (`String`-typed — documented residual) and take precedence over
+  the live probe. `EnvironmentModule.of(map)` — explicit map (tests,
+  embedders) is trusted verbatim with no exclusions.
 - `get(key)`, `isSet(key)` (non-null **and** non-empty), `asMap()`.
 - `parseString`/`parseCharArray`/`parseInt`/`parsePort`/`parseLong`/`parseBytes`/`parseBoolean`
   — each with a no-default and a default-value overload, all returning
@@ -214,8 +222,9 @@ Representative knobs per module — full per-var pages under
   a builder holding an old reference keeps its snapshot — this is why
   `setEnvironmentVariable` re-stores the module and why builders must be
   re-registered (`$ rb-modules`) to pick up edits.
-- Secret env vars parse via `parseCharArray` into `char[]` before entering the
-  secret store — see [secrets-management.md](secrets-management.md).
+- Secret env vars are read via `readSecretCharArray` into `char[]` before
+  entering the secret store — see [secrets-management.md](secrets-management.md)
+  and [secret-lifecycle.md](secret-lifecycle.md).
 
 ## Related
 
@@ -230,4 +239,4 @@ Representative knobs per module — full per-var pages under
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

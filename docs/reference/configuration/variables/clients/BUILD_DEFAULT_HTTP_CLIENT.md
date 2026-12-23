@@ -22,7 +22,7 @@ Optional in Phase 2.
 
 ## Purpose
 
-Whether the plain JDK `HttpClient` (no TLS settings) is built.
+Whether the standard secure `HttpClient` (OkHttp transport, platform trust material, no custom TLS settings) is built.
 
 ## Example
 
@@ -34,11 +34,11 @@ export BUILD_DEFAULT_HTTP_CLIENT=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `Parse` |
+| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 
 ## Stored in
 
 `ClientsModule.BUILD_DEFAULT_HTTP_CLIENT`
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-23

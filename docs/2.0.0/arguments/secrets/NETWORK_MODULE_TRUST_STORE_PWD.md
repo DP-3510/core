@@ -30,9 +30,9 @@ export NETWORK_MODULE_TRUST_STORE_PWD=changeit
 
 | Class | Method |
 |-------|--------|
-| `NetworkSecretsEnvLoaderModule` | `execute()` — via `Parse.toCharArray()` |
+| `NetworkSecretsEnvLoaderModule` | `execute()` — via `LxEnvironmentInt.readSecretCharArray()` |
 | `NetworkSecretsLoaderModule` | `putSecrets()` — from Vault response |
-| `SslSetterModule` | `customize()` — `ssl.setTrustStorePassword()` |
+| `SslSetterModule` | `customize()` — `char[]` passwords into `KeyStore.load`/`SSLContext` (no `Ssl` bean) |
 | `CustomHttpClientBuilder` | `build()` — truststore load |
 
 ## Stored in

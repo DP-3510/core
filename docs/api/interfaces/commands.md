@@ -18,6 +18,9 @@ public interface LxCommandInt extends LxExecutableInt {
 
     public default boolean fetchInteractiveInput();   // default false since 2.0.0
 
+    public default boolean fetchSecretInputExpected();        // c-05: next awaited line is secret
+    public default void consumeSecretInputExpected();         // c-05: consume-once hook
+
     // execute() / execute(invocation) adapt processing(invocation)
     // for non-terminal LxExecutableInt callers
 }
@@ -40,6 +43,16 @@ the body in try/catch by convention and report failures through `ProcessingResul
   inherit the safe default.
 - `interrupt()` is the cooperative interrupt hook invoked by the controller after `$ interrupt`
   interrupts the command thread; the default is a no-op success.
+- `fetchSecretInputExpected()`/`consumeSecretInputExpected()` (c-05) are the per-prompt secret
+  markers: return `true` from `fetchSecretInputExpected()` immediately BEFORE blocking on the
+  input read for a secret answer — the terminal input loop then collects the line through the
+  masked `LxSecretInputInt` lane (`char[]` end-to-end, session capture records only a
+  `<secret>` marker) and delivers it via `CommandInputStreamModule.writeSecret(char[])`.
+  The controller invokes `consumeSecretInputExpected()` automatically after a secret line is
+  successfully queued; commands that report the flag MUST override it to clear their
+  pending-secret marker (typically a volatile boolean), otherwise every subsequent line would
+  be treated as secret. Commands that never prompt for secrets need no override — see
+  [interfaces/terminal.md](terminal.md#lxsecretinputint--masked-secret-input-lane-c-05).
 - The inherited `execute()`/`execute(invocation)` adapt the contract to `LxExecutableInt` for
   non-terminal callers (`null` invocation degrades to `TerminalCommandInvocation.EMPTY`).
 
@@ -150,4 +163,4 @@ command thread and invokes its `interrupt()` hook unconditionally. Most consumer
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

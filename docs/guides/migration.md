@@ -33,17 +33,19 @@ This guide is the breaking-change reference for consumers upgrading core from th
 | Area | `1.5.x` | `2.0.0` | Migration consequence |
 | --- | --- | --- | --- |
 | Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
-| Java | Java 21 (build enforces `[21,)`) | unchanged | Core bytecode still requires a Java 21-or-newer runtime. |
+| Java | Java 21 (build enforces `[21,)`) | Java 27 (build enforces `[27,)`) | Core bytecode is class-file version 71 — a Java 27-or-newer runtime is required, or the bundled jlink runtime image (§12). |
 | Spring Boot | Boot BOM `4.2.0` | unchanged | `SslSetterModule` is compiled against Boot 4 packages; Boot 3 consumers remain incompatible with this surface. |
 | Jackson | `tools.jackson.core:jackson-databind`, effective `3.3.1` via the imported `tools.jackson:jackson-bom:3.3.1` (listed before the Spring Boot BOM, so it wins) | unchanged | `ObjectMapper`/`JsonNode` coupling points are still Jackson 3 types, not Jackson 2. |
 | JUnit | `junit-jupiter` `6.1.3`, test scope | unchanged | Affects consumer test alignment only. |
 
 Because the dependency generation is unchanged, a `1.5.x` consumer does **not** need to realign Spring
-Boot, Jackson, or the JDK — only the core artifact version and the API surface below.
+Boot or Jackson — but the JDK floor moved to 27 (§12), so the runtime JDK **does** need realignment.
 **Consumer compatibility floor (API-M4).** `2.0.0` hard-requires three platform generations
 (unchanged from `1.5.x`, but absolute for any consumer) — there is no fallback:
 
-- **Java 21+** — bytecode is compiled with `maven.compiler.release=21`; older runtimes cannot load it.
+- **Java 27+** — bytecode is compiled with `maven.compiler.release=27` (class-file version 71);
+  runtimes older than Java 27 cannot load it. Consumers pinned to JDK 21–26 can instead run on the
+  bundled jlink runtime image (§12).
 - **Jackson 3** (`tools.jackson.core:jackson-databind`, BOM `tools.jackson:jackson-bom:3.3.1`) —
   every `ObjectMapper`/`JsonNode`/`JsonFactory` type in the public surface is a Jackson 3 type.
   Jackson 2 (`com.fasterxml.jackson`) artifacts are **not** compatible; consumers must migrate
@@ -249,6 +251,26 @@ now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgres
 the execution `Lx*Int` contracts, and the `execution/spi/` internal contracts) is documented in
 [architecture/module-orientation.md](../architecture/module-orientation.md).
 
+### 5.3 lifecycle-hardening (Areas 4-5) contract changes
+
+Within the `2.0.0` line the lifecycle-hardening steps (plan/lifecycle-hardening
+b-01..b-07) changed the execution and shutdown contracts below. Consumers who
+implemented against an earlier `2.0.0` pre-release build must adjust; consumers
+migrating from `1.5.x` see these as part of the new contracts.
+
+| Contract | Change |
+| --- | --- |
+| `ExecutionLifecycleState`, `TaskRunOutcome`, `WorkloadOutcome` | new `ABANDONED` constant — force-finalized runs (abandon watchdog, shutdown drain exceeded, dispatch escape) now report `ABANDONED` instead of `FAILED`: "declared terminal while the worker may still run". `onWorkloadFinished`, `WorkloadRunResult.outcome`, `fetchWorkloadStates()` snapshots, and the `tasks.*`/`workloads.*` outcome counters may return `ABANDONED` where `FAILED` appeared |
+| `WorkloadStateSnapshot` | constructor gained three trailing fields — `cancelRequestedAtNanos`, `cancelAcknowledgedAtNanos`, `lastCheckpointLocation`; direct constructor callers must pass them (BC break). Snapshot consumers should prefer the getters via `fetchWorkloadStates()` |
+| `LxStoppableInt.stop()` | contract hardened — implementations MUST now be idempotent, re-entrant (concurrent and post-failure calls included), and MUST NOT block indefinitely. The shutdown teardown walk invokes `stop()` on every registered stoppable module, including on non-exiting shutdowns |
+| `LxTeardownInt` *(new)* | optional `LxStoppableInt` extension adding `teardownOwnership()` (`TeardownOwnership`: `APP`/`CORE_INFRA`/`EXTERNAL`) and `teardownOrder()` (default `0`). Teardown order: `APP` before `CORE_INFRA`, `teardownOrder()` ascending, reverse registration (LIFO) within a class, `EXTERNAL` audit-logged but never invoked. An unmigrated `LxStoppableInt` is classified `CORE_INFRA`/`0` with a one-time WARNING |
+| `LxExecutionManagerInt.fetchAbandonedRuns()` *(new)* | **default** method returning an empty success list — foreign implementations keep compiling; override it to expose the bounded abandoned-run audit (`AbandonedRunRecord`) |
+| `LifecycleControllerInt.recordCancellationObservation(...)` *(new)* | default no-op observation hook used by the engine to record cancel acknowledgement (`STOP_REQUESTED → STOPPING`, `cancel-acknowledged`) |
+| env knobs *(new)* | `EXECUTION_MODULE_ABANDONED_RUNS_MAX` (abandoned-audit bound; default `1024`, `-1` = unbounded residency opt-in, `0` = disabled) and `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` (body-reader executor drain on shutdown; default `5000`). Pages: `docs/reference/configuration/variables/execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md`, `docs/reference/configuration/variables/clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md` |
+
+No interface signature was removed; `LxAppActivityInt.unsubscribe(String)` is
+unchanged (the execution manager's teardown now calls the pre-existing method).
+
 ## 6. Environment variable renames
 
 Env vars are still parsed by the `builders/env/modules/*ModuleBuilder` classes and the env secret
@@ -355,7 +377,7 @@ contract pages):
   custom variable of that module and build it with pure defaults.
 
 Deployment artifacts carrying env literals were updated in the same release:
-`docker/java-21/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
+`docker/java-27/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
 
 ## 7. Terminal command changes
 
@@ -618,6 +640,40 @@ stray args must declare them or expect rejections.
 - Audit terminal automation for the approval prompt: commands invoked with
   args now prompt unless `-y` is supplied on the command line.
 
+## 12. JDK 27 runtime migration
+
+`2.0.0` builds and runs on Java 27. Consumers on `1.5.x` (Java 21) must upgrade their runtime —
+there is no Java 21–26 fallback:
+
+- **Bytecode floor.** `maven.compiler.release=27` emits class-file version 71; a Java 21–26
+  runtime cannot load core classes. The escape hatch is the bundled
+  [jlink runtime image](integration/jlink-runtime.md): a self-contained JDK 27 runtime ships as a
+  release artifact, so the consumer host needs no JDK at all — launch with
+  `runtime/bin/java -cp "app.jar:deps/*" <main-class>`.
+- **Build enforcer.** Building core itself requires Java `[27,)` (was `[21,)`); Maven `[3.8,)`
+  is unchanged.
+- **TLS (JEP 527).** JDK 27 negotiates post-quantum hybrid key exchange where peers support it —
+  transparent through `javax.net.ssl`, so core's HTTP clients inherit it with no code change and
+  no consumer action. Classical-only peers keep classical handshakes.
+- **G1 GC work (JEP 523).** Transparent to core: production code references no GC names. Consumers
+  pinning `-XX:+UseParallelGC`/`-XX:+UseZGC`/etc. keep their explicit flags.
+- **Compact object headers (JEP 534).** Object headers shrink roughly 10–20%, so heap footprints
+  are smaller for the same workload. Core's memory thresholds are percent-based (`PERF_*`
+  knobs) and self-adjust; absolute-byte alerts or dashboards tuned on JDK 21 heap sizes should be
+  re-baselined — see [operations/known-issues.md](../operations/known-issues.md).
+- **Feature audit outcomes (no consumer action).** Stream Gatherers (JEP 485) were audited and
+  rejected — `core/src/main` contains no `java.util.stream` pipelines for a gatherer to serve.
+  Scoped Values (JEP 506) audited to a no-op — core has no `ThreadLocal` on a hot path (the only
+  one is a cold reentrancy guard) and already propagates context explicitly through immutable
+  parameter objects. Virtual threads were evaluated and deferred — the named platform-thread
+  worker model and consumer `ThreadLocal` expectations are a behavioral contract. The Vector API
+  (JEP 537, incubator) is deferred: adopting it would force
+  `--add-modules jdk.incubator.vector` on every consumer's compile and run command, breaking the
+  plain-jar contract. Revisit triggers: the API leaving incubation, core adopting real
+  `module-info`/moditect, or a JMH-measured hotspot proving the scalar loops
+  (`TokenSecretModule` constant-time compare, `Parse.toSha256` hex encoding) are a real
+  bottleneck.
+
 ## Appendix A — Legacy coordinate migration (pre-`1.5.x` `core.*` consumers)
 
 This appendix preserves the earlier migration guide for consumers still on
@@ -641,7 +697,7 @@ references must be updated manually. There is no dual-package compatibility laye
 
 | Area | Current core line | Migration consequence |
 | --- | --- | --- |
-| Java | Java 21 | Core bytecode requires a Java 21-or-newer runtime; building core enforces Java `[21,)`. |
+| Java | Java 27 | Core bytecode is class-file version 71 and requires a Java 27-or-newer runtime (or the jlink runtime image); building core enforces Java `[27,)`. |
 | Spring Boot | Spring Boot BOM `4.2.0` | `SslSetterModule` is compiled against Boot 4 packages. Boot 3 consumers are not compatible with this integration surface. |
 | Optional Spring web integration | `org.springframework.boot:spring-boot-starter-webmvc`, optional | Consumers using Spring must provide a compatible Boot web stack; core does not force it transitively. |
 | Jackson | `tools.jackson.core:jackson-databind` `3.3.0` (Jackson 3, managed by the `tools.jackson:jackson-bom:3.3.1` import that precedes the Spring Boot BOM) | Public or effectively public `ObjectMapper`/`JsonNode` types are Jackson 3 types, not Jackson 2. |
@@ -719,4 +775,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-23

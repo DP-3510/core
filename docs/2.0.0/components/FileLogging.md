@@ -260,13 +260,19 @@ for the full interaction flow and sample output.
 - `FileLogSinkModule` never reports its own write failures through `ProcessingResult`; that would recurse
   back into logging. It reports the first failure directly to standard error instead.
 - File entries are written asynchronously: `FileLoggingControllerModule` installs
-  `AsyncFileLogSinkModule`, which enqueues each entry onto a bounded ordered queue (capacity 8192)
-  drained by a dedicated daemon writer thread, so disk latency no longer blocks the shared output
-  lock. File line order is identical to the enqueue order; a full queue applies backpressure to
-  producers instead of dropping lines. An entry that loses the race with `close()` is either still
-  written during the drain or reported through the stream-failure channel — never dropped
-  silently. Orderly shutdown drains the queue before the run directory is renamed; a hard JVM kill
-  can lose the queued-but-unwritten tail (bounded by the queue depth).
+  `AsyncFileLogSinkModule`, which enqueues each entry onto a bounded ordered queue (capacity
+  `RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY`, default 8192) drained by a dedicated daemon writer
+  thread, so disk latency no longer blocks the shared output lock. File line order is identical
+  to the enqueue order. No enqueue under `OUTPUT_LOCK` blocks forever (lifecycle-hardening
+  c-04): overflow is resolved per category through the `LxLogOverflowPolicyInt` contract — CORE
+  audit entries take a bounded `RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS` wait then a counted
+  drop; routine entries evict the oldest non-CORE entry then take a bounded offer. Every drop
+  increments the `LxLogSaturationMetricsInt` counters (visible via `CoreRuntimeStatus` and
+  `$ res-stats`) and is throttled-reported through the stream-failure channel. An entry that
+  loses the race with `close()` is either still written during the drain or reported through
+  the stream-failure channel — never dropped silently. Orderly shutdown drains the queue
+  before the run directory is renamed; a hard JVM kill can lose the queued-but-unwritten tail
+  (bounded by the queue depth).
 
 File logging starts after its configuration has been built. A small number of very early bootstrap
 messages required to discover that configuration can therefore appear only in the console. When
