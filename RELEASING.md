@@ -105,13 +105,44 @@ test -f core/target/core-2.0.1-javadoc.jar
 Those artifact checks are a dry-run shape check only. Unsigned artifacts are not publishable release
 artifacts.
 
+## Mandatory pre-release verification gate
+
+Every real publication MUST pass this gate on the exact release commit before deploy:
+
+1. Full unfiltered suite. The default `verify` run excludes the `@Tag("slow")`,
+   `@Tag("concurrency")`, and `@Tag("integration")` tiers; `-Pall-tests` re-includes
+   them:
+
+   ```bash
+   mvn -B -ntp -f core/pom.xml -Pall-tests clean verify
+   ```
+
+   A release candidate verified only by the default filtered suite is not
+   release-verified — the excluded tiers carry the concurrency, integration, and
+   long-running coverage required before publication.
+
+2. Periodic jcstress execution for concurrency-sensitive components. The JCStress
+   harness under `core/src/test/java/io/github/dp3510/core/jcstress/` compiles on
+   every build but executes only via the opt-in `-Pjcstress` profile:
+
+   ```bash
+   mvn -B -ntp -f core/pom.xml verify -Pjcstress
+   ```
+
+   Policy: run a full pass before each minor/major release and after any change
+   touching shared mutable state under `core/src/main` (locks, atomics, volatile
+   fields, registry/token stores). An `INTERESTING` verdict is a real race finding
+   to characterize, not a build failure — grading is reported, never gated. For a
+   quick check, a smoke pass with reduced iterations is acceptable:
+   `-Djcstress.iters=1 -Djcstress.time=50`.
+
 ## Real future publication outline — outside this initiative
 
 Only after explicit maintainer approval and completion of all prerequisites:
 
 1. Reconfirm the migration, relocation, semantic-versioning, namespace, and git-history publication
    decisions for `2.0.0`.
-2. Re-run full local verification on the release commit.
+2. Run the mandatory pre-release verification gate above on the release commit.
 3. Configure real maintainer-controlled GPG and Central Portal credentials outside the repository.
 4. Run a real signed build and deploy command such as:
 

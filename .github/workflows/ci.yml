@@ -55,8 +55,9 @@ jobs:
       - name: Build and test
         # JAPICMP_BASELINE_REQUIRED=1 (audit B4): the japicmp baseline must
         # resolve and build — an empty current-jar diff is never acceptable
-        # on CI. The baseline defaults to HEAD~1 until the first stable tag
-        # exists; afterwards pin JAPICMP_BASELINE_REF to the last release tag.
+        # on CI. The baseline defaults to the newest v* release tag
+        # (japicmp-baseline.sh), falling back to HEAD~1 only when no tag
+        # exists; JAPICMP_BASELINE_REF can pin a different baseline.
         env:
           JAPICMP_BASELINE_REQUIRED: '1'
         run: mvn -B -ntp -f core/pom.xml clean verify
@@ -136,6 +137,9 @@ jobs:
           else
             echo "available=false" >> "${GITHUB_OUTPUT}"
             echo "NVD_API_KEY secret is not set; skipping OWASP dependency-check lane."
+            # Surface the skip as a workflow annotation so a missing secret
+            # is visible in the run summary instead of only in step logs.
+            echo "::warning title=OWASP dependency-check skipped::NVD_API_KEY secret is not set — vulnerability scan did not run"
           fi
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
