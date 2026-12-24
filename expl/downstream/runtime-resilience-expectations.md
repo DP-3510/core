@@ -2,7 +2,7 @@
 
 This note is the ecosystem-expectation contract for applications and upper
 framework layers (L1 SDKs, L2 services) consuming the lifecycle-hardening
-runtime-resilience surface of `io.github.dp-3510:core:2.0.1` — the degraded-mode
+runtime-resilience surface of `io.github.dp-3510:core:2.0.2` — the degraded-mode
 state model, admission control, the async logging pipeline, the terminal
 secret-input lane, and the log redaction pipeline. It complements
 [integration-expectations.md](integration-expectations.md); a compilable

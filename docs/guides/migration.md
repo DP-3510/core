@@ -471,7 +471,7 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
    <dependency>
        <groupId>io.github.dp-3510</groupId>
        <artifactId>core</artifactId>
-       <version>2.0.1</version>
+       <version>2.0.2</version>
    </dependency>
    ```
 
@@ -775,4 +775,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.1 — 2026-12-23
+**Last verified:** 2.0.2 — 2026-12-24
