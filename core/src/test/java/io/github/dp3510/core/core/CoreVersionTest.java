@@ -8,7 +8,7 @@ import io.github.dp3510.core.modules.MainModule;
 
 public class CoreVersionTest {
 
-    private static final String EXPECTED_CORE_VERSION = "2.0.1";
+    private static final String EXPECTED_CORE_VERSION = "2.0.2";
 
     @Test
     public void testCoreVersionIsFilteredFromBuild() {

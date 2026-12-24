@@ -3,6 +3,33 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
+## [2.0.2] - 2026-12-24
+
+### Added
+
+- Untagged unit coverage for previously integration-only paths:
+  `CoreStarterModule` bootstrap failure/guard branches, `AsyncFileLogSinkModule`
+  overflow/drop/close-marker paths, and `FileLoggingControllerModule`
+  lifecycle/recovery/quarantine paths now run in the standard `clean verify`.
+
+### Changed
+
+- `japicmp` compatibility baseline now resolves against the previous `v*`
+  release tag instead of `HEAD~1`, so API drift across multiple commits cannot
+  hide between releases.
+
+### Documentation
+
+- `RELEASING.md` now mandates `-Pall-tests clean verify` on the release commit
+  and documents the periodic jcstress policy.
+- CI emits a workflow annotation when `NVD_API_KEY` is absent so a skipped
+  OWASP dependency-check lane is visible in run summaries.
+
+### Notes
+
+- No production-code changes and no breaking changes; patch release on the
+  `2.0.x` line. The published artifact is functionally identical to `2.0.1`.
+
 ## [2.0.1] - 2026-12-23
 
 ### Fixed

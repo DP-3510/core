@@ -14,7 +14,7 @@ image's own `bin/java`.
 
 | File | Purpose |
 |---|---|
-| `pom.xml` | Standalone consumer POM (not a reactor module) depending on `io.github.dp-3510:core:2.0.1`. |
+| `pom.xml` | Standalone consumer POM (not a reactor module) depending on `io.github.dp-3510:core:2.0.2`. |
 | `src/main/java/jlink_example/Main.java` | Boots `CoreBootstrapModule` (same shape as `expl/consumer-maven`), prints `JLINK_RUNTIME_SMOKE_OK java=<version>`. |
 | `src/test/java/jlink_example/CoreBootstrapJlinkTest.java` | JUnit smoke mirroring the consumer-maven test style — run under a normal JDK, not the image. |
 | `run-with-runtime.sh` | End-to-end smoke: builds the image, packages the app, launches it on `bin/java`, asserts the marker. Manual verification only — never wired into surefire/CI. |
@@ -24,7 +24,7 @@ image's own `bin/java`.
 1. JDK 27 on the build machine (the script discovers `~/jdks/jdk-27`,
    then `JAVA_HOME`, then `jlink` on `PATH`; override with `JLINK_JDK`).
 2. Core installed to the local Maven repo — the POM resolves
-   `io.github.dp-3510:core:2.0.1` from the local repository:
+   `io.github.dp-3510:core:2.0.2` from the local repository:
 
    ```bash
    mvn -B -ntp -f core/pom.xml install -DskipTests
