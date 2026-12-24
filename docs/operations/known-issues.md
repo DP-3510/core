@@ -794,18 +794,19 @@ documentation inline in the sections above:
   `MUTATION_LOCK`; token applicability is resolved strictly before the monitor is acquired on
   every token path (see [core/module-security.md](../core/module-security.md) "SPI invocation
   boundary").
-- **Release publication** — `2.0.0` published on Maven Central 2026-12-23; the manual
-  maintainer process is documented in [RELEASING.md](../../RELEASING.md) (see
+- **Release publication** — `2.0.0` and `2.0.1` published on Maven Central 2026-12-23; the
+  manual maintainer process is documented in [RELEASING.md](../../RELEASING.md) (see
   [Release publication](#release-publication)).
 
 ## Release publication
 
-`2.0.0` was published to Maven Central on 2026-12-23 — the first stable release of the
-`io.github.dp-3510:core` line. Publication is a manual maintainer process — Maven Central
+`2.0.0` and `2.0.1` were published to Maven Central on 2026-12-23 — the first stable releases
+of the `io.github.dp-3510:core` line. Publication is a manual maintainer process — Maven Central
 namespace verification, GPG signing, and a Central Portal token, all held outside the
 repository — documented step-by-step in [RELEASING.md](../../RELEASING.md), including the
 recorded version/commit provenance note. The build side is already release-ready:
 `mvn -Prelease verify` enforces the japicmp API-compat gate and produces the signed
-sources/javadoc artifact set once maintainer credentials are configured. The current `2.0.1`
-development version is pending the same process.
-**Last verified:** 2.0.1 — 2026-12-23
+sources/javadoc artifact set once maintainer credentials are configured; the mandatory
+pre-release verification gate (`-Pall-tests` plus the periodic `-Pjcstress` policy) is
+documented in [RELEASING.md](../../RELEASING.md).
+**Last verified:** 2.0.1 — 2026-12-24

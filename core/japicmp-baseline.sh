@@ -2,10 +2,19 @@
 # Builds the baseline jar used by japicmp-maven-plugin for the API
 # compatibility report during `mvn verify`.
 #
-# Baseline ref: ${JAPICMP_BASELINE_REF}, default HEAD~1 (previous commit).
-# Once release tags exist, pin the baseline to the last published tag —
-# for the first stable release the previous line's tag is the baseline
-# (see RELEASING.md / docs/guides/migration.md):
+# Baseline ref: ${JAPICMP_BASELINE_REF}. Default resolution order:
+#   1. explicit JAPICMP_BASELINE_REF override (always wins)
+#   2. newest v* tag reachable from HEAD (git describe --tags --match 'v*')
+#   3. newest v* tag by version sort — covers release tags that live on
+#      the release branch and are not ancestors of the working branch
+#   A tag pointing at HEAD itself (the release commit) is never a valid
+#   baseline — the diff against itself is guaranteed empty, the exact
+#   failure mode this script exists to prevent — so it is skipped.
+#   4. HEAD~1 — only when the repository has no usable v* tag
+#      (pre-release history)
+# For a stable release line the previous release tag is the baseline
+# (see RELEASING.md / docs/guides/migration.md); pin an explicit ref to
+# compare against a different baseline:
 #   JAPICMP_BASELINE_REF=v1.5.0 JAPICMP_BASELINE_REQUIRED=1 mvn verify
 #
 # The baseline is produced in a detached git worktree so the main checkout
@@ -28,7 +37,32 @@ MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${MODULE_DIR}/.." && pwd)"
 cd "${MODULE_DIR}"
 
-REF="${JAPICMP_BASELINE_REF:-HEAD~1}"
+if [ -n "${JAPICMP_BASELINE_REF:-}" ]; then
+    REF="${JAPICMP_BASELINE_REF}"
+else
+    # Prefer the newest v* tag reachable from HEAD. Release tags can live
+    # on the release branch rather than on the working branch, so when
+    # describe finds nothing fall back to the highest-version v* tag in
+    # the repo; HEAD~1 remains only for pre-release history with no tags.
+    HEAD_SHA="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
+    CAND="$(git -C "${REPO_ROOT}" describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+    # A tag on HEAD itself is the release commit, not a baseline.
+    if [ -n "${CAND}" ] && [ "$(git -C "${REPO_ROOT}" rev-parse "${CAND}^{commit}" 2>/dev/null)" = "${HEAD_SHA}" ]; then
+        CAND=""
+    fi
+    if [ -z "${CAND}" ]; then
+        while IFS= read -r tag; do
+            [ -z "${tag}" ] && continue
+            if [ "$(git -C "${REPO_ROOT}" rev-parse "${tag}^{commit}" 2>/dev/null)" != "${HEAD_SHA}" ]; then
+                CAND="${tag}"
+                break
+            fi
+        done <<EOF
+$(git -C "${REPO_ROOT}" tag -l 'v*' --sort=-v:refname)
+EOF
+    fi
+    REF="${CAND:-HEAD~1}"
+fi
 OUT_DIR="${MODULE_DIR}/target/japicmp-baseline"
 BASELINE_JAR="${OUT_DIR}/core-baseline.jar"
 
