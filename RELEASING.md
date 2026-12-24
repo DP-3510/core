@@ -6,13 +6,14 @@ not authorize adding release automation.
 
 ## Current status
 
-- The current artifact is `io.github.dp-3510:core:2.0.1` — pending publication on Maven
-  Central. The previous `2.0.0` release is published on Maven Central (2026-12-23).
+- The current artifact is `io.github.dp-3510:core:2.0.1` — published on Maven Central
+  (2026-12-23). `2.0.0` was published earlier the same day.
 - Provenance note for the record: the `v2.0.0` tag points to merge commit `acfba92`,
   while the published `2.0.0` artifact was built from `c98b10c`; the delta is a
-  javadoc-only pom change, so the published jar content is identical.
-- `2.0.0` is a Maven Central publication: Central upload remains a manual maintainer process gated
-  on the prerequisites below (all satisfied for `2.0.0`).
+  javadoc-only pom change, so the published jar content is identical. `v2.0.1` is
+  tagged at its true release commit (`b259a42`), closing that provenance gap.
+- Both `2.0.0` and `2.0.1` are Maven Central publications: Central upload remains a
+  manual maintainer process gated on the prerequisites below (all satisfied).
 - This document does not publish anything, does not contain credentials, and does not authorize
   adding release automation.
 
