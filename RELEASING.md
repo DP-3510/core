@@ -6,8 +6,10 @@ not authorize adding release automation.
 
 ## Current status
 
-- The current artifact is `io.github.dp-3510:core:2.0.2` — pending publication
-  on Maven Central. `2.0.0` and `2.0.1` are published (2026-12-23); `2.0.2` is a
+- The current artifact is `io.github.dp-3510:core:2.0.2` — source release
+  (tag `v2.0.2`, GitHub release) proceeds independently; Maven Central
+  publication is a pending manual deploy step and does not block the
+  repository. `2.0.0` and `2.0.1` are published (2026-12-23); `2.0.2` is a
   test/build/docs-only patch with no production-code delta.
 - Provenance note for the record: the `v2.0.0` tag points to merge commit `acfba92`,
   while the published `2.0.0` artifact was built from `c98b10c`; the delta is a
