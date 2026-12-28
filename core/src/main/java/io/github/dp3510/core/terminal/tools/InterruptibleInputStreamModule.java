@@ -8,6 +8,8 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 // mvn
 // own
+import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // available() cannot distinguish "no data yet" from the underlying stream EOF,
 // so a dedicated reader thread performs the blocking read() and pushes bytes
@@ -124,8 +126,22 @@ public class InterruptibleInputStreamModule extends InputStream {
         // buffered bytes plus whatever the shared source can still deliver
         // without blocking restores the pre-rewrite semantics on top of the
         // pump buffer, so escape-sequence and multibyte helpers do not race
-        // the reader thread
-        return bufferedBytes + INPUT_STREAM.available();
+        // the reader thread.
+        //
+        // EXCEPTION — BufferedInputStream: its read()/available() methods
+        // are synchronized on the stream itself, and the pump's reader
+        // thread parks inside fill() HOLDING that monitor for the whole
+        // blocking native read. A terminal-thread available() call would
+        // then wait on the monitor indefinitely — input appears dead and
+        // command dispatch (including $ terminate) never runs. For that
+        // stream type the pump ring is the honest answer: the reader
+        // drains the stream's own buffer into the ring continuously, so
+        // under-reporting is bounded to pump latency, never a hang.
+        int underlying = INPUT_STREAM instanceof java.io.BufferedInputStream
+            ? 0
+            : INPUT_STREAM.available();
+
+        return bufferedBytes + underlying;
     }
 
     // the underlying stream is shared and must survive stop/start cycles, so
@@ -149,6 +165,67 @@ public class InterruptibleInputStreamModule extends InputStream {
         }
     }
 
+    // P2 terminal input gate: appends externally submitted bytes to the
+    // SAME shared pump ring the underlying stream feeds, so gate input
+    // is indistinguishable from stdin bytes downstream — one atomic
+    // append per call under STATE.LOCK. FAIL-FAST: the call is rejected
+    // when this session is closed or when bufferSize+length would
+    // exceed BYTE_BUFFER_CAPACITY (the pump's own backpressure wait is
+    // not applied to foreign submissions — the gate requeues instead).
+    // Bytes appended after end-of-stream are still delivered: read()
+    // serves buffered bytes before reporting -1
+    public ProcessingResult<Boolean> injectInputBytes(
+        byte[] bytes,
+        int offset,
+        int length
+    ) {
+        try {
+            if (bytes == null)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Variable [bytes] is null.");
+
+            if (offset < 0 || length < 0 || length > bytes.length - offset)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Invalid injected input offset or length.");
+
+            if (length == 0)
+                return ProcessingResult.success(LogStatus.INFO,
+                    "No terminal input bytes were injected.", true);
+
+            boolean injected = false;
+            synchronized (STATE.LOCK) {
+                if (closed) {
+                    // session closed — the gate keeps the line queued
+                    // rather than silently dropping it
+                }
+                else if (STATE.bufferSize + length > STATE.BYTE_BUFFER.length) {
+                    // capacity bound — fail-fast, never block the caller
+                }
+                else {
+                    for (int i = 0; i < length; i++) {
+                        int bufferIndex =
+                            (STATE.bufferHead + STATE.bufferSize + i) % STATE.BYTE_BUFFER.length;
+                        STATE.BYTE_BUFFER[bufferIndex] = bytes[offset + i];
+                    }
+                    STATE.bufferSize = STATE.bufferSize + length;
+                    STATE.LOCK.notifyAll();
+                    injected = true;
+                }
+            }
+
+            if (!injected)
+                return ProcessingResult.errorWithoutOutput(LogStatus.WARNING,
+                    "Terminal input bytes were not injected: the input session is closed or the buffer is full.");
+
+            return ProcessingResult.success(LogStatus.INFO,
+                "Terminal input bytes were injected.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while injecting terminal input bytes.", e);
+        }
+    }
+
     // c-05 masked-lane wake support: true when the shared pump buffer
     // already holds a complete '\n'-terminated line. Bytes still sitting
     // in the OS pipe are drained into the ring by the pump thread
@@ -163,6 +240,27 @@ public class InterruptibleInputStreamModule extends InputStream {
             }
 
             return false;
+        }
+    }
+
+    // P2 terminal input gate support: true when the pump ring holds
+    // bytes AFTER the last '\n' — an operator line typed but not yet
+    // submitted. The gate refuses to inject in that state because ring
+    // append is FIFO: injected bytes would merge into the partial line
+    // ("abc" + "cmd\n" -> "abccmd\n"). Bytes still inside the OS pipe
+    // are invisible to this scan — the pump drains them eagerly, so the
+    // residual window is sub-poll-interval (documented on
+    // TerminalInputGateModule)
+    public boolean hasPartialLine() {
+        synchronized (STATE.LOCK) {
+            int lastNewlineIndex = -1;
+            for (int i = 0; i < STATE.bufferSize; i++) {
+                int bufferIndex = (STATE.bufferHead + i) % STATE.BYTE_BUFFER.length;
+                if (STATE.BYTE_BUFFER[bufferIndex] == '\n')
+                    lastNewlineIndex = i;
+            }
+
+            return lastNewlineIndex < STATE.bufferSize - 1;
         }
     }
 

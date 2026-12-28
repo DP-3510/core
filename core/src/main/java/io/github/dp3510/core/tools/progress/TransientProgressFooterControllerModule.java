@@ -9,6 +9,7 @@ import java.util.List;
 import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
+import io.github.dp3510.core.terminal.tools.TerminalSessionTapModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -567,6 +568,12 @@ public class TransientProgressFooterControllerModule {
         // ProcessingResult: this runs under WRITE_LOCK and result construction
         // would re-enter OUTPUT_LOCK (ABBA deadlock)
         TerminalSessionCaptureControllerModule.captureDirectWriteQuietly(targetStream, rawString, false);
+
+        // same quiet discipline for the session output tap: footer-internal
+        // writes (erase sequences, frame bodies, injected newlines) bypass
+        // the installed System streams, so the hook is their only tap
+        // coverage; it self-skips inside a tap forward or on a tap target
+        TerminalSessionTapModule.emitDirectWriteQuietly(targetStream, rawString, false);
     }
 
     private void writeRawBytes(
@@ -579,6 +586,13 @@ public class TransientProgressFooterControllerModule {
         // wrapper; must be called only under WRITE_LOCK
         targetStream.write(outputBytes, offset, length);
         targetStream.flush();
+
+        // session output tap hook (same quiet discipline as writeRaw):
+        // application bytes that entered through a wrapped System stream
+        // already flowed through the tap and the hook self-skips via
+        // TAP_FORWARD_GUARD / the active-tap-target check; bytes pushed
+        // through a saved stream reference directly are covered here
+        TerminalSessionTapModule.emitDirectWriteQuietly(targetStream, outputBytes, offset, length, false);
     }
 
     private class FooterAwareOutputStream extends OutputStream {

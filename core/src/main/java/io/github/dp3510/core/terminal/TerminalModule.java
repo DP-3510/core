@@ -30,6 +30,7 @@ import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
 import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.interfaces.terminal.LxSecretInputInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalInputGateInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.registry.RegistryModule;
@@ -53,7 +54,9 @@ import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.InterruptibleInputStreamModule;
 import io.github.dp3510.core.terminal.tools.TerminalCompletionProviderModule;
+import io.github.dp3510.core.terminal.tools.TerminalInputGateModule;
 import io.github.dp3510.core.terminal.tools.TerminalInputStreamModule;
+import io.github.dp3510.core.terminal.tools.TerminalSessionTapModule;
 import io.github.dp3510.core.terminal.tools.TerminalWidthWatcherModule;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
@@ -147,6 +150,13 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private final TerminalCommandLineParserModule COMMAND_LINE_PARSER;
     private final TerminalApprovalControllerModule APPROVAL_CONTROLLER;
     private final TerminalChainExecutorModule CHAIN_EXECUTOR;
+    // P2 terminal input gate: frontend-submitted lines/secrets are
+    // enqueued here by arbitrary threads and drained into the live
+    // input stream exclusively on the terminal thread (await cycle +
+    // the approval-answer wait), so every private input semantic is
+    // preserved. Constructed with THIS module's command controller so
+    // the gate's secret routing sees the same flag the loop does
+    private final TerminalInputGateModule INPUT_GATE;
     // meta-flag registry (command-contract §1.6): CopyOnWriteArrayList —
     // registration is rare, reads happen per parsed segment on the
     // terminal thread while consumers may register from any thread
@@ -290,6 +300,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             });
         this.CHAIN_EXECUTOR = new TerminalChainExecutorModule(
             COMMAND_CONTROLLER, this, null, daemonThread);
+        this.INPUT_GATE = new TerminalInputGateModule(COMMAND_CONTROLLER);
 
         // the four core meta flags (engine-02 implementations);
         // loop-01 is the SOLE registration site (engine §3) — upper
@@ -328,6 +339,14 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
      * @return the chain executor dispatching parsed command chains
      */
     public TerminalChainExecutorModule fetchChainExecutor() { return this.CHAIN_EXECUTOR; }
+
+    /**
+     * @return the P2 terminal input gate — the submission surface for
+     *         non-stdin frontends (UI docks etc.). Broadcast semantics:
+     *         one shared terminal lane, frontendId is attribution only
+     */
+    @Override
+    public LxTerminalInputGateInt fetchInputGate() { return this.INPUT_GATE; }
 
     // ur-07: the universal-registry store backing the command registry; a
     // NON-ROOT consumer-owned registry that self-registers with the
@@ -600,6 +619,21 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             if (terminalThread != null && terminalThread.isAlive())
                 return ProcessingResult.success(LogStatus.INFO, "The terminal is already running.", false);
 
+            // P1 terminal session output tap: installed BEFORE the console
+            // controller so the tap stream becomes the console's
+            // ORIGINAL_OUT/ORIGINAL_ERR target — every byte the physical
+            // console sink receives (app writes, footer repaints, raw
+            // writes) then flows through the tap exactly once, and raw
+            // writes bypassing System.out are covered by the
+            // emitDirectWriteQuietly hooks at the raw-write call sites.
+            // A tap install failure is logged and never fails the start —
+            // the terminal simply runs without observer coverage
+            ProcessingResult<Boolean> tapInstallResult =
+                TerminalSessionTapModule.getInstance().install();
+            if (tapInstallResult != null && !tapInstallResult.getSuccess())
+                ProcessingResult.error(LogStatus.WARNING,
+                    "The terminal session output tap could not be installed; terminal output observers will see nothing.");
+
             InputStream inputStream = System.in;
 
             if (this.consoleController != null) {
@@ -653,6 +687,11 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             }
 
             this.terminalInputStream = inputStream;
+            // P2 input gate: input queued for a previous (or no) session
+            // is wiped, never replayed. This must happen HERE, before the
+            // terminal thread exists — a wipe on that thread would race
+            // and drop lines submitted right after start() returned
+            this.INPUT_GATE.clear();
             // c-05: the command loop reads lines DIRECTLY from
             // terminalInputStream (readTerminalInputLine) — a Scanner
             // over this stream can pull FOLLOWING lines into its private
@@ -727,6 +766,19 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             this.terminalWidthWatcher = null;
             if (widthWatcher != null)
                 widthWatcher.stop();
+
+            // the session output tap is released with the session: the
+            // wrappers deactivate to pass-through and the System streams
+            // are restored where the tap is still the installed stream
+            // (an outer console/capture wrapper keeps it inert inside the
+            // chain — same restore discipline as the capture controller)
+            TerminalSessionTapModule.getInstance().uninstall();
+
+            // P2 input gate: queued frontend input is session-scoped —
+            // a stopped terminal must never replay stale lines or deliver
+            // a stale secret answer into the NEXT session; secret
+            // char[] material is wiped by clear()
+            this.INPUT_GATE.clear();
 
             return ProcessingResult.success(LogStatus.MESSAGE, "The terminal was stopped.", true);
         }
@@ -970,6 +1022,9 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         // this the daemon would poll forever and a later start() would
         // orphan it by overwriting terminalWidthWatcher
         releaseTerminalWidthWatcher();
+        // P2 input gate: a self-exited session can no longer deliver a
+        // queued secret — never keep that material until the next reset
+        this.INPUT_GATE.discardPendingSecrets();
     }
 
     // releases the session-scoped width watcher exactly once: clears the
@@ -1275,8 +1330,43 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
             // the consume→republish ordering argument must be
             // re-verified
             publishSecretSnapshot(secretExpected);
-            if (!secretExpected)
+            if (!secretExpected) {
+                // P2 input gate: a queued gate secret answers a prompt
+                // that no longer exists — wipe it rather than risk
+                // delivering stale secret material to a LATER unrelated
+                // prompt (pending LINES are untouched: they carry no
+                // secret material and drain through the normal route)
+                this.INPUT_GATE.discardPendingSecrets();
                 return false;
+            }
+
+            // P2 input gate secret lane: a frontend-submitted secret
+            // answer is delivered BEFORE the masked lane reads — it
+            // mirrors the readSecret consume path exactly (write ->
+            // consume-and-destroy -> "<secret>" marker capture ->
+            // failure warning), so a gate answer and a masked read are
+            // indistinguishable downstream
+            char[] gatedSecretChars = this.INPUT_GATE.pollPendingSecret();
+            if (gatedSecretChars != null) {
+                ProcessingResult<Boolean> gatedWriteResult;
+                try {
+                    gatedWriteResult =
+                        COMMAND_CONTROLLER.writeSecretCommandInput(gatedSecretChars);
+                }
+                finally {
+                    // a throwing controller must not leave the material
+                    Arrays.fill(gatedSecretChars, '\0');
+                }
+
+                recordSessionInput(CAPTURE_SECRET_MARKER,
+                    CAPTURE_KIND_COMMAND_ANSWER);
+
+                if (gatedWriteResult == null
+                    || !Boolean.TRUE.equals(gatedWriteResult.getSuccess()))
+                    System.out.println("The secret answer could not be delivered to the active command.");
+
+                return true;
+            }
 
             LxSecretInputInt secretInput = ModuleManager.getSecretInput();
 
@@ -1376,6 +1466,12 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private TerminalInputWait awaitTerminalInput(
     ) {
         while (terminalEnabled && !Thread.currentThread().isInterrupted()) {
+            // P2 input gate: drain queued frontend lines into the live
+            // stream BEFORE the secret poll each cycle — an injected
+            // line makes the stream ready below, and a gated secret
+            // answer is consumed inside processPendingSecretInput
+            drainInputGate();
+
             if (processPendingSecretInput())
                 return TerminalInputWait.SECRET_HANDLED;
 
@@ -1407,6 +1503,28 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         }
 
         return TerminalInputWait.INPUT_CLOSED;
+    }
+
+    // P2 INPUT GATE DRAIN — runs on the terminal thread (await cycle and
+    // the approval-answer wait). Hands the ACTIVE session stream to the
+    // gate, which injects queued lines through the stream-appropriate
+    // seam (TerminalInputStreamModule.injectExternalLine pendingLine
+    // slot / InterruptibleInputStreamModule.injectInputBytes ring
+    // append). A busy stream keeps its lines queued — never dropped,
+    // never reordered. Failures are logged once per call site cycle
+    // through the normal result pipeline; they never break the loop
+    private void drainInputGate() {
+        try {
+            InputStream input = this.terminalInputStream;
+            if (input == null)
+                return;
+
+            this.INPUT_GATE.drainPendingLines(input);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while draining the terminal input gate.", e);
+        }
     }
 
     // non-blocking "a full line is buffered" probe — see
@@ -1747,11 +1865,61 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     // c-05: the direct line read is used here too — a Scanner
     // hasNextLine could pull the NEXT command line into its private
     // buffer while fetching the answer, hiding it from the command
-    // loop's availability poll
+    // loop's availability poll.
+    //
+    // P2 input gate: this wait runs OUTSIDE awaitTerminalInput, so the
+    // gate drain must run HERE as well — a UI frontend's queued answer
+    // would otherwise never reach the stream and the prompt would
+    // deadlock. For the two known stream types the wait therefore polls
+    // at TERMINAL_INPUT_POLL_MILLIS cadence: drain the gate, probe
+    // readiness NON-BLOCKINGLY (same isTerminalInputReady contract the
+    // command loop uses — a partial operator line still parks inside
+    // the line read exactly like before), then take the direct line
+    // read. Exotic stream types keep the legacy unconditional blocking
+    // read — the gate cannot inject into them anyway.
     private String fetchApprovalAnswerLine(
     ) {
         try {
-            return readTerminalInputLine();
+            while (true) {
+                InputStream input = this.terminalInputStream;
+
+                if (input == null)
+                    return null;
+
+                if (!(input instanceof TerminalInputStreamModule)
+                    && !(input instanceof InterruptibleInputStreamModule))
+                    return readTerminalInputLine();
+
+                if (!terminalEnabled || Thread.currentThread().isInterrupted())
+                    return null;
+
+                drainInputGate();
+
+                try {
+                    if (isTerminalInputReady(input)) {
+                        byte[] lineBytes = readTerminalInputLineBytes();
+                        return lineBytes == null
+                            ? null
+                            : new String(lineBytes, Charset.defaultCharset());
+                    }
+
+                    if (isTerminalInputEnded(input))
+                        return null;
+                }
+                catch (IOException e) {
+                    ProcessingResult.error(LogStatus.ERROR,
+                        "Terminal input availability check failed while awaiting an approval answer.", e);
+                    return null;
+                }
+
+                try {
+                    Thread.sleep(TERMINAL_INPUT_POLL_MILLIS);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,

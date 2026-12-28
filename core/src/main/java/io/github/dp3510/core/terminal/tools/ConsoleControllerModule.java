@@ -750,6 +750,13 @@ public class ConsoleControllerModule {
         // ProcessingResult: this runs under the console controller lock and
         // result construction would re-enter OUTPUT_LOCK (ABBA deadlock)
         TerminalSessionCaptureControllerModule.captureDirectWriteQuietly(ORIGINAL_OUT, rawString, false);
+
+        // same quiet discipline for the session output tap: when the tap was
+        // installed before this controller, ORIGINAL_OUT IS the tap stream
+        // and the hook self-skips (the bytes already flowed through the
+        // wrapper); when the tap wraps the console from outside, this raw
+        // write bypasses System.out and the hook is the only coverage
+        TerminalSessionTapModule.emitDirectWriteQuietly(ORIGINAL_OUT, rawString, false);
     }
 
     // TOOLS

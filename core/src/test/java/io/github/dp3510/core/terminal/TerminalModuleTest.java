@@ -8,6 +8,8 @@ import io.github.dp3510.core.interfaces.commands.LxCommandControllerInt;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.commands.LxTerminalMetaFlagInt;
 import io.github.dp3510.core.interfaces.terminal.LxSecretInputInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalFrontendInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalInputGateInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
@@ -3061,6 +3063,662 @@ public class TerminalModuleTest {
             else
                 ModuleManager.replaceModule(
                     LxSecretInputInt.class, previousSecretInput);
+        }
+    }
+
+    // =====================================================================
+    // INPUT GATE (P2) — non-stdin frontend submission surface
+    // =====================================================================
+
+    @Test
+    public void testInputGateLineDispatchesCommandWithoutPipedInput() throws Exception {
+        // the gate is the ONLY input source: nothing is ever written to
+        // the PipedOutputStream, yet the submitted line dispatches a real
+        // command through the normal parse/approval/dispatch path
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final AtomicInteger dispatchCount = new AtomicInteger(0);
+
+        LxTerminalFrontendInt dockFrontend = new LxTerminalFrontendInt() {
+            @Override
+            public String getFrontendId() {
+                return "ui-designer-dock";
+            }
+        };
+
+        try {
+            terminal.placeCommand("gate-dispatch-command", nonInteractiveCommand(new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    dispatchCount.incrementAndGet();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+            assertNotNull(gate);
+            assertTrue(gate.submitLine("gate-dispatch-command", dockFrontend).getSuccess());
+
+            long deadline = System.currentTimeMillis() + 4000;
+            while (dispatchCount.get() < 1 && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+
+            assertEquals(1, dispatchCount.get());
+
+            // the queue drains to empty once the line is injected
+            deadline = System.currentTimeMillis() + 2000;
+            while (gate.fetchPendingLineCount() > 0 && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+            assertEquals(0, gate.fetchPendingLineCount());
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInputGateContinuationJoinsFragments() throws Exception {
+        // two submitLine calls reproduce the typed `\<newline>`
+        // continuation: the first fragment is accumulated and the second
+        // completes the SAME logical line — proving the pendingLine
+        // injection cannot deadlock on continuationActive
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final CountDownLatch ran = new CountDownLatch(1);
+        final AtomicReference<TerminalCommandInvocation> captured = new AtomicReference<>();
+
+        TerminalCommandDocs docs = TerminalCommandDocs.of(
+            "Status",
+            "gate continuation test command",
+            null,
+            java.util.Arrays.asList(
+                new TerminalCommandArgSpec("first", null, false, true, false, "first positional", null),
+                new TerminalCommandArgSpec("second", null, false, true, false, "second positional", null)
+            ),
+            null,
+            null
+        );
+
+        try {
+            terminal.placeCommand("gate-continuation-command", commandWithDocs(docs, new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    captured.set(invocation);
+                    ran.countDown();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+            assertTrue(gate.submitLine("gate-continuation-command alpha-\\", null).getSuccess());
+            assertTrue(gate.submitLine("beta -y", null).getSuccess());
+
+            assertTrue(ran.await(5, TimeUnit.SECONDS));
+
+            TerminalCommandInvocation invocation = captured.get();
+            assertNotNull(invocation);
+            Map<String, String> arguments = invocation.fetchArguments();
+            assertNotNull(arguments);
+            assertEquals("alpha-", arguments.get("first"));
+            assertEquals("beta", arguments.get("second"));
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInputGateApprovalAnswerReachesPrompt() throws Exception {
+        // approval prompts are answered by the TERMINAL thread inside
+        // processTerminalInput — outside the await cycle — so the gate
+        // drain must also run inside the approval-answer wait; without
+        // it a gate-submitted "y" would deadlock the prompt
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final AtomicReference<TerminalCommandInvocation> approvedInvocation = new AtomicReference<>();
+
+        TerminalCommandDocs docs = TerminalCommandDocs.of(
+            "Status",
+            "gate approval test command",
+            null,
+            java.util.Collections.singletonList(
+                new TerminalCommandArgSpec("value", null, false, true, false, "optional value", null)
+            ),
+            null,
+            null
+        );
+
+        try {
+            terminal.placeCommand("gate-approval-command", commandWithDocs(docs, new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    approvedInvocation.compareAndSet(null, invocation);
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+
+            // both lines are queued up-front: the arg-bearing command
+            // triggers the approval prompt and "y" waits in the gate
+            // until the approval-answer wait drains it
+            assertTrue(gate.submitLine("gate-approval-command supplied", null).getSuccess());
+            assertTrue(gate.submitLine("y", null).getSuccess());
+
+            long deadline = System.currentTimeMillis() + 6000;
+            while (approvedInvocation.get() == null && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+
+            TerminalCommandInvocation approved = approvedInvocation.get();
+            assertNotNull(approved);
+            assertTrue(approved.fetchApproved());
+            assertEquals("supplied", approved.fetchArguments().get("value"));
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInputGateInteractiveCommandAnswer() throws Exception {
+        // a gate line submitted while an interactive command holds the
+        // input slot follows the interactive guard verbatim — it reaches
+        // writeCommandInput exactly like a typed answer
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final BlockingQueue<String> receivedLines = new LinkedBlockingQueue<>();
+        final CountDownLatch interactiveStarted = new CountDownLatch(1);
+        final CountDownLatch interactiveFinished = new CountDownLatch(1);
+
+        try {
+            terminal.placeCommand("gate-interactive-blocker", interactiveCommand(new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    interactiveStarted.countDown();
+                    try {
+                        Scanner commandScanner = ModuleManager.getScanner();
+                        while (true) {
+                            String line = commandScanner.nextLine();
+                            receivedLines.add(line);
+                            if ("finish".equals(line))
+                                break;
+                        }
+                    }
+                    catch (Exception e) {
+                        // input stream closed during shutdown — exit quietly
+                    }
+                    interactiveFinished.countDown();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+            assertTrue(gate.submitLine("gate-interactive-blocker", null).getSuccess());
+            assertTrue(interactiveStarted.await(3, TimeUnit.SECONDS));
+
+            // "&& bogus" would FAIL parsing — the interactive guard runs
+            // before parse, so it must still reach the command verbatim
+            assertTrue(gate.submitLine("&& bogus-unparseable", null).getSuccess());
+            assertEquals("&& bogus-unparseable",
+                receivedLines.poll(3, TimeUnit.SECONDS));
+
+            assertTrue(gate.submitLine("finish", null).getSuccess());
+            assertTrue(interactiveFinished.await(3, TimeUnit.SECONDS));
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInputGateSubmitSecretDeliversThroughSecretLane() throws Exception {
+        // submitSecret queues into the gate's secret queue; the await
+        // cycle's processPendingSecretInput polls it BEFORE the masked
+        // lane, delivers through writeSecretCommandInput and captures
+        // only the "<secret>" marker — the masked readSecret lane is
+        // never engaged (unavailable stub proves the gate path alone)
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        FileLoggingModule fileLoggingModule = new FileLoggingModule(
+            true,
+            tempDir.toString(),
+            FileLoggingModule.MODE_ALL_IN_ONE,
+            "core.log",
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            "terminal-session.log",
+            "tasks",
+            true
+        );
+
+        FileLoggingControllerModule fileLoggingController = new FileLoggingControllerModule(fileLoggingModule);
+        assertTrue(fileLoggingController.start().getSuccess());
+        ModuleManager.setFileLoggingControllerModule(fileLoggingController);
+
+        // masked lane deliberately UNAVAILABLE — if the gate poll did
+        // not preempt it, no secret could ever be delivered
+        StubSecretInput secretInput = new StubSecretInput(false, "masked-should-not-run");
+        LxSecretInputInt previousSecretInput =
+            ModuleManager.getModule(LxSecretInputInt.class);
+        if (!ModuleManager.replaceModule(LxSecretInputInt.class, secretInput))
+            ModuleManager.addModule(LxSecretInputInt.class, secretInput);
+
+        StubSecretCommandController commandController =
+            new StubSecretCommandController();
+        commandController.SECRET_EXPECTED.set(true);
+
+        TerminalModule terminal = new TerminalModule(true, commandController);
+
+        try {
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // let the loop settle into its parked poll — the masked lane
+            // is unavailable so nothing can steal the pending flag
+            Thread.sleep(1200);
+
+            char[] secretChars = "gate-s3cr3t".toCharArray();
+            ProcessingResult<Boolean> submitResult =
+                terminal.fetchInputGate().submitSecret(secretChars, null);
+            assertTrue(submitResult.getSuccess());
+
+            // consume-and-destroy: the caller's array is wiped on return
+            for (char c : secretChars)
+                assertEquals('\0', c);
+
+            // the secret reaches the command input stream as an ordinary
+            // line through writeSecretCommandInput
+            String delivered = new Scanner(
+                commandController.fetchCommandInputStream()).nextLine();
+            assertEquals("gate-s3cr3t", delivered);
+
+            // the ordinary writeCommandInput path was never used and
+            // the masked lane never ran
+            assertTrue(commandController.fetchWrittenInputs().isEmpty());
+            assertEquals(0, secretInput.fetchReadCalls());
+            assertFalse(commandController.SECRET_EXPECTED.get());
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+            fileLoggingController.close();
+
+            if (previousSecretInput == null)
+                ModuleManager.removeModule(LxSecretInputInt.class);
+            else
+                ModuleManager.replaceModule(
+                    LxSecretInputInt.class, previousSecretInput);
+        }
+
+        Path sessionFile = fileLoggingController.getRunDirectory()
+            .resolve("terminal-session.log");
+        assertTrue(Files.exists(sessionFile));
+
+        String content = new String(
+            Files.readAllBytes(sessionFile), StandardCharsets.UTF_8);
+        assertTrue(content.contains("[user-input:command-answer] <secret>"));
+        assertFalse(content.contains("gate-s3cr3t"), content);
+    }
+
+    @Test
+    public void testInputGateDollarPrefixBypassesSecretRouting() throws Exception {
+        // while a secret answer is pending, a '$'-prefixed submitLine
+        // stays a NORMAL line (the escape hatch) and dispatches a real
+        // command; a plain submitLine is re-routed into the secret queue
+        // at submit time and reaches writeSecretCommandInput — the same
+        // command's scanner receives it as the secret answer
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        // masked lane deliberately UNAVAILABLE so the await cycle can
+        // never park inside the default SecretInputModule's piped read —
+        // the gate poll still runs first on every cycle
+        StubSecretInput secretInput = new StubSecretInput(false, "masked-should-not-run");
+        LxSecretInputInt previousSecretInput =
+            ModuleManager.getModule(LxSecretInputInt.class);
+        if (!ModuleManager.replaceModule(LxSecretInputInt.class, secretInput))
+            ModuleManager.addModule(LxSecretInputInt.class, secretInput);
+
+        // REAL command controller: the interactive command raises the
+        // pending-secret flag on its own thread exactly like production
+        TerminalModule terminal = new TerminalModule(true);
+        final CountDownLatch commandStarted = new CountDownLatch(1);
+        final CountDownLatch commandFinished = new CountDownLatch(1);
+        final CountDownLatch bypassRan = new CountDownLatch(1);
+        final AtomicBoolean secretExpected = new AtomicBoolean(false);
+        final AtomicReference<String> receivedAnswer = new AtomicReference<>();
+
+        try {
+            terminal.placeCommand("gate-secret-e2e", new LxCommandInt() {
+                @Override
+                public ProcessingResult<Boolean> processing(
+                    TerminalCommandInvocation invocation
+                ) {
+                    try {
+                        secretExpected.set(true);
+                        commandStarted.countDown();
+                        receivedAnswer.set(ModuleManager.getScanner().nextLine());
+                        commandFinished.countDown();
+                    }
+                    catch (Exception e) {
+                        return ProcessingResult.error(LogStatus.EXCEPTION,
+                            "Gate secret e2e command failed.", e);
+                    }
+                    return ProcessingResult.success(LogStatus.INFO,
+                        "Gate secret e2e command finished.", true);
+                }
+
+                @Override
+                public boolean fetchInteractiveInput() {
+                    return true;
+                }
+
+                @Override
+                public boolean fetchSecretInputExpected() {
+                    return secretExpected.get();
+                }
+
+                @Override
+                public void consumeSecretInputExpected() {
+                    secretExpected.set(false);
+                }
+            });
+
+            terminal.placeCommand("gate-secret-bypass-command",
+                nonInteractiveCommand(new CommandBody() {
+                    @Override
+                    public void run(TerminalCommandInvocation invocation) {
+                        bypassRan.countDown();
+                    }
+                }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+            assertTrue(gate.submitLine("gate-secret-e2e", null).getSuccess());
+            assertTrue(commandStarted.await(3, TimeUnit.SECONDS));
+
+            // the flag is now pending on the command thread: the '$'
+            // line escapes secret routing and dispatches; the plain
+            // line is secret-routed at submit time into the gate queue
+            assertTrue(gate.submitLine("$ gate-secret-bypass-command", null).getSuccess());
+            assertTrue(gate.submitLine("plain-secret-answer", null).getSuccess());
+
+            assertTrue(bypassRan.await(3, TimeUnit.SECONDS));
+            assertTrue(commandFinished.await(5, TimeUnit.SECONDS));
+
+            assertEquals("plain-secret-answer", receivedAnswer.get());
+            assertFalse(secretExpected.get());
+            // the masked lane never ran — the gate poll preempted it
+            assertEquals(0, secretInput.fetchReadCalls());
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+
+            if (previousSecretInput == null)
+                ModuleManager.removeModule(LxSecretInputInt.class);
+            else
+                ModuleManager.replaceModule(
+                    LxSecretInputInt.class, previousSecretInput);
+        }
+    }
+
+    @Test
+    public void testInputGateConcurrentSubmitLineAtomicity() throws Exception {
+        // concurrent frontend submissions never lose or duplicate a
+        // line: every accepted submitLine dispatches exactly once
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final AtomicInteger dispatchCount = new AtomicInteger(0);
+        final int THREADS = 8;
+        final int LINES_PER_THREAD = 4;
+        final CountDownLatch startGate = new CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger accepted =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicInteger rejected =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+
+        try {
+            terminal.placeCommand("gate-atomic-command", nonInteractiveCommand(new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    dispatchCount.incrementAndGet();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            Thread[] submitters = new Thread[THREADS];
+            for (int t = 0; t < THREADS; t++) {
+                submitters[t] = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            startGate.await();
+                        }
+                        catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                        for (int i = 0; i < LINES_PER_THREAD; i++) {
+                            ProcessingResult<Boolean> result =
+                                terminal.fetchInputGate().submitLine(
+                                    "gate-atomic-command", null);
+                            if (result != null && Boolean.TRUE.equals(result.getSuccess()))
+                                accepted.incrementAndGet();
+                            else
+                                rejected.incrementAndGet();
+                        }
+                    }
+                });
+                submitters[t].start();
+            }
+
+            startGate.countDown();
+            for (Thread submitter : submitters)
+                submitter.join(5000);
+
+            // 32 submissions against a 64-deep queue: every one is
+            // accepted (the drain keeps pace) — zero rejections, zero
+            // losses, zero duplicates downstream
+            assertEquals(0, rejected.get());
+            assertEquals(THREADS * LINES_PER_THREAD, accepted.get());
+
+            long deadline = System.currentTimeMillis() + 8000;
+            while (dispatchCount.get() < THREADS * LINES_PER_THREAD
+                && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+
+            assertEquals(THREADS * LINES_PER_THREAD, dispatchCount.get());
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInputGateQueueBoundsAndValidation() throws Exception {
+        // honest fail-fast bounds — no terminal session needed: the
+        // gate queues regardless and the bounds are enforced at submit
+        TerminalModule terminal = new TerminalModule(true);
+        LxTerminalInputGateInt gate = terminal.fetchInputGate();
+
+        // validation failures never consume queue capacity
+        assertFalse(gate.submitLine(null, null).getSuccess());
+        assertFalse(gate.submitLine("has\nbreak", null).getSuccess());
+        assertFalse(gate.submitLine("has\rbreak", null).getSuccess());
+        assertFalse(gate.submitLine("x".repeat(9000), null).getSuccess());
+        assertEquals(0, gate.fetchPendingLineCount());
+
+        for (int i = 0; i < 64; i++)
+            assertTrue(gate.submitLine("filler-" + i, null).getSuccess());
+
+        assertEquals(64, gate.fetchPendingLineCount());
+        assertFalse(gate.submitLine("overflow-line", null).getSuccess());
+        assertEquals(64, gate.fetchPendingLineCount());
+
+        // secret queue bounds + validation + consume-and-destroy on
+        // REJECTION: a disarmed controller rejects and still wipes
+        StubSecretCommandController commandController =
+            new StubSecretCommandController();
+        TerminalModule secretTerminal = new TerminalModule(true, commandController);
+        LxTerminalInputGateInt secretGate = secretTerminal.fetchInputGate();
+
+        char[] rejectedSecret = "rejected-s3cr3t".toCharArray();
+        assertFalse(secretGate.submitSecret(rejectedSecret, null).getSuccess());
+        for (char c : rejectedSecret)
+            assertEquals('\0', c);
+
+        commandController.SECRET_EXPECTED.set(true);
+        for (int i = 0; i < 4; i++) {
+            char[] secretChars = ("queued-secret-" + i).toCharArray();
+            assertTrue(secretGate.submitSecret(secretChars, null).getSuccess());
+            for (char c : secretChars)
+                assertEquals('\0', c);
+        }
+
+        char[] overflowSecret = "overflow-secret".toCharArray();
+        assertFalse(secretGate.submitSecret(overflowSecret, null).getSuccess());
+        for (char c : overflowSecret)
+            assertEquals('\0', c);
+
+        // session reset wipes the queued lines; oversize and multi-line
+        // secrets are rejected (and still wiped)
+        assertTrue(terminal.stop().getSuccess());
+        assertEquals(0, gate.fetchPendingLineCount());
+        assertTrue(secretTerminal.stop().getSuccess());
+
+        for (String invalidSecret : new String[] {"x".repeat(9000), "two\nlines"}) {
+            char[] secretChars = invalidSecret.toCharArray();
+            assertFalse(secretGate.submitSecret(secretChars, null).getSuccess());
+            for (char c : secretChars)
+                assertEquals('\0', c);
+        }
+    }
+
+    @Test
+    public void testInputGatePartialStdinLineIsNeverMerged() throws Exception {
+        // a half-typed stdin line keeps the gate line queued until the
+        // operator completes it — both then dispatch intact
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final AtomicInteger dispatchCount = new AtomicInteger(0);
+
+        try {
+            terminal.placeCommand("gate-partial-command", nonInteractiveCommand(new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    dispatchCount.incrementAndGet();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            terminalOutput.write("gate-partial-".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+            Thread.sleep(900);
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+            assertTrue(gate.submitLine("gate-partial-command", null).getSuccess());
+            Thread.sleep(300);
+            assertEquals(1, gate.fetchPendingLineCount());
+
+            terminalOutput.write("command\n".getBytes(StandardCharsets.UTF_8));
+            terminalOutput.flush();
+
+            long deadline = System.currentTimeMillis() + 4000;
+            while (dispatchCount.get() < 2 && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+
+            assertEquals(2, dispatchCount.get());
+            assertEquals(0, gate.fetchPendingLineCount());
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
         }
     }
 

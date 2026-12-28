@@ -163,4 +163,16 @@ public interface LxTerminalInt {
      * @return {@code true} when the terminal input loop is enabled
      */
     public boolean fetchTerminalEnabled();
+
+    /**
+     * @return the P2 terminal input gate through which non-stdin
+     *         frontends submit synthetic input lines and secret answers
+     *         into the shared terminal lane; {@code null} when the
+     *         implementation has no input gate (default — preserves
+     *         compatibility for third-party {@link LxTerminalInt}
+     *         implementers)
+     */
+    public default LxTerminalInputGateInt fetchInputGate() {
+        return null;
+    }
 }
