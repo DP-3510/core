@@ -747,6 +747,48 @@ public class ShutdownControllerModuleTest {
         }
     }
 
+    // EXIT WATCHDOG — the default shutdown handler arms a daemon
+    // watchdog that halts with the SAME exit status after a bounded
+    // delay; package-private seams inject a recording halter and a
+    // short delay so the behavior is proven hermetically (Runtime.halt
+    // itself is never invoked by tests)
+    @Test
+    public void testShutdownWatchdogArmsOnceIsDaemonAndDoesNotFireEarly() {
+        List<Integer> halts = new ArrayList<Integer>();
+        ShutdownControllerModule.SHUTDOWN_WATCHDOG_HALTER = status -> halts.add(status);
+        ShutdownControllerModule.SHUTDOWN_WATCHDOG_DELAY_MS = 60000L;
+
+        Thread first = ShutdownControllerModule.armShutdownWatchdog(0);
+        Thread second = ShutdownControllerModule.armShutdownWatchdog(9);
+
+        // double-arm guard: the second call returns the SAME thread and
+        // the first status wins — the sequence runs exactly once anyway
+        assertNotNull(first);
+        assertSame(first, second);
+        assertTrue(first.isDaemon(), "the exit watchdog must be a daemon thread.");
+        assertEquals("shutdown-watchdog", first.getName());
+        assertTrue(halts.isEmpty(), "the watchdog must not fire before the delay elapses.");
+    }
+
+    @Test
+    public void testShutdownWatchdogHaltsWithSameStatusAfterDelay() throws Exception {
+        List<Integer> halts = new ArrayList<Integer>();
+        ShutdownControllerModule.SHUTDOWN_WATCHDOG_HALTER = status -> halts.add(status);
+        ShutdownControllerModule.SHUTDOWN_WATCHDOG_DELAY_MS = 50L;
+
+        Thread watchdog = ShutdownControllerModule.armShutdownWatchdog(42);
+        assertNotNull(watchdog);
+        assertTrue(watchdog.isDaemon());
+        assertTrue(halts.isEmpty(), "the watchdog fired before its delay elapsed.");
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10L);
+        while (halts.isEmpty() && System.nanoTime() < deadline)
+            Thread.sleep(10L);
+
+        assertEquals(1, halts.size(), "the watchdog must halt exactly once.");
+        assertEquals(42, halts.get(0).intValue(), "the watchdog must halt with the SAME exit status.");
+    }
+
     // SUPPORT — a-05: RecordingExecutionManager whose drain parks on
     // latches so the test can mutate registries mid-drain
     private static class LatchDrainExecutionManager extends RecordingExecutionManager {

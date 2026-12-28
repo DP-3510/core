@@ -2,6 +2,7 @@ package io.github.dp3510.core.lifecycle;
 // java
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntConsumer;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
@@ -44,7 +45,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  *   <li>{@code file-logging-stop} — stays after every other teardown so
  *       their final log lines flush;</li>
  *   <li>{@code shutdown-handler} — unconditional JVM exit, always
- *       last.</li>
+ *       last; the default handler arms the exit watchdog
+ *       ({@link #armShutdownWatchdog(int)}) before System.exit so a
+ *       wedged JVM shutdown hook can never freeze the process — the
+ *       watchdog halts with the same status after a bounded delay.</li>
  * </ol>
  * Every step is failure-isolated: a step reports failure by returning
  * {@code true} or throwing {@code Exception}; the sequence aggregates
@@ -67,11 +71,46 @@ public class ShutdownControllerModule implements LxStoppableInt {
     private static boolean SHUTDOWN_IN_PROGRESS = false;
     private static ProcessingResult<Boolean> SHUTDOWN_RESULT = null;
 
+    // EXIT WATCHDOG (frozen-"wait or force quit" fix): once
+    // System.exit begins, the JVM runs its shutdown hooks CONCURRENTLY
+    // — a lower layer registering a hook that wedges in native code
+    // (a glfwTerminate deadlock in gpu-sdk is the audited case) makes
+    // exit wait on that hook forever and the whole app freezes. The
+    // watchdog below is armed by the DEFAULT shutdown handler
+    // immediately before System.exit: after SHUTDOWN_WATCHDOG_DELAY_MS
+    // it calls Runtime.halt(status), which terminates the process
+    // WITHOUT running (or waiting on) shutdown hooks, so a stuck hook
+    // can never pin the JVM. The delay is a bounded grace period —
+    // long enough for honest hooks (native teardown, handle flushes)
+    // to finish, short enough that a wedged hook cannot freeze the app
+    // indefinitely. SHUTDOWN_WATCHDOG_DELAY_MS /
+    // SHUTDOWN_WATCHDOG_HALTER are package-private test seams;
+    // SHUTDOWN_WATCHDOG_THREAD is guarded by SHUTDOWN_LOCK like the
+    // latch fields above (never held across the sleep or the halt).
+    static final long SHUTDOWN_WATCHDOG_DEFAULT_DELAY_MS = 8000L;
+    private static final String SHUTDOWN_WATCHDOG_THREAD_NAME = "shutdown-watchdog";
+    private static final IntConsumer DEFAULT_SHUTDOWN_WATCHDOG_HALTER = new IntConsumer() {
+        @Override
+        public void accept(
+            int status
+        ) {
+            Runtime.getRuntime().halt(status);
+        }
+    };
+    private static Thread SHUTDOWN_WATCHDOG_THREAD = null;
+    static volatile long SHUTDOWN_WATCHDOG_DELAY_MS = SHUTDOWN_WATCHDOG_DEFAULT_DELAY_MS;
+    static volatile IntConsumer SHUTDOWN_WATCHDOG_HALTER = DEFAULT_SHUTDOWN_WATCHDOG_HALTER;
+
     private volatile static ShutdownHandler SHUTDOWN_HANDLER = new ShutdownHandler() {
         @Override
         public void shutdown(
             int status
         ) {
+            // arm BEFORE System.exit so the halt fallback is already in
+            // place while the JVM shutdown hooks run; a custom
+            // ShutdownHandler owns its own exit path and is never
+            // disarmed by this module
+            armShutdownWatchdog(status);
             System.exit(status);
         }
     };
@@ -92,6 +131,9 @@ public class ShutdownControllerModule implements LxStoppableInt {
                 public void shutdown(
                     int status
                 ) {
+                    // same exit-watchdog contract as the field
+                    // initializer above — armed before System.exit
+                    armShutdownWatchdog(status);
                     System.exit(status);
                 }
             };
@@ -100,7 +142,77 @@ public class ShutdownControllerModule implements LxStoppableInt {
             // to run again after the latch was claimed by an earlier call
             SHUTDOWN_IN_PROGRESS = false;
             SHUTDOWN_RESULT = null;
+
+            // test-support reset of the exit watchdog: the armed thread
+            // reference is dropped so a later test can arm again (an
+            // already-started watchdog thread is left to finish — tests
+            // inject a recording halter, never Runtime.halt)
+            SHUTDOWN_WATCHDOG_THREAD = null;
+            SHUTDOWN_WATCHDOG_DELAY_MS = SHUTDOWN_WATCHDOG_DEFAULT_DELAY_MS;
+            SHUTDOWN_WATCHDOG_HALTER = DEFAULT_SHUTDOWN_WATCHDOG_HALTER;
         }
+    }
+
+    // arms the exit watchdog exactly once per claimed sequence — the
+    // SHUTDOWN_WATCHDOG_THREAD non-null check under SHUTDOWN_LOCK is
+    // the double-arm guard. The daemon thread sleeps the bounded delay
+    // and then halts with the SAME exit status via the (test-seamed)
+    // halter; Runtime.halt skips JVM shutdown hooks entirely, which is
+    // exactly what guarantees the process dies even when a hook wedges.
+    // If System.exit completes normally the process dies first and the
+    // daemon thread dies with the JVM — the watchdog never fires on a
+    // healthy exit. Package-private so hermetic tests can arm it with
+    // a short delay and a recording halter.
+    static Thread armShutdownWatchdog(
+        int status
+    ) {
+        Thread watchdog;
+
+        // snapshot the tunables at arm time — a later resetToDefault()
+        // (test support) must never swap a sleeping watchdog onto the
+        // real Runtime.halt halter
+        final long haltDelayMillis = SHUTDOWN_WATCHDOG_DELAY_MS;
+        final IntConsumer haltAction = SHUTDOWN_WATCHDOG_HALTER;
+
+        synchronized (SHUTDOWN_LOCK) {
+            if (SHUTDOWN_WATCHDOG_THREAD != null)
+                return SHUTDOWN_WATCHDOG_THREAD;
+
+            watchdog = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Thread.sleep(haltDelayMillis);
+                    }
+                    catch (InterruptedException e) {
+                        // an interrupt must NOT disarm the watchdog —
+                        // the whole point is guaranteed death, so the
+                        // halt still runs after the interrupted sleep
+                        Thread.currentThread().interrupt();
+                    }
+
+                    haltAction.accept(status);
+                }
+            }, SHUTDOWN_WATCHDOG_THREAD_NAME);
+            watchdog.setDaemon(true);
+
+            SHUTDOWN_WATCHDOG_THREAD = watchdog;
+            watchdog.start();
+        }
+
+        // best-effort audit line — emitted OUTSIDE SHUTDOWN_LOCK because
+        // no ProcessingResult may be constructed inside the monitor
+        // (T-0002), and failure-isolated because a logging escape must
+        // never skip the System.exit that follows the arming
+        try {
+            emitShutdownResult(true, LogStatus.INFO, "The shutdown exit watchdog was armed for status [" + status + "] with a halt delay of [" + haltDelayMillis + "] ms.", null, null, "shutdown-watchdog", "armed");
+        }
+        catch (Exception e) {
+            // watchdog arming is already durable — a logging failure
+            // here is swallowed rather than risk the exit path
+        }
+
+        return watchdog;
     }
 
     public ProcessingResult<Boolean> stop() {
