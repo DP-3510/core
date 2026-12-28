@@ -117,7 +117,10 @@ public class ProcessingResult<T> {
     ) {
         this.success = success;
         this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
-        this.createdAt = ZonedDateTime.now();
+        // quiet (*WithoutOutput) results never reach emitLogEvent(), so the
+        // ZonedDateTime.now() snapshot is dead allocation on the hot path;
+        // createdAt stays null and getCreatedAt()/getLog() resolve it lazily
+        this.createdAt = outputSuppressed ? null : ZonedDateTime.now();
         this.message = message != null ? message : "-";
         this.stackTrace = stackTrace;
         this.data = data;
@@ -133,7 +136,12 @@ public class ProcessingResult<T> {
     // GETTERS
     public Boolean getSuccess() { return this.success; }
     public LogStatus getLogStatus() { return this.logStatus; }
-    public ZonedDateTime getCreatedAt() { return this.createdAt; } 
+    public ZonedDateTime getCreatedAt() {
+        // suppressed results carry no construction timestamp; resolve it
+        // on demand so the getter contract (non-null) still holds
+        ZonedDateTime createdAtStamp = this.createdAt;
+        return createdAtStamp != null ? createdAtStamp : ZonedDateTime.now();
+    }
     public String getMessage() { return this.message; }
     public String getLog() {
         if (this.log == null)
@@ -285,8 +293,11 @@ public class ProcessingResult<T> {
 
     private String logBuilder() {
         DebuggingModule debuggingModule = fetchDebuggingModule();
-        String date = createdAt.minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
-        String time = createdAt.minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
+        // quiet results have no stored timestamp; getCreatedAt() resolves
+        // one lazily — a single snapshot keeps date and time consistent
+        ZonedDateTime createdAtStamp = getCreatedAt().minusHours(debuggingModule.TOGGLE_TIME_HOURS);
+        String date = createdAtStamp.format(DATE_FORMATTER);
+        String time = createdAtStamp.format(TIME_FORMATTER);
 
         return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
     }

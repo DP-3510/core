@@ -31,6 +31,11 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
     private final TerminalProgressLineBuilderModule LINE_BUILDER;
     private final long STARTED_AT_NANOS;
     private final String PROGRESS_DESCRIPTION;
+    // per-step quiet results reuse these precomputed messages: the
+    // progress name is immutable, so the per-call concatenation was dead
+    // allocation on the advanceSteps hot path
+    private final String ADVANCE_STEPS_MESSAGE;
+    private final String ADVANCE_SKIPPED_STEPS_MESSAGE;
 
     private volatile TerminalProgressState state;
 
@@ -40,6 +45,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
     private TerminalProgressState pendingRenderState;
     private boolean pendingRenderFinal;
     private String lastRenderedColoredText;
+    private RenderFrameSignature lastQueuedRenderSignature;
     private boolean finalRenderCommitted;
     private ProcessingResult<Boolean> finalRenderResult;
 
@@ -64,6 +70,8 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         this.LINE_BUILDER = lineBuilder == null ? new TerminalProgressLineBuilderModule() : lineBuilder;
         this.STARTED_AT_NANOS = System.nanoTime();
         this.PROGRESS_DESCRIPTION = normalizeProgressDescription(progressDescription);
+        this.ADVANCE_STEPS_MESSAGE = "Terminal progress [" + this.PROGRESS_NAME + "] steps were advanced.";
+        this.ADVANCE_SKIPPED_STEPS_MESSAGE = "Terminal progress [" + this.PROGRESS_NAME + "] skipped steps were advanced.";
 
         this.state = new TerminalProgressState(progressId, progressName, mode, 0, 0, 0, this.TOTAL_STEPS, TerminalProgressStatus.RUNNING, false, 0, this.STARTED_AT_NANOS, this.PROGRESS_DESCRIPTION, -1, 0, this.STARTED_AT_NANOS);
 
@@ -73,6 +81,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         this.pendingRenderState = null;
         this.pendingRenderFinal = false;
         this.lastRenderedColoredText = null;
+        this.lastQueuedRenderSignature = null;
         this.finalRenderCommitted = false;
         this.finalRenderResult = null;
     }
@@ -267,7 +276,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
                 return ProcessingResult.error(LogStatus.ERROR, "Variable [steps] exceeds the remaining terminal progress step range.", currentState);
 
             renderAcceptedState(nextState, false);
-            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] steps were advanced.", nextState);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, this.ADVANCE_STEPS_MESSAGE, nextState);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while advancing terminal progress steps.", e);
@@ -315,7 +324,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
                 return ProcessingResult.error(LogStatus.ERROR, "Variable [skipped steps] exceeds the remaining terminal progress step range.", currentState);
 
             renderAcceptedState(nextState, false);
-            return ProcessingResult.success(LogStatus.INFO, "Terminal progress [" + this.PROGRESS_NAME + "] skipped steps were advanced.", nextState);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, this.ADVANCE_SKIPPED_STEPS_MESSAGE, nextState);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while advancing terminal progress skipped steps.", e);
@@ -470,7 +479,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             }
 
             if (commitFooterLine != null)
-                renderState(finalState, true, commitFooterLine);
+                renderState(finalState, true, commitFooterLine, null);
             else
                 deactivateLiveFrameSafely();
 
@@ -522,24 +531,99 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         TerminalProgressState stateToRender,
         boolean finalFrame
     ) {
-        ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(stateToRender, finalFrame);
+        // hot-path dedupe: an accepted update that cannot change the
+        // rendered line must not pay the full footer-line build. The
+        // signature covers every input the line builder reads (resolved
+        // percent, blink phase, effective width budget incl. the env
+        // knobs, name/description budgets, ETA second bucket, status and
+        // interruption), so an equal signature provably produces the
+        // identical colored text. The comparison runs under RENDER_LOCK
+        // against the newest queued frame signature — identical content
+        // already owned by the pipeline makes the build dead work. A
+        // null signature (resolution failure) disables dedupe for that
+        // call and the build path reports errors honestly.
+        RenderFrameSignature frameSignature = null;
+
+        if (!finalFrame) {
+            frameSignature = resolveRenderSignature(stateToRender);
+
+            if (frameSignature != null) {
+                synchronized (RENDER_LOCK) {
+                    if (frameSignature.equals(this.lastQueuedRenderSignature))
+                        return;
+                }
+            }
+        }
+
+        ProcessingResult<TerminalFooterLine> footerLineResult = buildFooterLine(stateToRender, finalFrame, frameSignature);
         if (!footerLineResult.getSuccess())
             return;
 
-        renderState(stateToRender, finalFrame, footerLineResult.getData());
+        renderState(stateToRender, finalFrame, footerLineResult.getData(), frameSignature);
+    }
+
+    private RenderFrameSignature resolveRenderSignature(
+        TerminalProgressState stateToSign
+    ) {
+        try {
+            if (stateToSign == null || this.RENDERER == null)
+                return null;
+
+            int terminalWidth = this.RENDERER.fetchTerminalWidth();
+            boolean frontierCellFilled = TerminalProgressBlinkClockModule.shared().fetchPhase();
+            BigDecimal percentValue = TerminalProgressLineBuilderModule.resolvePercentValue(stateToSign);
+            int effectiveWidth = TerminalProgressLineBuilderModule.resolveEffectiveWidth(terminalWidth);
+            long etaRemainingSeconds = TerminalProgressLineBuilderModule.resolveEtaRemainingSeconds(stateToSign, percentValue);
+
+            return new RenderFrameSignature(
+                percentValue,
+                effectiveWidth,
+                TerminalProgressLineBuilderModule.resolveNameMaxLength(),
+                TerminalProgressLineBuilderModule.resolveDescriptionMaxLength(),
+                frontierCellFilled,
+                stateToSign.getStatus(),
+                stateToSign.getInterrupted(),
+                etaRemainingSeconds,
+                terminalWidth
+            );
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the terminal progress render signature.", e);
+            return null;
+        }
     }
 
     private ProcessingResult<TerminalFooterLine> buildFooterLine(
         TerminalProgressState stateToBuild,
         boolean finalFrame
     ) {
-        try {
-            int terminalWidth = this.RENDERER.fetchTerminalWidth();
+        return buildFooterLine(stateToBuild, finalFrame, null);
+    }
 
-            // final frames are one-shot scrollback prints, so the frontier cell
-            // is pinned to '#' there; live frames sample the shared blink
-            // clock phase so every nested bar flips in the same tick
-            boolean frontierCellFilled = finalFrame || TerminalProgressBlinkClockModule.shared().fetchPhase();
+    private ProcessingResult<TerminalFooterLine> buildFooterLine(
+        TerminalProgressState stateToBuild,
+        boolean finalFrame,
+        RenderFrameSignature frameSignature
+    ) {
+        try {
+            int terminalWidth;
+            boolean frontierCellFilled;
+
+            if (frameSignature != null) {
+                // reuse the exact render inputs the dedupe signature
+                // sampled so the built line provably matches it
+                terminalWidth = frameSignature.fetchTerminalWidth();
+                frontierCellFilled = frameSignature.fetchFrontierCellFilled();
+            }
+            else {
+                terminalWidth = this.RENDERER.fetchTerminalWidth();
+
+                // final frames are one-shot scrollback prints, so the
+                // frontier cell is pinned to '#' there; live frames sample
+                // the shared blink clock phase so every nested bar flips
+                // in the same tick
+                frontierCellFilled = finalFrame || TerminalProgressBlinkClockModule.shared().fetchPhase();
+            }
 
             return LINE_BUILDER.processing(stateToBuild, terminalWidth, frontierCellFilled);
         }
@@ -758,7 +842,8 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
     private ProcessingResult<Boolean> renderState(
         TerminalProgressState stateToRender,
         boolean finalFrame,
-        TerminalFooterLine footerLine
+        TerminalFooterLine footerLine,
+        RenderFrameSignature frameSignature
     ) {
         try {
             boolean shouldDriveRenderLoop = false;
@@ -788,6 +873,11 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
                         this.pendingFooterLine = footerLine;
                         this.pendingRenderState = stateToRender;
                         this.pendingRenderFinal = false;
+                        // the signature of the newest content the pipeline
+                        // owns; a null signature (resolution failure or a
+                        // final frame) honestly disables pre-build dedupe
+                        // until the next signed frame is queued
+                        this.lastQueuedRenderSignature = frameSignature;
                     }
 
                     if (!this.renderOperationActive) {
@@ -800,7 +890,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
             }
 
             if (frameWasSkipped)
-                return ProcessingResult.success(LogStatus.INFO, skipMessage, false);
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, skipMessage, false);
 
             if (!shouldDriveRenderLoop) {
                 if (finalFrame) {
@@ -813,10 +903,10 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
                             return this.finalRenderResult;
                     }
 
-                    return ProcessingResult.success(LogStatus.INFO, "Final terminal progress frame was committed.", true);
+                    return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Final terminal progress frame was committed.", true);
                 }
 
-                return ProcessingResult.success(LogStatus.INFO, "Terminal progress frame was queued.", false);
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Terminal progress frame was queued.", false);
             }
 
             return driveRenderLoop(renderEpochSnapshot);
@@ -915,7 +1005,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         if (lastRenderResult != null)
             return lastRenderResult;
 
-        return ProcessingResult.success(LogStatus.INFO, "No terminal progress frame required rendering.", false);
+        return ProcessingResult.successWithoutOutput(LogStatus.INFO, "No terminal progress frame required rendering.", false);
     }
 
     private ProcessingResult<Boolean> invokeRenderer(
@@ -1047,5 +1137,89 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         }
 
         return false;
+    }
+
+    // cheap pre-build render fingerprint: every input the line builder
+    // reads that can change the rendered colored text, captured once per
+    // accepted update so identical-progress steps skip the full footer
+    // line build entirely. percentValue is compared by value (compareTo)
+    // because the builder resolves it through BigDecimal division;
+    // terminalWidth is carried for the build reuse but excluded from
+    // equality because only the clamped effectiveWidth reaches the line.
+    // Instances are immutable; equality is only ever evaluated under
+    // RENDER_LOCK against lastQueuedRenderSignature.
+    private static final class RenderFrameSignature {
+
+        private final BigDecimal percentValue;
+        private final int effectiveWidth;
+        private final int nameMaxLength;
+        private final int descriptionMaxLength;
+        private final boolean frontierCellFilled;
+        private final TerminalProgressStatus status;
+        private final boolean interrupted;
+        private final long etaRemainingSeconds;
+        private final int terminalWidth;
+
+        private RenderFrameSignature(
+            BigDecimal percentValue,
+            int effectiveWidth,
+            int nameMaxLength,
+            int descriptionMaxLength,
+            boolean frontierCellFilled,
+            TerminalProgressStatus status,
+            boolean interrupted,
+            long etaRemainingSeconds,
+            int terminalWidth
+        ) {
+            this.percentValue = percentValue;
+            this.effectiveWidth = effectiveWidth;
+            this.nameMaxLength = nameMaxLength;
+            this.descriptionMaxLength = descriptionMaxLength;
+            this.frontierCellFilled = frontierCellFilled;
+            this.status = status;
+            this.interrupted = interrupted;
+            this.etaRemainingSeconds = etaRemainingSeconds;
+            this.terminalWidth = terminalWidth;
+        }
+
+        private int fetchTerminalWidth() { return this.terminalWidth; }
+        private boolean fetchFrontierCellFilled() { return this.frontierCellFilled; }
+
+        @Override
+        public boolean equals(
+            Object other
+        ) {
+            if (this == other)
+                return true;
+
+            if (!(other instanceof RenderFrameSignature))
+                return false;
+
+            RenderFrameSignature that = (RenderFrameSignature) other;
+
+            return this.percentValue.compareTo(that.percentValue) == 0
+                && this.effectiveWidth == that.effectiveWidth
+                && this.nameMaxLength == that.nameMaxLength
+                && this.descriptionMaxLength == that.descriptionMaxLength
+                && this.frontierCellFilled == that.frontierCellFilled
+                && this.status == that.status
+                && this.interrupted == that.interrupted
+                && this.etaRemainingSeconds == that.etaRemainingSeconds;
+        }
+
+        @Override
+        public int hashCode() {
+            // consistent with equals: compareTo-equal percent values share
+            // the same doubleValue, so the numeric hash cannot diverge
+            int result = Double.hashCode(this.percentValue.doubleValue());
+            result = 31 * result + this.effectiveWidth;
+            result = 31 * result + this.nameMaxLength;
+            result = 31 * result + this.descriptionMaxLength;
+            result = 31 * result + (this.frontierCellFilled ? 1 : 0);
+            result = 31 * result + (this.status == null ? 0 : this.status.hashCode());
+            result = 31 * result + (this.interrupted ? 1 : 0);
+            result = 31 * result + (int) (this.etaRemainingSeconds ^ (this.etaRemainingSeconds >>> 32));
+            return result;
+        }
     }
 }
