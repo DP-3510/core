@@ -364,7 +364,7 @@ contract pages):
 - `CORE_DEFAULT_PRESET_FALLBACK` — on a failed module build in the core groups, fall
   back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default
   (WARNING-logged, original ERROR kept). **No exclusions**: a `main-module` fallback
-  yields `CORE_AUTO_START=false` and skips the full bootstrap, and security-posture
+  yields `CORE_AUTO_START=true` (the full bootstrap still runs), and security-posture
   defaults can weaken `vault-module` (`VAULT_MODULE_USE=false`) and `network-module`
   (`NETWORK_MODULE_SSL_ENABLED=false`/`NETWORK_MODULE_MTLS_ENABLED=false`) — see the
   [variable page](../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md).

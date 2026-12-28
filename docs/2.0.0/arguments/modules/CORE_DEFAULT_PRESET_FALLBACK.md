@@ -58,9 +58,8 @@ Accepted risks — read before enabling:
   `network-module` defaults to `NETWORK_MODULE_SSL_ENABLED=false`/`NETWORK_MODULE_MTLS_ENABLED=false` (no mutual-TLS
   client auth). The WARNING log is the only signal that the app booted degraded.
 - **`MAIN_MODULE` fallback yields a degraded bootstrap.** The empty-environment
-  `MainModule` defaults to `CORE_AUTO_START=false`, so `CoreStarterModule` takes the
-  "full bootstrap is disabled" early-success path: the group reports success but
-  Phase-2 modules, secrets, and HTTP clients are never built. Under this opt-in flag
+  `MainModule` defaults to `CORE_AUTO_START=true`, so `CoreStarterModule` runs the
+  full bootstrap against factory-default sibling modules. Under this opt-in flag
   that is survivable-but-degraded — watch for the fallback WARNING.
 - Safe defaults verified for the remaining modules (e.g. `security-module` keeps an
   active token configuration, `root-protection-module` keeps `STRICT_PROTECTION`,
@@ -86,7 +85,7 @@ Not stored — parsed from the environment per group-build call.
 
 ## Related variables
 
-- [MAIN_MODULE_CORE_AUTO_START.md](../main/MAIN_MODULE_CORE_AUTO_START.md) — the flag a `MAIN_MODULE` fallback effectively disables
+- [MAIN_MODULE_CORE_AUTO_START.md](../main/MAIN_MODULE_CORE_AUTO_START.md) — the flag a `MAIN_MODULE` fallback effectively enables (full bootstrap on factory defaults)
 - [MAIN_MODULE_FAILSAFE_MODE.md](../main/MAIN_MODULE_FAILSAFE_MODE.md) — keeps a terminal alive when bootstrap still fails
 - [MAIN_MODULE_NEVER_TERMINATE_MODE.md](../main/MAIN_MODULE_NEVER_TERMINATE_MODE.md) — suppresses failure-status shutdowns app-wide
 - [README.md](README.md) — module-build variable index

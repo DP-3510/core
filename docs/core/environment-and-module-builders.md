@@ -154,7 +154,7 @@ enabled, a failed `build()` triggers `tryPlaceDefaultPreset` →
 preset."`) is logged while the original failure keeps its `ERROR` logs. A
 missing/failed preset logs a `WARNING` and the group still reports the build
 failure. **No module is excluded** — a `main-module` fallback produces
-`CORE_AUTO_START=false`, so bootstrap succeeds with Phase 2 skipped (accepted
+`CORE_AUTO_START=false` (explicit opt-out), so bootstrap succeeds with Phase 2 skipped (accepted
 degraded mode; see
 [../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md](../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md)
 for the security-posture caveats). Scope: the L0 core groups only — upper-layer
@@ -176,7 +176,7 @@ import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 LxEnvironmentInt env = ModuleManager.getEnvironment();
-ProcessingResult<Boolean> autoStart = env.parseBoolean("MAIN_MODULE_CORE_AUTO_START", false);
+ProcessingResult<Boolean> autoStart = env.parseBoolean("MAIN_MODULE_CORE_AUTO_START", true);
 
 // or override one key immutably, then parse from the derived environment
 LxEnvironmentInt overridden = env.with("VAULT_MODULE_USE", "true");
@@ -194,7 +194,7 @@ Representative knobs per module — full per-var pages under
 
 | Module | Key env vars (default) |
 |--------|------------------------|
-| `MainModule` | `MAIN_MODULE_CORE_AUTO_START` (`false`), `MAIN_MODULE_APP_NAME` (`"not-set"`), `MAIN_MODULE_IS_APP_ACTIVE` (`false`) |
+| `MainModule` | `MAIN_MODULE_CORE_AUTO_START` (`true`), `MAIN_MODULE_APP_NAME` (`"not-set"`), `MAIN_MODULE_IS_APP_ACTIVE` (`false`) |
 | `DebuggingModule` | `DEBUGGING_MODULE_TOGGLE_TIME_HOURS` (`0`), `*_OUT_PUT` per `LogStatus` (INFO `false`, rest `true`) |
 | `FileLoggingModule` | `FILE_LOGGING_ENABLED` (`false`), `FILE_LOGGING_BASE_DIRECTORY` (`"not-set"`), `FILE_LOGGING_MODE` (`ALL_IN_ONE`), `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` (`core.log`), `FILE_LOGGING_TERMINAL_CAPTURE` (`true`), `FILE_LOGGING_TASK_LOGS_ENABLED` (`true`), per-status `FILE_LOGGING_*_OUT_PUT` |
 | `NetworkModule` | `MAIN_MODULE_APP_PORT` (`8080`), `NETWORK_MODULE_SSL_ENABLED` (`false`), `NETWORK_MODULE_SSL_CONTEXT_NAME` (`TLS`), `NETWORK_MODULE_TLS_VERSION` (`TLSv1.3`), `NETWORK_MODULE_MTLS_ENABLED` (`false`), `NETWORK_MODULE_KEY_STORE_TYPE`/`NETWORK_MODULE_TRUST_STORE_TYPE` (`PKCS12`), paths/alias required when SSL on |

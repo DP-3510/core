@@ -35,7 +35,7 @@ public class MainModuleBuilder implements LxBuildableInt<MainModule> {
         if (!isCustomResult.getData())
             return new MainModuleBuilder(EnvironmentModule.of(Map.of())).tryToBuild();
 
-        ProcessingResult<Boolean> coreAutoStartResult = environment.parseBoolean("MAIN_MODULE_CORE_AUTO_START", false);
+        ProcessingResult<Boolean> coreAutoStartResult = environment.parseBoolean("MAIN_MODULE_CORE_AUTO_START", true);
         ProcessingResult<String> appNameResult = environment.parseString("MAIN_MODULE_APP_NAME", "not-set");
         ProcessingResult<Boolean> isActiveResult = environment.parseBoolean("MAIN_MODULE_IS_APP_ACTIVE", false);
         ProcessingResult<Boolean> failsafeModeResult = environment.parseBoolean("MAIN_MODULE_FAILSAFE_MODE", false);

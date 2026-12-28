@@ -52,7 +52,7 @@ runtime-editing contract.
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `MAIN_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `MAIN_MODULE_*` variable consumed by `MainModuleBuilder` and builds `MainModule` with pure defaults. | [page](variables/main/MAIN_MODULE_IS_CUSTOM.md) |
-| `MAIN_MODULE_CORE_AUTO_START` | boolean | `false` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading). `false` keeps core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
+| `MAIN_MODULE_CORE_AUTO_START` | boolean | `true` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading) by default; `false` is the explicit opt-out keeping core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | boolean | `false` | Initial business-activity flag gating consumer domain loops; toggled at runtime by `$ start` / `$ stop`. | [page](variables/main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | string | `"not-set"` | Application identity in logs, status commands, and the `Request-Maker-Id` header; derives the file-log session directory slug. Immutable after bootstrap. | [page](variables/main/MAIN_MODULE_APP_NAME.md) |
 | `MAIN_MODULE_FAILSAFE_MODE` | boolean | `false` | On core bootstrap failure, engages the non-daemon terminal keep-alive and keeps a workable operator terminal while the lifecycle stays `FAILED`; also suppresses `status != 0` shutdowns while the bootstrap window is open. Re-read from the environment at failure and shutdown-call time. | [page](variables/main/MAIN_MODULE_FAILSAFE_MODE.md) |
@@ -65,7 +65,7 @@ Cross-module build controls parsed once per `buildBasicModules` /
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
-| `CORE_DEFAULT_PRESET_FALLBACK` | boolean | `false` | On a failed module build in the core groups, falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged, original ERROR kept); no module exclusions — a `MAIN_MODULE` fallback yields `CORE_AUTO_START=false` degraded bootstrap. | [page](variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
+| `CORE_DEFAULT_PRESET_FALLBACK` | boolean | `false` | On a failed module build in the core groups, falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged, original ERROR kept); no module exclusions — a `MAIN_MODULE` fallback yields `CORE_AUTO_START=true` full bootstrap on factory defaults. | [page](variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
 | `MODULE_BUILDING_IS_CUSTOM` | boolean | `true` | Module-level switch for `ModuleBuildingModule` (the module carrying the preset-fallback flag): `false` rebuilds it against an empty environment — pure defaults, i.e. `CORE_DEFAULT_PRESET_FALLBACK=false`. | [page](variables/modules/MODULE_BUILDING_IS_CUSTOM.md) |
 
 ## Debugging module — `DebuggingModuleBuilder` (Phase 1)

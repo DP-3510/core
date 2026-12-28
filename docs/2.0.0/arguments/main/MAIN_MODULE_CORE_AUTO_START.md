@@ -14,11 +14,11 @@ Main configuration
 
 ## Required when
 
-Optional in Phase 1. When `true`, the full Phase 2 bootstrap runs.
+Optional in Phase 1. `true` (the default) runs the full Phase 2 bootstrap; `false` is the explicit opt-out.
 
 ## Default
 
-`false`
+`true`
 
 ## Purpose
 

@@ -28,7 +28,7 @@ the builder's `LxBuildableInt.buildDefaultPreset()` and places the factory-defau
 The original failure keeps its `ERROR` logs and the fallback logs a `WARNING` naming the module
 key; a preset that is unavailable or also fails leaves the group failure unchanged. The flag is
 parsed once per group call and applies to **every** module in both groups with no exclusions —
-including `main-module`, whose empty-environment preset has `CORE_AUTO_START=false` and therefore
-skips the full bootstrap. Only the twelve env builders support presets (they rebuild against an
+including `main-module`, whose empty-environment preset has `CORE_AUTO_START=true` and therefore
+runs the full bootstrap. Only the twelve env builders support presets (they rebuild against an
 empty environment); builders without an override — the HTTP client builders — inherit the
 interface default and simply keep the original failure.

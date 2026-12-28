@@ -48,7 +48,7 @@ every step failure sets `CoreLifecycleStatus` to `FAILED` and returns an
    terminal stays workable after `main()`-return (a keep-alive failure logs
    `WARNING` and never fails bootstrap; FAILSAFE gets no proactive
    engagement).
-7. `MAIN_MODULE.CORE_AUTO_START` gate — when `false` (the default), remaining
+7. `MAIN_MODULE.CORE_AUTO_START` gate — when `false` (explicit opt-out; the default is `true`), remaining
    units are skipped and bootstrap returns success with "Full bootstrap is
    disabled."
 8. `buildAdditionalModules` (`vault-module`, `network-module`, `clients-module`).
@@ -171,7 +171,7 @@ verification entirely):
 
 | Variable / knob | Default | Since | Notes |
 |-----------------|---------|-------|-------|
-| `MAIN_MODULE_CORE_AUTO_START` | `false` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/env/modules/MainModuleBuilder.java`. |
+| `MAIN_MODULE_CORE_AUTO_START` | `true` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/env/modules/MainModuleBuilder.java`. |
 | `MAIN_MODULE_APP_NAME` | `"not-set"` | 2.0 | Display name in status output. |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | 2.0 | Initial app-activity flag; the watchdog propagates later changes. |
 | `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, engages the non-daemon terminal keep-alive for operator access; also suppresses `status != 0` shutdowns while the bootstrap window is open (see Behavior notes); either survivable flag engages the `jvm-liveness-sentinel` JVM pin at bootstrap. Re-read from the environment at failure and shutdown-call time by `CoreBootstrapModule`/`ShutdownControllerModule`. |
@@ -260,7 +260,7 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
   with an empty-environment rebuild (`ARE_SET=true` factory defaults). The
   original failure keeps its `ERROR` logs; the fallback logs a `WARNING` naming
   the module key, and there are **no exclusions** — a `main-module` fallback
-  produces `CORE_AUTO_START=false`, so bootstrap "succeeds" with Phase 2
+  produces `CORE_AUTO_START=false` (explicit opt-out), so bootstrap "succeeds" with Phase 2
   skipped. Preset-unavailable builders (e.g. the HTTP client builders, which
   inherit the interface default) keep the original failure. Scope: L0 core
   groups only — upper-layer (`L1`/`L2`) module builds bypass the controller.

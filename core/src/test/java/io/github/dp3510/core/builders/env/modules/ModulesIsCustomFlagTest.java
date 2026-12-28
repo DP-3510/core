@@ -34,7 +34,7 @@ public class ModulesIsCustomFlagTest {
         ProcessingResult<MainModule> result = new MainModuleBuilder(EnvironmentModule.of(values)).build();
 
         assertTrue(result.getSuccess());
-        assertFalse(result.getData().CORE_AUTO_START);
+        assertTrue(result.getData().CORE_AUTO_START);
         assertFalse(result.getData().IS_APP_ACTIVE);
         assertEquals("not-set", result.getData().APP_NAME);
         assertFalse(result.getData().FAILSAFE_MODE);

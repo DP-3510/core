@@ -184,7 +184,7 @@ and secret key metadata without exposing secret values. Output is grouped, inden
 
 Core       : [Map size=2]
   CORE_VERSION   : 2.0.1
-  MAIN_MODULE_CORE_AUTO_START: false
+  MAIN_MODULE_CORE_AUTO_START: true
 
 Application: [Map size=3]
   MAIN_MODULE_IS_APP_ACTIVE: false

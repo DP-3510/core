@@ -14,16 +14,16 @@ Main configuration
 
 ## Required when
 
-Optional in Phase 1. When `true`, the full Phase 2 bootstrap runs.
+Optional in Phase 1. `true` (the default) runs the full Phase 2 bootstrap; `false` is the explicit opt-out.
 
 ## Default
 
-`false`
+`true`
 
 ## Purpose
 
 Controls whether `CoreStarterModule.processing()` runs Phase 2: additional modules
-(vault, network, clients), HTTP clients and secret loading. With `false` core builds only the
+(vault, network, clients), HTTP clients and secret loading. With `false` (explicit opt-out) core builds only the
 basic modules (main + debugging modules, `ObjectMapper`, `Scanner`).
 
 ## Example
