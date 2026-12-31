@@ -476,6 +476,93 @@ public class OutputTest {
         }
     }
 
+    // pen-state leak regression: a well-formed SGR sequence preserved in
+    // a cell (env-var VALUES arrive as raw SGR text — gnome-terminal's
+    // LESS_TERMCAP_* entries are literally ESC[1;32m) must be closed by
+    // a reset INSIDE the cell, before the padding spaces and the " |"
+    // separators, so the rendition cannot bleed into following rows
+    @Test
+    public void testFormatTableResetsAnsiStateInsideCell() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("NAME");
+        headers.add("VALUE");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> sgrRow = new ArrayList<>();
+        sgrRow.add("LESS_TERMCAP_us");
+        sgrRow.add("\u001B[1;32m" + "x");
+        rows.add(sgrRow);
+
+        ArrayList<String> plainRow = new ArrayList<>();
+        plainRow.add("PLAIN_KEY");
+        plainRow.add("plain-value");
+        rows.add(plainRow);
+
+        String table = Output.formatTable("Termcap leak", headers, rows);
+
+        // the reset lands immediately after the cell's visible content,
+        // before padRight's padding and the column separator
+        assertTrue(table.contains("\u001B[1;32mx" + AnsiText.RESET),
+            "SGR cell is not closed by a reset: " + table);
+
+        String[] lines = table.split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].startsWith("|") && lines[i].contains("PLAIN_KEY")) {
+                // the following plain row carries no escape bytes at
+                // all — it cannot inherit the leaked pen state
+                assertFalse(lines[i].contains("\u001B"),
+                    "plain row inherited ANSI state: " + lines[i]);
+            }
+        }
+    }
+
+    // the reset is appended AFTER the column-width truncation so a
+    // truncated SGR cell still closes its state
+    @Test
+    public void testFormatTableTruncatedAnsiCellStillResets() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("H");
+
+        StringBuilder longColoredValue = new StringBuilder(AnsiText.GREEN);
+        for (int i = 0; i < 100; i++) {
+            longColoredValue.append('x');
+        }
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add(longColoredValue.toString());
+        rows.add(row);
+
+        String table = Output.formatTable("Truncated ansi", headers, rows);
+
+        // truncation marker followed by the appended reset — the cell
+        // closes its green state even though it was cut at 60 columns
+        assertTrue(table.contains("~" + AnsiText.RESET),
+            "truncated ANSI cell lost its reset: " + table);
+    }
+
+    // cells without any escape byte keep their exact historical bytes —
+    // no gratuitous reset is appended
+    @Test
+    public void testFormatTablePlainCellsGetNoReset() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("NAME");
+        headers.add("VALUE");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add("plain-name");
+        row.add("plain-value");
+        rows.add(row);
+
+        String table = Output.formatTable("Plain table", headers, rows);
+
+        for (int i = 0; i < table.length(); i++) {
+            assertNotEquals(27, table.charAt(i),
+                "a plain cell gained an escape byte at index " + i);
+        }
+    }
+
     @Test
     public void testFormatTablePrintsHeaderWhenRowsAreEmpty() {
         ArrayList<String> headers = new ArrayList<>();

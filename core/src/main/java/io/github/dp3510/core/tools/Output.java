@@ -847,10 +847,22 @@ public class Output {
         if (flattenedCell.isEmpty())
             return " ";
 
-        if (AnsiText.fetchVisibleLength(flattenedCell) > TABLE_MAX_COLUMN_LENGTH)
-            return AnsiText.truncate(flattenedCell, TABLE_MAX_COLUMN_LENGTH, '~');
+        String formattedCell = flattenedCell;
+        if (AnsiText.fetchVisibleLength(formattedCell) > TABLE_MAX_COLUMN_LENGTH)
+            formattedCell = AnsiText.truncate(formattedCell, TABLE_MAX_COLUMN_LENGTH, '~');
 
-        return flattenedCell;
+        // a cell that still carries SGR state must close it inside the
+        // cell itself — a well-formed sequence is deliberately preserved
+        // (colored cells keep working), but env-var VALUES can arrive as
+        // raw SGR text (for example gnome-terminal's LESS_TERMCAP_*
+        // entries) with no reset, which would leave the terminal pen in
+        // bold+green for the padding spaces, the column separators and
+        // every following row. The reset is zero-width so the column
+        // math is unaffected; plain cells keep their exact bytes
+        if (formattedCell.indexOf(27) >= 0)
+            formattedCell += AnsiText.RESET;
+
+        return formattedCell;
     }
 
     // end index (exclusive) of the SGR sequence starting at escIndex
