@@ -120,6 +120,34 @@ and the project uses semantic versioning once published.
   present in each layer (new `DotConfOverlay.listConfFiles` scan seam)
   and manifest files missing from both. Paths and source names only —
   variable values are never printed.
+- **`--config-manifest=<path>` bootstrap directive** — an app ships ONE
+  manifest file listing its config paths (one file spec per line,
+  `#` comments/blank lines skipped, repeatable — never csv) and passes
+  it via main args; core resolves each entry like `--config-file`
+  (`--config-dir`/`--config-path` rules) and loads EVERY listed file
+  into the in-RAM variables registry. Load order is manifest-expanded
+  files → `DotConfSpec` overlay → `--config-file` entries →
+  `runtime.conf`, so user-overlay edits and explicit files still
+  outrank shipped manifest entries. Identical-value duplicates across
+  file sources now merge silently (only differing values warn
+  latest-wins); missing/unreadable manifests fail honestly unless
+  `--config-fallback=on` (warn + skip). `resolveRuntimeConfPath`
+  falls back to the parent of the first manifest file.
+- **External terminal-width seam for embedders** —
+  `ConsoleControllerModule.noteExternalTerminalWidth(int)` lets a UI
+  embedding (e.g. ui-sdk's terminal views reporting their grid column
+  count) declare the real render width; `Output.formatTable` caps row
+  width to the detected console width so tables fit the surface they
+  are actually drawn on instead of the launching terminal's stty size.
+
+### Fixed
+
+- **`Output.formatTableCell` SGR sandbox** — a cell carrying a
+  well-formed ANSI SGR sequence (e.g. a preserved colored value, or an
+  env var whose VALUE is itself raw SGR such as `LESS_TERMCAP_*`) now
+  gets `AnsiText.RESET` appended, so pen state (bold/color) can no
+  longer leak into cell padding, column separators, or subsequent
+  rows. Plain cells remain byte-identical.
 
 ### Notes
 
