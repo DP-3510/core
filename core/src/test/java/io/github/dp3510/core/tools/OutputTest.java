@@ -614,6 +614,62 @@ public class OutputTest {
     }
 
     @Test
+    public void testNoteExternalTerminalWidthRedirectsTableCap() {
+        TerminalModule originalTerminal = ModuleManager.getTerminal();
+
+        try {
+            TerminalModule terminal = new TerminalModule(true);
+            ConsoleControllerModule consoleController = new ConsoleControllerModule(
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream()),
+                new ByteArrayInputStream(new byte[0]));
+            TestSupport.installConsoleController(terminal, consoleController);
+            ModuleManager.setTerminal(terminal);
+
+            // stty probe latched 80; an embedded UI terminal reports
+            // its own grid width and the table cap must follow it
+            assertEquals(80, consoleController.fetchTerminalWidth());
+
+            consoleController.noteExternalTerminalWidth(132);
+            assertEquals(132, consoleController.fetchTerminalWidth());
+
+            // degenerate reports are ignored honestly
+            consoleController.noteExternalTerminalWidth(0);
+            consoleController.noteExternalTerminalWidth(-5);
+            assertEquals(132, consoleController.fetchTerminalWidth());
+
+            ArrayList<String> headers = new ArrayList<>();
+            headers.add("NAME");
+            headers.add("VALUE");
+
+            ArrayList<ArrayList<String>> rows = new ArrayList<>();
+            ArrayList<String> row = new ArrayList<>();
+            row.add("A_MEDIUM_LENGTH_VARIABLE_NAME");
+            row.add("a-medium-length-value-that-needs-about-sixty-columns");
+            rows.add(row);
+
+            String table = Output.formatTable("Embedded width", headers, rows);
+
+            for (String line : table.split("\n")) {
+                if (line.startsWith("|"))
+                    assertTrue(
+                        AnsiText.fetchVisibleLength(line) <= 132,
+                        "table row exceeds the reported 132-column cap: [" +
+                            AnsiText.fetchVisibleLength(line) + "] " + line);
+            }
+
+            // the ~100-column row fits whole at 132 — under the stale
+            // 80-column probe it would have been truncated with '~'
+            assertTrue(table.contains(
+                "a-medium-length-value-that-needs-about-sixty-columns"),
+                "row was truncated — the external width was not applied");
+        }
+        finally {
+            ModuleManager.setTerminal(originalTerminal);
+        }
+    }
+
+    @Test
     public void testFormatTableWithoutConsoleProbeKeepsUncappedWidth() {
         TerminalModule originalTerminal = ModuleManager.getTerminal();
 

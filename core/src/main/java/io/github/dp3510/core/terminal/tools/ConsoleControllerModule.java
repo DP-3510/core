@@ -949,6 +949,25 @@ public class ConsoleControllerModule {
         return ProcessingResult.success(LogStatus.INFO, "The terminal width was refreshed.", refreshedWidth);
     }
 
+    // EMBEDDED-SURFACE WIDTH — an in-process UI terminal (ui-sdk's
+    // UiCoreTerminal) renders core output on its own cell grid while
+    // the stty probe keeps measuring the LAUNCHING terminal, so
+    // width-sensitive output (tables, progress bars, footer
+    // validation) would size to a surface the operator never sees.
+    // The embedder reports its visible column count here — latest
+    // report wins and values < 1 are ignored honestly. NOTE: with
+    // TERMINAL_WIDTH_WATCH_ENABLED the watcher keeps polling real
+    // stdout and may override this; embedders leave the watcher off
+    // (the default). There is no "unreport" — an embedder that goes
+    // away simply stops reporting and the last width stays latched,
+    // same as a real terminal that never resizes again.
+    public void noteExternalTerminalWidth(
+        int width
+    ) {
+        if (width > 0)
+            this.terminalWidth = width;
+    }
+
     private void removeConsoleRestoreHook() {
         try {
             Thread consoleRestoreHook = this.consoleRestoreHook;
