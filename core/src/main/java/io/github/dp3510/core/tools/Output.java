@@ -19,7 +19,10 @@ import java.util.UUID;
 import io.github.dp3510.core.tools.security.Sensitive;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -294,6 +297,25 @@ public class Output {
                 }
 
                 columnWidths[j] = columnWidth;
+            }
+
+            // WIDTH CAP — a table wider than the detected console
+            // wraps mid-row in real terminals and reads as broken
+            // columns; shrink the widest columns (never below their
+            // header/floor width) until the row fits, then re-truncate
+            // every cell to its final width so the strict invariant
+            // survives the shrink. No console probe (headless, tests,
+            // terminal not started) means no cap — the historical
+            // uncapped layout is preserved honestly
+            int widthCap = resolveConsoleWidthCap();
+
+            if (widthCap > 0) {
+                fitColumnWidthsToCap(columnWidths, formattedHeaders,
+                    widthCap);
+                refitCellsToWidths(formattedHeaders, columnWidths);
+
+                for (int i = 0; i < formattedRows.size(); i++)
+                    refitCellsToWidths(formattedRows.get(i), columnWidths);
             }
 
             // header, separator, rows
@@ -888,6 +910,103 @@ public class Output {
         }
 
         sb.append('\n');
+    }
+
+    // resolved console width in columns, or 0 when no live probe
+    // exists (headless, terminal not started, probe failure) — the
+    // width cap is skipped honestly in that case
+    private static int resolveConsoleWidthCap() {
+        try {
+            TerminalModule terminal = ModuleManager.getTerminal();
+            if (terminal == null)
+                return 0;
+
+            ConsoleControllerModule consoleController =
+                terminal.fetchConsoleController();
+            if (consoleController == null)
+                return 0;
+
+            int width = consoleController.fetchTerminalWidth();
+            return width > 0 ? width : 0;
+        }
+        catch (Exception e) {
+            return 0;
+        }
+    }
+
+    // a column never shrinks below its header's visible length nor
+    // below this floor — data-only columns keep a readable minimum
+    private static int fetchColumnFloor(
+        int j,
+        ArrayList<String> headers
+    ) {
+        int floor = 4;
+
+        if (headers != null && j < headers.size()) {
+            int headerWidth = AnsiText.fetchVisibleLength(headers.get(j));
+            if (headerWidth > floor)
+                floor = headerWidth;
+        }
+
+        return floor;
+    }
+
+    // total visible width of one rendered row: '|' + per column
+    // (' ' + width + ' |')
+    private static int fetchTableRowWidth(int[] columnWidths) {
+        int width = 1;
+
+        for (int j = 0; j < columnWidths.length; j++)
+            width += columnWidths[j] + 3;
+
+        return width;
+    }
+
+    // shrink the widest columns one visible cell at a time until the
+    // row fits the cap; columns at their floor are skipped, and when
+    // every column sits at the floor the row honestly overflows
+    // rather than collapsing unreadably
+    private static void fitColumnWidthsToCap(
+        int[] columnWidths,
+        ArrayList<String> headers,
+        int widthCap
+    ) {
+        while (fetchTableRowWidth(columnWidths) > widthCap) {
+            int widestIndex = -1;
+            int widestWidth = 0;
+
+            for (int j = 0; j < columnWidths.length; j++) {
+                if (columnWidths[j] <= fetchColumnFloor(j, headers))
+                    continue;
+
+                if (columnWidths[j] > widestWidth) {
+                    widestWidth = columnWidths[j];
+                    widestIndex = j;
+                }
+            }
+
+            if (widestIndex < 0)
+                return;
+
+            columnWidths[widestIndex]--;
+        }
+    }
+
+    // re-truncate every cell whose visible length exceeds its final
+    // column width — padRight alone cannot shrink an over-long cell,
+    // so the strict row invariant would break without this pass
+    private static void refitCellsToWidths(
+        ArrayList<String> cells,
+        int[] columnWidths
+    ) {
+        if (cells == null)
+            return;
+
+        for (int j = 0; j < cells.size() && j < columnWidths.length; j++) {
+            String cell = cells.get(j);
+            if (AnsiText.fetchVisibleLength(cell) > columnWidths[j])
+                cells.set(j, AnsiText.truncate(cell, columnWidths[j], '~'));
+        }
     }
 
     private static String normalizeSectionName(

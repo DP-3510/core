@@ -61,7 +61,13 @@ and block structure centralized in core.
 Since 1.5.1, `formatTable(...)`/`printTable(...)` render a titled `=== title ===` block containing a
 bordered table — a header row, a `-` separator row, and the data rows — where every rendered row
 has an identical visible width. Each column is as wide as its longest cell (capped at 60
-characters), and longer cells are truncated with a trailing `~`. `printTable` writes through the
+characters), and longer cells are truncated with a trailing `~`. When
+`ConsoleControllerModule.fetchTerminalWidth()` returns a latched console width — refreshed only
+while `TERMINAL_WIDTH_WATCH_ENABLED` runs or an on-demand refresh fires — a table whose rows
+would exceed that width has its widest columns shrunk, never below the larger of 4 columns or
+the header's visible width, and every cell is re-truncated to its final column width, so the
+identical-visible-width invariant always survives; headless contexts without a probe keep the
+historical uncapped layout. `printTable` writes through the
 same synchronized console boundary as `printSection`, so a table is emitted atomically. By default
 cells that look secret-like are redacted; pass `redactSensitiveCells = false` when a column
 legitimately holds sensitive-looking names — for example the `NAME` column of the `$ var`

@@ -1,5 +1,6 @@
 package io.github.dp3510.core.tools;
 // java
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.math.BigDecimal;
@@ -10,9 +11,12 @@ import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 // own
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
+import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -552,6 +556,104 @@ public class OutputTest {
         }
 
         assertTrue(table.contains("|   |"));
+    }
+
+    @Test
+    public void testFormatTableCapsRowWidthToConsoleWidth() {
+        TerminalModule originalTerminal = ModuleManager.getTerminal();
+
+        try {
+            TerminalModule terminal = new TerminalModule(true);
+            ConsoleControllerModule consoleController = new ConsoleControllerModule(
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream()),
+                new ByteArrayInputStream(new byte[0]));
+            TestSupport.installConsoleController(terminal, consoleController);
+            ModuleManager.setTerminal(terminal);
+
+            // console probe reports 80 columns; the uncapped table
+            // would exceed it and wrap mid-row in a real terminal
+            ArrayList<String> headers = new ArrayList<>();
+            headers.add("NAME");
+            headers.add("VALUE");
+            headers.add("LEN");
+            headers.add("STATE");
+
+            ArrayList<ArrayList<String>> rows = new ArrayList<>();
+            ArrayList<String> row = new ArrayList<>();
+            row.add("SOME_VERY_LONG_VARIABLE_NAME_THAT_WOULD_NEVER_FIT");
+            row.add("a-rather-long-value-that-also-would-not-fit-neatly");
+            row.add("123456789");
+            row.add("system");
+            rows.add(row);
+
+            String table = Output.formatTable("Wide table", headers, rows);
+
+            String[] lines = table.split("\n");
+            int tableLineCount = 0;
+            for (int i = 0; i < lines.length; i++) {
+                if (!lines[i].startsWith("|"))
+                    continue;
+
+                tableLineCount++;
+                assertTrue(
+                    AnsiText.fetchVisibleLength(lines[i]) <= 80,
+                    "table row exceeds the 80-column console cap: [" +
+                        AnsiText.fetchVisibleLength(lines[i]) + "] " +
+                        lines[i]);
+            }
+
+            // header + separator + 1 row all rendered strictly
+            assertEquals(3, tableLineCount);
+            // the over-long cells were honestly truncated, not wrapped
+            assertTrue(table.contains("~"));
+        }
+        finally {
+            ModuleManager.setTerminal(originalTerminal);
+        }
+    }
+
+    @Test
+    public void testFormatTableWithoutConsoleProbeKeepsUncappedWidth() {
+        TerminalModule originalTerminal = ModuleManager.getTerminal();
+
+        try {
+            // a terminal without an installed console controller —
+            // the historical uncapped layout is preserved honestly
+            ModuleManager.setTerminal(new TerminalModule(true));
+
+            ArrayList<String> headers = new ArrayList<>();
+            headers.add("NAME");
+            headers.add("VALUE");
+
+            ArrayList<ArrayList<String>> rows = new ArrayList<>();
+            ArrayList<String> row = new ArrayList<>();
+            row.add("x".repeat(60));
+            row.add("y".repeat(60));
+            rows.add(row);
+
+            String table = Output.formatTable("Uncapped", headers, rows);
+
+            String[] lines = table.split("\n");
+            int expectedLength = -1;
+            for (int i = 0; i < lines.length; i++) {
+                if (!lines[i].startsWith("|"))
+                    continue;
+
+                int visibleLength = AnsiText.fetchVisibleLength(lines[i]);
+                if (expectedLength < 0)
+                    expectedLength = visibleLength;
+                else
+                    assertEquals(expectedLength, visibleLength);
+            }
+
+            // both cells sit at the 60-char column cap — wider than
+            // any realistic console, proving no cap was applied
+            assertTrue(expectedLength > 100);
+        }
+        finally {
+            ModuleManager.setTerminal(originalTerminal);
+        }
     }
 
     private static class ExampleObject {
