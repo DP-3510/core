@@ -108,7 +108,7 @@ Every command currently placed by `CommandSetterModule` (39 `placeCommand` regis
 | `$ exe-stats` | `exe` | stats | no | `ExecutionStatsCommand` | outputs execution metrics stats (registry, worker pool, per-scope series) |
 | `$ exe-status` | `exe` | status | no | `ExecutionStatusCommand` | outputs live execution workload run states |
 | `$ term-stats` | global | stats | no | `TerminalStatsCommand` | prints every effective `TERMINAL_*` configuration value |
-| `$ var-stats` | `var` | stats | no | `VariablesStatsCommand` | prints every effective `VARIABLES_*` configuration value |
+| `$ var-stats` | `var` | stats | no | `VariablesStatsCommand` | prints every effective `VARIABLES_*` configuration value plus the var-source/config-file observability report |
 
 ### Modules & secrets management
 
@@ -140,4 +140,4 @@ Old name → new name → step id. Filled by the rename planner; this doc define
 |----------|----------|------|
 | `$ rb-config` | `$ rb-modules` | REN-04 |
 
-**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-31

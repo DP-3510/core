@@ -140,6 +140,15 @@ public final class CoreVarBootstrap {
     private static final Pattern ARG_KEY_PATTERN =
         Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
+    // VARIABLES — the LAST SUCCESSFUL resolution's report: sources,
+    // effective precedence order and the consulted config file
+    // locations, for "$ var-stats". Cleared at the start of every
+    // resolve() and set only on success, so a failed bootstrap never
+    // leaves a stale report and an env-only JVM (process() never
+    // called) reports honestly INACTIVE. Same volatile-latch
+    // discipline as RuntimeConfFile.
+    private static volatile VarBootstrapReport report;
+
     private CoreVarBootstrap() { }
 
     // PROCESS — the app entry point: raw main() args + optional app
@@ -157,6 +166,20 @@ public final class CoreVarBootstrap {
         DotConfSpec spec
     ) {
         return resolve(args, spec, null, null);
+    }
+
+    // REPORT — the latched VarBootstrapReport of the last SUCCESSFUL
+    // resolve, or null when bootstrap never ran / last failed (the
+    // "$ var-stats" observability seam; paths and source names only,
+    // never values)
+    public static VarBootstrapReport resolveReport() {
+        return report;
+    }
+
+    // RESET — test seam: drops the latch entirely so hermetic tests
+    // never inherit a report from an earlier bootstrap
+    public static void resetReport() {
+        report = null;
     }
 
     // PARSE — directive parsing/validation exposed for diagnostics
@@ -338,6 +361,11 @@ public final class CoreVarBootstrap {
         Path overlayDir
     ) {
         try {
+            // a fresh resolution supersedes any earlier report — a
+            // failed resolve below leaves the latch EMPTY (never a
+            // stale success story)
+            report = null;
+
             ProcessingResult<VarBootstrapDirectives> directivesResult =
                 parseDirectives(args);
 
@@ -450,6 +478,27 @@ public final class CoreVarBootstrap {
 
             LxVariablesInt resolved = VariablesModule.resolved(
                 values, overriddenKeys, fileLayerKeys, argLayerKeys);
+
+            // REPORT LATCH — the observability snapshot "$ var-stats"
+            // renders: active sources, the effective precedence order
+            // and the consulted config file locations. Resolved file
+            // paths are pure path math (resolveVarFile does no IO) and
+            // are only computed when the file source was active — an
+            // inactive source consulted nothing. runtimeConf is the
+            // path already registered with RuntimeConfFile above.
+            List<Path> resolvedFiles = new ArrayList<>();
+            if (directives.sources().contains(SOURCE_FILE)) {
+                for (String fileSpec : directives.files())
+                    resolvedFiles.add(resolveVarFile(fileSpec, directives));
+            }
+
+            report = new VarBootstrapReport(
+                directives.sources(),
+                order,
+                directives.configDir(),
+                directives.files(),
+                resolvedFiles,
+                runtimeConf);
 
             return ProcessingResult.success(LogStatus.INFO,
                 "The var bootstrap resolved [" + values.size()

@@ -3,28 +3,68 @@ package io.github.dp3510.core.terminal.available_commands.status;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 // core
 // sdk
 // own
+import io.github.dp3510.core.config.CoreVarBootstrap;
+import io.github.dp3510.core.config.DotConfSpec;
+import io.github.dp3510.core.config.DotConfSpecRegistry;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.modules.VariablesConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class VariablesStatsCommandTest {
 
+    private static final String TEST_CONFIG_DIR_PROP = "test.varstats.config.dir";
+    private static final String TEST_OVERLAY_DIR_PROP = "test.varstats.config.overlay";
+
+    @TempDir
+    Path tempDir;
+
+    private DotConfSpec registeredSpec;
+
     private final VariablesConfigurationsModule originalVariablesConfigurations =
         ModuleManager.getModule(VariablesConfigurationsModule.class);
 
     private ProcessingResult<Boolean> lastResult;
 
+    @BeforeEach
+    public void resetBootstrapState() {
+        // the bootstrap report and runtime.conf latches are JVM-wide
+        // statics — a previous test class's process() must never leak
+        // into these assertions
+        CoreVarBootstrap.resetReport();
+        io.github.dp3510.core.config.RuntimeConfFile.reset();
+    }
+
     @AfterEach
     public void restoreRuntimeState() {
         restoreModule(VariablesConfigurationsModule.class, this.originalVariablesConfigurations);
+
+        if (this.registeredSpec != null) {
+            DotConfSpecRegistry.unregister(this.registeredSpec);
+            this.registeredSpec = null;
+        }
+
+        System.clearProperty(TEST_CONFIG_DIR_PROP);
+        System.clearProperty(TEST_OVERLAY_DIR_PROP);
+
+        CoreVarBootstrap.resetReport();
+        io.github.dp3510.core.config.RuntimeConfFile.reset();
     }
 
     // SUPPORT
@@ -76,7 +116,7 @@ public class VariablesStatsCommandTest {
 
         assertFalse(command.fetchInteractiveInput());
         assertNotNull(command.fetchCommandDocs());
-        assertEquals("Prints every effective VARIABLES_* configuration value.", command.fetchCommandDocs().fetchShortDescription());
+        assertEquals("Prints every effective VARIABLES_* configuration value plus the var-source and config-file observability report.", command.fetchCommandDocs().fetchShortDescription());
         assertEquals("Status", command.fetchCommandDocs().fetchGroup());
         assertTrue(command.fetchCommandDocs().fetchArgs().isEmpty());
     }
@@ -144,5 +184,181 @@ public class VariablesStatsCommandTest {
         assertTrue(output.contains("16"));
         assertTrue(output.contains("4"));
         assertTrue(output.contains("file,args,env"));
+    }
+
+    // TESTS — var sources + config file layers sections
+    @Test
+    public void testVarSourcesInactiveWhenBootstrapNeverRan() {
+        CoreVarBootstrap.resetReport();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+
+        // no fabricated env-only story — the section reports the
+        // absent bootstrap honestly
+        assertTrue(output.contains("Var sources"));
+        assertTrue(output.contains("VAR_BOOTSTRAP"));
+        assertTrue(output.contains("[INACTIVE]"));
+        assertTrue(output.contains("never resolved"));
+    }
+
+    @Test
+    public void testVarSourcesShowsActiveSourcesAndEffectiveOrder() {
+        // env+args sources with an explicit --config-order: the
+        // report must show BOTH the directive sources and the order
+        // that was actually applied
+        ProcessingResult<LxVariablesInt> bootstrap = CoreVarBootstrap.process(
+            new String[] {
+                "--config-source=env,args",
+                "--config-order=args,env",
+                "--VAR_STATS_TEST_ARG=present" });
+
+        assertTrue(bootstrap.getSuccess(), "bootstrap must resolve: " + bootstrap.getMessage());
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+        assertTrue(output.contains("Var sources"));
+        assertTrue(output.contains("VAR_ACTIVE_SOURCES"));
+        // directive-declared source order preserved
+        assertTrue(output.contains("env,args"));
+        assertTrue(output.contains("VAR_PRECEDENCE_ORDER"));
+        // args first per the explicit --config-order
+        assertTrue(output.contains("args,env"));
+        // no file source -> no runtime.conf root
+        assertTrue(output.contains("VAR_RUNTIME_CONF"));
+        assertTrue(output.contains("(none"));
+    }
+
+    @Test
+    public void testVarSourcesListsConfigFilePaths() throws Exception {
+        Path configDir = tempDir.resolve("configs");
+        Files.createDirectories(configDir);
+
+        Path varsFile = configDir.resolve("app.conf");
+        Files.writeString(varsFile, "VAR_STATS_TEST_FILE_KEY=file-value\n");
+
+        ProcessingResult<LxVariablesInt> bootstrap = CoreVarBootstrap.process(
+            new String[] {
+                "--config-source=env,file",
+                "--config-dir=" + configDir,
+                "--config-file=app.conf" });
+
+        assertTrue(bootstrap.getSuccess(), "bootstrap must resolve: " + bootstrap.getMessage());
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+
+        // the consulted paths are shown: --config-dir raw value, the
+        // --config-file spec resolved to its absolute path marked
+        // EXISTS, and the runtime.conf root under the config dir
+        assertTrue(output.contains("VAR_CONFIG_DIR"));
+        assertTrue(output.contains(configDir.toString()));
+        assertTrue(output.contains("app.conf -> " + varsFile + " [EXISTS]"));
+        assertTrue(output.contains(configDir.resolve("runtime.conf").toString()));
+
+        // file VALUES never leak into stats output — paths only
+        assertFalse(output.contains("file-value"));
+    }
+
+    @Test
+    public void testConfigFileLayersListsSpecDirsAndFiles() throws Exception {
+        Path appRoot = tempDir.resolve("app");
+        Path shipped = appRoot.resolve("configs");
+        Path overlay = appRoot.resolve("config-overlay");
+        Files.createDirectories(shipped.resolve("core"));
+        Files.createDirectories(overlay);
+
+        Files.writeString(shipped.resolve("core.conf"), "VARSTATS_CORE_TEST=x\n");
+        Files.writeString(shipped.resolve("core").resolve("nested.conf"), "VARSTATS_NESTED_TEST=x\n");
+        Files.writeString(overlay.resolve("ui.conf"), "VARSTATS_UI_TEST=y\n");
+        // "missing.conf" stays absent from BOTH layers -> manifest_missing
+
+        System.setProperty(TEST_CONFIG_DIR_PROP, shipped.toString());
+        // overlay dir left UNSET on purpose: the in-tree default
+        // <parent of shipped>/config-overlay must resolve on its own
+
+        // VARSTATS_-prefixed manifest — disjoint from every other
+        // test spec's prefix namespace (registry uniqueness is global)
+        Map<String, Set<String>> manifest = new LinkedHashMap<>();
+        manifest.put("core.conf", Set.of("VARSTATS_CORE_"));
+        manifest.put("core/nested.conf", Set.of("VARSTATS_NESTED_"));
+        manifest.put("ui.conf", Set.of("VARSTATS_UI_"));
+        manifest.put("missing.conf", Set.of("VARSTATS_MISSING_"));
+
+        DotConfSpec spec = new DotConfSpec(
+            "varstats-test-app",
+            TEST_CONFIG_DIR_PROP,
+            TEST_OVERLAY_DIR_PROP,
+            "config-overlay",
+            manifest,
+            Set.of(),
+            "$ test-config-set",
+            "$ test-reload-all-config");
+
+        ProcessingResult<Boolean> registered = DotConfSpecRegistry.register(spec);
+        assertTrue(registered.getSuccess(), "spec registration must succeed: " + registered.getMessage());
+        this.registeredSpec = spec;
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+
+        assertTrue(output.contains("Config file layers"));
+        assertTrue(output.contains("varstats-test-app.shipped_dir"));
+        assertTrue(output.contains(shipped.toString()));
+        assertTrue(output.contains("varstats-test-app.overlay_dir"));
+        assertTrue(output.contains(overlay.toString()));
+
+        // scanned .conf files per layer — flat AND nested relative paths
+        assertTrue(output.contains("core.conf"));
+        assertTrue(output.contains("core/nested.conf"));
+        assertTrue(output.contains("ui.conf"));
+
+        // the manifest entry absent from both layers is surfaced
+        assertTrue(output.contains("missing.conf"));
+        assertTrue(output.contains("manifest_missing"));
+
+        // values never leak
+        assertFalse(output.contains("file-value"));
+        assertFalse(output.contains("=x"));
+    }
+
+    @Test
+    public void testConfigFileLayersHonestWhenNoSpecRegistered() {
+        // the registry may still hold specs from other tests — only
+        // assert the section renders; an empty registry shows INACTIVE
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+        assertTrue(output.contains("Config file layers"));
+        assertTrue(output.contains("DOTCONF_SPECS"));
     }
 }

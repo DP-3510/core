@@ -1,9 +1,18 @@
 package io.github.dp3510.core.terminal.available_commands.status;
 // java
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.config.CoreVarBootstrap;
+import io.github.dp3510.core.config.DotConfOverlay;
+import io.github.dp3510.core.config.DotConfSpec;
+import io.github.dp3510.core.config.DotConfSpecRegistry;
+import io.github.dp3510.core.config.VarBootstrapReport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.VariablesConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
@@ -15,14 +24,23 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // "$ var-stats" — prints EVERY effective VARIABLES_* value: the
 // knobs owned by VariablesConfigurationsModule (the
 // variables/.conf machinery's own configurations module — residency
-// bounds plus the default precedence order). The module
-// is resolved lazily through ModuleManager; an absent module falls
-// back to its no-arg defaults (the absent-module-defaults pattern)
-// and the section reports the module as INACTIVE so the operator can
-// tell var-resolved values from hardcoded defaults. This command
-// never reads interactive input, so it explicitly overrides
-// fetchInteractiveInput() to false (explicit for clarity — the
-// LxCommandInt default is false since 2.0.0).
+// bounds plus the default precedence order), PLUS the var-resolution
+// OBSERVABILITY the knobs alone cannot answer: which var SOURCES are
+// active (env/file/args), the effective precedence order, and the
+// config FILE PATHS actually consulted — the latched
+// CoreVarBootstrap VarBootstrapReport ("Var sources" section) and
+// every registered DotConfSpec's resolved shipped/overlay dirs with
+// the .conf files present in each layer ("Config file layers"
+// section). The module is resolved lazily through ModuleManager; an
+// absent module falls back to its no-arg defaults (the
+// absent-module-defaults pattern) and the section reports the module
+// as INACTIVE so the operator can tell var-resolved values from
+// hardcoded defaults. An absent bootstrap report likewise reports
+// INACTIVE — env-only/System vars are then the only resolved source.
+// Paths and source names only — variable VALUES are never printed.
+// This command never reads interactive input, so it explicitly
+// overrides fetchInteractiveInput() to false (explicit for clarity —
+// the LxCommandInt default is false since 2.0.0).
 public class VariablesStatsCommand implements LxCommandInt {
 
     // CONSTRUCTORS
@@ -39,6 +57,8 @@ public class VariablesStatsCommand implements LxCommandInt {
     ) {
         try {
             printVariablesConfigurationSection();
+            printVarSourcesSection();
+            printConfigFileLayersSection();
 
             return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The variables stats were printed.", true);
         }
@@ -58,8 +78,8 @@ public class VariablesStatsCommand implements LxCommandInt {
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
             "Status",
-            "Prints every effective VARIABLES_* configuration value.",
-            "Prints the \"Variables configuration\" section: every effective VARIABLES_* var knob (residency bounds and the default precedence order from VariablesConfigurationsModule) with module registration state and the ARE_SET flag.",
+            "Prints every effective VARIABLES_* configuration value plus the var-source and config-file observability report.",
+            "Prints three sections: \"Variables configuration\" (every effective VARIABLES_* var knob — residency bounds and the default precedence order from VariablesConfigurationsModule — with module registration state and the ARE_SET flag), \"Var sources\" (the latched CoreVarBootstrap report: active env/file/args sources, the effective precedence order, --config-dir, explicit --config-file entries with resolved paths, and the runtime.conf path — INACTIVE when bootstrap never ran), and \"Config file layers\" (every registered DotConfSpec's resolved shipped/overlay dirs, the .conf files present in each layer, and manifest files missing from both). Paths and source names only — never values.",
             null,
             null,
             null
@@ -94,5 +114,165 @@ public class VariablesStatsCommand implements LxCommandInt {
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the variables configuration stats section.", e);
         }
+    }
+
+    // VAR SOURCES — the latched CoreVarBootstrap report: which var
+    // sources were active at boot, the EFFECTIVE precedence chain,
+    // and the config file locations consulted (explicit --config-file
+    // entries resolved to absolute paths, --config-dir, runtime.conf).
+    // A null report means process() never ran in this JVM — the
+    // section reports INACTIVE honestly instead of fabricating an
+    // env-only story (env-only vars could also come from a bare
+    // VariablesModule without bootstrap).
+    private void printVarSourcesSection() {
+        try {
+            VarBootstrapReport report = CoreVarBootstrap.resolveReport();
+
+            LinkedHashMap<String, Object> rows = new LinkedHashMap<>();
+            rows.put("VAR_BOOTSTRAP",
+                report != null ? Output.OutputStatus.ACTIVE : Output.OutputStatus.INACTIVE);
+
+            if (report == null) {
+                rows.put("DETAIL",
+                    "CoreVarBootstrap.process() never resolved variables in this JVM;"
+                        + " env-only/System vars are the only resolved source.");
+            }
+            else {
+                rows.put("VAR_ACTIVE_SOURCES",
+                    report.sources().isEmpty() ? "(none)" : String.join(",", report.sources()));
+                rows.put("VAR_PRECEDENCE_ORDER",
+                    report.order().isEmpty() ? "(none)" : String.join(",", report.order()));
+                rows.put("VAR_CONFIG_DIR",
+                    report.configDir() != null && !report.configDir().isBlank()
+                        ? report.configDir() : "(unset — cwd)");
+                rows.put("VAR_CONFIG_FILES", describeConfigFiles(report));
+                rows.put("VAR_RUNTIME_CONF",
+                    report.runtimeConf() != null
+                        ? report.runtimeConf().toString()
+                        : "(none — no file source root; $ var-sync has nothing to write)");
+            }
+
+            Output.printSection("Var sources", rows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the var sources stats section.", e);
+        }
+    }
+
+    // the explicit --config-file entries as "spec -> resolved
+    // (EXISTS|MISSING)" lines — the resolvedFiles list is parallel to
+    // fileSpecs and only populated when the file source was active
+    private List<String> describeConfigFiles(
+        VarBootstrapReport report
+    ) {
+        if (report.fileSpecs().isEmpty())
+            return List.of("(none)");
+
+        List<String> entries = new ArrayList<>();
+        List<Path> resolved = report.resolvedFiles();
+
+        for (int i = 0; i < report.fileSpecs().size(); i++) {
+            String spec = report.fileSpecs().get(i);
+
+            if (i >= resolved.size() || resolved.get(i) == null) {
+                entries.add(spec + " -> (unresolved path; file source inactive or bad spec)");
+                continue;
+            }
+
+            Path path = resolved.get(i);
+            String state = Files.isRegularFile(path) ? "EXISTS" : "MISSING";
+            entries.add(spec + " -> " + path + " [" + state + "]");
+        }
+
+        return entries;
+    }
+
+    // CONFIG FILE LAYERS — every registered DotConfSpec's resolved
+    // shipped dir (-D<configDirProperty>) and user overlay dir
+    // (-D<overlayDirProperty> else the in-tree <app>/config-overlay
+    // default; OFF when unresolvable), the *.conf files actually
+    // present in each layer, and the manifest files missing from
+    // BOTH layers. File names and paths only.
+    private void printConfigFileLayersSection() {
+        try {
+            List<DotConfSpec> specs = DotConfSpecRegistry.snapshot();
+
+            LinkedHashMap<String, Object> rows = new LinkedHashMap<>();
+            rows.put("DOTCONF_SPECS",
+                specs.isEmpty() ? Output.OutputStatus.INACTIVE : specs.size());
+
+            if (specs.isEmpty()) {
+                rows.put("DETAIL", "no DotConfSpec registered; no app .conf layers exist.");
+            }
+            else {
+                for (DotConfSpec spec : specs) {
+                    String app = spec.appName();
+
+                    Path shipped = DotConfOverlay.shippedDir(spec);
+                    Path overlay = DotConfOverlay.overlayDir(null, spec);
+
+                    rows.put(app + ".shipped_dir",
+                        shipped != null ? shipped.toString() : Output.OutputStatus.INACTIVE);
+                    rows.put(app + ".overlay_dir",
+                        overlay != null ? overlay.toString() : "OFF (no in-tree anchor)");
+                    rows.put(app + ".shipped_files", describeLayerFiles(shipped));
+                    rows.put(app + ".overlay_files", describeLayerFiles(overlay));
+                    rows.put(app + ".manifest_missing",
+                        describeMissingManifestFiles(spec, shipped, overlay));
+                }
+            }
+
+            Output.printSection("Config file layers", rows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the config file layers stats section.", e);
+        }
+    }
+
+    // the *.conf relative paths present in one layer dir — "(layer
+    // off)" when the dir resolved to null, "(none)" for an empty or
+    // absent dir, the joined relative paths otherwise; a scan failure
+    // reports honestly instead of pretending emptiness
+    private List<String> describeLayerFiles(
+        Path dir
+    ) {
+        if (dir == null)
+            return List.of("(layer off)");
+
+        ProcessingResult<List<String>> listed = DotConfOverlay.listConfFiles(dir);
+
+        if (listed == null || !listed.getSuccess() || listed.getData() == null)
+            return List.of("(unavailable: "
+                + (listed != null && listed.getMessage() != null
+                    ? listed.getMessage() : "scan failed") + ")");
+
+        if (listed.getData().isEmpty())
+            return List.of("(none)");
+
+        return listed.getData();
+    }
+
+    // manifest .conf paths absent from BOTH layers — a missing
+    // manifest file is legal (absent = OS vars only) but worth
+    // surfacing so a typo'd manifest entry is visible
+    private List<String> describeMissingManifestFiles(
+        DotConfSpec spec,
+        Path shipped,
+        Path overlay
+    ) {
+        List<String> missing = new ArrayList<>();
+
+        for (String relPath : spec.filePrefixes().keySet()) {
+            boolean present = (shipped != null && Files.isRegularFile(shipped.resolve(relPath)))
+                || (overlay != null && Files.isRegularFile(overlay.resolve(relPath)));
+
+            if (!present)
+                missing.add(relPath);
+        }
+
+        if (missing.isEmpty())
+            return List.of("(none)");
+
+        return missing;
     }
 }

@@ -493,6 +493,34 @@ public final class DotConfOverlay {
         return appRoot == null ? null : appRoot.resolve(spec.overlayDirName());
     }
 
+    // LIST — the *.conf RELATIVE PATHS actually present in ONE layer
+    // dir ("x.conf" flat, "layer/module.conf" nested — the same
+    // bounded scan loadValues runs). Diagnostics seam for "$ var-stats":
+    // a missing/non-directory dir yields an EMPTY list (layer off is
+    // not an error); an IO failure is an honest error result. Values
+    // are never touched — file names only.
+    public static ProcessingResult<List<String>> listConfFiles(
+        Path dir
+    ) {
+        try {
+            TreeSet<String> relPaths = new TreeSet<>();
+            ProcessingResult<Void> scan = scanConfFiles(dir, "", 0, relPaths);
+
+            if (scan != null && !scan.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Cannot enumerate the .conf files in [" + dir + "]: "
+                        + scan.getMessage(), List.of());
+
+            return ProcessingResult.success(LogStatus.INFO,
+                "The .conf layer [" + dir + "] holds [" + relPaths.size()
+                    + "] file(s).", List.copyOf(relPaths));
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while listing the .conf files in [" + dir + "].", e, List.of());
+        }
+    }
+
     // SECTION — internals
 
     // does `key` carry one of the manifest layer prefixes — i.e. could

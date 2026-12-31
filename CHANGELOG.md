@@ -108,6 +108,18 @@ and the project uses semantic versioning once published.
   Perpetual maintenance workloads (gpu-sdk's `GpuMemoryDrainWorkload`
   opts out) no longer repaint a stuck 0%-forever bar into fresh
   console/scrollback lines on every drain cycle.
+- **`$ var-stats` var-source observability** — the command gains two
+  sections answering "which env mode is in use and where are the
+  files": "Var sources" renders the new `config.VarBootstrapReport`
+  latch (`CoreVarBootstrap.resolveReport()` — active env/file/args
+  sources, the effective precedence order, `--config-dir`, explicit
+  `--config-file` entries resolved to absolute paths with
+  EXISTS/MISSING marks, and the `runtime.conf` path; INACTIVE when
+  bootstrap never ran) and "Config file layers" lists every registered
+  `DotConfSpec`'s resolved shipped/overlay dirs, the `.conf` files
+  present in each layer (new `DotConfOverlay.listConfFiles` scan seam)
+  and manifest files missing from both. Paths and source names only —
+  variable values are never printed.
 
 ### Notes
 

@@ -158,6 +158,19 @@ FILE-source failures only
 (the offending file — or the whole spec overlay — is skipped with a
 WARNING) while directive and argument errors stay fatal.
 
+Every SUCCESSFUL `process()`/`resolve()` also latches a
+`config.VarBootstrapReport` (`CoreVarBootstrap.resolveReport()`): the
+active sources, the effective precedence order, `--config-dir`, the
+explicit `--config-file` entries with their resolved absolute paths,
+and the `runtime.conf` path — paths and source names only, never
+values. The latch clears at the start of every resolve and is set only
+on success, so a failed bootstrap never leaves a stale report;
+`resetReport()` is the test seam. `$ var-stats` renders it in its
+"Var sources" section (INACTIVE when bootstrap never ran) alongside a
+"Config file layers" section listing every registered `DotConfSpec`'s
+resolved shipped/overlay dirs and the `.conf` files present in each
+layer via `DotConfOverlay.listConfFiles`.
+
 Since secret-zero s4, `VariablesModule.system()` also EXCLUDES the declared
 secret keys from its snapshot entirely — `get`/`isSet`/`asMap` treat them as
 absent so core retains no second `String` copy. The JVM floor remains:
