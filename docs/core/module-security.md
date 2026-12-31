@@ -303,7 +303,7 @@ Consequences:
   reflection; `@Sensitive` (`tools/security/Sensitive.java`) remains a marker
   only. No secret ever appears in `toString()`, `ProcessingResult`
   data/messages, exceptions, metrics, or audit payloads. The canonical
-  cross-area erasure-limits statement — env loading, Vault, terminal input,
+  cross-area erasure-limits statement — var loading, Vault, terminal input,
   token management, and network/SSL with per-area wipe guarantees — now
   lives in [secret-lifecycle.md](secret-lifecycle.md); see also
   [operations/known-issues.md](../operations/known-issues.md) "Secret material
@@ -330,7 +330,7 @@ Consequences:
   [operations/known-issues.md](../operations/known-issues.md) residual
   entry).
 - **Secret input lane (lifecycle-hardening c-05).** Interactive secret
-  prompts (e.g. `$ env-edit`'s value arg, flagged via the command's
+  prompts (e.g. `$ var-set`'s value arg, flagged via the command's
   `LxCommandInt.fetchSecretInputExpected()` marker) are collected as
   `char[]`, never `String`: `LxSecretInputInt.readSecret(char[], int)`
   (default `SecretInputModule`, replaceable via the typed-module
@@ -512,4 +512,4 @@ flowchart LR
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

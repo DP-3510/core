@@ -44,7 +44,7 @@ export TERMINAL_MAX_CHAIN_SEGMENTS=8
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_MAX_CHAIN_SEGMENTS` field |
 | `TerminalCommandLineParserModule` | `resolveMaxChainSegments()` — lazy resolution; chain-length cap |
 
@@ -60,4 +60,4 @@ export TERMINAL_MAX_CHAIN_SEGMENTS=8
 - [TERMINAL_MAX_SEGMENT_TOKENS.md](TERMINAL_MAX_SEGMENT_TOKENS.md) — per-segment token cap
 - [TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md](TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) — per-segment completion timeout
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

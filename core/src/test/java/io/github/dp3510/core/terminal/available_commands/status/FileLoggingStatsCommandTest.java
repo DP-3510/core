@@ -115,6 +115,14 @@ public class FileLoggingStatsCommandTest {
         assertTrue(output.contains("FILE_LOGGING_WARNING_OUT_PUT"));
         assertTrue(output.contains("FILE_LOGGING_ERROR_OUT_PUT"));
         assertTrue(output.contains("FILE_LOGGING_EXCEPTION_OUT_PUT"));
+
+        // core-log-retention S5: every FILE_LOGGING_RETENTION_* knob is
+        // printed with the module's effective values
+        assertTrue(output.contains("FILE_LOGGING_RETENTION_ENABLED"));
+        assertTrue(output.contains("FILE_LOGGING_RETENTION_KEEP_RUNS"));
+        assertTrue(output.contains("FILE_LOGGING_RETENTION_KEEP_DAYS"));
+        assertTrue(output.contains("FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS"));
+        assertTrue(output.contains("FILE_LOGGING_RETENTION_SCAN_LIMIT"));
     }
 
     @Test
@@ -154,7 +162,7 @@ public class FileLoggingStatsCommandTest {
         assertEquals(Boolean.TRUE, result.getData());
 
         assertTrue(output.contains("[ACTIVE]"));
-        // env-resolved (ARE_SET) values are printed verbatim
+        // var-resolved (ARE_SET) values are printed verbatim
         assertTrue(output.contains("stats-test-base-dir"));
         assertTrue(output.contains("SEPARATE"));
         assertTrue(output.contains("task-logs"));

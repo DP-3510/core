@@ -35,7 +35,7 @@ export NETWORK_MODULE_KEY_STORE_PATH=/certs/keystore.p12
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `SslSetterModule` | `customize()` — `ssl.setKeyStore()` |
 | `CustomHttpClientBuilder` | `build()` — `KeyStore.load(...)` |
 
@@ -48,4 +48,4 @@ export NETWORK_MODULE_KEY_STORE_PATH=/certs/keystore.p12
 - [NETWORK_MODULE_KEY_STORE_TYPE.md](NETWORK_MODULE_KEY_STORE_TYPE.md), [NETWORK_MODULE_KEY_STORE_ALIAS.md](NETWORK_MODULE_KEY_STORE_ALIAS.md),
   [secrets/NETWORK_MODULE_KEY_STORE_PWD.md](../secrets/NETWORK_MODULE_KEY_STORE_PWD.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

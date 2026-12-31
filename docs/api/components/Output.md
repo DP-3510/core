@@ -64,8 +64,8 @@ has an identical visible width. Each column is as wide as its longest cell (capp
 characters), and longer cells are truncated with a trailing `~`. `printTable` writes through the
 same synchronized console boundary as `printSection`, so a table is emitted atomically. By default
 cells that look secret-like are redacted; pass `redactSensitiveCells = false` when a column
-legitimately holds sensitive-looking names — for example the `NAME` column of the `$ env`
-environment table — and redact values per-variable instead. `$ help`, `$ env`, `$ env-var`, and
+legitimately holds sensitive-looking names — for example the `NAME` column of the `$ var`
+variables table — and redact values per-variable instead. `$ help`, `$ var`, `$ var-get`, and
 `$ log-audit` render their output through these methods.
 
 ## Module status summaries
@@ -159,4 +159,4 @@ by later operational logs.
 
 Since the strict-output refinement, `Output` uses tab characters for indentation in detailed trees and strict sections. Column positions are calculated with deterministic fixed-width padding, because raw tab stops vary between terminals and cannot guarantee that a table remains aligned. This applies to key/value rows, nested containers, help output, and `[MODULE] => [STATUS]` summaries. Consumers receive stable visual columns regardless of terminal tab-width configuration.
 
-**Last verified:** 2.0.1 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-30

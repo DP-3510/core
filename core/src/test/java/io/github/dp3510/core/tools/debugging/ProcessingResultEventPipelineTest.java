@@ -101,7 +101,13 @@ public class ProcessingResultEventPipelineTest {
         ProcessingResult<String> result = ProcessingResult.successWithDataOutput(LogStatus.MESSAGE, "data probe.", payload);
 
         assertEquals(1, consoleSink.lines.size());
-        String expectedSuffix = "\n\t" + Output.format("data", payload).replace("\n", "\n\t");
+        // the routed line expands every tab to 8-cell stops
+        // (LogLineLayout.expandTabs) so scrollback/file viewers keep
+        // the emulator's columns — the suffix expectation must be
+        // expanded the same way; it starts with '\n' so the column
+        // resets and standalone expansion matches the in-line one
+        String expectedSuffix = LogLineLayout.expandTabs(
+            "\n\t" + Output.format("data", payload).replace("\n", "\n\t"));
         assertEquals(result.getLog() + expectedSuffix, consoleSink.lines.get(0));
     }
 

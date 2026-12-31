@@ -90,9 +90,9 @@ public class RebuildToolsCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Modules & secrets management",
+            "Modules",
             "rebuilds tools used by core and the application.",
-            "Rebuilds the basic core tools and the HTTP client set from the current environment, then prints the \"Core tools rebuild\" section.",
+            "Rebuilds the basic core tools and the HTTP client set from the current variables, then prints the \"Core tools rebuild\" section.",
             null,
             null,
             null

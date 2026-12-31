@@ -47,6 +47,20 @@ Run lifecycle inside the app-session directory:
 `current-run` is a plain directory name — no quoting needed (`cd current-run`). Normal and abnormal folders of one date share the `NN` sequence. Runs written by earlier builds in the flat
 `<base>/current-run` layout are not recovered by this version; their folders are left in place.
 
+### Automatic cleanup (opt-in)
+
+Old app-session directories can be pruned automatically — retention is **off by default** and
+deletes nothing unless explicitly enabled. Set `FILE_LOGGING_RETENTION_ENABLED=true` plus
+`FILE_LOGGING_RETENTION_KEEP_RUNS` (newest-N floor) and/or `FILE_LOGGING_RETENTION_KEEP_DAYS`
+(max age in days); `FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS` and
+`FILE_LOGGING_RETENTION_SCAN_LIMIT` bound each pass. A pass runs at file-logging start, again
+when the knobs change through `$ rb-modules` (retention is lifecycle-neutral — no restart), and
+on demand via `$ log-retention` (`$ log-retention dry-run` prints the would-delete plan without
+deleting). Only positively matched app-session directories are candidates; sessions containing
+an active run are always protected. See
+[core/logging/FileLogging.md](../core/logging/FileLogging.md#log-retention) for the full
+deletion contract.
+
 ### Per-task logs
 
 When the execution engine runs workloads and `FILE_LOGGING_TASK_LOGS_ENABLED=true` (default), each
@@ -165,4 +179,4 @@ sequences, so file output always contains the plain-text bar.
 ## Output toggles
 
 Console toggles use `DEBUGGING_MODULE_CORE_OUT_PUT`, `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`, `DEBUGGING_MODULE_INFO_OUT_PUT`, `DEBUGGING_MODULE_MESSAGE_OUT_PUT`, `DEBUGGING_MODULE_SECURITY_OUT_PUT`, `DEBUGGING_MODULE_WARNING_OUT_PUT`, `DEBUGGING_MODULE_ERROR_OUT_PUT`, and `DEBUGGING_MODULE_EXCEPTION_OUT_PUT`. File toggles use the same status names with the `FILE_LOGGING_` prefix, plus the dedicated core-events channel `FILE_LOGGING_CORE_EVENT_OUT_PUT`. A `LogEventCategory.CORE` console line requires BOTH `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` and the per-status `*_OUT_PUT` toggle for its `LogStatus`; on the file side CORE-category events are gated only by `FILE_LOGGING_CORE_EVENT_OUT_PUT`.
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30

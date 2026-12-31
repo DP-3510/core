@@ -156,7 +156,7 @@ public class LogsAuditCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Status",
+            "Logging",
             "interactively picks a log session and audits its log files.",
             "Interactively lists the auditable log sessions under the file logging base directory, lets the operator pick one (a single candidate is auto-selected), resolves the date-session inside it (live run wins, in-progress date-session preferred), then audits every selected log file and prints per-file and aggregate statistics. Declares no arguments; the interactive pickers are the interface.",
             null,

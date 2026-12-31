@@ -18,7 +18,7 @@ Required only when `NETWORK_MODULE_SSL_ENABLED=true` and `VAULT_MODULE_USE=true`
 ## Purpose
 
 Path inside Vault where the network secrets live (e.g. `secret/data/apps/my-app`). Read by
-`VaultSecretsEnvLoaderModule` from the environment and consumed by `NetworkSecretsLoaderModule` /
+`VaultSecretsVarLoaderModule` from the variables and consumed by `NetworkSecretsLoaderModule` /
 `VaultServerAdapterModule` for the KV v2 fetch. Removed from `SecretManagerModule` after a successful load.
 
 ## Example
@@ -31,7 +31,7 @@ export VAULT_MODULE_SECRET_PATH=secret/data/apps/my-app
 
 | Class | Method |
 |-------|--------|
-| `VaultSecretsEnvLoaderModule` | `execute()` — via `LxEnvironmentInt.readSecretCharArray()` |
+| `VaultSecretsVarLoaderModule` | `execute()` — via `LxVariablesInt.readSecretCharArray()` |
 | `NetworkSecretsLoaderModule` | `execute()` — passes to `VaultServerAdapterModule` |
 
 ## Stored in

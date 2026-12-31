@@ -1,6 +1,6 @@
 # Performance monitor variables (`PERFORMANCE_MODULE_*`)
 
-One file per environment variable consumed by `PerformanceModuleBuilder` — periodic file-log persistence of the live performance stats line. Entries are written only while the performance monitor is active and file logging is enabled.
+One file per variable consumed by `PerformanceModuleBuilder` — periodic file-log persistence of the live performance stats line. Entries are written only while the performance monitor is active and file logging is enabled.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -26,4 +26,4 @@ monitor lifecycle and the emitted stats-line format.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

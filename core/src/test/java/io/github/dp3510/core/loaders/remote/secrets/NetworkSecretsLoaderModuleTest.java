@@ -7,14 +7,14 @@ import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
-import io.github.dp3510.core.loaders.env.secrets.VaultSecretsEnvLoaderModule;
+import io.github.dp3510.core.loaders.variables.secrets.VaultSecretsVarLoaderModule;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -379,35 +379,35 @@ public class NetworkSecretsLoaderModuleTest {
         assertEquals("trust-secret", new String(ModuleManager.getSecretManager().get("TRUST_STORE_PWD").getData()));
     }
 
-    // secret-zero s7 cross-step integration: the s4 env seam
-    // (readSecretCharArray over an injected environment) supplies the
-    // Vault coordinates to the s4 env loader, which stores them as
+    // secret-zero s7 cross-step integration: the s4 var seam
+    // (readSecretCharArray over an injected variables) supplies the
+    // Vault coordinates to the s4 var loader, which stores them as
     // NTW_VAULT_SECRET_*; the s1 entries-path remote loader then
     // fetches the secrets over real HTTP as wipeable char[] entries
-    // and stores them — proving env secret -> vault loader -> remote
+    // and stores them — proving var secret -> vault loader -> remote
     // fetch -> secret store end-to-end with NO String-materialized
     // secret on the char[] lanes
     @Test
-    public void testEnvSecretToVaultFetchChainDeliversStoredSecrets() throws Exception {
+    public void testVarSecretToVaultFetchChainDeliversStoredSecrets() throws Exception {
         startVaultStub();
         prepareModules(new FailingHttpClient(), new FailingHttpClient(), HttpClient.newHttpClient(),
             true, true, true);
 
         // drop the coordinates prepareModules seeded directly so the
-        // env loader MUST supply them through the s4 readSecretCharArray
+        // var loader MUST supply them through the s4 readSecretCharArray
         // seam — the chain under test, not a shortcut
         LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
         secretManager.remove("NTW_VAULT_SECRET_PATH");
         secretManager.remove("NTW_VAULT_SECRET_TOKEN");
 
-        Map<String, String> environmentValues = new HashMap<>();
-        environmentValues.put("VAULT_MODULE_SECRET_PATH", "secret/data/test");
-        environmentValues.put("VAULT_MODULE_SECRET_TOKEN", "token");
-        LxEnvironmentInt environment = EnvironmentModule.of(environmentValues);
+        Map<String, String> variablesValues = new HashMap<>();
+        variablesValues.put("VAULT_MODULE_SECRET_PATH", "secret/data/test");
+        variablesValues.put("VAULT_MODULE_SECRET_TOKEN", "token");
+        LxVariablesInt variables = VariablesModule.of(variablesValues);
 
-        ProcessingResult<Boolean> envLoadResult =
-            new VaultSecretsEnvLoaderModule(environment).execute();
-        assertTrue(envLoadResult.getSuccess(), envLoadResult.getMessage());
+        ProcessingResult<Boolean> varLoadResult =
+            new VaultSecretsVarLoaderModule(variables).execute();
+        assertTrue(varLoadResult.getSuccess(), varLoadResult.getMessage());
         assertTrue(secretManager.exist("NTW_VAULT_SECRET_PATH"));
         assertTrue(secretManager.exist("NTW_VAULT_SECRET_TOKEN"));
 

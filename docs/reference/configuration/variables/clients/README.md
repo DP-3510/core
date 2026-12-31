@@ -1,6 +1,6 @@
 # HTTP client variables (`BUILD_*_HTTP_CLIENT`, `*_HTTP_CLIENT_*`, `HTTP_CLIENT_*`, `HTTP_REQUESTS_*`, `HTTP_RESPONSE_*`, `HTTP_BODY_READER_*`)
 
-One file per environment variable consumed by `ClientsModuleBuilder` — the three built-in `HttpClient`s (`CUSTOM`/`DEFAULT`/`TRUST_EVERY_ONE`), per-client TLS/timeout/fallback knobs, request timeout, retry policy, response body budgets, the shared body-reader pool, and the shared `HTTP_CLIENT_*` OkHttp transport knobs. Per-client values are required only when that client is enabled.
+One file per variable consumed by `ClientsModuleBuilder` — the three built-in `HttpClient`s (`CUSTOM`/`DEFAULT`/`TRUST_EVERY_ONE`), per-client TLS/timeout/fallback knobs, request timeout, retry policy, response body budgets, the shared body-reader pool, and the shared `HTTP_CLIENT_*` OkHttp transport knobs. Per-client values are required only when that client is enabled.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -57,4 +57,4 @@ Per-client values are required only when that client is enabled.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

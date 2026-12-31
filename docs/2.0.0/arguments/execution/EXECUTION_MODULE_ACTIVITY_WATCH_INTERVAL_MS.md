@@ -38,7 +38,7 @@ export EXECUTION_MODULE_ACTIVITY_WATCH_INTERVAL_MS=100
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `AppActivityControllerModule` | watchdog thread poll cadence |
 
 ## Stored in

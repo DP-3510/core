@@ -2,7 +2,7 @@ package io.github.dp3510.core.core;
 // java
 // mvn
 // own
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.lifecycle.TerminalKeepAliveModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -22,14 +22,14 @@ public class CoreBootstrapModule {
     private static boolean BOOTSTRAP_START_IN_PROGRESS = false;
 
     private final String appVersion;
-    private final LxEnvironmentInt environment;
+    private final LxVariablesInt variables;
     private final boolean startTerminal;
 
     private CoreBootstrapModule(
         Builder builder
     ) {
         this.appVersion = builder.appVersion;
-        this.environment = builder.environment;
+        this.variables = builder.variables;
         this.startTerminal = builder.startTerminal;
     }
 
@@ -56,7 +56,7 @@ public class CoreBootstrapModule {
             return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "Core bootstrap was rejected because a core bootstrap is already in progress.");
 
         try {
-            CoreStarterModule coreStarter = new CoreStarterModule(appVersion, environment);
+            CoreStarterModule coreStarter = new CoreStarterModule(appVersion, variables);
             ProcessingResult<Boolean> coreStartResult = coreStarter.processingWithResult();
 
             if (!coreStartResult.getSuccess()) {
@@ -106,8 +106,8 @@ public class CoreBootstrapModule {
     // so the TERMINAL module is initialized NON-DAEMON and started
     // regardless of the startTerminal flag — the non-daemon input loop then
     // pins JVM exit exactly like an interactive session. The flag is read
-    // from the environment at failure time so it still applies when
-    // MainModule itself failed to build (the environment is seeded first);
+    // from the variables at failure time so it still applies when
+    // MainModule itself failed to build (the variables is seeded first);
     // any parse problem falls back to the default (off). The original
     // failure ProcessingResult is returned unchanged — upper layers still
     // see the failure honestly. The keep-alive itself is delegated to
@@ -124,9 +124,9 @@ public class CoreBootstrapModule {
         String failureMessage
     ) {
         try {
-            ProcessingResult<Boolean> failsafeModeResult = this.environment == null
+            ProcessingResult<Boolean> failsafeModeResult = this.variables == null
                 ? null
-                : this.environment.parseBoolean("MAIN_MODULE_FAILSAFE_MODE", false);
+                : this.variables.parseBoolean("MAIN_MODULE_FAILSAFE_MODE", false);
 
             if (failsafeModeResult == null ||
                 !failsafeModeResult.getSuccess() ||
@@ -156,7 +156,7 @@ public class CoreBootstrapModule {
     public static class Builder {
 
         private String appVersion;
-        private LxEnvironmentInt environment = ModuleManager.getEnvironment();
+        private LxVariablesInt variables = ModuleManager.getVariables();
         private boolean startTerminal;
 
         public Builder appVersion(
@@ -166,11 +166,11 @@ public class CoreBootstrapModule {
             return this;
         }
 
-        public Builder environment(
-            LxEnvironmentInt environment
+        public Builder variables(
+            LxVariablesInt variables
         ) {
-            if (environment != null)
-                this.environment = environment;
+            if (variables != null)
+                this.variables = variables;
 
             return this;
         }
@@ -179,7 +179,7 @@ public class CoreBootstrapModule {
             String key,
             String value
         ) {
-            this.environment = this.environment.with(key, value);
+            this.variables = this.variables.with(key, value);
             return this;
         }
 

@@ -108,7 +108,10 @@ not claimed.
 Command names are bare lowercase kebab-case (`[a-z0-9][a-z0-9-]*`); a single leading `$` (with or
 without a space) is a cosmetic alias stripped before lookup, so `$ help`, `$help` and `help` resolve
 identically, and matching is case-insensitive. Registered by `CommandSetterModule` in three groups —
-`$ help` prints the same structure (registry-driven, grouped by each command's declared docs group):
+`$ help` prints the same structure split into logical type sections (registry-driven: every `*-stats`
+command is consolidated into ONE Statistics table whose `Layer` column names the layer the command
+comes from — `core`, `gpu-sdk`, `ui-sdk` or the owning app; all other commands group under their
+declared docs group):
 
 **Main**
 
@@ -122,36 +125,46 @@ identically, and matching is case-insensitive. Registered by `CommandSetterModul
 | `$ interrupt` | interrupts active terminal command processing |
 | `$ terminate` | stops application |
 
+**Statistics** — every `*-stats` command from every layer, one table, `Layer` = source layer
+
+| Command | Description | Layer |
+|---------|-------------|-------|
+| `$ all-stats` | outputs stats for all modules | core |
+| `$ cli-stats` | outputs clients module stats | core |
+| `$ dbg-stats` | outputs debugging module stats | core |
+| `$ exe-stats` | point-in-time snapshot of execution engine metrics | core |
+| `$ filelog-stats` | prints every effective `FILE_LOGGING_*` configuration value | core |
+| `$ main-stats` | outputs main module stats | core |
+| `$ mod-stats` | shows all keys in the additional modules map | core |
+| `$ ntw-stats` | outputs network module stats | core |
+| `$ prf-stats` | toggles the live performance metrics row | core |
+| `$ res-stats` | prints every effective `RUNTIME_RESILIENCE_*` value plus the live degraded state | core |
+| `$ root-stats` | prints every effective `ROOT_PROTECTION_*` configuration value | core |
+| `$ rtm-stats` | outputs live core runtime status, modules, clients, tools, and secret metadata | core |
+| `$ sec-stats` | outputs secrets status | core |
+| `$ term-stats` | prints every effective `TERMINAL_*` configuration value | core |
+| `$ tok-stats` | prints every effective `SECURITY_*` configuration value | core |
+| `$ vlt-stats` | outputs vault module stats | core |
+
 **Status**
 
 | Command | Description |
 |---------|-------------|
-| `$ all-stats` | outputs stats for all modules |
-| `$ main-stats` | outputs main module stats |
-| `$ rtm-stats` | outputs live core runtime status, modules, clients, tools, and secret metadata |
-| `$ dbg-stats` | outputs debugging module stats |
-| `$ ntw-stats` | outputs network module stats |
-| `$ vlt-stats` | outputs vault module stats |
-| `$ cli-stats` | outputs clients module stats |
-| `$ sec-stats` | outputs secrets status |
-| `$ prf-stats` | toggles the live performance metrics row |
-| `$ mod-stats` | shows all keys in the additional modules map |
 | `$ log-sessions` | lists auditable root log-session directories |
 | `$ log-audit` | interactively picks a log session and audits its log files |
-| `$ exe-stats` | point-in-time snapshot of execution engine metrics |
+| `$ log-retention` | runs a bounded log-retention pass over the file-logging session tree (`dry-run` computes the plan without deleting) |
 | `$ exe-status` | live execution workload run states |
-| `$ term-stats` | prints every effective `TERMINAL_*` configuration value |
 
 **Modules & secrets management**
 
 | Command | Description |
 |---------|-------------|
-| `$ env` | lists environment variables visible to core |
-| `$ env-var` | inspects one environment variable in detail |
-| `$ env-edit` | edits an existing runtime environment variable value |
+| `$ var` | lists variables visible to core |
+| `$ var-var` | inspects one variable in detail |
+| `$ var-edit` | edits an existing runtime variable value |
 | `$ rb-tools` | rebuilds tools used by core and the application |
-| `$ rb-modules` | rebuilds core modules from the runtime environment |
-| `$ ld-ntw-sec` | loads network secrets from environment or Vault, depending on modules |
+| `$ rb-modules` | rebuilds core modules and every registered module reloader from the runtime variables |
+| `$ ld-ntw-sec` | loads network secrets from variables or Vault, depending on modules |
 | `$ rm-sec` | removes secrets from the secret manager in the module manager |
 
 Terminal input routing: every submitted line is parsed by the command-line engine

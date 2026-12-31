@@ -17,7 +17,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // collision-retry budget. The module is resolved lazily through
 // ModuleManager; an absent module falls back to its no-arg defaults (the
 // absent-module-defaults pattern) and the section reports the module as
-// INACTIVE so the operator can tell env-resolved values from hardcoded
+// INACTIVE so the operator can tell var-resolved values from hardcoded
 // defaults. This command never reads interactive input.
 public class SecurityStatsCommand implements LxCommandInt {
 
@@ -47,7 +47,7 @@ public class SecurityStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective SECURITY_* configuration value.",
-            "Prints the \"Security\" section: every effective SECURITY_* env knob owned by SecurityModule (token secret length, token id generation attempts) with module registration state and ARE_SET flag.",
+            "Prints the \"Security\" section: every effective SECURITY_* var knob owned by SecurityModule (token secret length, token id generation attempts) with module registration state and ARE_SET flag.",
             null,
             null,
             null

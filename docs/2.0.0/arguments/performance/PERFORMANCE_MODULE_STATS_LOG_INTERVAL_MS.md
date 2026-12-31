@@ -43,7 +43,7 @@ export PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS=300000
 
 | Class | Method |
 |-------|--------|
-| `PerformanceModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` and enforces `> 0` when enabled |
+| `PerformanceModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` and enforces `> 0` when enabled |
 | `PerformanceMonitorModule` | `writeStatsFileEntry()` — gates the per-interval file write |
 
 ## Stored in

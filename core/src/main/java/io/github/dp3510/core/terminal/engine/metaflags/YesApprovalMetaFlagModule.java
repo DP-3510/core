@@ -84,7 +84,7 @@ public class YesApprovalMetaFlagModule implements LxTerminalMetaFlagInt {
                     invocation.fetchMaskedSegment()
                 );
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Meta flag [-y] auto-approved invocation ["
                     + invocation.fetchInvocationId()
                     + "] for command [" + invocation.fetchCommandName() + "].",

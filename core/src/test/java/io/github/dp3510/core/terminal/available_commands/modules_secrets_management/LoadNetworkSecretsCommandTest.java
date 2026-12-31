@@ -15,16 +15,16 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.VariablesModule;
 
 public class LoadNetworkSecretsCommandTest {
 
-    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
+    private final LxVariablesInt originalVariables = ModuleManager.getVariables();
 
     @AfterEach
     public void restoreRuntimeState() {
-        ModuleManager.setEnvironment(this.originalEnvironment);
+        ModuleManager.setVariables(this.originalVariables);
     }
 
     // SUPPORT
@@ -56,8 +56,8 @@ public class LoadNetworkSecretsCommandTest {
 
     @Test
     public void testProcessingInvokesSecretLoadingAndPrintsMarker() {
-        // empty environment keeps both loaders on their deterministic skip paths
-        ModuleManager.setEnvironment(EnvironmentModule.of(new HashMap<String, String>()));
+        // empty variables keeps both loaders on their deterministic skip paths
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
 
         String output = runWithCapturedOutput(new Runnable() {
             @Override
@@ -79,8 +79,8 @@ public class LoadNetworkSecretsCommandTest {
 
         TerminalCommandDocs docs = command.fetchCommandDocs();
         assertNotNull(docs);
-        assertEquals("Modules & secrets management", docs.fetchGroup());
-        assertEquals("loads network secrets from environment or Vault.", docs.fetchShortDescription());
+        assertEquals("Secrets", docs.fetchGroup());
+        assertEquals("loads network secrets from variables or Vault.", docs.fetchShortDescription());
         assertTrue(docs.fetchArgs().isEmpty());
     }
 }

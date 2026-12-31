@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `PerformanceTuningModuleBuilder` parses the module's custom
-environment variables (every `PERF_*` ceiling, threshold, cleanup, GC,
+variables (every `PERF_*` ceiling, threshold, cleanup, GC,
 adaptive, and metrics knob). When set to `false`, every custom variable is
 ignored and the module is built with pure defaults — the same result as
 bootstrapping with none of them set. An invalid non-empty value fails the
@@ -40,7 +40,7 @@ export PERF_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `PerformanceTuningModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -50,4 +50,4 @@ Not stored — consumed only at build time; the built `PerformanceTuningModule` 
 
 - [PERF_ADAPTIVE_ENABLED.md](PERF_ADAPTIVE_ENABLED.md) — representative tuning knob
 - [README.md](README.md) — performance tuning variable index
-- [../README.md](../README.md) — environment variables index
+- [../README.md](../README.md) — variables index

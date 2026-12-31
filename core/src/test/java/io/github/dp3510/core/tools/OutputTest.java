@@ -245,8 +245,12 @@ public class OutputTest {
 
         String output = outputStream.toString(StandardCharsets.UTF_8);
         assertTrue(output.contains("Test message."));
-        assertTrue(output.contains("\n\tdata: [Map size=1]"));
-        assertTrue(output.contains("\n\t\tkey: value"));
+        // the routed line expands tabs to 8-cell stops
+        // (LogLineLayout.expandTabs) so every consumer renders the
+        // same columns: "\n\t" -> newline + 8 spaces, "\n\t\t" ->
+        // newline + 16 spaces
+        assertTrue(output.contains("\n        data: [Map size=1]"));
+        assertTrue(output.contains("\n                key: value"));
     }
 
     @Test
@@ -372,6 +376,100 @@ public class OutputTest {
 
         assertEquals(3, tableLineCount);
         assertTrue(table.contains(AnsiText.GREEN));
+    }
+
+    // strict-width invariant: control characters inside a cell (tabs,
+    // bells, stray escapes — anything the terminal would render at a
+    // width different from the measured one) are flattened to spaces so
+    // no cell can shift the following columns
+    @Test
+    public void testFormatTableFlattensControlCharactersInCells() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("NAME");
+        headers.add("VALUE");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> plainRow = new ArrayList<>();
+        plainRow.add("plain");
+        plainRow.add("value");
+        rows.add(plainRow);
+
+        ArrayList<String> controlRow = new ArrayList<>();
+        controlRow.add("ta\tb\u0007name");
+        controlRow.add("va\tl\u0001ue");
+        rows.add(controlRow);
+
+        String table = Output.formatTable("Control chars", headers, rows);
+
+        // no raw control character survives inside the rendered table
+        for (int i = 0; i < table.length(); i++) {
+            char currentChar = table.charAt(i);
+            assertFalse(Character.isISOControl(currentChar) && currentChar != '\n',
+                "A control character leaked into the table at index " + i + ": " + table);
+        }
+
+        // every bordered line has the identical visible width — the
+        // flattened cells occupy exactly their measured columns
+        String[] lines = table.split("\n");
+        int expectedVisibleLength = -1;
+        int tableLineCount = 0;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].startsWith("|"))
+                continue;
+
+            tableLineCount++;
+            int visibleLength = AnsiText.fetchVisibleLength(lines[i]);
+            if (expectedVisibleLength < 0)
+                expectedVisibleLength = visibleLength;
+            else
+                assertEquals(expectedVisibleLength, visibleLength);
+        }
+
+        // header + separator + 2 rows
+        assertEquals(4, tableLineCount);
+        assertTrue(table.contains("ta b name"));
+        assertTrue(table.contains("va l ue"));
+    }
+
+    // a well-formed SGR sequence survives cell formatting (colored
+    // cells keep working), while an ESC that does NOT open an SGR
+    // sequence is flattened — AnsiText only treats 'm'-terminated
+    // sequences as zero-width, so preserving anything else would break
+    // the column math
+    @Test
+    public void testFormatTableKeepsSgrButFlattensStrayEscapes() {
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("COLORED");
+        headers.add("STRAY");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add(AnsiText.GREEN + "ok" + AnsiText.RESET);
+        row.add("bad" + (char) 27 + "[2K" + "cell");
+        rows.add(row);
+
+        String table = Output.formatTable("Escapes", headers, rows);
+
+        // the SGR color survives verbatim
+        assertTrue(table.contains(AnsiText.GREEN + "ok" + AnsiText.RESET));
+
+        // the non-SGR escape sequence lost its ESC — the literal
+        // "[2K" text remains but occupies real columns
+        assertFalse(table.contains("bad" + (char) 27));
+        assertTrue(table.contains("bad [2Kcell"));
+
+        String[] lines = table.split("\n");
+        int expectedVisibleLength = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].startsWith("|"))
+                continue;
+
+            int visibleLength = AnsiText.fetchVisibleLength(lines[i]);
+            if (expectedVisibleLength < 0)
+                expectedVisibleLength = visibleLength;
+            else
+                assertEquals(expectedVisibleLength, visibleLength);
+        }
     }
 
     @Test

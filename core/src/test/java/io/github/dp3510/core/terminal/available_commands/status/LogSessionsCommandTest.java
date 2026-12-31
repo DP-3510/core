@@ -176,7 +176,7 @@ public class LogSessionsCommandTest {
 
         TerminalCommandDocs docs = this.command.fetchCommandDocs();
         assertNotNull(docs);
-        assertEquals("Status", docs.fetchGroup());
+        assertEquals("Logging", docs.fetchGroup());
         assertEquals("lists auditable root log-session directories.", docs.fetchShortDescription());
         assertTrue(docs.fetchArgs().isEmpty());
     }

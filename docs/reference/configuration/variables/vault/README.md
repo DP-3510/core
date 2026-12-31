@@ -1,6 +1,6 @@
 # Vault variables (`VAULT_MODULE_*`)
 
-One file per environment variable consumed by `VaultModuleBuilder` — whether secrets are fetched from HashiCorp Vault KV v2 and where it lives. `VAULT_MODULE_HOST` is required only when `VAULT_MODULE_USE=true`.
+One file per variable consumed by `VaultModuleBuilder` — whether secrets are fetched from HashiCorp Vault KV v2 and where it lives. `VAULT_MODULE_HOST` is required only when `VAULT_MODULE_USE=true`.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -22,4 +22,4 @@ Controls whether secrets are fetched from HashiCorp Vault and where it lives.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

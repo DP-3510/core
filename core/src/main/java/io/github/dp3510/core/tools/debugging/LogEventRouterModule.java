@@ -128,8 +128,12 @@ public class LogEventRouterModule implements LxLogRouterInt {
 
     // TOOLS
     // byte-identical port of the pre-pipeline printOutput builder:
-    // "[date] [time]\t<colored status prefix>\t<message>" + optional raw
-    // stack trace + optional "\n\t"-indented Output.format data block
+    // "[date] [time]<pad><colored status prefix><pad><message>" —
+    // fixed-column space padding via LogLineLayout (the retired '\t'
+    // separators rendered as ~zero-width in non-emulator consumers,
+    // collapsing the columns; spaces are identical in every renderer)
+    // + optional raw stack trace + optional "\n\t"-indented
+    // Output.format data block
     private String formatEvent(
         LogEvent<?> event
     ) {
@@ -138,7 +142,8 @@ public class LogEventRouterModule implements LxLogRouterInt {
         String time = event.getCreatedAt().minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
 
         StringBuilder outputBuilder = new StringBuilder();
-        outputBuilder.append(String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(event.getLogStatus()), event.getMessage()));
+        outputBuilder.append(LogLineLayout.header(date, time, getColoredPrefix(event.getLogStatus())));
+        outputBuilder.append(event.getMessage());
 
         if (event.getStackTrace() != null)
             outputBuilder.append(event.getStackTrace());
@@ -148,7 +153,11 @@ public class LogEventRouterModule implements LxLogRouterInt {
             outputBuilder.append("\n\t").append(formattedData.replace("\n", "\n\t"));
         }
 
-        return outputBuilder.toString();
+        // expandTabs rewrites the data block's (and any message's)
+        // tabs to the 8-cell stops an emulator would produce — the
+        // scrollback text painter and file viewers render the same
+        // columns instead of collapsing the control character
+        return LogLineLayout.expandTabs(outputBuilder.toString());
     }
 
     // ANSI prefixes identical to ProcessingResult.getColoredPrefix; the

@@ -7,17 +7,17 @@
 ```java
 new CoreStarterModule();
 new CoreStarterModule("1.0.0");
-new CoreStarterModule("1.0.0", environment);
+new CoreStarterModule("1.0.0", variables);
 ```
 
-The application version is supplied in code. The no-arg constructor uses the process environment.
-The two-argument constructor accepts an immutable `LxEnvironmentInt` for tests or upper layers.
+The application version is supplied in code. The no-arg constructor uses the process variables.
+The two-argument constructor accepts an immutable `LxVariablesInt` for tests or upper layers.
 
 ## Result-returning startup
 
 ```java
-ProcessingResult<Boolean> result = new CoreStarterModule("1.0.0", environment).processingWithResult();
-ProcessingResult<Boolean> injectedResult = new CoreStarterModule("1.0.0").processing(environment);
+ProcessingResult<Boolean> result = new CoreStarterModule("1.0.0", variables).processingWithResult();
+ProcessingResult<Boolean> injectedResult = new CoreStarterModule("1.0.0").processing(variables);
 ```
 
 Both forms return `ProcessingResult<Boolean>`; there is no `void` overload in `2.0.0`.

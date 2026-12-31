@@ -40,7 +40,7 @@ export DEBUGGING_MODULE_CORE_OUT_PUT=true
 
 | Class | Method |
 |-------|--------|
-| `DebuggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `DebuggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ProcessingResult` | `tryOutPut()` / `tryOutPutWithStackTrace()` |
 
 ## Stored in

@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.AfterEach;
@@ -19,16 +20,18 @@ import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.PerformanceModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.core.ModuleRebuildRegistry;
+import io.github.dp3510.core.interfaces.modules.LxModuleRebuildInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 
 public class BuildModulesCommandTest {
 
-    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
+    private final LxVariablesInt originalVariables = ModuleManager.getVariables();
     private final MainModule originalMainModule = ModuleManager.getMainModule();
     private final DebuggingModule originalDebuggingModule = ModuleManager.getDebuggingModule();
     private final FileLoggingModule originalFileLoggingModule = ModuleManager.getFileLoggingModule();
@@ -40,7 +43,7 @@ public class BuildModulesCommandTest {
 
     @AfterEach
     public void restoreRuntimeState() {
-        ModuleManager.setEnvironment(this.originalEnvironment);
+        ModuleManager.setVariables(this.originalVariables);
         ModuleManager.setMainModule(this.originalMainModule);
         ModuleManager.setDebuggingModule(this.originalDebuggingModule);
         ModuleManager.setFileLoggingModule(this.originalFileLoggingModule);
@@ -49,6 +52,9 @@ public class BuildModulesCommandTest {
         ModuleManager.setNetworkModule(this.originalNetworkModule);
         ModuleManager.setClientsModule(this.originalClientsModule);
         ModuleManager.setFileLoggingControllerModule(this.originalFileLoggingControllerModule);
+
+        if (ModuleManager.existAdditionalModules(ModuleRebuildRegistry.ADDITIONAL_MODULE_KEY))
+            ModuleManager.removeAdditionalModule(ModuleRebuildRegistry.ADDITIONAL_MODULE_KEY);
     }
 
     // SUPPORT
@@ -80,9 +86,9 @@ public class BuildModulesCommandTest {
 
     @Test
     public void testProcessingPrintsModulesRebuildSection() {
-        // empty environment keeps the module builders on their
+        // empty variables keeps the module builders on their
         // deterministic defaults path
-        ModuleManager.setEnvironment(EnvironmentModule.of(new HashMap<String, String>()));
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
 
         String output = runWithCapturedOutput(new Runnable() {
             @Override
@@ -103,8 +109,98 @@ public class BuildModulesCommandTest {
 
         TerminalCommandDocs docs = command.fetchCommandDocs();
         assertNotNull(docs);
-        assertEquals("Modules & secrets management", docs.fetchGroup());
-        assertEquals("rebuilds core modules from environment.", docs.fetchShortDescription());
+        assertEquals("Modules", docs.fetchGroup());
+        assertEquals("rebuilds modules and registered reloaders from variables.", docs.fetchShortDescription());
         assertTrue(docs.fetchArgs().isEmpty());
+    }
+
+    // ==================== registered module rebuilders ====================
+
+    private static LxModuleRebuildInt countingBuilder(
+        AtomicInteger counter
+    ) {
+        return () -> {
+            counter.incrementAndGet();
+            return io.github.dp3510.core.tools.debugging.ProcessingResult
+                .successWithoutOutput(
+                    io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus.INFO,
+                    "reloaded.", true);
+        };
+    }
+
+    private ModuleRebuildRegistry latchRegistry(
+        LxModuleRebuildInt... builders
+    ) {
+        ModuleRebuildRegistry registry = new ModuleRebuildRegistry();
+        String[] keys = { "gpu-sdk", "ui-component-lab", "other-app" };
+
+        for (int i = 0; i < builders.length; i++)
+            assertTrue(registry.register(keys[i], builders[i]).getSuccess());
+
+        assertTrue(ModuleManager.addAdditionalModule(
+            ModuleRebuildRegistry.ADDITIONAL_MODULE_KEY, registry));
+
+        return registry;
+    }
+
+    @Test
+    public void testRegisteredRebuildersRunAfterCoreRebuild() {
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
+
+        AtomicInteger first = new AtomicInteger();
+        AtomicInteger second = new AtomicInteger();
+        latchRegistry(countingBuilder(first), countingBuilder(second));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertEquals(1, first.get());
+        assertEquals(1, second.get());
+        assertTrue(output.contains("MODULE_REBUILD_GPU_SDK"));
+        assertTrue(output.contains("MODULE_REBUILD_UI_COMPONENT_LAB"));
+        assertTrue(output.contains("MODULE_REBUILD_BUILDERS"));
+    }
+
+    @Test
+    public void testFailingRebuilderDoesNotVetoTheOthers() {
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
+
+        AtomicInteger survivor = new AtomicInteger();
+        latchRegistry(
+            () -> { throw new RuntimeException("boom"); },
+            countingBuilder(survivor));
+
+        io.github.dp3510.core.tools.debugging.ProcessingResult<Boolean> result =
+            new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+
+        // the surviving builder still ran; the aggregate reports the
+        // failure honestly for the && chain gate
+        assertEquals(1, survivor.get());
+        assertNotNull(result);
+        assertFalse(result.getSuccess());
+    }
+
+    @Test
+    public void testAbsentRegistryKeepsCoreOnlyBehavior() {
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
+
+        // no keyed module latched — resolve() is null and the command
+        // takes the pre-registry core-only path without a rebuild row
+        assertNull(ModuleManager.getAdditionalModules(
+            ModuleRebuildRegistry.ADDITIONAL_MODULE_KEY));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(output.contains("=== Modules rebuild"));
+        assertFalse(output.contains("MODULE_REBUILD_"));
     }
 }

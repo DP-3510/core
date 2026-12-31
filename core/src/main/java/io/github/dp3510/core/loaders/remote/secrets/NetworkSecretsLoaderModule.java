@@ -12,9 +12,9 @@ import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
-import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsEntriesInt;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
-import io.github.dp3510.core.interfaces.environment.RemoteSecretEntry;
+import io.github.dp3510.core.interfaces.secrets.LxRemoteSecretsEntriesInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.RemoteSecretEntry;
 
 public class NetworkSecretsLoaderModule implements LxExecutableInt {
 

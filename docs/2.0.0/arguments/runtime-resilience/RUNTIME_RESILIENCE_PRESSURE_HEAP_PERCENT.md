@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -25,7 +25,7 @@ Optional.
 Heap-used percentage at or above which a probe tick escalates the degraded state NORMAL to PRESSURE. This is the only automatic escalation: EMERGENCY is reachable exclusively through an actual `OutOfMemoryError` report. Valid range is 1..99.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-edit` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -38,7 +38,7 @@ export RUNTIME_RESILIENCE_PRESSURE_HEAP_PERCENT=85
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `RuntimeDegradedModeControllerModule` probe loop — resolved per tick | |
 
 ## Stored in

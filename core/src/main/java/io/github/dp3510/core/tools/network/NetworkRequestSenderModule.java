@@ -131,7 +131,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
         "cookie");
 
     // BUG-004 (F-02): hard ceiling for the configured body-reader pool size so
-    // a misconfigured env value cannot create an unbounded thread pool
+    // a misconfigured var value cannot create an unbounded thread pool
     private static final int MAX_BODY_READER_POOL_SIZE = 64;
 
     private HttpClient client;
@@ -161,7 +161,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
 
     // retry timing fields use -1 as "not configured": an explicitly passed
     // non-negative value always wins, while unset values fall back to the
-    // CLIENTS_MODULE environment configuration and finally to the historical
+    // CLIENTS_MODULE variables configuration and finally to the historical
     // defaults (fixed delay, all failure stages retryable)
     private long retryDelayMs = -1;
     private long retryBackoffBaseMs = -1;
@@ -274,20 +274,20 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
     }
 
     // resolved retry policy for one send; constructor-provided values (>= 0)
-    // take precedence over CLIENTS_MODULE environment values, which in turn
+    // take precedence over CLIENTS_MODULE variables values, which in turn
     // fall back to the historical defaults (0 ms fixed delay, every stage
     // retryable) when the module is missing or not configured
     private RetryPolicy resolveRetryPolicy() {
         try {
             ClientsModule clientsModule = ModuleManager.getClientsModule();
-            boolean envConfigured = clientsModule != null && clientsModule.ARE_SET;
+            boolean varConfigured = clientsModule != null && clientsModule.ARE_SET;
 
             return new RetryPolicy(
-            this.retryDelayMs >= 0 ? this.retryDelayMs : (envConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_DELAY_MS) : 0),
-            this.retryBackoffBaseMs >= 0 ? this.retryBackoffBaseMs : (envConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS) : 0),
-            this.retryBackoffMaxMs >= 0 ? this.retryBackoffMaxMs : (envConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS) : 0),
-            this.retryJitterMs >= 0 ? this.retryJitterMs : (envConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_JITTER_MS) : 0),
-            this.retryableFailureStages != null ? this.retryableFailureStages : (envConfigured ? clientsModule.HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES : null));
+            this.retryDelayMs >= 0 ? this.retryDelayMs : (varConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_DELAY_MS) : 0),
+            this.retryBackoffBaseMs >= 0 ? this.retryBackoffBaseMs : (varConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_BACKOFF_BASE_MS) : 0),
+            this.retryBackoffMaxMs >= 0 ? this.retryBackoffMaxMs : (varConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS) : 0),
+            this.retryJitterMs >= 0 ? this.retryJitterMs : (varConfigured ? Math.max(0, clientsModule.HTTP_REQUESTS_RETRY_JITTER_MS) : 0),
+            this.retryableFailureStages != null ? this.retryableFailureStages : (varConfigured ? clientsModule.HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES : null));
         }
         catch (RuntimeException e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the HTTP request retry policy.", e);
@@ -350,7 +350,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
         }
     }
 
-    // BUG-002 (F-02): the env opt-in that allows retrying non-idempotent
+    // BUG-002 (F-02): the var opt-in that allows retrying non-idempotent
     // methods; unset or non-ARE_SET CLIENTS_MODULE keeps the safe default
     private boolean resolveRetryNonIdempotentMethods() {
         try {
@@ -397,7 +397,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
 
     // BUG-002 (F-02): per-send retry gate on top of the stage allowlist —
     // idempotent methods retry every allowlisted stage; non-idempotent methods
-    // retry only when the env opt-in is set AND the failure stage is provably
+    // retry only when the var opt-in is set AND the failure stage is provably
     // pre-send (timeouts, body reads and unclassified failures are ambiguous:
     // the request may already have been delivered, so they never retry)
     private boolean isRetryPermittedForMethod(
@@ -420,7 +420,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
     }
 
     // BUG-002 (F-02): the effective attempt budget for one send — non-
-    // idempotent methods collapse to a single attempt unless the env opt-in
+    // idempotent methods collapse to a single attempt unless the var opt-in
     // is set; the result feeds both the retry loop and the step-progress
     // total so progress reporting stays accurate
     private int resolveEffectiveMaxAttempts(
@@ -543,7 +543,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
         // one step-progress session per request; best-effort, skipped silently
         // when no progress controller is available (headless runs)
         // BUG-002 (F-02): the effective attempt budget collapses to a single
-        // attempt for non-idempotent methods unless the env opt-in is set, and
+        // attempt for non-idempotent methods unless the var opt-in is set, and
         // SEC-002 (F-02): sensitive header values are collected once so echoed
         // cause messages can be redacted
         int effectiveMaxAttempts = resolveEffectiveMaxAttempts(request);
@@ -578,7 +578,7 @@ public class NetworkRequestSenderModule implements LxNetworkClientInt, LxTeardow
         Set<String> sensitiveHeaderValues
     ) {
         // BUG-002 (F-02): the per-send method gate — non-idempotent requests
-        // retry only pre-send failures and only when the env opt-in is set
+        // retry only pre-send failures and only when the var opt-in is set
         boolean idempotentMethod = isIdempotentMethod(request == null ? null : request.method());
         for (int i = 0; i < effectiveMaxAttempts; i++) {
             int attempt = i + 1;

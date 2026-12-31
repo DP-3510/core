@@ -41,7 +41,7 @@ export FILE_LOGGING_INFO_OUT_PUT=true
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `FileLoggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ProcessingResult` | `isFileOutPutEnabled()` — emission gate |
 | `FileLogSinkModule` | `isEnabled()` — sink gate |
 

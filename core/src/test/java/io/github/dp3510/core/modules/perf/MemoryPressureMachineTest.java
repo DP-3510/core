@@ -6,11 +6,11 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.MemoryPressureState;
 import io.github.dp3510.core.modules.perf.models.MemorySample;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 
 // PERF-04b policy tests (sections/08 §1.4) — the pressure state machine
 // is driven by injected MemorySample readings against the §3.2
@@ -22,7 +22,7 @@ public class MemoryPressureMachineTest {
     private PerformanceTuningModule buildTuningModule(
         Map<String, String> values
     ) {
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(values)).build().getData();
     }
 
     private PerformanceTuningModule buildDefaultTuningModule() {

@@ -2,33 +2,33 @@ package io.github.dp3510.core.loaders;
 // java
 // mvn
 // own
-import io.github.dp3510.core.loaders.env.secrets.*;
+import io.github.dp3510.core.loaders.variables.secrets.*;
 import io.github.dp3510.core.loaders.remote.secrets.NetworkSecretsLoaderModule;
-import io.github.dp3510.core.interfaces.environment.LxDataLoadControllerInt;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.secrets.LxDataLoadControllerInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class DataLoadControllerModule implements LxDataLoadControllerInt {
 
-    private final LxEnvironmentInt environment;
+    private final LxVariablesInt variables;
 
     public DataLoadControllerModule() {
-        this.environment = ModuleManager.getEnvironment();
+        this.variables = ModuleManager.getVariables();
     }
 
     public DataLoadControllerModule(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
-        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
+        this.variables = variables == null ? ModuleManager.getVariables() : variables;
     }
 
-    public LxEnvironmentInt getEnvironment() { return this.environment; }
+    public LxVariablesInt getVariables() { return this.variables; }
 
     @Override
-    public ProcessingResult<Boolean> loadEnvData() {
-        return ProcessingResult.success(LogStatus.INFO, "There is no environment data to load at the core level.", true);
+    public ProcessingResult<Boolean> loadVarData() {
+        return ProcessingResult.success(LogStatus.INFO, "There is no variables data to load at the core level.", true);
     }
 
     @Override
@@ -37,24 +37,24 @@ public class DataLoadControllerModule implements LxDataLoadControllerInt {
     }
 
     @Override
-    public ProcessingResult<Boolean> loadEnvSecrets() {
+    public ProcessingResult<Boolean> loadVarSecrets() {
         try {
-            ProcessingResult<Boolean> networkSecretsResult = new NetworkSecretsEnvLoaderModule(this.environment).execute();
+            ProcessingResult<Boolean> networkSecretsResult = new NetworkSecretsVarLoaderModule(this.variables).execute();
 
             if (!networkSecretsResult.getSuccess())
-                return ProcessingResult.error(LogStatus.ERROR, "Failed to load environment network secrets.");
+                return ProcessingResult.error(LogStatus.ERROR, "Failed to load variables network secrets.");
 
-            return ProcessingResult.success(LogStatus.INFO, "Environment secrets were loaded successfully.", true);
+            return ProcessingResult.success(LogStatus.INFO, "Variables secrets were loaded successfully.", true);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading environment secrets.", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while loading variable secrets.", e);
         }
     }
 
     @Override
     public ProcessingResult<Boolean> loadRemoteSecrets() {
         try {
-            ProcessingResult<Boolean> vaultSecretsResult = new VaultSecretsEnvLoaderModule(this.environment).execute();
+            ProcessingResult<Boolean> vaultSecretsResult = new VaultSecretsVarLoaderModule(this.variables).execute();
             if (!vaultSecretsResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Failed to load Vault secret coordinates.");
 

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
@@ -132,7 +132,7 @@ public class RemoveSecretsCommandTest {
 
         TerminalCommandDocs docs = command.fetchCommandDocs();
         assertNotNull(docs);
-        assertEquals("Modules & secrets management", docs.fetchGroup());
+        assertEquals("Secrets", docs.fetchGroup());
         assertEquals("removes secrets from the secret manager.", docs.fetchShortDescription());
         assertTrue(docs.fetchArgs().isEmpty());
     }

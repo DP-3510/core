@@ -534,7 +534,7 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         // hot-path dedupe: an accepted update that cannot change the
         // rendered line must not pay the full footer-line build. The
         // signature covers every input the line builder reads (resolved
-        // percent, blink phase, effective width budget incl. the env
+        // percent, blink phase, effective width budget incl. the var
         // knobs, name/description budgets, ETA second bucket, status and
         // interruption), so an equal signature provably produces the
         // identical colored text. The comparison runs under RENDER_LOCK

@@ -55,7 +55,7 @@ export ROOT_PROTECTION_MODE=DYNAMIC_ACCESS
 
 | Class | Method |
 |-------|--------|
-| `RootProtectionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseString()`, validates via `RootProtectionMode.valueOf` |
+| `RootProtectionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseString()`, validates via `RootProtectionMode.valueOf` |
 | `RootProtectionModule` | `ROOT_PROTECTION_MODE` field |
 | `RegistryBootstrapModule` | `resolveProtectionMode()` — latch at `completeBootstrap()` |
 | `RegistryManagerModule` | `selectProtectionMode()` / `isRootTokenIssuancePermitted()` |

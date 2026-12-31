@@ -31,8 +31,8 @@ hard cap — no interleaving can push the in-flight count above it, and an
 over-ceiling `runWorkload` call is rejected with the ceiling error. A
 non-positive value (`0` or negative) means **unlimited** concurrent
 workloads. Note that unlimited is reachable only through a programmatically
-constructed `ExecutionModule`: `ExecutionModuleBuilder` rejects env values
-below `1`, so the environment cannot express it.
+constructed `ExecutionModule`: `ExecutionModuleBuilder` rejects var values
+below `1`, so the variables cannot express it.
 
 ## Example
 
@@ -44,7 +44,7 @@ export EXECUTION_MODULE_MAX_WORKLOADS=16
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()`; rejects values `< 1` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()`; rejects values `< 1` |
 | `ExecutionManagerModule` | `runWorkload` — advisory fast-path check plus the atomic in-flight reservation that enforces the ceiling (`<= 0` bypasses it entirely) |
 
 ## Stored in

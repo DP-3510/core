@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
 import io.github.dp3510.core.TestSupport;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleFactoryInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
@@ -446,7 +446,7 @@ public class ModuleManagerModuleTest {
         MainModule reseededMainModule = ModuleManager.getMainModule();
         assertNotNull(reseededMainModule);
         assertNotSame(seededMainModule, reseededMainModule);
-        assertNotNull(ModuleManager.getEnvironment());
+        assertNotNull(ModuleManager.getVariables());
         assertNotNull(ModuleManager.getSecretManager());
         assertNotNull(ModuleManager.getExecutionModule());
         assertNull(ModuleManager.getAdditionalModules("ki05-reset-test-key"));
@@ -563,6 +563,71 @@ public class ModuleManagerModuleTest {
         }
     }
 
+    // additional-module facade honesty (a-02 follow-up): the three
+    // keyed facade methods (addAdditionalModule/replaceAdditionalModule/
+    // removeAdditionalModule) now run the SAME terminal-lifecycle
+    // pre-check the typed setters run — post-terminal they return false
+    // WITHOUT reaching the store (the store gate would deny anyway) and
+    // leave the keyed entry untouched; isModuleRegistryWritable() is the
+    // public predicate the config-reload consumers use to fail honestly
+    // BEFORE attempting a swap the gate would deny
+    @Test
+    public void testAdditionalModuleFacadeRejectsOnTerminalLifecycle() {
+        ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.NOT_STARTED, "a-02 baseline.");
+
+        String key = "a02-additional-facade";
+        Object first = new Object();
+        Object second = new Object();
+
+        try {
+            assertTrue(ModuleManager.isModuleRegistryWritable(), "NOT_STARTED must permit module writes.");
+            assertTrue(ModuleManager.addAdditionalModule(key, first));
+            assertSame(first, ModuleManager.getAdditionalModules(key));
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.SHUTTING_DOWN, "drain-window.");
+
+            assertFalse(ModuleManager.isModuleRegistryWritable(), "SHUTTING_DOWN must deny module writes.");
+            assertFalse(ModuleManager.addAdditionalModule(key, second), "keyed add must be facade-denied during SHUTTING_DOWN.");
+            assertFalse(ModuleManager.replaceAdditionalModule(key, second), "keyed replace must be facade-denied during SHUTTING_DOWN.");
+            assertFalse(ModuleManager.removeAdditionalModule(key), "keyed remove must be facade-denied during SHUTTING_DOWN.");
+            assertSame(first, ModuleManager.getAdditionalModules(key), "denied keyed writes must leave the registered module untouched.");
+            assertTrue(ModuleManager.existAdditionalModules(key), "keyed reads stay open during SHUTTING_DOWN.");
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
+    // the public predicate mirrors the store gate's permitted-state
+    // matrix exactly: NOT_STARTED/BASIC_STARTED/STARTED writable,
+    // FAILED/SHUTTING_DOWN/TERMINATED denied — reloaders branching on
+    // it can never disagree with the authoritative MUTATION_LOCK gate
+    @Test
+    public void testIsModuleRegistryWritableMirrorsTheLifecycleGate() {
+        try {
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.NOT_STARTED, "writable.");
+            assertTrue(ModuleManager.isModuleRegistryWritable());
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.BASIC_STARTED, "writable.");
+            assertTrue(ModuleManager.isModuleRegistryWritable());
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.STARTED, "writable.");
+            assertTrue(ModuleManager.isModuleRegistryWritable());
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.FAILED, "denied.");
+            assertFalse(ModuleManager.isModuleRegistryWritable());
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.SHUTTING_DOWN, "denied.");
+            assertFalse(ModuleManager.isModuleRegistryWritable());
+
+            ModuleManager.setCoreLifecycleStatusForTests(CoreLifecycleState.TERMINATED, "denied.");
+            assertFalse(ModuleManager.isModuleRegistryWritable());
+        }
+        finally {
+            ModuleManager.resetForTests();
+        }
+    }
+
     // facade honesty (a-02): the facade fast-path is NOT the enforcement
     // point — the store gate is — but it must suppress the misleading
     // "was set" success event and skip the wasted store call once the
@@ -582,8 +647,8 @@ public class ModuleManagerModuleTest {
             assertSame(seededMainModule, ModuleManager.getMainModule(), "setMainModule must not store after FAILED.");
             assertNotSame(foreignMainModule, ModuleManager.getMainModule());
 
-            ProcessingResult<LxEnvironmentInt> envResult = ModuleManager.setEnvironmentVariable("A_02_PROBE", "v");
-            assertFalse(envResult.getSuccess(), "setEnvironmentVariable must report failure after FAILED.");
+            ProcessingResult<LxVariablesInt> varResult = ModuleManager.setVariable("A_02_PROBE", "v");
+            assertFalse(varResult.getSuccess(), "setVariable must report failure after FAILED.");
         }
         finally {
             ModuleManager.resetForTests();

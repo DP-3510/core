@@ -10,7 +10,7 @@
 
 ## Category
 
-Performance tuning configuration (`PerformanceTuningModule`, env prefix `PERF_`).
+Performance tuning configuration (`PerformanceTuningModule`, var prefix `PERF_`).
 
 ## Required when
 
@@ -34,7 +34,7 @@ export PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS=5000
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 
 ## Stored in
 

@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `DebuggingModuleBuilder` parses the module's custom
-environment variables (`DEBUGGING_MODULE_TOGGLE_TIME_HOURS` and every
+variables (`DEBUGGING_MODULE_TOGGLE_TIME_HOURS` and every
 `DEBUGGING_MODULE_*_OUT_PUT` console toggle). When set to `false`, every
 custom variable is ignored and the module is built with pure defaults — the
 same result as bootstrapping with none of them set. An invalid non-empty
@@ -39,7 +39,7 @@ export DEBUGGING_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `DebuggingModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `DebuggingModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -51,4 +51,4 @@ Not stored — consumed only at build time; the built `DebuggingModule` carries 
 - [README.md](README.md) — debugging module variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

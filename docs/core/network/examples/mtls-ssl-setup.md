@@ -9,7 +9,7 @@ material depends on. Contracts: [network/SslSetterModule.md](../SslSetterModule.
 
 ## Configuration surface
 
-All parsed by `builders/env/modules/NetworkModuleBuilder.java`:
+All parsed by `builders/variables/modules/NetworkModuleBuilder.java`:
 
 | Variable | Default | Notes |
 |----------|---------|-------|
@@ -27,18 +27,18 @@ All parsed by `builders/env/modules/NetworkModuleBuilder.java`:
 When `NETWORK_MODULE_SSL_ENABLED=false` the builder short-circuits: keystore/truststore vars
 are never read and all store fields stay `"not-set"`.
 
-## Passwords come from the secret store, not raw env reads
+## Passwords come from the secret store, not raw var reads
 
 `NETWORK_MODULE_KEY_STORE_PWD` and `NETWORK_MODULE_TRUST_STORE_PWD` are loaded at bootstrap into
-`SecretManagerModule` (`LxSecretStoreInt`) — either from env vars via
-`NetworkSecretsEnvLoaderModule`, or fetched from Vault via
+`SecretManagerModule` (`LxSecretStoreInt`) — either from variables via
+`NetworkSecretsVarLoaderModule`, or fetched from Vault via
 `NetworkSecretsLoaderModule` when `VAULT_MODULE_USE=true` (see
 [../../secrets-management.example.md](../../secrets-management.example.md)).
 `SslSetterModule` and `CustomHttpClientBuilder` consume them through
 `secretManager.use("KEY_STORE_PWD", …)` scoped actions — never `System.getenv`
 directly.
 
-## Non-Vault example — env secrets
+## Non-Vault example — var secrets
 
 ```bash
 # server TLS
@@ -54,14 +54,14 @@ export NETWORK_MODULE_KEY_STORE_ALIAS=myapp-key
 export NETWORK_MODULE_TRUST_STORE_PATH=/etc/myapp/truststore.p12
 export NETWORK_MODULE_TRUST_STORE_TYPE=PKCS12
 
-# passwords — read into the secret store by NetworkSecretsEnvLoaderModule
+# passwords — read into the secret store by NetworkSecretsVarLoaderModule
 export NETWORK_MODULE_KEY_STORE_PWD=change-me-keystore
 export NETWORK_MODULE_TRUST_STORE_PWD=change-me-truststore
 ```
 
-With `VAULT_MODULE_USE` unset/false, `NetworkSecretsEnvLoaderModule` reads
+With `VAULT_MODULE_USE` unset/false, `NetworkSecretsVarLoaderModule` reads
 `NETWORK_MODULE_KEY_STORE_PWD`/`NETWORK_MODULE_TRUST_STORE_PWD` via
-`environment.readSecretCharArray` **only when
+`variables.readSecretCharArray` **only when
 the key is not already in the store**; a missing or unparseable var fails the
 load step and bootstrap aborts. `SslSetterModule` then wires the embedded
 Tomcat factory — since secret-zero s5 there is no `Ssl` bean; passwords stay
@@ -115,4 +115,4 @@ export CUSTOM_HTTP_CLIENT_TLS_VERSION=TLSv1.3
   (secret-zero s5); remaining `String` escapes are JVM/TLS-internal copies —
   see [../../../operations/known-issues.md](../../../operations/known-issues.md).
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

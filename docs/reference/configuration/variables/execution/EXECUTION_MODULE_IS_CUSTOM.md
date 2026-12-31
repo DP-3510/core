@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `ExecutionModuleBuilder` parses the module's custom
-environment variables (every `EXECUTION_MODULE_*` ceiling, toggle, and
+variables (every `EXECUTION_MODULE_*` ceiling, toggle, and
 metrics knob). When set to `false`, every custom variable is ignored and the
 module is built with pure defaults — the same result as bootstrapping with
 none of them set. An invalid non-empty value fails the module build.
@@ -38,7 +38,7 @@ export EXECUTION_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `ExecutionModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -50,4 +50,4 @@ Not stored — consumed only at build time; the built `ExecutionModule` carries 
 - [README.md](README.md) — execution module variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

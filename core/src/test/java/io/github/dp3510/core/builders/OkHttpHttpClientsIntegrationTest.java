@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.builders.clients.DefaultHttpClientBuilder;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.loaders.remote.secrets.NetworkSecretsLoaderModule;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
@@ -480,7 +480,7 @@ public class OkHttpHttpClientsIntegrationTest {
 
     // the non-idempotent gate on the OkHttp transport: a POST to the same
     // classified pre-send failure collapses to a single attempt unless
-    // the env opt-in is set (HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS
+    // the var opt-in is set (HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS
     // stays false in fullModule)
     @Test
     public void testNonIdempotentPostDoesNotRetryOnOkHttpTransport() throws Exception {

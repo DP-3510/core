@@ -22,7 +22,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // resolved lazily through ModuleManager; an absent module falls back
 // to its no-arg defaults (the absent-module-defaults pattern) and the
 // section reports the module as INACTIVE so the operator can tell
-// env-resolved values from hardcoded defaults. This command never
+// var-resolved values from hardcoded defaults. This command never
 // reads interactive input, so it explicitly overrides
 // fetchInteractiveInput() to false (explicit for clarity — the
 // LxCommandInt default is false since 2.0.0).
@@ -63,7 +63,7 @@ public class TerminalStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective TERMINAL_* configuration value.",
-            "Prints the \"Terminal configuration\" and \"Terminal progress\" sections: every effective TERMINAL_* env knob (terminal editor/engine/width-watch knobs from TerminalConfigurationsModule plus TERMINAL_PROGRESS_* knobs from ProgressModule) with module registration state and ARE_SET flags.",
+            "Prints the \"Terminal configuration\" and \"Terminal progress\" sections: every effective TERMINAL_* var knob (terminal editor/engine/width-watch knobs from TerminalConfigurationsModule plus TERMINAL_PROGRESS_* knobs from ProgressModule) with module registration state and ARE_SET flags.",
             null,
             null,
             null
@@ -94,7 +94,7 @@ public class TerminalStatsCommand implements LxCommandInt {
             rows.put("TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", terminalConfigurationsModule.TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS);
             rows.put("TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", terminalConfigurationsModule.TERMINAL_COMMAND_TRACKER_MAX_ENTRIES);
             // conc-M5/S1: the concurrency cap is resolved live from the
-            // environment (terminal-local gate pending formal
+            // variables (terminal-local gate pending formal
             // TerminalConfigurationsModule wiring) — print the EFFECTIVE
             // value plus the live in-flight count
             rows.put("TERMINAL_MAX_CONCURRENT_COMMANDS",

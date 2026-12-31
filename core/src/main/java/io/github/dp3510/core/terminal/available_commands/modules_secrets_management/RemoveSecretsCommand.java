@@ -7,7 +7,7 @@ import java.util.List;
 // own
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.Output;
@@ -74,7 +74,7 @@ public class RemoveSecretsCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Modules & secrets management",
+            "Secrets",
             "removes secrets from the secret manager.",
             "Removes every secret currently held by the SECRET_MANAGER module and prints the \"Remove secrets\" section with the removed key names and remaining count.",
             null,

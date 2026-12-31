@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 // sdk
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.ExecutionModule;
@@ -30,7 +30,7 @@ import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.BuildModulesCommand;
 import io.github.dp3510.core.terminal.available_commands.status.TerminalStatsCommand;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
@@ -40,14 +40,14 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 // parse/validate/default-preset unit coverage lives in test-02's
 // TerminalConfigurationsModuleBuilderTest). Every test drives the real
 // BuildModulesCommand (the command "$ rb-modules" is registered to) so
-// env change -> rebuild -> ModuleManager.getModule resolution ->
+// var change -> rebuild -> ModuleManager.getModule resolution ->
 // "$ term-stats" effective values is exercised end to end. The rebuild
 // places EVERY basic+additional module, so all of them are snapshotted
 // and restored around each test (same convention as
 // FileLoggingRebuildIntegrationTest/BuildModulesCommandTest).
 public class TerminalConfigurationsReloadTest {
 
-    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
+    private final LxVariablesInt originalVariables = ModuleManager.getVariables();
     private final DebuggingModule originalDebuggingModule = ModuleManager.getModule(DebuggingModule.class);
     private final FileLoggingModule originalFileLoggingModule = ModuleManager.getModule(FileLoggingModule.class);
     private final MainModule originalMainModule = ModuleManager.getModule(MainModule.class);
@@ -65,7 +65,7 @@ public class TerminalConfigurationsReloadTest {
 
     @AfterEach
     public void restoreRuntimeState() {
-        restoreTyped(LxEnvironmentInt.class, this.originalEnvironment);
+        restoreTyped(LxVariablesInt.class, this.originalVariables);
         restoreTyped(DebuggingModule.class, this.originalDebuggingModule);
         restoreTyped(FileLoggingModule.class, this.originalFileLoggingModule);
         restoreTyped(MainModule.class, this.originalMainModule);
@@ -110,7 +110,7 @@ public class TerminalConfigurationsReloadTest {
         return outputCapture.toString(StandardCharsets.UTF_8);
     }
 
-    private HashMap<String, String> fetchEnvironmentWithAllTerminalKnobs() {
+    private HashMap<String, String> fetchVariablesWithAllTerminalKnobs() {
         HashMap<String, String> values = new HashMap<>();
         values.put("TERMINAL_HISTORY_MAX_SIZE", "137");
         values.put("TERMINAL_COMPLETION_MAX_ROWS", "11");
@@ -170,8 +170,8 @@ public class TerminalConfigurationsReloadTest {
 
     // TESTS
     @Test
-    public void testRbModulesRebuildResolvesAllTerminalKnobsFromEnvironment() {
-        ModuleManager.setEnvironment(EnvironmentModule.of(fetchEnvironmentWithAllTerminalKnobs()));
+    public void testRbModulesRebuildResolvesAllTerminalKnobsFromVariables() {
+        ModuleManager.setVariables(VariablesModule.of(fetchVariablesWithAllTerminalKnobs()));
 
         ProcessingResult<Boolean> result = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
@@ -186,8 +186,8 @@ public class TerminalConfigurationsReloadTest {
     }
 
     @Test
-    public void testRbModulesRebuildAppliesSpecDefaultsWhenEnvKnobsAbsent() {
-        ModuleManager.setEnvironment(EnvironmentModule.of(new HashMap<String, String>()));
+    public void testRbModulesRebuildAppliesSpecDefaultsWhenVarKnobsAbsent() {
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
 
         ProcessingResult<Boolean> result = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
@@ -200,8 +200,8 @@ public class TerminalConfigurationsReloadTest {
     }
 
     @Test
-    public void testRbModulesRebuildPicksUpChangedEnvironmentValues() {
-        ModuleManager.setEnvironment(EnvironmentModule.of(fetchEnvironmentWithAllTerminalKnobs()));
+    public void testRbModulesRebuildPicksUpChangedVariablesValues() {
+        ModuleManager.setVariables(VariablesModule.of(fetchVariablesWithAllTerminalKnobs()));
 
         ProcessingResult<Boolean> firstResult = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
         assertTrue(firstResult.getSuccess());
@@ -210,12 +210,12 @@ public class TerminalConfigurationsReloadTest {
         assertNotNull(firstModule);
         assertAllTerminalKnobs(firstModule, 137, 11, 321, 77, 9, 128, 5, 45000, 33, 17);
 
-        // the reload path: env values change, "$ rb-modules" rebuilds, the
+        // the reload path: var values change, "$ rb-modules" rebuilds, the
         // latched module must reflect the NEW effective values
-        LxEnvironmentInt changedEnvironment = ModuleManager.getEnvironment()
+        LxVariablesInt changedVariables = ModuleManager.getVariables()
             .with("TERMINAL_HISTORY_MAX_SIZE", "250")
             .with("TERMINAL_APPROVAL_MAX_ATTEMPTS", "7");
-        ModuleManager.setEnvironment(changedEnvironment);
+        ModuleManager.setVariables(changedVariables);
 
         ProcessingResult<Boolean> secondResult = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
         assertTrue(secondResult.getSuccess());
@@ -230,7 +230,7 @@ public class TerminalConfigurationsReloadTest {
         HashMap<String, String> values = new HashMap<>();
         values.put("TERMINAL_HISTORY_MAX_SIZE", "42");
 
-        ModuleManager.setEnvironment(EnvironmentModule.of(values));
+        ModuleManager.setVariables(VariablesModule.of(values));
 
         ProcessingResult<Boolean> result = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
@@ -244,7 +244,7 @@ public class TerminalConfigurationsReloadTest {
 
     @Test
     public void testRbModulesRebuildFailsOnInvalidTerminalKnob() {
-        ModuleManager.setEnvironment(EnvironmentModule.of(fetchEnvironmentWithAllTerminalKnobs()));
+        ModuleManager.setVariables(VariablesModule.of(fetchVariablesWithAllTerminalKnobs()));
 
         ProcessingResult<Boolean> firstResult = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
         assertTrue(firstResult.getSuccess());
@@ -252,9 +252,9 @@ public class TerminalConfigurationsReloadTest {
         TerminalConfigurationsModule builtModule = ModuleManager.getModule(TerminalConfigurationsModule.class);
         assertNotNull(builtModule);
 
-        HashMap<String, String> invalidValues = fetchEnvironmentWithAllTerminalKnobs();
+        HashMap<String, String> invalidValues = fetchVariablesWithAllTerminalKnobs();
         invalidValues.put("TERMINAL_HISTORY_MAX_SIZE", "0");
-        ModuleManager.setEnvironment(EnvironmentModule.of(invalidValues));
+        ModuleManager.setVariables(VariablesModule.of(invalidValues));
 
         ProcessingResult<Boolean> result = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
@@ -270,7 +270,7 @@ public class TerminalConfigurationsReloadTest {
 
     @Test
     public void testTermStatsReflectsEffectiveValuesAfterRebuild() {
-        ModuleManager.setEnvironment(EnvironmentModule.of(fetchEnvironmentWithAllTerminalKnobs()));
+        ModuleManager.setVariables(VariablesModule.of(fetchVariablesWithAllTerminalKnobs()));
 
         ProcessingResult<Boolean> rebuildResult = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
         assertTrue(rebuildResult.getSuccess());
@@ -304,8 +304,8 @@ public class TerminalConfigurationsReloadTest {
         assertStatsRowContains(output, "TERMINAL_APPROVAL_MAX_ATTEMPTS", "5");
         assertStatsRowContains(output, "TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", "45000");
         assertStatsRowContains(output, "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "33");
-        // the concurrency cap prints the gate's LIVE env resolution —
-        // same env name/default as the module field, so both agree (17)
+        // the concurrency cap prints the gate's LIVE var resolution —
+        // same var name/default as the module field, so both agree (17)
         assertStatsRowContains(output, "TERMINAL_MAX_CONCURRENT_COMMANDS", "17");
     }
 
@@ -341,7 +341,7 @@ public class TerminalConfigurationsReloadTest {
         assertStatsRowContains(output, "TERMINAL_APPROVAL_MAX_ATTEMPTS", "3");
         assertStatsRowContains(output, "TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", "300000");
         assertStatsRowContains(output, "TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", "64");
-        // module absent -> the gate still resolves the env knob live;
+        // module absent -> the gate still resolves the var knob live;
         // with the knob unset the effective value is the default 32
         assertStatsRowContains(output, "TERMINAL_MAX_CONCURRENT_COMMANDS", "32");
     }

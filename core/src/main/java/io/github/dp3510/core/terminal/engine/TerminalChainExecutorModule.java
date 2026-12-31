@@ -237,7 +237,7 @@ public class TerminalChainExecutorModule {
 
                 chainThread.start();
 
-                return ProcessingResult.success(LogStatus.MESSAGE,
+                return ProcessingResult.success(LogStatus.INFO,
                     "Terminal command chain [" + threadName + "] started with "
                         + segments.size() + " segment(s).",
                     true);
@@ -358,7 +358,7 @@ public class TerminalChainExecutorModule {
             }
         }
 
-        ProcessingResult.success(LogStatus.MESSAGE,
+        ProcessingResult.success(LogStatus.INFO,
             "Terminal command chain [" + threadName + "] finished: "
                 + dispatched + " dispatched, " + skipped + " skipped, "
                 + succeeded + " succeeded, " + failed + " failed"
@@ -406,7 +406,7 @@ public class TerminalChainExecutorModule {
             : resolveDegradedDecision(invocation);
 
         if (decision != ApprovalDecision.APPROVED) {
-            ProcessingResult.success(LogStatus.MESSAGE,
+            ProcessingResult.success(LogStatus.INFO,
                 "chain segment [" + (index + 1) + "/" + total + "] "
                     + displayName + " skipped ("
                     + (decision == ApprovalDecision.DECLINED
@@ -419,7 +419,7 @@ public class TerminalChainExecutorModule {
         //    &&* (ALWAYS) and FIRST are unconditional
         ChainGate gate = segment.fetchGate();
         if (gate == ChainGate.ON_SUCCESS && !previousSucceeded) {
-            ProcessingResult.success(LogStatus.MESSAGE,
+            ProcessingResult.success(LogStatus.INFO,
                 "chain segment [" + (index + 1) + "/" + total + "] "
                     + displayName + " skipped (&& gate: predecessor"
                     + " did not succeed).");
@@ -476,7 +476,7 @@ public class TerminalChainExecutorModule {
             return SegmentResult.FAILED;
         }
 
-        ProcessingResult.success(LogStatus.MESSAGE,
+        ProcessingResult.success(LogStatus.INFO,
             "chain segment [" + (index + 1) + "/" + total + "] "
                 + displayName + " dispatched (invocation ["
                 + invocation.fetchInvocationId() + "]).");
@@ -513,7 +513,7 @@ public class TerminalChainExecutorModule {
         if (outcome != null
             && Boolean.TRUE.equals(outcome.getSuccess())
             && Boolean.TRUE.equals(outcome.getData())) {
-            ProcessingResult.success(LogStatus.MESSAGE,
+            ProcessingResult.success(LogStatus.INFO,
                 "chain segment [" + (index + 1) + "/" + total + "] "
                     + displayName + " succeeded.");
             return SegmentResult.SUCCEEDED;

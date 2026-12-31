@@ -44,7 +44,7 @@ export EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS=250
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ExecutionWorkerPoolModule` | `PriorityAwareWorkerQueue` construction (ms → nanos latch) |
 
 ## Stored in
@@ -57,4 +57,4 @@ export EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS=250
 - [EXECUTION_MODULE_MAX_CONCURRENCY.md](EXECUTION_MODULE_MAX_CONCURRENCY.md)
 - [EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md](EXECUTION_MODULE_PERMIT_WAIT_MILLIS.md)
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Configuration;
 // own
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.network.CoreTlsSSLImplementation;
@@ -53,7 +53,7 @@ import io.github.dp3510.core.tools.network.TlsContextSupport;
  *
  * <p>Remaining residuals (documented, JVM/TLS floor): the JDK's own
  * internal copies during {@code KeyStore.load} and the TLS stack, and —
- * when secrets arrive via environment variables — the JVM
+ * when secrets arrive via variables — the JVM
  * {@code ProcessEnvironment} Strings, are outside core's control.
  */
 @Configuration

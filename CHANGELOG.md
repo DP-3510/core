@@ -3,6 +3,112 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
+## [2.1.0] - 2026-12-30
+
+### Breaking
+
+- The environment-variable API is renamed to the universal **var** API end to
+  end; every `env`-named public contract was removed with NO deprecated
+  aliases (explicitly approved breaking change, plan
+  `ui-sdk/plan/universal-app-config`):
+  - `interfaces.environment.LxEnvironmentInt` →
+    `interfaces.variables.LxVariablesInt`; `tools.EnvironmentModule` →
+    `tools.VariablesModule`; `ModuleManager.getEnvironment()`/`setEnvironment()`
+    → `getVariables()`/`setVariables()`;
+    `existEnvironmentVariable`/`setEnvironmentVariable` →
+    `existsVariable`/`setVariable`.
+  - `interfaces.environment` is SPLIT: var contracts live in
+    `interfaces.variables` (`LxVariablesInt`, `LxVarFileParserInt`,
+    `LxVariableFileWriterInt`); secrets contracts moved to the new
+    `interfaces.secrets` package (`LxSecretStoreInt`,
+    `LxRemoteSecretsEntriesInt`, `LxRemoteSecretsSourceInt`,
+    `LxDataLoadControllerInt`, `RemoteSecretEntry`).
+  - `builders.env.modules` → `builders.variables.modules`,
+    `loaders.env.secrets` → `loaders.variables.secrets`,
+    `SecretEnvProbe`/`SecretEnvKeys` → `SecretVarProbe`/`SecretVarKeys`,
+    `EnvironmentInspectorTool` → `VariableInspectorTool`, and every
+    `*EnvLoaderModule` → `*VarLoaderModule`.
+  - Commands: `$ env` → `$ var` (list), `$ env-var` → `$ var-get` (inspect
+    one var), `$ env-edit` is MERGED into `$ var-set` (one set verb —
+    creating a var IS setting it; edits the runtime register only).
+    Command classes renamed accordingly (`VarListCommand`, `VarGetCommand`,
+    `SetVariableCommand`). The `secret-env` origin state is now
+    `secret-var`.
+  - The short-lived universal `$ config-set` / `$ config-reload` /
+    `$ config-list` command family (added earlier in this cycle) was
+    REMOVED as architecturally mismatched: file-sourced vars interact
+    through the same `$ var-*` surface as env vars, and `$ var-sync`
+    owns register→file persistence. `DotConfSpec*` machinery remains as
+    file-source plumbing; reloads run through consumer-registered
+    `DotConfSpecReloader` paths.
+  - OS-level environment variable NAMES (`*_ENV_VAR` knobs, `PATH`, etc.) are
+    unchanged — only the Java/command surface was renamed; consumers read the
+    same real env vars through the new API.
+
+### Added
+
+- **Universal var provider (core-owned resolution).** All var resolution —
+  OS env vars, `--key=value` args, and file layers — lives inside core
+  behind `LxVariablesInt`; upper layers never distinguish sources.
+  Provenance (system/file/arg/override/secret-var) is core-internal
+  diagnostics surfaced by `$ var`.
+- **Bootstrap directives + multi-format file machinery** in
+  `io.github.dp3510.core.config`: `CoreVarBootstrap.process(String[] args)`
+  parses `--config-source`/`--config-file`/`--config-format`/
+  `--config-dir`/`--config-path`/`--config-fallback`/`--config-order`
+  directives (consumed by the resolver, never entering the var store) and
+  publishes the resolved store; no args → OS env only. File parsers are
+  pluggable modules: `DotConf*` (docker `.env`-subset grammar — `.conf` files for builds; the legacy `dotenv` format id stays registered as a docker-compat alias), `Json*`,
+  `Properties*`, `Txt*` behind `LxVarFileParserInt`/
+  `VarFileParserRegistry`; writers via `DotConfVariableFileWriter` router.
+  `DotConfSpec`/`DotConfSpecRegistry`/`DotConfSpecReloader` let each app
+  declare its identity (prefix manifest, exception keys, dir sysprops,
+  allowed directives) and get the full .conf lifecycle automatically.
+- **Unified var interaction surface.** Variable interaction is
+  source-agnostic: `$ var`/`$ var-get` inspect the register,
+  `$ var-set` edits it (RAM only — never a file, never the OS
+  environment, which the JVM holds read-only), and the new
+  `$ var-sync` command is the explicit persistence gesture: it writes
+  only RUNTIME-EDITED keys (register overrides minus file-layer and
+  arg-layer winners) — spec-manifest-claimed keys route through the
+  `DotConfVariableFileWriterRouter` into the owning spec's user
+  overlay, unclaimed edited keys land in core's built-in
+  `configs/runtime.conf`. Successful syncs clear the dirty marks;
+  secrets and unedited keys are never written, and with no file source
+  configured the command reports honestly. There is no auto-sync.
+- **`runtime.conf` built-in file** — `CoreVarBootstrap` resolves it at
+  the configs root (`--config-dir` root, else parent of the first
+  `--config-file`, else the spec shipped-configs root), appends it
+  LAST to the resolved file list so it loads through the normal parser
+  path (round-tripping `$ var-sync` output at next boot) and tops
+  file-source precedence; the name is exempted from the spec overlay's
+  manifest warn+skip scan.
+- **Cross-file duplicate keys: warn + latest-wins** — a key declared
+  by more than one file source now logs a WARNING and applies the
+  latest file in resolution order (docker-style) instead of failing
+  the whole bootstrap. Within-file duplicates remain an error.
+- **Env is now the fallback var source.** The default precedence chain is
+  `args > file > env` (was `args > env > file`): consumer-declared args and
+  app file config beat OS environment variables, which fill only keys
+  nothing else set. Applies consistently at `CoreVarBootstrap` merge time
+  AND on every `DotConfOverlay` resolve — the old
+  "real OS var always wins" guards in `VariablesModule.withFileLayer` and
+  `DotConfOverlay.resolveOverlay` are replaced by an arg-layer-only guard.
+  A bootstrap `--KEY=VALUE` arg still wins over any file value.
+- **`VARIABLES_PRECEDENCE_ORDER` var** — csv of var sources
+  (`args`/`file`/`env`, highest first, no duplicates) supplying the DEFAULT
+  precedence chain when `--config-order` is absent; read from the ACTIVE
+  args/env layers only (a file-layer value cannot steer the merge that
+  produces it). Latched on `VariablesConfigurationsModule` and printed by
+  `$ var-stats` alongside the other `VARIABLES_*` knobs.
+
+### Notes
+
+- Minor-version bump: the rename is a breaking API/command change. The
+  var-resolution semantics are unchanged from the `2.0.x` line EXCEPT the
+  source precedence, which is now `args > file > env` — OS env vars are
+  the fallback layer (see Added).
+
 ## [2.0.2] - 2026-12-24
 
 ### Added

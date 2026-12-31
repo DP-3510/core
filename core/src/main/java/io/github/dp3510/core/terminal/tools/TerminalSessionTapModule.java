@@ -393,11 +393,68 @@ public final class TerminalSessionTapModule {
             this.OBSERVERS.add(observer);
             ensureDispatcherStarted();
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            // routine lifecycle confirmation — INFO keeps it in the
+            // log pipeline but off the console by default; observer
+            // attach/detach fires per session/window, not per frame
+            return ProcessingResult.success(LogStatus.INFO,
                 "The terminal output observer [" + observerId + "] was registered.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while registering the terminal output observer.", e);
+        }
+    }
+
+    // READ-ONLY capacity probe for lifecycle verification paths that
+    // must NOT emit a console line: a caller that only needs to KNOW
+    // whether a registry slot is free (the shared-session attach
+    // capacity check) reads this instead of registering a throwaway
+    // observer — register/unregister confirmations emit through the
+    // log pipeline (INFO, console-suppressed by default) but a probe
+    // observer would still churn the registry once per attach. Never
+    // emits, never mutates; the answer
+    // is a point-in-time read — a slot can still fill before the
+    // caller's own registerObserver runs, which the caller's
+    // duplicate-id/verify disambiguation then reports honestly
+    public boolean hasObserverCapacity() {
+        try {
+            return this.OBSERVERS.size() < this.MAX_OUTPUT_OBSERVERS;
+        }
+        catch (Exception e) {
+            return false;
+        }
+    }
+
+    // READ-ONLY registration probe for lifecycle verification paths
+    // that must NOT emit a console line: registerObserver's
+    // duplicate-id rejection is an honest ERROR by contract, so a
+    // caller that only needs to KNOW whether an id is taken (a
+    // reattach/verify probe on an already-registered observer) uses
+    // this instead of a deliberately-failing register. Never emits,
+    // never mutates; a null/blank id or an observer whose
+    // getObserverId() throws simply reads as not-registered — the
+    // caller's subsequent register/unregister still decides honestly
+    public boolean isObserverRegistered(
+        String observerId
+    ) {
+        try {
+            if (observerId == null || observerId.isBlank())
+                return false;
+
+            for (LxTerminalOutputObserverInt observer : this.OBSERVERS) {
+                try {
+                    if (observerId.equals(observer.getObserverId()))
+                        return true;
+                }
+                catch (Exception ignored) {
+                    // a throwing id accessor reads as not-registered
+                    // for THIS observer only — the scan continues
+                }
+            }
+
+            return false;
+        }
+        catch (Exception e) {
+            return false;
         }
     }
 
@@ -423,7 +480,7 @@ public final class TerminalSessionTapModule {
             this.OBSERVER_FAILURES_REPORTED.remove(observerId);
 
             if (removed)
-                return ProcessingResult.success(LogStatus.MESSAGE,
+                return ProcessingResult.success(LogStatus.INFO,
                     "The terminal output observer [" + observerId + "] was unregistered.", true);
 
             return ProcessingResult.success(LogStatus.INFO,

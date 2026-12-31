@@ -46,7 +46,7 @@ public class CommandDocsFormatterModule {
      * examples and notes sections (only when present).
      *
      * @param commandName normalized bare command name (e.g.
-     *        {@code "env-var"}); {@code null}/empty degrades to
+     *        {@code "var"}); {@code null}/empty degrades to
      *        {@code "command"}
      * @param docs the command's declared docs; {@code null} renders a
      *        "no documentation" notice instead of throwing
@@ -101,7 +101,7 @@ public class CommandDocsFormatterModule {
      * the full table uses.
      *
      * @param commandName normalized bare command name (e.g.
-     *        {@code "env-var"}); {@code null}/empty degrades to
+     *        {@code "var"}); {@code null}/empty degrades to
      *        {@code "command"}
      * @param docs the command's declared docs; {@code null} renders a
      *        "no documentation" notice instead of throwing

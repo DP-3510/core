@@ -48,7 +48,7 @@ export TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS=250
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` field |
 | `TerminalInputStreamModule` | `resolveEscapeSequenceTimeoutMs()` — lazy resolution; split-escape grace bound |
 

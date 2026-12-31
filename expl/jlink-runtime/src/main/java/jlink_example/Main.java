@@ -4,7 +4,7 @@ import java.util.Collections;
 // mvn
 // core
 import io.github.dp3510.core.core.CoreBootstrapModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 // sdk
 // own
@@ -25,7 +25,7 @@ public class Main {
     ) {
         ProcessingResult<Boolean> bootstrapResult = CoreBootstrapModule.builder()
             .appVersion("jlink-runtime-example")
-            .environment(EnvironmentModule.of(Collections.emptyMap()))
+            .variables(VariablesModule.of(Collections.emptyMap()))
             .startTerminal(false)
             .build()
             .start();

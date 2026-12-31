@@ -1,12 +1,12 @@
 # Terminal variables (`TERMINAL_*`)
 
-One file per environment variable consumed by `TerminalConfigurationsModuleBuilder`
+One file per variable consumed by `TerminalConfigurationsModuleBuilder`
 — process-wide tuning for the interactive terminal line editor and the
 command-line engine: history and completion bounds, escape-sequence grace,
 chain/parser caps, approval attempts, per-segment timeout, and the bounded
 command-tracker map — plus `TERMINAL_MAX_CONCURRENT_COMMANDS`, the tenth module
 knob: the dispatch concurrency cap owned by `TerminalConcurrencyGateModule`,
-which live-resolves the same env name per dispatch so an `$ env-edit` applies
+which live-resolves the same var name per dispatch so an `$ var-set` applies
 without a rebuild — plus the known-issues ws-b width-watch pair
 (`TERMINAL_WIDTH_WATCH_ENABLED` / `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`),
 the eleventh and twelfth module knobs gating the opt-in
@@ -49,8 +49,8 @@ probe). The twelve
 `TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
 non-empty value fails the terminal-configurations module build, which fails
 the Phase-1 bootstrap. The concurrency cap has one extra consumer-side nuance:
-`TerminalConcurrencyGateModule` re-reads the same env name live on every
-dispatch acquire, so an `$ env-edit` reaches the gate immediately (without
+`TerminalConcurrencyGateModule` re-reads the same var name live on every
+dispatch acquire, so an `$ var-set` reaches the gate immediately (without
 `$ rb-modules`) and an invalid value degrades to the default `32` with a
 `WARNING` on that path only — the module field itself still holds the
 build-time value.
@@ -64,4 +64,4 @@ so watcher edits apply to the next terminal session.
 **Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
 basic module.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

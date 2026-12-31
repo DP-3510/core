@@ -9,17 +9,17 @@ completion — see [Line editing](#line-editing) below.
 A leading `$` is an optional cosmetic sigil, not a requirement: `help`, `$ help` and
 `$help` all invoke the same command. Command names are bare lowercase kebab-case
 (`[a-z0-9][a-z0-9-]*`); `placeCommand`/`replaceCommand` normalize a single leading `$`
-before validating, so registrations such as `"$ env-var"` and lookups such as
-`"env-var"` resolve identically. Command and argument matching is case-insensitive.
+before validating, so registrations such as `"$ var-var"` and lookups such as
+`"var"` resolve identically. Command and argument matching is case-insensitive.
 
 Input is tokenized on whitespace runs — there is **no quoting or escaping**. Arguments
 bind to the command's declared argument specs in these forms:
 
 ```text
-$ env-var --name MY_VAR        # long flag + separate value
-$ env-var --name=MY_VAR        # long flag + inline value
-$ env-var MY_VAR               # bare token fills a positional spec in declaration order
-$ env-edit MY_VAR new-value    # multiple positionals bind in declaration order
+$ var-var --name MY_VAR        # long flag + separate value
+$ var-var --name=MY_VAR        # long flag + inline value
+$ var-var MY_VAR               # bare token fills a positional spec in declaration order
+$ var-edit MY_VAR new-value    # multiple positionals bind in declaration order
 ```
 
 Commands may also declare short aliases per argument (`-n value`, `-n=value`); none of
@@ -41,7 +41,7 @@ Three meta flags are recognized on every command line, in any position of a segm
 Two limitations to know:
 
 - A meta-flag token cannot be used as a **space-separated** argument value —
-  `env-edit --value -y` extracts `-y` as the approval flag instead of a value. Use the
+  `var-edit --value -y` extracts `-y` as the approval flag instead of a value. Use the
   inline form (`--value=-y`) when a value literally equals a meta-flag token.
 - The `--` end-of-flags separator is **not** supported. A positional value that begins
   with `-` cannot be passed on the command line; run the command bare and let its
@@ -85,7 +85,7 @@ End a line with a trailing `\` and press Enter to continue on the next line; the
 backslash and newline are removed and editing continues under the same `> ` prompt.
 
 ```text
-$ env-edit --name MY_VAR \
+$ var-edit --name MY_VAR \
 > --value s3cr3t
 ```
 
@@ -108,11 +108,11 @@ $ env-edit --name MY_VAR \
 Commands that declare arguments require approval **only when arguments are actually
 supplied** on the command line:
 
-- `env-var` (bare) needs no approval — the command prompts interactively for the
+- `var` (bare) needs no approval — the command prompts interactively for the
   variable name, and interactive prompting is itself user consent.
-- `env-var MY_VAR` supplies an argument, so the approval prompt appears unless `-y`
+- `var MY_VAR` supplies an argument, so the approval prompt appears unless `-y`
   was given.
-- `-y` anywhere in the segment (`$ -y env-var MY_VAR`, `env-var MY_VAR -y`) skips the
+- `-y` anywhere in the segment (`$ -y var MY_VAR`, `var MY_VAR -y`) skips the
   prompt for that segment.
 - A segment that resolves to `--help` or a rejected meta-flag outcome is never
   prompted.
@@ -200,10 +200,10 @@ per-fragment continuation echo. Approval prompts still render and read plain inp
 
 ## Configuration
 
-All terminal editor/engine knobs are `TERMINAL_*` environment variables resolved at
+All terminal editor/engine knobs are `TERMINAL_*` variables resolved at
 startup (all-or-nothing; invalid values fail configuration):
 
-| Env var | Default | Controls |
+| Var var | Default | Controls |
 | --- | --- | --- |
 | `TERMINAL_HISTORY_MAX_SIZE` | 100 | Line-history cap. |
 | `TERMINAL_COMPLETION_MAX_ROWS` | 8 | Candidate rows shown per `Tab` list. |
@@ -225,9 +225,9 @@ $ term-stats
 
 prints every effective `TERMINAL_*` value — the ten knobs above plus all
 `TERMINAL_PROGRESS_*` values — with module registration state and `ARE_SET` flags,
-so env-resolved values can be told apart from built-in defaults. The concurrency
+so var-resolved values can be told apart from built-in defaults. The concurrency
 cap is the one knob the gate (`TerminalConcurrencyGateModule`) also re-reads live
-per dispatch, so an `$ env-edit` reaches it without a module rebuild.
+per dispatch, so an `$ var-edit` reaches it without a module rebuild.
 
 ## Interruption
 
@@ -288,14 +288,18 @@ REST/control-plane command invocation.
 ## Help
 
 ```text
-$ help            # registry-driven listing grouped by docs group
-$ help env-var    # full documentation of one command
-$ env-var --help  # same rendering via the --help meta flag
+$ help            # registry-driven listing grouped into type sections
+$ help var    # full documentation of one command
+$ var-var --help  # same rendering via the --help meta flag
 ```
 
 The listing enumerates every registered command — including commands registered by
-upper layers — grouped as Main → Status → Modules & secrets management →
-Application, alphabetical within each group.
+upper layers — split into logical type sections: every `*-stats` command is
+consolidated into ONE Statistics table whose `Layer` column names the layer the
+command comes from (`core`, `gpu-sdk`, `ui-sdk` or the owning app), and all other
+commands group under their declared docs group. Section order is Main →
+Statistics → Status → Modules & secrets management → Application, then any
+upper-layer sections alphabetically; rows stay alphabetical inside a section.
 
 ## Progress output
 

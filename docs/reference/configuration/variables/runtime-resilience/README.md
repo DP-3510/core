@@ -1,6 +1,6 @@
 # Runtime resilience variables (`RUNTIME_RESILIENCE_*`)
 
-One file per environment variable consumed by `RuntimeResilienceConfigurationsModuleBuilder` —
+One file per variable consumed by `RuntimeResilienceConfigurationsModuleBuilder` —
 the shared runtime-resilience knob module (`RuntimeResilienceConfigurationsModule` in
 `io.github.dp3510.core.modules`, lifecycle-hardening c-01). All variables are optional; missing
 or empty values fall back to the documented defaults, and one invalid value fails the whole
@@ -60,4 +60,4 @@ Committed once at bootstrap — NOT reloadable (restart required).
 |----------|------|
 | `RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH` | [RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH.md](RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH.md) |
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

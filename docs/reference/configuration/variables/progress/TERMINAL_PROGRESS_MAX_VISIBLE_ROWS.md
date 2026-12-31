@@ -42,7 +42,7 @@ export TERMINAL_PROGRESS_MAX_VISIBLE_ROWS=12
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` field |
 | `TerminalProgressDisplayControllerModule` | `resolveMaxVisibleRows()` — lazy resolution; footer-block row cap |
 
@@ -56,4 +56,4 @@ export TERMINAL_PROGRESS_MAX_VISIBLE_ROWS=12
 - [TERMINAL_PROGRESS_BLINK_PERIOD_MS.md](TERMINAL_PROGRESS_BLINK_PERIOD_MS.md) — frontier-cell blink period
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) — smallest rendered progress line
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

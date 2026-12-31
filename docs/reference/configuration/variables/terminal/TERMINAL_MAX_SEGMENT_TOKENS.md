@@ -47,7 +47,7 @@ export TERMINAL_MAX_SEGMENT_TOKENS=128
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_MAX_SEGMENT_TOKENS` field |
 | `TerminalCommandLineParserModule` | `resolveMaxSegmentTokens()` — lazy resolution; per-segment token cap |
 
@@ -63,4 +63,4 @@ export TERMINAL_MAX_SEGMENT_TOKENS=128
 - [TERMINAL_MAX_CHAIN_SEGMENTS.md](TERMINAL_MAX_CHAIN_SEGMENTS.md) — chain-length cap
 - [TERMINAL_COMPLETION_MAX_CANDIDATES.md](TERMINAL_COMPLETION_MAX_CANDIDATES.md) — completion candidate bound
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

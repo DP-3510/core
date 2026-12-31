@@ -136,7 +136,7 @@ public class NetworkLoopbackFailureMatrixTest {
     // manager, so an unresolvable name surfaces as ConnectException
     // caused by java.nio.channels.UnresolvedAddressException; inferStage
     // maps that signature to the [dns-resolve] stage (the matched cause
-    // is still the ConnectException wrapper). The environment assumption
+    // is still the ConnectException wrapper). The variables assumption
     // is verified first so a wildcard-resolving resolver skips the leg
     // instead of failing spuriously.
     @Test

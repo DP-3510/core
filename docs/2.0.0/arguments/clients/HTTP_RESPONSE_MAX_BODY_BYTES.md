@@ -52,7 +52,7 @@ export HTTP_RESPONSE_MAX_BODY_BYTES=268435456
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBytes()`; rejects values `<= 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseBytes()`; rejects values `<= 0` |
 | `NetworkRequestSenderModule` | `resolveMaxResponseBodyBytes()` — per-send cap resolution feeding `HttpResponseBodyReaderModule` |
 
 ## Stored in

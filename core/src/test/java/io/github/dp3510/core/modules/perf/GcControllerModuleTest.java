@@ -21,7 +21,7 @@ import javax.management.ObjectName;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.CleanupPoint;
 import io.github.dp3510.core.modules.perf.models.GcEventSummary;
@@ -29,7 +29,7 @@ import io.github.dp3510.core.modules.perf.models.GcPauseKind;
 import io.github.dp3510.core.modules.perf.models.GcRequestContext;
 import io.github.dp3510.core.modules.perf.models.GcRequestDecision;
 import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class GcControllerModuleTest {
@@ -153,7 +153,7 @@ public class GcControllerModuleTest {
     private PerformanceTuningModule buildTuningModule(
         Map<String, String> overrides
     ) {
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(overrides)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(overrides)).build().getData();
     }
 
     private Map<String, String> explicitGcEnabledValues() {

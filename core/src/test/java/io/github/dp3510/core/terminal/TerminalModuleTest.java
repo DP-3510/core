@@ -101,9 +101,9 @@ public class TerminalModuleTest {
         assertNotNull(terminal.fetchCommand("$ exe-status"));
 
         // modules & secrets management
-        assertNotNull(terminal.fetchCommand("$ env"));
-        assertNotNull(terminal.fetchCommand("$ env-var"));
-        assertNotNull(terminal.fetchCommand("$ env-edit"));
+        assertNotNull(terminal.fetchCommand("$ var"));
+        assertNotNull(terminal.fetchCommand("$ var-get"));
+        assertNotNull(terminal.fetchCommand("$ var-set"));
         assertNotNull(terminal.fetchCommand("$ rb-tools"));
         assertNotNull(terminal.fetchCommand("$ rb-modules"));
         assertNotNull(terminal.fetchCommand("$ ld-ntw-sec"));
@@ -129,8 +129,8 @@ public class TerminalModuleTest {
         assertNull(terminal.fetchCommand("$ perf-stats"));
         assertNull(terminal.fetchCommand("$ modules-stats"));
         assertNull(terminal.fetchCommand("$ add-modules-stats"));
-        assertNull(terminal.fetchCommand("$ edit-env-var"));
-        assertNull(terminal.fetchCommand("$ edit-env"));
+        assertNull(terminal.fetchCommand("$ edit-var"));
+        assertNull(terminal.fetchCommand("$ edit-var"));
         assertNull(terminal.fetchCommand("$ rebuild-tools"));
         assertNull(terminal.fetchCommand("$ rebuild-config"));
         assertNull(terminal.fetchCommand("$ rebuild-conf"));
@@ -2441,7 +2441,7 @@ public class TerminalModuleTest {
 
         // secret-aware interactive command: raises the pending-secret
         // marker BEFORE blocking on the value prompt — the same contract
-        // EditEnvironmentVariableCommand implements
+        // SetVariableCommand implements
         terminal.placeCommand("secret-fallback-test", new LxCommandInt() {
             @Override
             public ProcessingResult<Boolean> processing(
@@ -2592,7 +2592,7 @@ public class TerminalModuleTest {
 
         // secret-aware interactive command: raises the pending-secret
         // marker BEFORE blocking on the value prompt — the same
-        // contract EditEnvironmentVariableCommand implements
+        // contract SetVariableCommand implements
         terminal.placeCommand("secret-editor-test", new LxCommandInt() {
             @Override
             public ProcessingResult<Boolean> processing(
@@ -3719,6 +3719,337 @@ public class TerminalModuleTest {
             System.setIn(originalInput);
             terminalOutput.close();
             terminal.stopAndWait(2000);
+        }
+    }
+
+    // =====================================================================
+    // RAW-KEY INPUT LANE — keystroke-level frontend injection (UI
+    // terminal parity: the core-terminal component IS a keyboard)
+    // =====================================================================
+
+    @Test
+    public void testInjectTerminalKeyBytesDispatchesLikeTypedInput() throws Exception {
+        // keystroke bytes land in the SAME session stream physical
+        // stdin feeds — in simple mode (no console controller) they
+        // assemble into a line the normal loop reads and dispatches,
+        // exactly like bytes arriving on the pipe
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final AtomicInteger dispatchCount = new AtomicInteger(0);
+
+        try {
+            terminal.placeCommand("key-lane-command", nonInteractiveCommand(new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    dispatchCount.incrementAndGet();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // typed characters then the line terminator — the same
+            // byte sequence a keyboard produces
+            byte[] typed = "key-lane-command".getBytes(StandardCharsets.UTF_8);
+            assertTrue(terminal.injectTerminalKeyBytes(typed, 0, typed.length).getSuccess());
+            byte[] newline = { '\n' };
+            assertTrue(terminal.injectTerminalKeyBytes(newline, 0, 1).getSuccess());
+
+            long deadline = System.currentTimeMillis() + 4000;
+            while (dispatchCount.get() < 1 && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+
+            assertEquals(1, dispatchCount.get());
+
+            terminal.stop();
+            terminalOutput.close();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInjectTerminalKeyBytesHonestFailures() throws Exception {
+        // no active session -> honest error, never a throw or a drop;
+        // invalid arguments are rejected before the stream is touched
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+
+        ProcessingResult<Boolean> noSession =
+            terminal.injectTerminalKeyBytes(new byte[] { 'x' }, 0, 1);
+        assertNotNull(noSession);
+        assertFalse(noSession.getSuccess());
+
+        try {
+            System.setIn(terminalInput);
+            terminal.start();
+
+            ProcessingResult<Boolean> nullBytes =
+                terminal.injectTerminalKeyBytes(null, 0, 0);
+            assertNotNull(nullBytes);
+            assertFalse(nullBytes.getSuccess());
+
+            ProcessingResult<Boolean> badRange =
+                terminal.injectTerminalKeyBytes(new byte[] { 'x' }, 0, 5);
+            assertNotNull(badRange);
+            assertFalse(badRange.getSuccess());
+        }
+        finally {
+            System.setIn(originalInput);
+            terminalOutput.close();
+            terminal.stop();
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    // =====================================================================
+    // INPUT GATE + STDIN EOF (live-defects-r2 C1) — gate-only liveness
+    // =====================================================================
+
+    @Test
+    public void testInputGateLineDispatchesAfterStdinEof() throws Exception {
+        // C1: stdin EOF must not kill the terminal — the gate-only loop
+        // keeps draining submitted lines and terminalEnabled stays true
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final AtomicInteger dispatchCount = new AtomicInteger(0);
+
+        try {
+            terminal.placeCommand("gate-eof-dispatch-command", nonInteractiveCommand(new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    dispatchCount.incrementAndGet();
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // drive the shared source to EOF and let the pump record it
+            terminalOutput.close();
+            Thread.sleep(600);
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+            assertNotNull(gate);
+
+            // TWO submissions prove sustained gate-only liveness, not a
+            // single post-EOF drain before the loop dies
+            assertTrue(gate.submitLine("gate-eof-dispatch-command", null).getSuccess());
+            assertTrue(gate.submitLine("gate-eof-dispatch-command", null).getSuccess());
+
+            long deadline = System.currentTimeMillis() + 4000;
+            while (dispatchCount.get() < 2 && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+
+            assertEquals(2, dispatchCount.get());
+
+            // the session stays ENABLED on gate input alone —
+            // terminalEnabled was the pre-fix kill switch
+            assertTrue(terminal.fetchTerminalEnabled());
+
+            // the queue drains to empty post-EOF
+            deadline = System.currentTimeMillis() + 2000;
+            while (gate.fetchPendingLineCount() > 0 && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+            assertEquals(0, gate.fetchPendingLineCount());
+
+            terminal.stop();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInputGateApprovalAnswerAfterStdinEof() throws Exception {
+        // C1 second drain site: fetchApprovalAnswerLine must keep
+        // draining the gate post-EOF — a gate-submitted "y" resolves
+        // the prompt instead of auto-declining on isTerminalInputEnded
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+        final AtomicReference<TerminalCommandInvocation> approvedInvocation = new AtomicReference<>();
+
+        TerminalCommandDocs docs = TerminalCommandDocs.of(
+            "Status",
+            "gate eof approval test command",
+            null,
+            java.util.Collections.singletonList(
+                new TerminalCommandArgSpec("value", null, false, true, false, "optional value", null)
+            ),
+            null,
+            null
+        );
+
+        try {
+            terminal.placeCommand("gate-eof-approval-command", commandWithDocs(docs, new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    approvedInvocation.compareAndSet(null, invocation);
+                }
+            }));
+
+            System.setIn(terminalInput);
+            terminal.start();
+
+            // EOF first, THEN the command + answer — the approval wait
+            // runs entirely in gate-only mode
+            terminalOutput.close();
+            Thread.sleep(600);
+
+            LxTerminalInputGateInt gate = terminal.fetchInputGate();
+            assertTrue(gate.submitLine("gate-eof-approval-command supplied", null).getSuccess());
+            assertTrue(gate.submitLine("y", null).getSuccess());
+
+            long deadline = System.currentTimeMillis() + 6000;
+            while (approvedInvocation.get() == null && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+
+            TerminalCommandInvocation approved = approvedInvocation.get();
+            assertNotNull(approved);
+            assertTrue(approved.fetchApproved());
+            assertEquals("supplied", approved.fetchArguments().get("value"));
+
+            terminal.stop();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testTerminalStopStillExitsAfterStdinEof() throws Exception {
+        // gate-only liveness must not trap the session: the parked
+        // loop still exits on stop() — terminalEnabled/close/interrupt
+        // remain the exit paths ($ terminate funnels through the same
+        // shutdown -> stop() sequence)
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        TerminalModule terminal = new TerminalModule(true);
+
+        try {
+            System.setIn(terminalInput);
+            terminal.start();
+
+            terminalOutput.close();
+            Thread.sleep(600);
+
+            // the loop is alive and parked on the gate — prove it with
+            // one injected line before stopping
+            final AtomicInteger dispatchCount = new AtomicInteger(0);
+            terminal.placeCommand("gate-eof-stop-probe", nonInteractiveCommand(new CommandBody() {
+                @Override
+                public void run(TerminalCommandInvocation invocation) {
+                    dispatchCount.incrementAndGet();
+                }
+            }));
+            assertTrue(terminal.fetchInputGate()
+                .submitLine("gate-eof-stop-probe", null).getSuccess());
+
+            long deadline = System.currentTimeMillis() + 4000;
+            while (dispatchCount.get() < 1 && System.currentTimeMillis() < deadline)
+                Thread.sleep(50);
+            assertEquals(1, dispatchCount.get());
+            assertTrue(terminal.fetchTerminalEnabled());
+
+            terminal.stop();
+            assertTrue(terminal.stopAndWait(2000));
+            assertFalse(terminal.fetchTerminalEnabled());
+        }
+        finally {
+            System.setIn(originalInput);
+            terminal.stopAndWait(2000);
+        }
+    }
+
+    @Test
+    public void testInputGateSecretAnswerAfterStdinEofSkipsMaskedLane() throws Exception {
+        // C1 secret-lane review: with the session stream ENDED the
+        // masked readSecret lane is skipped honestly (its read can only
+        // fail instantly — no fail-spam) while the GATE secret queue
+        // remains the delivery path
+        InputStream originalInput = System.in;
+        PipedInputStream terminalInput = new PipedInputStream();
+        PipedOutputStream terminalOutput = new PipedOutputStream(terminalInput);
+
+        // masked lane reports AVAILABLE — post-EOF the terminal must
+        // NOT call it (a real lane would fail instantly every poll)
+        StubSecretInput secretInput = new StubSecretInput(true, "masked-must-not-run");
+        LxSecretInputInt previousSecretInput =
+            ModuleManager.getModule(LxSecretInputInt.class);
+        if (!ModuleManager.replaceModule(LxSecretInputInt.class, secretInput))
+            ModuleManager.addModule(LxSecretInputInt.class, secretInput);
+
+        StubSecretCommandController commandController =
+            new StubSecretCommandController();
+
+        TerminalModule terminal = new TerminalModule(true, commandController);
+
+        try {
+            System.setIn(terminalInput);
+            terminal.start();
+
+            terminalOutput.close();
+            Thread.sleep(600);
+
+            // arm the secret expectation ONLY after EOF is recorded so
+            // the masked lane can never win the race
+            commandController.SECRET_EXPECTED.set(true);
+
+            char[] secretChars = "gate-eof-s3cr3t".toCharArray();
+            ProcessingResult<Boolean> submitResult =
+                terminal.fetchInputGate().submitSecret(secretChars, null);
+            assertTrue(submitResult.getSuccess());
+
+            // consume-and-destroy: the caller's array is wiped on return
+            for (char c : secretChars)
+                assertEquals('\0', c);
+
+            // the gate secret reaches the command input stream exactly
+            // like a masked-lane readSecret result
+            String delivered = new Scanner(
+                commandController.fetchCommandInputStream()).nextLine();
+            assertEquals("gate-eof-s3cr3t", delivered);
+
+            // honest skip proof: the masked lane was NEVER invoked
+            // post-EOF (pre-fix it would fail-spam every poll cycle)
+            assertEquals(0, secretInput.fetchReadCalls());
+            assertFalse(commandController.SECRET_EXPECTED.get());
+            assertTrue(commandController.fetchWrittenInputs().isEmpty());
+
+            terminal.stop();
+            assertTrue(terminal.stopAndWait(2000));
+        }
+        finally {
+            System.setIn(originalInput);
+            terminal.stopAndWait(2000);
+
+            if (previousSecretInput == null)
+                ModuleManager.removeModule(LxSecretInputInt.class);
+            else
+                ModuleManager.replaceModule(
+                    LxSecretInputInt.class, previousSecretInput);
         }
     }
 

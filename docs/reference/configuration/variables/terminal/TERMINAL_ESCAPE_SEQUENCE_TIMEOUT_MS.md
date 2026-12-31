@@ -48,7 +48,7 @@ export TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS=250
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS` field |
 | `TerminalInputStreamModule` | `resolveEscapeSequenceTimeoutMs()` — lazy resolution; split-escape grace bound |
 
@@ -64,4 +64,4 @@ export TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS=250
 - [TERMINAL_HISTORY_MAX_SIZE.md](TERMINAL_HISTORY_MAX_SIZE.md) — line-editor history cap
 - [TERMINAL_COMPLETION_MAX_ROWS.md](TERMINAL_COMPLETION_MAX_ROWS.md) — rendered completion row cap
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

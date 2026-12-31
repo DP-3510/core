@@ -1,6 +1,6 @@
 # Network variables (`NETWORK_MODULE_*`)
 
-One file per environment variable consumed by `NetworkModuleBuilder` — server port, SSL/TLS, and keystore/truststore paths. Store paths and `NETWORK_MODULE_KEY_STORE_ALIAS` are required only when `NETWORK_MODULE_SSL_ENABLED=true`.
+One file per variable consumed by `NetworkModuleBuilder` — server port, SSL/TLS, and keystore/truststore paths. Store paths and `NETWORK_MODULE_KEY_STORE_ALIAS` are required only when `NETWORK_MODULE_SSL_ENABLED=true`.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -29,4 +29,4 @@ when `NETWORK_MODULE_SSL_ENABLED=true`; store types are optional then and defaul
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

@@ -53,7 +53,7 @@ application-writable location.
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxEnvironmentInt.parseString()` |
+| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxVariablesInt.parseString()` |
 | `FileLoggingControllerModule` | `start()` — base creation, recovery scan, run-folder allocation |
 
 ## Stored in

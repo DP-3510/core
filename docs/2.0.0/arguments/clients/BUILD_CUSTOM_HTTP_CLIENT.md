@@ -29,7 +29,7 @@ requires a valid keystore and `NETWORK_MODULE_KEY_STORE_PWD` and creates an mTLS
 a warning or exception result.
 
 Network configuration parsing still reads both store path values when SSL is enabled, and the
-environment network-secret loader or server-side `SslSetterModule` can require both passwords independently
+variables network-secret loader or server-side `SslSetterModule` can require both passwords independently
 of this client-builder distinction.
 
 ## Example
@@ -42,7 +42,7 @@ export BUILD_CUSTOM_HTTP_CLIENT=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `CustomHttpClientBuilder` | `build()` — gates the custom client build |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 

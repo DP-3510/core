@@ -4,7 +4,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -17,10 +17,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  * bound was the single interactive-input slot — scripted or pasted
  * input could spawn unbounded daemon threads.
  *
- * <p><b>Knob:</b> {@code TERMINAL_MAX_CONCURRENT_COMMANDS} (env,
+ * <p><b>Knob:</b> {@code TERMINAL_MAX_CONCURRENT_COMMANDS} (var,
  * default {@link #DEFAULT_MAX_CONCURRENT_COMMANDS}). The value is
- * resolved LIVE through {@link ModuleManager#getEnvironment()} at
- * every acquire, so an {@code env-edit} runtime reload takes effect
+ * resolved LIVE through {@link ModuleManager#getVariables()} at
+ * every acquire, so an {@code var-set} runtime reload takes effect
  * without a restart — same effective source the
  * {@code TerminalConfigurationsModuleBuilder} parses. (Deviation note:
  * the formal field on {@code TerminalConfigurationsModule} is owned by
@@ -45,15 +45,15 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  *
  * <p>This is a utility gate, NOT a {@code ModuleManager}-registered
  * module — it holds only the in-flight counter; the cap itself is
- * env-resolved per call.
+ * var-resolved per call.
  *
  * @since 2.0.0-beta
  */
 public final class TerminalConcurrencyGateModule {
 
     // CONSTANTS
-    /** Env knob name — TERMINAL_* family convention. */
-    public static final String MAX_CONCURRENT_COMMANDS_ENV =
+    /** Var knob name — TERMINAL_* family convention. */
+    public static final String MAX_CONCURRENT_COMMANDS_VAR =
         "TERMINAL_MAX_CONCURRENT_COMMANDS";
 
     /** Safe default: far above any legitimate interactive+chain mix,
@@ -116,19 +116,19 @@ public final class TerminalConcurrencyGateModule {
         return IN_FLIGHT.get();
     }
 
-    // KNOB RESOLUTION (live env read — reload picks up env-edit)
+    // KNOB RESOLUTION (live var read — reload picks up var-set)
     /**
      * @return the effective {@code TERMINAL_MAX_CONCURRENT_COMMANDS}
-     *         value: the live environment parse when it yields
+     *         value: the live variables parse when it yields
      *         {@code >= 1}, else {@link #DEFAULT_MAX_CONCURRENT_COMMANDS}
      */
     public static int resolveMaxConcurrentCommands() {
         try {
-            LxEnvironmentInt environment = ModuleManager.getEnvironment();
+            LxVariablesInt variables = ModuleManager.getVariables();
 
-            if (environment != null) {
-                ProcessingResult<Integer> parsed = environment.parseInt(
-                    MAX_CONCURRENT_COMMANDS_ENV,
+            if (variables != null) {
+                ProcessingResult<Integer> parsed = variables.parseInt(
+                    MAX_CONCURRENT_COMMANDS_VAR,
                     DEFAULT_MAX_CONCURRENT_COMMANDS);
 
                 if (parsed != null
@@ -139,7 +139,7 @@ public final class TerminalConcurrencyGateModule {
 
                 if (parsed != null)
                     ProcessingResult.error(LogStatus.WARNING,
-                        "Variable [" + MAX_CONCURRENT_COMMANDS_ENV
+                        "Variable [" + MAX_CONCURRENT_COMMANDS_VAR
                             + "] is set but not a positive integer; the"
                             + " default [" + DEFAULT_MAX_CONCURRENT_COMMANDS
                             + "] is used instead.");
@@ -147,7 +147,7 @@ public final class TerminalConcurrencyGateModule {
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,
-                "Exception while resolving " + MAX_CONCURRENT_COMMANDS_ENV
+                "Exception while resolving " + MAX_CONCURRENT_COMMANDS_VAR
                     + "; falling back to the default ["
                     + DEFAULT_MAX_CONCURRENT_COMMANDS + "].", e);
         }

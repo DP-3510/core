@@ -433,7 +433,7 @@ public class RuntimeDegradedModeControllerModuleTest {
     @Test
     public void testConfigurationReloadPickedUpOnNextTick() throws Exception {
         // reload path: the probe re-resolves the configurations supplier
-        // EVERY tick, so swapping the effective module (env edit +
+        // EVERY tick, so swapping the effective module (var edit +
         // rb-modules rebuild equivalent) changes behavior without
         // restart — here PRESSURE_HEAP_PERCENT drops to 1 so a 50%
         // sample qualifies as pressure

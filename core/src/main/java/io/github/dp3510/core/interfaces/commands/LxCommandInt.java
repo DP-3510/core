@@ -113,7 +113,7 @@ public interface LxCommandInt extends LxExecutableInt {
     /**
      * Secret-input lane marker (lifecycle-hardening c-05): return
      * {@code true} while the command's NEXT awaited input line is
-     * secret material (e.g. an env-edit-style value prompt). The
+     * secret material (e.g. a var-set-style value prompt). The
      * terminal input loop polls this before each line read — when it
      * holds, the answer is collected through the masked
      * {@code LxSecretInputInt} lane and delivered via

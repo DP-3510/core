@@ -36,7 +36,7 @@ export MAIN_MODULE_APP_PORT=8443
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parsePort()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parsePort()` |
 | `SslSetterModule` | `customize()` — `factory.setPort()` |
 | `NetworkStatusCommand` | displays in `$ ntw-stats` |
 
@@ -48,4 +48,4 @@ export MAIN_MODULE_APP_PORT=8443
 
 - [network/NETWORK_MODULE_SSL_ENABLED.md](../network/NETWORK_MODULE_SSL_ENABLED.md) — whether SSL is active on this port
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

@@ -125,7 +125,7 @@ public final class OkHttpHttpClientConfig {
 
     // SINGLE token parser for the stored HTTP_CLIENT_PROTOCOLS value
     // (ClientsModule stores the canonical lowercase comma-joined form
-    // produced by ClientsModuleBuilder's env validation). Tokens are
+    // produced by ClientsModuleBuilder's var validation). Tokens are
     // case-insensitive, blanks are skipped, duplicates are removed keeping
     // first-seen order, and only "h2"/"http/1.1" are accepted — anything
     // else fails fast with IllegalArgumentException. All transport

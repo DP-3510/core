@@ -64,8 +64,8 @@ has an identical visible width. Each column is as wide as its longest cell (capp
 characters), and longer cells are truncated with a trailing `~`. `printTable` writes through the
 same synchronized console boundary as `printSection`, so a table is emitted atomically. By default
 cells that look secret-like are redacted; pass `redactSensitiveCells = false` when a column
-legitimately holds sensitive-looking names — for example the `NAME` column of the `$ env`
-environment table — and redact values per-variable instead. `$ help`, `$ env`, `$ env-var`, and
+legitimately holds sensitive-looking names — for example the `NAME` column of the `$ var`
+variables table — and redact values per-variable instead. `$ help`, `$ var`, `$ var-var`, and
 `$ log-audit` render their output through these methods.
 
 ## Module status summaries

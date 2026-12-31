@@ -6,7 +6,7 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // terminal configuration module — process-wide tuning for the terminal
 // line editor and the command-line engine, built once at bootstrap from
-// the TERMINAL_* env vars (plan/terminal-rework §5, step config-01).
+// the TERMINAL_* variables (plan/terminal-rework §5, step config-01).
 // Only operator-facing knobs are exposed here; every consumer resolves
 // the latched module lazily at use time with absent-module defaults, so
 // a missing module reproduces the hardcoded defaults exactly. Existing
@@ -14,9 +14,9 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 // the 12 NEW terminal knobs only (4 editor + 6 engine + 2 width-watch).
 // NOTE (release-2.0.0 knob formalization): TERMINAL_MAX_CONCURRENT_COMMANDS
 // is parsed here for bootstrap config parity, but the live consumer —
-// terminal/engine/TerminalConcurrencyGateModule — still resolves the env
-// var directly on every acquire so an env-edit runtime reload takes
-// effect without a rebuild; both paths share the same env name, default
+// terminal/engine/TerminalConcurrencyGateModule — still resolves the var
+// var directly on every acquire so a var-set runtime reload takes
+// effect without a rebuild; both paths share the same var name, default
 // (32) and >= 1 validation, so the printed effective value is identical.
 public class TerminalConfigurationsModule implements LxConfigurableInt {
 

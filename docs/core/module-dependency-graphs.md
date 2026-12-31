@@ -1,7 +1,7 @@
 # Module dependency graphs
 
-**Source:** `io.github.dp3510.core.core` — `CoreBootstrapModule`, `CoreStarterModule`, `ModuleBuilderControllerModule`, `ModuleManager`, `ModuleManagerModule`, `RegistryBootstrapModule`; `io.github.dp3510.core.builders.env.modules`, `io.github.dp3510.core.builders.clients`, `io.github.dp3510.core.modules`, `io.github.dp3510.core.modules.perf`, `io.github.dp3510.core.execution`, `io.github.dp3510.core.loaders`, `io.github.dp3510.core.secrets`, `io.github.dp3510.core.terminal`, `io.github.dp3510.core.tools.network`, `io.github.dp3510.core.tools.adapters`
-**API surface:** `LxModuleRegistryInt`, `LxModuleBuilderControllerInt`, `LxBuildableInt`, `LxModuleFactoryInt`, `LxRegistryManagerInt`, `LxEnvironmentInt`, `LxSecretStoreInt`, `LxNetworkClientInt`, `LxProgressControllerInt` (`io.github.dp3510.core.interfaces`) — wiring map for integrators and contributors; per-contract pages under [api/](../api/)
+**Source:** `io.github.dp3510.core.core` — `CoreBootstrapModule`, `CoreStarterModule`, `ModuleBuilderControllerModule`, `ModuleManager`, `ModuleManagerModule`, `RegistryBootstrapModule`; `io.github.dp3510.core.builders.variables.modules`, `io.github.dp3510.core.builders.clients`, `io.github.dp3510.core.modules`, `io.github.dp3510.core.modules.perf`, `io.github.dp3510.core.execution`, `io.github.dp3510.core.loaders`, `io.github.dp3510.core.secrets`, `io.github.dp3510.core.terminal`, `io.github.dp3510.core.tools.network`, `io.github.dp3510.core.tools.adapters`
+**API surface:** `LxModuleRegistryInt`, `LxModuleBuilderControllerInt`, `LxBuildableInt`, `LxModuleFactoryInt`, `LxRegistryManagerInt`, `LxVariablesInt`, `LxSecretStoreInt`, `LxNetworkClientInt`, `LxProgressControllerInt` (`io.github.dp3510.core.interfaces`) — wiring map for integrators and contributors; per-contract pages under [api/](../api/)
 **Audience:** contributors, integrators
 
 File references below are relative to `core/src/main/java/io/github/dp3510/core/`.
@@ -35,7 +35,7 @@ ctor-injected **lists**, not registry slots — see
 ### Bootstrap wiring — `CoreStarterModule.processing()` order
 
 `CoreBootstrapModule.builder().start()` (`core/CoreBootstrapModule.java:27-49`)
-delegates to `CoreStarterModule.processing(environment)`
+delegates to `CoreStarterModule.processing(variables)`
 (`core/CoreStarterModule.java:73-290`). Each arrow is one ordered bootstrap
 step; a failed step sets `CoreLifecycleStatus` to `FAILED` and aborts.
 
@@ -63,11 +63,11 @@ flowchart TB
 
     subgraph phase3["3 — additional modules + secrets + clients (CORE_AUTO_START gate :154-164)"]
         ADD["additional modules x3<br/>vault / network / clients<br/>ModuleBuilderControllerModule.java:61-65,334-336"]
-        DLC["DataLoadControllerModule.loadEnvSecrets()<br/>core/CoreStarterModule.java:189-197"]
-        ESEC["NetworkSecretsEnvLoaderModule<br/>loaders/env/secrets/NetworkSecretsEnvLoaderModule.java"]
+        DLC["DataLoadControllerModule.loadVarSecrets()<br/>core/CoreStarterModule.java:189-197"]
+        ESEC["NetworkSecretsVarLoaderModule<br/>loaders/variables/secrets/NetworkSecretsVarLoaderModule.java"]
         HTTP1["buildDefaultHttpClient + buildTrustEveryOneHttpClient<br/>conditional early buildCustomHttpClient<br/>core/CoreStarterModule.java:199-232"]
         DLC2["DataLoadControllerModule.loadRemoteSecrets()<br/>core/CoreStarterModule.java:234-241"]
-        RSEC["sequential remote-secret loads:<br/>VaultSecretsEnvLoaderModule, then NetworkSecretsLoaderModule<br/>loaders/DataLoadControllerModule.java:55-70"]
+        RSEC["sequential remote-secret loads:<br/>VaultSecretsVarLoaderModule, then NetworkSecretsLoaderModule<br/>loaders/DataLoadControllerModule.java:55-70"]
         HTTP2["buildHttpClientsWithResult()<br/>core/CoreStarterModule.java:243-250"]
         NC["initNetworkClient() -> NetworkRequestSenderModule<br/>fixed root [network-request-sender]<br/>ModuleManager.java:447-463"]
     end
@@ -302,7 +302,7 @@ consumer store (`secrets/SecretManagerModule.java:36,324`).
 flowchart TB
     subgraph starter["CoreStarterModule (core/CoreStarterModule.java)"]
         SSLG["SSL guard: NETWORK_MODULE_SSL_ENABLED requires LxSecretStoreInt (:178-187)"]
-        ENV["loadEnvSecrets() (:189-197)"]
+        VAR["loadVarSecrets() (:189-197)"]
         REM["loadRemoteSecrets() (:234-241)"]
         CLI["buildDefault/TrustEveryOne/(conditional Custom)HttpClient (:199-232)"]
         FIN["buildHttpClientsWithResult() (:243-250)"]
@@ -310,8 +310,8 @@ flowchart TB
     end
 
     subgraph loaders["loaders/ — LxExecutableInt one-shots"]
-        NEL["NetworkSecretsEnvLoaderModule<br/>reads LxSecretStoreInt + NetworkModule (:31-32)<br/>+ VaultModule (:74)"]
-        VEL["VaultSecretsEnvLoaderModule<br/>reads LxSecretStoreInt (:30)<br/>gates on VaultModule.VAULT_MODULE_USE + NetworkModule.NETWORK_MODULE_SSL_ENABLED (:50-53)"]
+        NEL["NetworkSecretsVarLoaderModule<br/>reads LxSecretStoreInt + NetworkModule (:31-32)<br/>+ VaultModule (:74)"]
+        VEL["VaultSecretsVarLoaderModule<br/>reads LxSecretStoreInt (:30)<br/>gates on VaultModule.VAULT_MODULE_USE + NetworkModule.NETWORK_MODULE_SSL_ENABLED (:50-53)"]
         NRL["NetworkSecretsLoaderModule<br/>loaders/remote/secrets/NetworkSecretsLoaderModule.java"]
     end
 
@@ -331,8 +331,8 @@ flowchart TB
         SCM["SecretManagerModule = LxSecretStoreInt<br/>char[] secret store"]
     end
 
-    SSLG --> ENV
-    ENV --> NEL
+    SSLG --> VAR
+    VAR --> NEL
     REM --> VEL
     REM --> NRL
     CLI --> HCM
@@ -385,7 +385,7 @@ flowchart TB
     subgraph commands["commands that re-enter wiring"]
         BCM["$ rb-modules -> BuildModulesCommand<br/>new ModuleBuilderControllerModule -> buildBasicModulesWithResult<br/>+ buildAdditionalModulesWithResult + FileLoggingControllerModule restart"]
         RTC["$ rb-tools -> RebuildToolsCommand<br/>buildBasicToolsWithResult + buildHttpClientsWithResult"]
-        LNC["$ ld-ntw-sec -> LoadNetworkSecretsCommand<br/>new DataLoadControllerModule -> loadEnvSecrets+loadRemoteSecrets"]
+        LNC["$ ld-ntw-sec -> LoadNetworkSecretsCommand<br/>new DataLoadControllerModule -> loadVarSecrets+loadRemoteSecrets"]
         TRM["$ terminate -> TerminateCommand<br/>ShutdownControllerModule.shutdown(0)<br/>lifecycle/ShutdownControllerModule.java"]
         PST["$ perf-stats -> PerfStatsCommand<br/>initPerformanceMonitor() -> PerformanceMonitorModule<br/>terminal/available_commands/status/PerfStatsCommand.java:45-46"]
         TST["$ term-stats -> TerminalStatsCommand<br/>prints all effective TERMINAL_* values"]
@@ -425,7 +425,7 @@ Representative anchors for every edge kind above (paths relative to
 | starter → app activity | lazy init | `core/ModuleManager.java:616-633`, called at `core/CoreStarterModule.java:120` |
 | starter → file logging controller | composition | `core/CoreStarterModule.java:130-138`; internals `tools/debugging/FileLoggingControllerModule.java:46,137-152` |
 | starter → data load controller → secret loaders | composition | `core/CoreStarterModule.java:189-197,234-241`; `loaders/DataLoadControllerModule.java:40-70` |
-| env/remote loaders → secret store + config modules | runtime lookup | `loaders/env/secrets/NetworkSecretsEnvLoaderModule.java:31-32,74`; `loaders/env/secrets/VaultSecretsEnvLoaderModule.java:30,50-53`; `loaders/remote/secrets/NetworkSecretsLoaderModule.java:22-28,121-147` |
+| var/remote loaders → secret store + config modules | runtime lookup | `loaders/variables/secrets/NetworkSecretsVarLoaderModule.java:31-32,74`; `loaders/variables/secrets/VaultSecretsVarLoaderModule.java:30,50-53`; `loaders/remote/secrets/NetworkSecretsLoaderModule.java:22-28,121-147` |
 | remote loader → vault adapter (entries contract) → per-client sender | composition | `loaders/remote/secrets/NetworkSecretsLoaderModule.java` (`new VaultServerAdapterModule`, `fetchSecretEntries`), `tools/adapters/VaultServerAdapterModule.java` |
 | vault adapter → vault config + object mapper + secret store | runtime lookup | `tools/adapters/VaultServerAdapterModule.java` (`validateFetchContext`, `fetchResponseBytes`) |
 | facade → network sender | lazy init / fixed root | `core/ModuleManager.java:447-463` |
@@ -454,7 +454,7 @@ Representative anchors for every edge kind above (paths relative to
 N/A — no configuration surface. This page documents wiring, which is
 hardcoded in the constructors and bootstrap sequence above; every tunable the
 wired modules read is documented per module
-([environment-and-module-builders.md](environment-and-module-builders.md),
+([variables-and-module-builders.md](variables-and-module-builders.md),
 [reference/configuration/](../reference/configuration/)).
 
 ## Usage
@@ -503,7 +503,7 @@ LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
   lifecycle states in prose
 - [secrets-management.md](secrets-management.md),
   [http-clients.md](http-clients.md),
-  [environment-and-module-builders.md](environment-and-module-builders.md),
+  [variables-and-module-builders.md](variables-and-module-builders.md),
   [network-request-sender.md](network-request-sender.md)
 - [api/spi/execution-spi.md](../api/spi/execution-spi.md) — multi-impl SPI
   contracts behind the ctor-injected lists
@@ -512,4 +512,4 @@ LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

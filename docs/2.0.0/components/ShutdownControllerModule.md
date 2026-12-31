@@ -7,7 +7,7 @@ runs the sequence; a concurrent caller receives an in-progress `WARNING` result,
 after completion receives the stored result — the cleanup steps never execute twice.
 
 **Survivable-mode suppression (since 2.0.0-beta-01):** a `status != 0` call may be *suppressed*
-before the latch is claimed when an opt-in env flag is on — `MAIN_MODULE_NEVER_TERMINATE_MODE`
+before the latch is claimed when an opt-in var flag is on — `MAIN_MODULE_NEVER_TERMINATE_MODE`
 (app lifetime) or `MAIN_MODULE_FAILSAFE_MODE` (only while the bootstrap window is open: the
 keep-alive already engaged, or no normal `TerminalModule.start()` session was ever established;
 `ModuleManager`'s `KEEP_ALIVE_TERMINAL_ENGAGED` /
@@ -18,7 +18,7 @@ the latch is claimed only after re-verifying under the lock. A suppressed call r
 `WARNING` result naming the flag, touches no latch/lifecycle/teardown/`SHUTDOWN_HANDLER`, and
 leaves `SHUTDOWN_RESULT == null` so a later `shutdown(0)` still works. `status == 0`
 (`$ terminate`, `stop()`, `GracefulStop`) claims immediately and is never suppressed. Flags are
-read at call time via `ModuleManager.getEnvironment()`; suppression additionally requires the
+read at call time via `ModuleManager.getVariables()`; suppression additionally requires the
 keep-alive ensure to succeed. See [TerminalKeepAliveModule](TerminalKeepAliveModule.md).
 
 It runs an

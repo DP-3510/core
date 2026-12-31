@@ -53,7 +53,7 @@ export FILE_LOGGING_CORE_EVENT_OUT_PUT=false
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `FileLoggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `FileLoggingModule` | `FILE_LOGGING_CORE_EVENT_OUT_PUT` field |
 | `FileLogSinkModule` | `writeCoreEvent()` — dedicated-channel gate |
 

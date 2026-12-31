@@ -35,7 +35,7 @@ public class ClientsModule implements LxConfigurableInt {
     public static final long DEFAULT_HTTP_BODY_READER_SHUTDOWN_DRAIN_MS = 5000;
 
     // shared OkHttp transport knobs (HTTP_CLIENT_*): single source for the
-    // no-arg ctor, delegating ctors, the env builder and the stats command.
+    // no-arg ctor, delegating ctors, the var builder and the stats command.
     // keepAliveDuration is POSITIVE-ONLY: OkHttp's ConnectionPool rejects
     // <= 0 (verified on okhttp-jvm 5.5.1); disable idle connection reuse via
     // HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS=0 instead.
@@ -71,8 +71,8 @@ public class ClientsModule implements LxConfigurableInt {
 
     // second explicit opt-in required on top of BUILD_TRUST_EVERY_ONE_HTTP_CLIENT
     // before the insecure trust-all client may be built (SEC-001 double opt-in);
-    // there is no production-environment indicator in core, so the guard refuses
-    // the build unless BOTH flags are true in every environment
+    // there is no production-variables indicator in core, so the guard refuses
+    // the build unless BOTH flags are true in every variables
     public final boolean TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE;
 
     public final long HTTP_REQUESTS_TIME_OUT_MS;

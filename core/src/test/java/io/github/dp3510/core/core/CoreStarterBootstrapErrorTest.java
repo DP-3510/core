@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // mat-09d leg 7 — Error-path probe at the CoreStarterModule.processing
 // seam, UPDATED for lifecycle-hardening a-03: the outer catch is now
 // `catch (Throwable)` so an Error thrown anywhere inside the bootstrap
-// sequence — environment reads in the basic-modules build or the
+// sequence — variables reads in the basic-modules build or the
 // additional-modules build — is CONTAINED: the bootstrap transaction
 // rolls back, the lifecycle is marked FAILED and an honest failure
 // ProcessingResult is returned instead of the Error escaping with the
@@ -42,17 +42,17 @@ public class CoreStarterBootstrapErrorTest {
         BootstrapTransactionModule.resetForTests();
     }
 
-    // EARLY LEG — the environment throws Error while the basic modules
+    // EARLY LEG — the variables throws Error while the basic modules
     // builder reads MAIN_MODULE_APP_NAME; the Error must be caught by
     // the Throwable boundary, rolled back and reported as a failure
     // result with the lifecycle FAILED
     @Test
-    public void testEnvironmentErrorDuringBasicModulesIsContainedAndReported() {
-        FaultingEnvironment environment = new FaultingEnvironment(baseValues(true), "MAIN_MODULE_APP_NAME");
+    public void testVariablesErrorDuringBasicModulesIsContainedAndReported() {
+        FaultingVariables variables = new FaultingVariables(baseValues(true), "MAIN_MODULE_APP_NAME");
 
         ProcessingResult<Boolean> result = null;
         try {
-            result = new CoreStarterModule("mat09d-bootstrap-error-early", environment).processingWithResult();
+            result = new CoreStarterModule("mat09d-bootstrap-error-early", variables).processingWithResult();
         }
         catch (Throwable t) {
             fail("an Error inside the bootstrap must be contained by the a-03 Throwable boundary, got escaped [" + t + "]");
@@ -67,12 +67,12 @@ public class CoreStarterBootstrapErrorTest {
     // while building the additional modules (mat-07 pins that step deep
     // into the sequence); the Error is still contained and reported
     @Test
-    public void testEnvironmentErrorDuringAdditionalModulesIsContainedAndReported() {
-        FaultingEnvironment environment = new FaultingEnvironment(baseValues(true), "NETWORK_MODULE_TLS_VERSION");
+    public void testVariablesErrorDuringAdditionalModulesIsContainedAndReported() {
+        FaultingVariables variables = new FaultingVariables(baseValues(true), "NETWORK_MODULE_TLS_VERSION");
 
         ProcessingResult<Boolean> result = null;
         try {
-            result = new CoreStarterModule("mat09d-bootstrap-error-late", environment).processingWithResult();
+            result = new CoreStarterModule("mat09d-bootstrap-error-late", variables).processingWithResult();
         }
         catch (Throwable t) {
             fail("an Error deep in the bootstrap must be contained by the a-03 Throwable boundary, got escaped [" + t + "]");
@@ -83,18 +83,18 @@ public class CoreStarterBootstrapErrorTest {
         assertLifecycleFailed("the a-03 failure path must mark the lifecycle FAILED after rollback");
     }
 
-    // CONTROL — the identical environment with no fault key returns a
+    // CONTROL — the identical variables with no fault key returns a
     // normal failed ProcessingResult, proving the harness itself reaches
     // the builders (an invalid NETWORK_MODULE_TLS_VERSION fails inside "building
     // additional modules" per the mat-07 characterization)
     @Test
-    public void testSameEnvironmentWithoutFaultReturnsErrorResult() {
+    public void testSameVariablesWithoutFaultReturnsErrorResult() {
         Map<String, String> values = baseValues(true);
         values.put("NETWORK_MODULE_TLS_VERSION", "TLSv1.0");
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "mat09d-bootstrap-control",
-            EnvironmentModule.of(values)
+            VariablesModule.of(values)
         ).processingWithResult();
 
         assertFalse(result.getSuccess());
@@ -128,20 +128,20 @@ public class CoreStarterBootstrapErrorTest {
         assertEquals(CoreLifecycleState.FAILED, status.getState(), message);
     }
 
-    // LxEnvironmentInt decorator: delegates every read to a wrapped
-    // EnvironmentModule except reads of the single fault key, which throw
-    // the Error under test — mirrors a hostile/broken env provider
-    private static class FaultingEnvironment implements LxEnvironmentInt {
+    // LxVariablesInt decorator: delegates every read to a wrapped
+    // VariablesModule except reads of the single fault key, which throw
+    // the Error under test — mirrors a hostile/broken var provider
+    private static class FaultingVariables implements LxVariablesInt {
 
-        private final EnvironmentModule DELEGATE;
+        private final VariablesModule DELEGATE;
         private final String FAULT_KEY;
-        private final StackOverflowError FAILURE = new StackOverflowError("bootstrap-env-error");
+        private final StackOverflowError FAILURE = new StackOverflowError("bootstrap-var-error");
 
-        private FaultingEnvironment(
+        private FaultingVariables(
             Map<String, String> values,
             String faultKey
         ) {
-            this.DELEGATE = EnvironmentModule.of(values);
+            this.DELEGATE = VariablesModule.of(values);
             this.FAULT_KEY = faultKey;
         }
 
@@ -308,7 +308,7 @@ public class CoreStarterBootstrapErrorTest {
         }
 
         @Override
-        public LxEnvironmentInt with(
+        public LxVariablesInt with(
             String key,
             String value
         ) {
@@ -316,7 +316,7 @@ public class CoreStarterBootstrapErrorTest {
         }
 
         @Override
-        public LxEnvironmentInt withAll(
+        public LxVariablesInt withAll(
             Map<String, String> values
         ) {
             return this.DELEGATE.withAll(values);

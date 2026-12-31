@@ -11,14 +11,14 @@ Current artifact: `2.0.2` — the `2.0.x` line is published on [Maven Central](h
   `CoreLifecycleStatus`/`CoreRuntimeStatus` snapshots, `ShutdownControllerModule`
   drain-and-escalate shutdown, replaceable `ShutdownHandler`.
   → [docs](docs/core/bootstrap-and-lifecycle.md) · [bootstrap pages](docs/core/bootstrap/README.md)
-- **Configuration** — env-var-driven immutable `*Module` configs via `builders/env/`, injectable
-  `EnvironmentModule` with typed parsing; 122 documented variables.
+- **Configuration** — var-driven immutable `*Module` configs via `builders/variables/`, injectable
+  `VariablesModule` with typed parsing; 122 documented variables.
   → [docs](docs/reference/configuration/variables/README.md)
-- **Builders, factories & loaders** — `builders/env/modules` config builders,
+- **Builders, factories & loaders** — `builders/variables/modules` config builders,
   `builders/clients` HTTP-client builders, `ModuleBuilderControllerModule` +
-  `BuilderRegistry`/`ModuleFactoryRegistry` keyed factories, `loaders/env` + `loaders/remote`
+  `BuilderRegistry`/`ModuleFactoryRegistry` keyed factories, `loaders/var` + `loaders/remote`
   (remote config/secret fetch).
-  → [docs](docs/core/environment-and-module-builders.md) · [builders](docs/core/modules/ModuleBuilderControllerModule.md)
+  → [docs](docs/core/variables-and-module-builders.md) · [builders](docs/core/modules/ModuleBuilderControllerModule.md)
 - **Secrets** — `SecretManagerModule` (`char[]` only, defensive copies), Vault remote loading +
   `VaultServerAdapterModule`, `@Sensitive` redaction.
   → [docs](docs/core/secrets-management.md) · [@Sensitive](docs/api/components/Sensitive.md)
@@ -95,7 +95,7 @@ requires tokens; see [SECURITY.md](SECURITY.md) and
 
 - [Docs index](docs/README.md) · [architecture](docs/architecture/README.md) ·
   [core pages](docs/core/README.md) · [API contracts](docs/api/README.md) ·
-  [env vars](docs/reference/configuration/variables/README.md) ·
+  [variables](docs/reference/configuration/variables/README.md) ·
   [testing guarantees](docs/testing/guarantees-registry.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
   [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)

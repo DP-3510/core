@@ -744,15 +744,18 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
         long toggleHours
     ) {
         ZonedDateTime timestamp = ZonedDateTime.now().minusHours(toggleHours);
-        String line = String.format(
-            "[%s] [%s]\t%s\t%s",
+        String line = LogLineLayout.header(
             timestamp.format(TASK_LOG_DATE_FORMATTER),
             timestamp.format(TASK_LOG_TIME_FORMATTER),
-            fetchColoredPrefix(level),
-            message
-        );
+            fetchColoredPrefix(level)
+        ) + message;
 
-        return FileLogSinkModule.ANSI_COLOR_PATTERN.matcher(line).replaceAll("");
+        // ANSI strip first, then the same tab expansion the console
+        // line gets — the task-log file keeps identical columns in
+        // any viewer
+        return LogLineLayout.expandTabs(
+            FileLogSinkModule.ANSI_COLOR_PATTERN.matcher(line).replaceAll("")
+        );
     }
 
     private String fetchColoredPrefix(

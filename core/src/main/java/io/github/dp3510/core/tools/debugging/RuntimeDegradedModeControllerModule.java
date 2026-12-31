@@ -78,7 +78,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 //
 // RELOAD PATH: the probe re-resolves the effective
 // RuntimeResilienceConfigurationsModule through the injected supplier
-// on EVERY tick, so an env edit + rb-modules rebuild (or a direct
+// on EVERY tick, so a var edit + rb-modules rebuild (or a direct
 // module replacement) takes effect on the next tick without restart —
 // this is the documented reload path for the probe knobs.
 public final class RuntimeDegradedModeControllerModule implements LxDegradedModeInt, LxTeardownInt {
@@ -101,7 +101,7 @@ public final class RuntimeDegradedModeControllerModule implements LxDegradedMode
         new AtomicReference<>(new DegradedSnapshot(RuntimeDegradedState.NORMAL, 0));
 
     // VARIABLES — injected seams (default wiring resolves live through
-    // ModuleManager so module replacement / env rebuilds are picked up
+    // ModuleManager so module replacement / var rebuilds are picked up
     // per tick; tests inject scripted fakes)
     private final MemoryPressureProbeInt memoryProbe;
     private final Supplier<CoreLifecycleState> lifecycleStateSupplier;

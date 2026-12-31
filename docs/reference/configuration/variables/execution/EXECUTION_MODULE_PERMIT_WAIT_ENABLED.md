@@ -6,7 +6,7 @@
 
 ## Type
 
-**Boolean** — `true` / `false` (parsed via `LxEnvironmentInt.parseBoolean()`).
+**Boolean** — `true` / `false` (parsed via `LxVariablesInt.parseBoolean()`).
 
 ## Category
 
@@ -56,7 +56,7 @@ export EXECUTION_MODULE_PERMIT_WAIT_MILLIS=30000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ExecutionWorkerPoolModule` | constructor — resolves the flag once per pool |
 
 ## Stored in
@@ -69,4 +69,4 @@ export EXECUTION_MODULE_PERMIT_WAIT_MILLIS=30000
 - [EXECUTION_MODULE_MAX_CONCURRENCY.md](EXECUTION_MODULE_MAX_CONCURRENCY.md) — the ceiling that makes acquisitions wait in the first place
 - [EXECUTION_MODULE_QUEUE_CAPACITY.md](EXECUTION_MODULE_QUEUE_CAPACITY.md) — the submission-side bound that keeps waiters finite even in unbounded mode
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

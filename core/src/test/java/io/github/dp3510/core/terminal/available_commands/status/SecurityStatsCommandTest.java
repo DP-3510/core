@@ -128,7 +128,7 @@ public class SecurityStatsCommandTest {
         assertEquals(Boolean.TRUE, result.getData());
 
         assertTrue(output.contains("[ACTIVE]"));
-        // the env-resolved (ARE_SET) module reports true; the secret/token
+        // the var-resolved (ARE_SET) module reports true; the secret/token
         // knob values stay redacted even for an installed module
         assertTrue(output.contains("true"));
         assertTrue(output.contains("<redacted>"));

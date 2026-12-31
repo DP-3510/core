@@ -4,11 +4,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import tools.jackson.databind.ObjectMapper;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.modules.VaultModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 // mat-09b: behavioral coverage for MOD-LDR-01 — the controller is a thin
-// dispatch layer over the env/remote secret loaders, so the tests target
+// dispatch layer over the var/remote secret loaders, so the tests target
 // the missing-seed and downstream-failure legs plus a happy-path smoke
 public class DataLoadControllerModuleTest {
 
@@ -33,44 +33,44 @@ public class DataLoadControllerModuleTest {
 
     // TESTS
     @Test
-    public void testLoadEnvDataAndLoadRemoteDataAreCoreNoOpSuccesses() {
+    public void testLoadVarDataAndLoadRemoteDataAreCoreNoOpSuccesses() {
         DataLoadControllerModule controller = new DataLoadControllerModule();
 
-        ProcessingResult<Boolean> envDataResult = controller.loadEnvData();
+        ProcessingResult<Boolean> varDataResult = controller.loadVarData();
         ProcessingResult<Boolean> remoteDataResult = controller.loadRemoteData();
 
-        assertTrue(envDataResult.getSuccess());
-        assertTrue(envDataResult.getData());
+        assertTrue(varDataResult.getSuccess());
+        assertTrue(varDataResult.getData());
         assertTrue(remoteDataResult.getSuccess());
         assertTrue(remoteDataResult.getData());
     }
 
     @Test
-    public void testLoadEnvSecretsFailsWhenNetworkModuleIsNotBuilt() {
-        // post-reset state has no NETWORK_MODULE seeded: the env loader must
+    public void testLoadVarSecretsFailsWhenNetworkModuleIsNotBuilt() {
+        // post-reset state has no NETWORK_MODULE seeded: the var loader must
         // surface the missing dependency instead of reporting a false success
-        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadEnvSecrets();
+        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadVarSecrets();
 
         assertFalse(result.getSuccess());
     }
 
     @Test
-    public void testLoadEnvSecretsFailsWhenSecretManagerIsMissing() {
+    public void testLoadVarSecretsFailsWhenSecretManagerIsMissing() {
         ModuleManager.setNetworkModule(sslEnabledNetworkModule());
         ModuleManager.removeModule(LxSecretStoreInt.class);
 
-        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadEnvSecrets();
+        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadVarSecrets();
 
         assertFalse(result.getSuccess());
     }
 
     @Test
-    public void testLoadEnvSecretsFailsWhenEnvSecretsCannotBeParsed() {
+    public void testLoadVarSecretsFailsWhenVarSecretsCannotBeParsed() {
         ModuleManager.setNetworkModule(sslEnabledNetworkModule());
-        // environment carries neither KEY_STORE_PWD nor TRUST_STORE_PWD
-        ModuleManager.setEnvironment(EnvironmentModule.of(new HashMap<>()));
+        // variables carries neither KEY_STORE_PWD nor TRUST_STORE_PWD
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<>()));
 
-        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadEnvSecrets();
+        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadVarSecrets();
 
         assertFalse(result.getSuccess());
         assertFalse(ModuleManager.getSecretManager().exist("KEY_STORE_PWD"));
@@ -78,11 +78,11 @@ public class DataLoadControllerModuleTest {
     }
 
     @Test
-    public void testLoadEnvSecretsSucceedsWhenSslIsDisabled() {
-        // a present but SSL-disabled NETWORK_MODULE makes the env loader skip
+    public void testLoadVarSecretsSucceedsWhenSslIsDisabled() {
+        // a present but SSL-disabled NETWORK_MODULE makes the var loader skip
         ModuleManager.setNetworkModule(new NetworkModule());
 
-        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadEnvSecrets();
+        ProcessingResult<Boolean> result = new DataLoadControllerModule().loadVarSecrets();
 
         assertTrue(result.getSuccess(), result.getMessage());
     }
@@ -100,8 +100,8 @@ public class DataLoadControllerModuleTest {
     public void testLoadRemoteSecretsFailsWhenVaultCoordinatesCannotBeLoaded() {
         ModuleManager.setNetworkModule(sslEnabledNetworkModule());
         ModuleManager.setVaultModule(new VaultModule(true, "http", "vault.test", 8200));
-        // environment lacks NTW_VAULT_SECRET_PATH / NTW_VAULT_SECRET_TOKEN
-        ModuleManager.setEnvironment(EnvironmentModule.of(new HashMap<>()));
+        // variables lacks NTW_VAULT_SECRET_PATH / NTW_VAULT_SECRET_TOKEN
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<>()));
 
         ProcessingResult<Boolean> result = new DataLoadControllerModule().loadRemoteSecrets();
 
@@ -180,7 +180,7 @@ public class DataLoadControllerModuleTest {
 
     // seeds the state the remote-secrets chain needs before the fetch leg:
     // SSL-enabled network, enabled Vault, parseable coordinates in the
-    // environment and an empty registered secret store
+    // variables and an empty registered secret store
     private void installRemoteSecretsPrerequisites() {
         ModuleManager.setNetworkModule(sslEnabledNetworkModule());
         ModuleManager.setVaultModule(new VaultModule(true, "http", "vault.test", 8200));
@@ -188,9 +188,9 @@ public class DataLoadControllerModuleTest {
         Map<String, String> values = new HashMap<>();
         values.put("VAULT_MODULE_SECRET_PATH", "secret/data/test");
         values.put("VAULT_MODULE_SECRET_TOKEN", "token");
-        ModuleManager.setEnvironment(EnvironmentModule.of(values));
+        ModuleManager.setVariables(VariablesModule.of(values));
 
-        // with VAULT_USE the env-secrets loader skips by design, so the
+        // with VAULT_USE the var-secrets loader skips by design, so the
         // Vault coordinates must already sit in the secret store
         LxSecretStoreInt secretManager = ModuleManager.getSecretManager();
         secretManager.put("NTW_VAULT_SECRET_PATH", "secret/data/test".toCharArray());

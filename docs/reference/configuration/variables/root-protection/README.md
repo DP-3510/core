@@ -1,6 +1,6 @@
 # Root protection variables (`ROOT_PROTECTION_*`)
 
-One file per environment variable consumed by `RootProtectionModuleBuilder` —
+One file per variable consumed by `RootProtectionModuleBuilder` —
 process-wide settings for the `core-root` registry protection domain: the
 protection mode latched at bootstrap close and the active root-token cap.
 All variables are optional.
@@ -32,4 +32,4 @@ module before either `completeBootstrap()` call site.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

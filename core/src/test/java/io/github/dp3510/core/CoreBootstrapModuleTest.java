@@ -7,8 +7,8 @@ import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -46,7 +46,7 @@ public class CoreBootstrapModuleTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("test-version")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();
@@ -57,9 +57,9 @@ public class CoreBootstrapModuleTest {
     }
 
     @Test
-    public void testEnvironmentOverlay() {
-        LxEnvironmentInt base = EnvironmentModule.of(new HashMap<String, String>());
-        LxEnvironmentInt overridden = base.with("MAIN_MODULE_CORE_AUTO_START", "false").with("MAIN_MODULE_APP_NAME", "overlay-test");
+    public void testVariablesOverlay() {
+        LxVariablesInt base = VariablesModule.of(new HashMap<String, String>());
+        LxVariablesInt overridden = base.with("MAIN_MODULE_CORE_AUTO_START", "false").with("MAIN_MODULE_APP_NAME", "overlay-test");
 
         assertEquals("false", overridden.get("MAIN_MODULE_CORE_AUTO_START"));
         assertEquals("overlay-test", overridden.get("MAIN_MODULE_APP_NAME"));

@@ -4,7 +4,7 @@ Subsystem pages for the **core framework layer** (`io.github.dp3510.core`) — t
 boot/runtime machinery every consumer of `io.github.dp-3510:core` runs on:
 module registry, the universal registry and log event pipeline, bootstrap and
 lifecycle, secrets management, network egress, HTTP clients,
-environment/module builders, and the output/progress conventions.
+variables/module builders, and the output/progress conventions.
 
 These are **gap-fill pages**: they consolidate the cross-cutting behavior that
 the per-component pages under [README.md](README.md) (module, bootstrap,
@@ -20,13 +20,13 @@ bootstrap/execution/shutdown diagrams, and the perf plane — see
 
 | Page | Covers |
 |------|--------|
-| [secrets-management.md](secrets-management.md) | `LxSecretStoreInt` store, env→Vault secret loading order, `char[]` lifecycle, secret terminal commands — runnable walkthrough: [secrets-management.example.md](secrets-management.example.md) |
+| [secrets-management.md](secrets-management.md) | `LxSecretStoreInt` store, var→Vault secret loading order, `char[]` lifecycle, secret terminal commands — runnable walkthrough: [secrets-management.example.md](secrets-management.example.md) |
 | [secret-lifecycle.md](secret-lifecycle.md) | Central JVM-erasure-limits doc: per-area secret representation (`char[]`/handles/`String` residuals), wipe guarantees, redaction cross-refs |
 | [module-registry.md](module-registry.md) | `ModuleManager` facade, typed/keyed registries, fixed-root contract, builder/factory registries — runnable walkthrough: [module-registry/examples/custom-locked-store.md](module-registry/examples/custom-locked-store.md) |
 | [bootstrap-and-lifecycle.md](bootstrap-and-lifecycle.md) | `CoreBootstrapModule`/`CoreStarterModule` boot sequence, lifecycle states, shutdown |
 | [network-request-sender.md](network-request-sender.md) | `LxNetworkClientInt` fixed root, retry/stage-classified sender, response-body cap and reader |
 | [http-clients.md](http-clients.md) | `DEFAULT`/`CUSTOM`/`TRUST_EVERY_ONE` clients, `CLIENTS_MODULE` knobs, fallback order |
-| [environment-and-module-builders.md](environment-and-module-builders.md) | `LxEnvironmentInt`, `builders/env/modules/*` pattern, `LxConfigurableInt` module POJOs |
+| [variables-and-module-builders.md](variables-and-module-builders.md) | `LxVariablesInt`, `builders/variables/modules/*` pattern, `LxConfigurableInt` module POJOs |
 | [output-and-progress-conventions.md](output-and-progress-conventions.md) | `Output` formatting/redaction, `ProcessingResult` factories, progress-session mechanics |
 | [universal-registry.md](universal-registry.md) | `LxRegistryInt`/`LxRegistryManagerInt` contracts, `RegistryModule` stores, bootstrap UNLOCK/LOCK phases, root-protection modes + `LxTokenInt` root-mutation tokens, log event pipeline (`LogEvent` + `LogEventCategory` -> intercept -> process -> route), store migration map |
 | [module-security.md](module-security.md) | `LxModuleSecInt` security contract, `LxSecurityPolicyInt` policies, `LxTokenManagerInt` token lifecycle (issue → validate → consume/revoke), `char[]` secret model, protection modes, user opt-in guide |
@@ -41,7 +41,7 @@ frozen originals are untouched; the public utility surface lives under
 | Area | Index | Covers |
 |------|-------|--------|
 | [modules/README.md](modules/README.md) | registry + builders | `ModuleManager`, the twelve `modules/` config POJOs, `ModuleBuilderControllerModule` |
-| [bootstrap/README.md](bootstrap/README.md) | boot/lifecycle | `CoreBootstrapModule`, `CoreStarterModule`, lifecycle/runtime status snapshots, lifecycle + shutdown controllers, `EnvironmentModule`, `DataLoadControllerModule` |
+| [bootstrap/README.md](bootstrap/README.md) | boot/lifecycle | `CoreBootstrapModule`, `CoreStarterModule`, lifecycle/runtime status snapshots, lifecycle + shutdown controllers, `VariablesModule`, `DataLoadControllerModule` |
 | [network/README.md](network/README.md) | egress + TLS | `HttpClients`, `NetworkRequestSenderModule`, `NetworkRequestStage`, `SslSetterModule` (also the feature deep-dive index above) |
 | [execution/README.md](execution/README.md) | engine modules | `Execution*Module` set, `ExecutionStrategies`, `CycleControllerModule`, `AppActivityControllerModule` (also the feature deep-dive index above) |
 | [performance/README.md](performance/README.md) | perf plane | `PerformanceMonitorModule` (also the feature deep-dive index above) |
@@ -72,8 +72,8 @@ frozen-tree pointers (if any) are tracked by
 All pages follow [DOCUMENTATION_STANDARDS.md](../DOCUMENTATION_STANDARDS.md)
 and [templates/subsystem-page.md](../templates/subsystem-page.md); every
 config default cited is verified against `modules/*Module.java` and
-`builders/env/*` / `builders/clients/`.
+`builders/variables/*` / `builders/clients/`.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

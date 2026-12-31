@@ -1,12 +1,12 @@
 # Terminal variables (`TERMINAL_*`)
 
-One file per environment variable consumed by `TerminalConfigurationsModuleBuilder`
+One file per variable consumed by `TerminalConfigurationsModuleBuilder`
 — process-wide tuning for the interactive terminal line editor and the
 command-line engine: history and completion bounds, escape-sequence grace,
 chain/parser caps, approval attempts, per-segment timeout, and the bounded
 command-tracker map — plus `TERMINAL_MAX_CONCURRENT_COMMANDS`, the tenth module
 knob: the dispatch concurrency cap owned by `TerminalConcurrencyGateModule`,
-which live-resolves the same env name per dispatch so an `$ env-edit` applies
+which live-resolves the same var name per dispatch so an `$ var-edit` applies
 without a rebuild. All module variables are optional; an absent
 `TerminalConfigurationsModule` (bare/test bootstrap) reproduces the
 hardcoded defaults exactly.
@@ -41,8 +41,8 @@ Validation gates: every module variable must be `>= 1`. The ten
 `TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
 non-empty value fails the terminal-configurations module build, which fails
 the Phase-1 bootstrap. The concurrency cap has one extra consumer-side nuance:
-`TerminalConcurrencyGateModule` re-reads the same env name live on every
-dispatch acquire, so an `$ env-edit` reaches the gate immediately (without
+`TerminalConcurrencyGateModule` re-reads the same var name live on every
+dispatch acquire, so an `$ var-edit` reaches the gate immediately (without
 `$ rb-modules`) and an invalid value degrades to the default `32` with a
 `WARNING` on that path only — the module field itself still holds the
 build-time value.

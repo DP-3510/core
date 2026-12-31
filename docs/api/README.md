@@ -16,7 +16,7 @@ built-in implementation) and shows real usage patterns taken from core's own
 |------|---------|---------------|----------|
 | [interfaces/lifecycle.md](interfaces/lifecycle.md) | `interfaces/lifecycle` | 10 | Layer starters (L0–L2), module authors |
 | [interfaces/modules.md](interfaces/modules.md) | `interfaces/modules` | 4 | Module authors, framework integrators |
-| [interfaces/environment.md](interfaces/environment.md) | `interfaces/environment` | 4 | Consumers of env vars and secrets |
+| [interfaces/variables.md](interfaces/variables.md) | `interfaces/variables` | 5 | Consumers of variables, secrets and the var bootstrap |
 | [interfaces/commands.md](interfaces/commands.md) | `interfaces/commands` | 3 | Terminal command authors |
 | [interfaces/terminal.md](interfaces/terminal.md) | `interfaces/terminal` | 8 | Command authors, renderer implementers |
 | [interfaces/progress.md](interfaces/progress.md) | `interfaces/progress` | 4 | Long-running work reporters |
@@ -30,8 +30,8 @@ built-in implementation) and shows real usage patterns taken from core's own
 | [interfaces/runtime.md](interfaces/runtime.md) | `interfaces/runtime` | 1 | Degraded-mode state machine (`LxDegradedModeInt` + `RuntimeDegradedState`) — lifecycle-hardening c-01; admission policy lives under [interfaces/execution.md](interfaces/execution.md#admission-control-c-03) |
 | [spi/execution-spi.md](spi/execution-spi.md) | `execution/spi` | 12 | Contributors — engine-internal, NOT consumer contracts |
 
-Totals: **128 types** across 13 contract pages — 116 files in `interfaces/`
-(100 `Lx*Int` contracts + `Processing` + supporting types and enums:
+Totals: **129 types** across 13 contract pages — 117 files in `interfaces/`
+(101 `Lx*Int` contracts + `Processing` + supporting types and enums:
 `AdmissionContext`/`AdmissionDecision`, `TeardownOwnership`,
 `LogEnqueueOutcome`/`LogOverflowAction`/`LogOverflowPolicyResolverInt`/
 `LogQueueEntryInt`/`LogSaturationSnapshot`, and the registry/security/lifecycle
@@ -54,7 +54,7 @@ Concrete public utility classes consumers call directly (migrated from
 |------|--------|
 | [components/README.md](components/README.md) | Index of the utility-component pages |
 | [components/ProcessingResult.md](components/ProcessingResult.md) | `ProcessingResult<T>` result wrapper and factories |
-| [components/Parse.md](components/Parse.md) | `Parse` env-string parsers |
+| [components/Parse.md](components/Parse.md) | `Parse` var-string parsers |
 | [components/Output.md](components/Output.md) | `Output` terminal formatter/printer |
 | [components/Sensitive.md](components/Sensitive.md) | `@Sensitive` redaction annotation |
 
@@ -80,4 +80,4 @@ Concrete public utility classes consumers call directly (migrated from
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

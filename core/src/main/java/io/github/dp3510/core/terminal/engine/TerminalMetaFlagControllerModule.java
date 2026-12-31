@@ -250,7 +250,7 @@ public class TerminalMetaFlagControllerModule {
                     argumentTokens.add(token);
             }
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Extracted " + applications.size()
                     + " terminal meta flag(s) from segment.",
                 new Extraction(commandNameToken, argumentTokens, applications));
@@ -348,7 +348,7 @@ public class TerminalMetaFlagControllerModule {
 
                     if (kind == TerminalMetaFlagOutcome.Kind.SHOW_HELP
                         || kind == TerminalMetaFlagOutcome.Kind.REJECT) {
-                        return ProcessingResult.success(LogStatus.MESSAGE,
+                        return ProcessingResult.success(LogStatus.INFO,
                             "Terminal meta flag [" + describe(flag)
                                 + "] short-circuited the segment with ["
                                 + kind + "].",
@@ -362,7 +362,7 @@ public class TerminalMetaFlagControllerModule {
                 }
             }
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Applied " + applied + " terminal meta flag(s).",
                 TerminalMetaFlagOutcome.continueOutcome(current));
         }

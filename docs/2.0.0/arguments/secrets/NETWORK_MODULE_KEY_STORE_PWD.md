@@ -31,7 +31,7 @@ export NETWORK_MODULE_KEY_STORE_PWD=changeit
 
 | Class | Method |
 |-------|--------|
-| `NetworkSecretsEnvLoaderModule` | `execute()` — via `LxEnvironmentInt.readSecretCharArray()` |
+| `NetworkSecretsVarLoaderModule` | `execute()` — via `LxVariablesInt.readSecretCharArray()` |
 | `NetworkSecretsLoaderModule` | `putSecrets()` — from Vault response |
 | `SslSetterModule` | `customize()` — `char[]` passwords into `KeyStore.load`/`SSLContext` (no `Ssl` bean) |
 | `CustomHttpClientBuilder` | `build()` — keystore load |

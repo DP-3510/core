@@ -10,7 +10,7 @@
 
 ## Category
 
-Performance tuning configuration (`PerformanceTuningModule`, env prefix `PERF_`).
+Performance tuning configuration (`PerformanceTuningModule`, var prefix `PERF_`).
 
 ## Required when
 
@@ -44,7 +44,7 @@ export PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS=15000
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `AdaptivePolicyEngine` | `resolveSchedulingDelayCeilingMillis()` — emission ceiling |
 | `PerformanceConstraintsModule` | `getAdaptiveMaxSchedulingDelayMillis()` — live contract read |
 | `AdaptiveDirectiveApplierModule` | apply/read clamp of the `SCHEDULING_DELAY` target |

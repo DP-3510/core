@@ -6,7 +6,11 @@ import java.io.PrintStream;
 import java.util.List;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalLeaseOwnerInt;
+import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterBlock;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
 import io.github.dp3510.core.terminal.tools.TerminalSessionTapModule;
@@ -18,8 +22,12 @@ import io.github.dp3510.core.tools.debugging.TerminalSessionCaptureControllerMod
 // owns the single bottom-row footer slot of a live pre-terminal progress session;
 // it wraps the console output streams so application writes erase the footer row
 // before printing and redraw the footer after every newline-terminated write,
-// while progress frames bypass the wrappers and write to the saved original streams
-public class TransientProgressFooterControllerModule {
+// while progress frames bypass the wrappers and write to the saved original streams.
+// once the interactive console stream controller is installed the line editor
+// owns the physical cursor, so every footer operation is delegated to the
+// console footer machinery — the transient \r-frames must never paint on the
+// live input row
+public class TransientProgressFooterControllerModule implements LxTerminalLeaseOwnerInt {
 
     // VARIABLES
     private static final Object INSTALL_LOCK = new Object();
@@ -100,6 +108,13 @@ public class TransientProgressFooterControllerModule {
 
     public boolean fetchSessionCommitted() { return this.sessionCommitted; }
 
+    // LxTerminalLeaseOwnerInt: while this session's frames are delegated to
+    // the console footer the controller is the recorded lease owner; once
+    // the session commits, a still-recorded lease is stale and may be
+    // reclaimed by the console controller
+    @Override
+    public boolean isLeaseOwnerAlive() { return !this.sessionCommitted; }
+
     // VALIDATORS
     private boolean validateInputArgs(
         TerminalFooterLine footerLine
@@ -170,6 +185,16 @@ public class TransientProgressFooterControllerModule {
 
             if (this.sessionCommitted)
                 return ProcessingResult.success(LogStatus.INFO, "Transient progress footer session is already committed.", false);
+
+            // the interactive console stream controller owns the physical
+            // cursor once installed: the transient \r-frame protocol has no
+            // honest cursor truth anymore (the line editor repaints through
+            // ORIGINAL_OUT and bypasses this wrapper's bookkeeping), so the
+            // frame is handed to the console footer machinery which tracks
+            // the cursor itself and never paints on the input row
+            ConsoleControllerModule consoleFooterDelegate = fetchConsoleFooterDelegate();
+            if (consoleFooterDelegate != null)
+                return renderThroughConsoleFooter(consoleFooterDelegate, footerBlock);
 
             ProcessingResult<Boolean> installResult = ensureInstalled();
             if (!installResult.getSuccess())
@@ -272,6 +297,13 @@ public class TransientProgressFooterControllerModule {
             if (this.sessionCommitted)
                 return ProcessingResult.success(LogStatus.INFO, "Transient progress footer session is already committed.", false);
 
+            // while the console footer owns the display the hide maps to a
+            // console footer lease release; the local wrapper check below
+            // only applies to the pre-terminal path
+            ConsoleControllerModule consoleFooterDelegate = fetchConsoleFooterDelegate();
+            if (consoleFooterDelegate != null)
+                return hideThroughConsoleFooter(consoleFooterDelegate);
+
             if (!this.wrapperInstalled)
                 return ProcessingResult.success(LogStatus.INFO, "Transient progress footer wrapper is not installed.", false);
 
@@ -308,6 +340,14 @@ public class TransientProgressFooterControllerModule {
 
     public ProcessingResult<Boolean> commit() {
         try {
+            // a session whose frames were delegated to the console footer
+            // may never have installed the local wrapper, so the console
+            // check runs BEFORE the wrapperInstalled early-return: the
+            // console lease commit is what deactivates the live frame
+            ConsoleControllerModule consoleFooterDelegate = fetchConsoleFooterDelegate();
+            if (consoleFooterDelegate != null && !this.sessionCommitted)
+                return commitThroughConsoleFooter(consoleFooterDelegate);
+
             if (!this.wrapperInstalled || this.sessionCommitted)
                 return ProcessingResult.success(LogStatus.INFO, "Transient progress footer session is already inactive.", false);
 
@@ -434,6 +474,123 @@ public class TransientProgressFooterControllerModule {
         }
     }
 
+    // CONSOLE FOOTER DELEGATION — once ConsoleControllerModule has installed
+    // its streams the line editor owns the physical cursor and repaints the
+    // prompt through ORIGINAL_OUT, bypassing this wrapper's cursor bookkeeping;
+    // the transient \r-frame protocol would then paint over the live input
+    // row, so render/hide/commit are routed to the console footer machinery,
+    // which tracks the cursor truth itself (same path the interactive
+    // progress renderer uses)
+    private ConsoleControllerModule fetchConsoleFooterDelegate() {
+        try {
+            TerminalModule terminal = ModuleManager.fetchTerminal();
+            if (terminal == null)
+                return null;
+
+            ConsoleControllerModule consoleController = terminal.fetchConsoleController();
+            if (consoleController == null || !consoleController.fetchConsoleStreamsInstalled())
+                return null;
+
+            return consoleController;
+        }
+        catch (Exception e) {
+            // quiet by contract: this runs inside WRITE_LOCK-reachable paths
+            // (writeAppChunk) where ProcessingResult construction would
+            // re-enter OUTPUT_LOCK; a resolution failure degrades to the
+            // legacy local-footer path rather than dropping the frame
+            return null;
+        }
+    }
+
+    private ProcessingResult<Boolean> renderThroughConsoleFooter(
+        ConsoleControllerModule consoleController,
+        TerminalFooterBlock footerBlock
+    ) {
+        try {
+            // the local footer bookkeeping is retired BEFORE the console
+            // render so a concurrent application write through the
+            // still-installed wrapper can never erase/repaint a stale
+            // transient frame against the console-owned cursor. No erase
+            // sequence is emitted here on purpose: the cursor row belongs
+            // to the line editor and a \r-write could land on the input
+            // row, so the last transient frame simply stays in scrollback
+            synchronized (WRITE_LOCK) {
+                clearLocalFooterStateUnderLock();
+            }
+
+            return consoleController.renderFooterBlock(footerBlock, this);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while delegating transient progress footer frame to the console footer.", e);
+        }
+    }
+
+    private ProcessingResult<Boolean> hideThroughConsoleFooter(
+        ConsoleControllerModule consoleController
+    ) {
+        try {
+            synchronized (WRITE_LOCK) {
+                clearLocalFooterStateUnderLock();
+            }
+
+            // releasing the console footer lease erases the drawn block and
+            // frees the console footer slot without ending this session;
+            // the next delegated render re-acquires the lease
+            return consoleController.releaseFooterLease(this);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while hiding transient progress footer through the console footer.", e);
+        }
+    }
+
+    private ProcessingResult<Boolean> commitThroughConsoleFooter(
+        ConsoleControllerModule consoleController
+    ) {
+        try {
+            // same no-erase retirement as the render path: the console owns
+            // the cursor, so only the bookkeeping is dropped locally
+            synchronized (WRITE_LOCK) {
+                clearLocalFooterStateUnderLock();
+            }
+
+            // the console footer commit deactivates the block this session
+            // rendered through the delegate and releases the console footer
+            // slot; its result propagates honestly to the caller
+            ProcessingResult<Boolean> consoleCommitResult = consoleController.commitFooterBlock(this);
+
+            synchronized (WRITE_LOCK) {
+                this.sessionCommitted = true;
+            }
+
+            // restoreInstalledStreams only unwinds a wrapper this session
+            // actually installed; a fully delegated session never ran
+            // ensureInstalled so there is nothing to restore (and
+            // originalErrStream may still be null)
+            if (this.wrapperInstalled)
+                restoreInstalledStreams();
+
+            if (consoleCommitResult == null)
+                return ProcessingResult.error(LogStatus.ERROR, "Cannot commit transient progress footer through the console footer.");
+
+            return consoleCommitResult;
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while committing transient progress footer through the console footer.", e);
+        }
+    }
+
+    // must be called only under WRITE_LOCK; drops the local footer
+    // bookkeeping without emitting any bytes — after the console takes
+    // over the cursor every local \r-sequence is unsafe, so the last
+    // transient frame is left behind as ordinary scrollback content
+    private void clearLocalFooterStateUnderLock() {
+        this.footerVisible = false;
+        this.footerBody = null;
+        this.footerRowCount = 0;
+        this.footerWidth = 0;
+        this.cursorAtLineStart = true;
+    }
+
     // IMPL INTERNAL APP-WRITE PROTOCOL
     void writeAppChunk(
         PrintStream targetStream,
@@ -453,6 +610,15 @@ public class TransientProgressFooterControllerModule {
                     updateCursorAtLineStart(outputBytes, offset, length);
                     return;
                 }
+
+                // the console may have taken over the cursor since the
+                // last frame (the wrapper survives into interactive
+                // terminal lifetime): retire the local footer bookkeeping
+                // before any erase/repaint so this write stays transparent
+                // and can never wipe or repaint over the live input row
+                if ((this.footerVisible || this.footerBody != null)
+                    && fetchConsoleFooterDelegate() != null)
+                    clearLocalFooterStateUnderLock();
 
                 if (this.footerVisible) {
                     writeRaw(targetStream, fetchFooterEraseSequence());

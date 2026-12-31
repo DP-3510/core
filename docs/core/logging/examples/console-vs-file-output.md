@@ -8,7 +8,7 @@ status can be muted on the console and still land in files, and vice versa.
 
 ## Channel toggles
 
-| LogStatus | Console env var (`DebuggingModuleBuilder`) | Default | File env var (`FileLoggingModuleBuilder`) | Default |
+| LogStatus | Console variable (`DebuggingModuleBuilder`) | Default | File variable (`FileLoggingModuleBuilder`) | Default |
 |-----------|--------------------------------------------|---------|--------------------------------------------|---------|
 | `CORE` | `DEBUGGING_MODULE_CORE_OUT_PUT` | `true` | `FILE_LOGGING_CORE_OUT_PUT` | `true` |
 | `LogEventCategory.CORE` events (any `LogStatus`) | `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` | `true` | `FILE_LOGGING_CORE_EVENT_OUT_PUT` → `FILE_LOGGING_CORE_EVENT_FILE_NAME` (`core-events.log`) | `true` |
@@ -101,7 +101,7 @@ export FILE_LOGGING_EXCEPTION_OUT_PUT=true
 - Console toggles alone do nothing to files — `FileLogSinkModule` reads only
   `FILE_LOGGING_*_OUT_PUT` fields, and `LogEventProcessorModule` applies the
   `DebuggingModule` toggles to the console channel.
-- Both toggle families are parsed by their env builders; unparsable booleans
+- Both toggle families are parsed by their var builders; unparsable booleans
   fail the respective module build.
 - File-side toggles are runtime-rebuildable: `$ rb-modules` pushes
   output-toggle-only changes into the live sink without a restart; lifecycle
@@ -109,4 +109,4 @@ export FILE_LOGGING_EXCEPTION_OUT_PUT=true
   task-log settings) restart file logging — see
   [FileLogging.md](../FileLogging.md#rebuild-behavior--rb-modules).
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-30

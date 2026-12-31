@@ -43,7 +43,7 @@ Each retry then sleeps 500–750 ms.
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `< 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects values `< 0` |
 | `NetworkRequestSenderModule` | `resolveRetryPolicy()` / `sleepBeforeRetry()` |
 
 ## Stored in
@@ -57,4 +57,4 @@ Each retry then sleeps 500–750 ms.
 - [HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md](HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md) — backoff cap
 - [HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) — failure stages eligible for retry
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

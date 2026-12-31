@@ -35,7 +35,7 @@ export VAULT_MODULE_PROTOCOL=https
 
 | Class | Method |
 |-------|--------|
-| `VaultModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `VaultModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 
 ## Stored in
 
@@ -45,4 +45,4 @@ export VAULT_MODULE_PROTOCOL=https
 
 - [VAULT_MODULE_HOST.md](VAULT_MODULE_HOST.md), [VAULT_MODULE_PORT.md](VAULT_MODULE_PORT.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

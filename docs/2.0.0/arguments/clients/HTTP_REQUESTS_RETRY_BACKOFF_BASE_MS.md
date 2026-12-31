@@ -44,7 +44,7 @@ With the example above the sleeps before retries are 200 ms, 400 ms, 800 ms,
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `< 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects values `< 0` |
 | `NetworkRequestSenderModule` | `resolveRetryPolicy()` / `computeRetryDelayMs()` / `sleepBeforeRetry()` |
 
 ## Stored in

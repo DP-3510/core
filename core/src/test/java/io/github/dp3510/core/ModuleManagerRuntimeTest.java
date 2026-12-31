@@ -13,7 +13,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.interfaces.logging.LxLogInterceptorInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;

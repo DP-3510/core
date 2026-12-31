@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `NetworkModuleBuilder` parses the module's custom
-environment variables (`MAIN_MODULE_APP_PORT`, `NETWORK_MODULE_SSL_ENABLED`, `NETWORK_MODULE_MTLS_ENABLED`,
+variables (`MAIN_MODULE_APP_PORT`, `NETWORK_MODULE_SSL_ENABLED`, `NETWORK_MODULE_MTLS_ENABLED`,
 `NETWORK_MODULE_TLS_VERSION`, `NETWORK_MODULE_SSL_CONTEXT_NAME`, and every `NETWORK_MODULE_KEY_STORE_*`/`NETWORK_MODULE_TRUST_STORE_*`
 knob). When set to `false`, every custom variable is ignored and the module
 is built with pure defaults — plain HTTP on the default port, exactly as if
@@ -39,7 +39,7 @@ export NETWORK_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `NetworkModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -48,4 +48,4 @@ Not stored — consumed only at build time; the built `NetworkModule` carries th
 ## Related variables
 
 - [NETWORK_MODULE_SSL_ENABLED.md](NETWORK_MODULE_SSL_ENABLED.md) — TLS master switch
-- [../README.md](../README.md) — environment variables index
+- [../README.md](../README.md) — variables index

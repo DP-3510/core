@@ -15,13 +15,13 @@ import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.PerformanceModule;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.interfaces.registry.RegistryLockState;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -71,29 +71,29 @@ public class CoreStarterSeededModulesTest {
     }
 
     @Test
-    public void testMissingEnvironmentFailsWithNamedError() {
-        ModuleManager.removeModule(LxEnvironmentInt.class);
+    public void testMissingVariablesFailsWithNamedError() {
+        ModuleManager.removeModule(LxVariablesInt.class);
 
         ProcessingResult<Boolean> result = new CoreStarterModule("ki-03-seeded-modules-test").processingWithResult();
 
         assertFalse(result.getSuccess());
         assertEquals(LogStatus.ERROR, result.getLogStatus());
         assertNotNull(result.getMessage());
-        assertTrue(result.getMessage().contains("LxEnvironmentInt"), "The error must name the missing seeded module, got [" + result.getMessage() + "].");
+        assertTrue(result.getMessage().contains("LxVariablesInt"), "The error must name the missing seeded module, got [" + result.getMessage() + "].");
     }
 
     @Test
-    public void testMissingEnvironmentWithExplicitEnvironmentStillWorks() {
-        ModuleManager.removeModule(LxEnvironmentInt.class);
+    public void testMissingVariablesWithExplicitVariablesStillWorks() {
+        ModuleManager.removeModule(LxVariablesInt.class);
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("ki-03-seeded-modules-test")
-            .environment(EnvironmentModule.of(baseValues(false)))
+            .variables(VariablesModule.of(baseValues(false)))
             .startTerminal(false)
             .build()
             .start();
 
-        assertTrue(result.getSuccess(), "An explicitly provided environment re-registers the seeded module, got [" + result.getMessage() + "].");
+        assertTrue(result.getSuccess(), "An explicitly provided variables re-registers the seeded module, got [" + result.getMessage() + "].");
     }
 
     @Test
@@ -102,7 +102,7 @@ public class CoreStarterSeededModulesTest {
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "ki-03-seeded-modules-test",
-            EnvironmentModule.of(sslValues(true))
+            VariablesModule.of(sslValues(true))
         ).processingWithResult();
 
         assertFalse(result.getSuccess());
@@ -117,7 +117,7 @@ public class CoreStarterSeededModulesTest {
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "ki-03-seeded-modules-test",
-            EnvironmentModule.of(baseValues(true))
+            VariablesModule.of(baseValues(true))
         ).processingWithResult();
 
         assertTrue(result.getSuccess(), "The secret store is not required when no SSL/Vault secret path runs, got [" + result.getMessage() + "].");
@@ -129,7 +129,7 @@ public class CoreStarterSeededModulesTest {
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "ki-03-seeded-modules-test",
-            EnvironmentModule.of(sslValues(false))
+            VariablesModule.of(sslValues(false))
         ).processingWithResult();
 
         assertTrue(result.getSuccess(), "The basic bootstrap never reaches the secret paths, got [" + result.getMessage() + "].");
@@ -149,7 +149,7 @@ public class CoreStarterSeededModulesTest {
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "mat07-late-bootstrap-failure",
-            EnvironmentModule.of(values)
+            VariablesModule.of(values)
         ).processingWithResult();
 
         assertFalse(result.getSuccess());
@@ -176,7 +176,7 @@ public class CoreStarterSeededModulesTest {
 
         ProcessingResult<Boolean> retry = new CoreStarterModule(
             "mat07-late-bootstrap-retry",
-            EnvironmentModule.of(baseValues(true))
+            VariablesModule.of(baseValues(true))
         ).processingWithResult();
 
         assertTrue(retry.getSuccess(), "The retry bootstrap must succeed, got [" + retry.getMessage() + "]");
@@ -202,7 +202,7 @@ public class CoreStarterSeededModulesTest {
 
             ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
                 .appVersion("ki-03-seeded-modules-test")
-                .environment(EnvironmentModule.of(baseValues(true)))
+                .variables(VariablesModule.of(baseValues(true)))
                 .startTerminal(false)
                 .build()
                 .start();

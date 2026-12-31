@@ -37,7 +37,7 @@ export MAIN_MODULE_CORE_AUTO_START=true
 | Class | Method |
 |-------|--------|
 | `CoreStarterModule` | `processing()` — gates the auto-start branch |
-| `MainModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `MainModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 
 ## Stored in
 

@@ -2,7 +2,7 @@ package io.github.dp3510.core.secrets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.security.LxSecretHandleInt;
 import io.github.dp3510.core.registry.RegistryModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

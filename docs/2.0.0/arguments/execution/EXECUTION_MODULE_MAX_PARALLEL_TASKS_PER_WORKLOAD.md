@@ -37,7 +37,7 @@ export EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD=8
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()` |
 | `ExecutionProfileResolverModule` | composed-ceiling clamp during profile resolution |
 
 ## Stored in

@@ -32,7 +32,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // rows when the registry or the worker pool is absent, so it renders
 // correctly before the first workload ever ran. The "Execution
 // configuration" section prints the effective batch-distributor bounds
-// latched on the registered ExecutionModule (build-time knobs — an env
+// latched on the registered ExecutionModule (build-time knobs — a var
 // edit takes effect on the next $ rb-modules rebuild); an absent module
 // prints the same defaults the distributor itself would fall back to
 public class ExecutionStatsCommand implements LxCommandInt {

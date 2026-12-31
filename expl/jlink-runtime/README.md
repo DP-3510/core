@@ -88,7 +88,7 @@ target/jlink-runtime/bin/java \
 The stripped image measured **44 MB uncompressed / 24 MB zipped**
 (`target/jlink-runtime.zip`) on Temurin 27.0.1.1 — versus ~300 MB for a
 full JDK. The script prints actuals after every build; see
-`tools/jlink/README.md` for the module list rationale, env knobs, and
+`tools/jlink/README.md` for the module list rationale, var knobs, and
 the release-packaging recipe.
 
 ## Consumers

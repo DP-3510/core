@@ -43,7 +43,7 @@ export TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH=64
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveDescriptionMaxLength()` — lazy resolution; description-cell width cap |
 

@@ -86,10 +86,10 @@ ProcessingResult<HttpResponse<T>> result = sender.trySend(request, bodyHandler, 
 ## Configuration
 
 Constructor fields use `-1` = "not configured"; resolution order per send is
-**constructor value → `CLIENTS_MODULE` env value → historical default**.
-Env vars are parsed by `builders/env/modules/ClientsModuleBuilder.java`.
+**constructor value → `CLIENTS_MODULE` var value → historical default**.
+Var vars are parsed by `builders/variables/modules/ClientsModuleBuilder.java`.
 
-| Knob | Env var | Default | Since | Notes |
+| Knob | Var var | Default | Since | Notes |
 |------|---------|---------|-------|-------|
 | Attempts | — (constructor `maxAttempts`, field default `5`) | `5` | 2.0 | constructor-only |
 | Fixed delay | `HTTP_REQUESTS_RETRY_DELAY_MS` | `0` ms | 2.0 | |
@@ -201,7 +201,7 @@ verified against the retry loop and `HttpResponseBodyReaderModule`):
 ```mermaid
 flowchart TD
     A["trySend(request, bodyHandler[, timeoutMs])"] --> B["validate args + resolve preferred HttpClient (CUSTOM to DEFAULT to TRUST_EVERY_ONE)"]
-    B --> C["resolve retry policy: constructor value to CLIENTS_MODULE env to historical default"]
+    B --> C["resolve retry policy: constructor value to CLIENTS_MODULE var to historical default"]
     C --> D["open http-request step-progress session"]
     D --> E["attempt loop: sendAsync + future.get(timeout) covers response headers"]
     E --> F{"outcome"}
@@ -232,4 +232,4 @@ flowchart TD
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

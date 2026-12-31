@@ -36,7 +36,7 @@ watcher and never fails anything.
 
 This is the **twelfth `TerminalConfigurationsModule` knob**:
 `TerminalConfigurationsModuleBuilder` parses it once at module build and the
-value latches on the module POJO — an `$ env-edit` reaches it through
+value latches on the module POJO — an `$ var-set` reaches it through
 `$ rb-modules` and applies to the NEXT `TerminalModule.start()`.
 
 ## Overflow policy
@@ -56,7 +56,7 @@ export TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS=1000
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `build()` — parses through `LxEnvironmentInt.parseInt()`; rejects values `< 100` (fails the module build, all-or-nothing) |
+| `TerminalConfigurationsModuleBuilder` | `build()` — parses through `LxVariablesInt.parseInt()`; rejects values `< 100` (fails the module build, all-or-nothing) |
 | `TerminalModule` | `maybeStartTerminalWidthWatcher()` — passes the latched value to `TerminalWidthWatcherModule` |
 | `TerminalWidthWatcherModule` | `start()` — rejects intervals below the 100 ms floor; the loop sleeps this interval between probes |
 | `TerminalStatsCommand` | `$ term-stats` prints the effective value in the "Terminal configuration" section |
@@ -66,4 +66,4 @@ export TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS=1000
 `TerminalConfigurationsModule.TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`
 (build-time latch); consumed once per `TerminalModule.start()`.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

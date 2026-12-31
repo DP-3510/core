@@ -12,10 +12,10 @@ import io.github.dp3510.core.execution.ExecutionCancellationTokenModule;
 import io.github.dp3510.core.execution.ExecutionMetricsRegistryModule;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.interfaces.execution.LxCancellationTokenInt;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
 import io.github.dp3510.core.modules.ExecutionModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // EXE-17 wiring coverage (sections/06 §6.4–6.5): ExecutionModule bootstrap
@@ -76,9 +76,9 @@ public class ExecutionModuleWiringTest {
 
     @Test
     public void testBasicModulesBuildRegistersAndStoresExecutionModule() {
-        LxEnvironmentInt environment = EnvironmentModule.of(new HashMap<String, String>());
+        LxVariablesInt variables = VariablesModule.of(new HashMap<String, String>());
 
-        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(environment);
+        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(variables);
 
         assertTrue(buildResult.getSuccess());
 

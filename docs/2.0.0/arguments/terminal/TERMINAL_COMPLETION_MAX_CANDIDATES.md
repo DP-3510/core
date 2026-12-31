@@ -46,7 +46,7 @@ export TERMINAL_COMPLETION_MAX_CANDIDATES=128
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_COMPLETION_MAX_CANDIDATES` field |
 | `TerminalCompletionProviderModule` | `resolveMaxCandidates()` — lazy resolution; candidate collection bound |
 

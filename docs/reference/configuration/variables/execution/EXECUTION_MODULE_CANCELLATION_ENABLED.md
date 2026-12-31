@@ -39,7 +39,7 @@ export EXECUTION_MODULE_CANCELLATION_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ExecutionManagerModule` | `requestWorkloadCancellation` gate |
 | `ExecutionProfileResolverModule` | unconditional override of resolved `cancellationEnabled` |
 
@@ -51,4 +51,4 @@ export EXECUTION_MODULE_CANCELLATION_ENABLED=false
 
 - [core/execution/multi-task-and-cancellation.md](../../../../core/execution/multi-task-and-cancellation.md) — cancellation model
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

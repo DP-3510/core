@@ -3,7 +3,7 @@
 `CLIENTS_MODULE` builds up to three shared `java.net.http.HttpClient` instances
 — `DEFAULT`, `CUSTOM`, and `TRUST_EVERY_ONE` — plus the request/retry/body
 knobs consumed by `NetworkRequestSenderModule`. This page configures them via
-env vars and shows the consumer call path. Contract:
+variables and shows the consumer call path. Contract:
 [http-clients.md](../../http-clients.md),
 [network/README.md](../README.md).
 
@@ -102,14 +102,14 @@ a sender instance: `new NetworkRequestSenderModule(customHttpClient, maxAttempts
 ## Rebuilds and verification
 
 - `$ rb-tools` (`RebuildToolsCommand` → `buildHttpClientsWithResult()`) rebuilds
-  the shared clients after env changes; the no-arg sender resolves the
+  the shared clients after var changes; the no-arg sender resolves the
   preferred client **per send**, so it always tracks rebuilt clients.
 - Bootstrap ordering: `DEFAULT` and `TRUST_EVERY_ONE` build right after
-  `loadEnvSecrets`; `CUSTOM` may build **early** when its prerequisites are
+  `loadVarSecrets`; `CUSTOM` may build **early** when its prerequisites are
   already in the secret store so Vault itself can be fetched through it; see
   [http-clients.md](../../http-clients.md#bootstrap-ordering).
 - `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=false` (default) keeps the
   insecure client out of the remote-secret fetch chain even when the client
   itself is built.
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

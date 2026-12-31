@@ -38,7 +38,7 @@ three `java.net.http.HttpClient` instances (`DEFAULT_HTTP_CLIENT`,
   `http://` exchange fails; include `http/1.1` when cleartext traffic must work.
 - `HttpClient.version()` reports `HTTP_2` when `h2` is in the list.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-set` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -64,4 +64,4 @@ export HTTP_CLIENT_PROTOCOLS="h2,http/1.1"
 
 - [HTTP_CLIENT_MAX_REQUESTS.md](HTTP_CLIENT_MAX_REQUESTS.md) — async admission bound and dispatcher cap
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

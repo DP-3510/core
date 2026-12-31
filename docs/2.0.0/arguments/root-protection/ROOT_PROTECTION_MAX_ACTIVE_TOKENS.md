@@ -48,7 +48,7 @@ export ROOT_PROTECTION_MAX_ACTIVE_TOKENS=4
 
 | Class | Method |
 |-------|--------|
-| `RootProtectionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()` |
+| `RootProtectionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()` |
 | `RootProtectionModule` | `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` field |
 | `RegistryUnlockTokenTypeModule` | `getMaxActiveTokens()` — lazy resolution |
 | `TokenManagerModule` | `issueTokenLocked()` — atomic active-count check |

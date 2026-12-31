@@ -10,13 +10,13 @@ import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.BuildModulesCommand;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,7 +62,7 @@ public class FileLoggingRebuildIntegrationTest {
         ModuleManager.setFileLoggingModule(new FileLoggingModule());
         ModuleManager.setFileLoggingControllerModule(null);
         ModuleManager.setDebuggingModule(new DebuggingModule());
-        ModuleManager.setEnvironment(EnvironmentModule.system());
+        ModuleManager.setVariables(VariablesModule.system());
 
         if (this.originalLifecycleStatus != null)
             ModuleManager.setCoreLifecycleStatusForTests(this.originalLifecycleStatus.getState(), this.originalLifecycleStatus.getMessage());
@@ -72,11 +72,11 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testRebuildActivatesFileInfoOutputInPlace() throws Exception {
-        LxEnvironmentInt environment = fetchBaseEnvironment();
-        FileLoggingControllerModule controller = startCore(environment);
+        LxVariablesInt variables = fetchBaseVariables();
+        FileLoggingControllerModule controller = startCore(variables);
         Path runDirectoryBeforeRebuild = controller.getRunDirectory();
 
-        ModuleManager.setEnvironmentVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
+        ModuleManager.setVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
         new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertTrue(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
@@ -95,11 +95,11 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testFileLoggingUpdateAppliesWhenAdditionalModulesRebuildFails() throws Exception {
-        LxEnvironmentInt environment = fetchBaseEnvironment();
-        FileLoggingControllerModule controller = startCore(environment);
+        LxVariablesInt variables = fetchBaseVariables();
+        FileLoggingControllerModule controller = startCore(variables);
 
-        ModuleManager.setEnvironmentVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
-        ModuleManager.setEnvironmentVariable("MAIN_MODULE_APP_PORT", "wrong");
+        ModuleManager.setVariable("FILE_LOGGING_INFO_OUT_PUT", "true");
+        ModuleManager.setVariable("MAIN_MODULE_APP_PORT", "wrong");
         new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertTrue(ModuleManager.getFileLoggingModule().FILE_LOGGING_INFO_OUT_PUT);
@@ -117,10 +117,10 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testConsoleInfoToggleDoesNotActivateFileInfoOutput() throws Exception {
-        LxEnvironmentInt environment = fetchBaseEnvironment();
-        FileLoggingControllerModule controller = startCore(environment);
+        LxVariablesInt variables = fetchBaseVariables();
+        FileLoggingControllerModule controller = startCore(variables);
 
-        ModuleManager.setEnvironmentVariable("DEBUGGING_MODULE_INFO_OUT_PUT", "true");
+        ModuleManager.setVariable("DEBUGGING_MODULE_INFO_OUT_PUT", "true");
         new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertTrue(ModuleManager.getDebuggingModule().INFO_OUT_PUT);
@@ -135,10 +135,10 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testRebuildDoesNotInterruptEnabledFileOutput() throws Exception {
-        LxEnvironmentInt environment = fetchBaseEnvironment();
-        FileLoggingControllerModule controller = startCore(environment);
+        LxVariablesInt variables = fetchBaseVariables();
+        FileLoggingControllerModule controller = startCore(variables);
 
-        ModuleManager.setEnvironmentVariable("REBUILD_CONTINUITY_TEST", "changed");
+        ModuleManager.setVariable("REBUILD_CONTINUITY_TEST", "changed");
         new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         assertSame(controller, ModuleManager.getFileLoggingControllerModule());
@@ -155,10 +155,10 @@ public class FileLoggingRebuildIntegrationTest {
 
     @Test
     public void testLifecycleChangeRestartsFileLoggingWithNewSettings() throws Exception {
-        LxEnvironmentInt environment = fetchBaseEnvironment();
-        FileLoggingControllerModule controller = startCore(environment);
+        LxVariablesInt variables = fetchBaseVariables();
+        FileLoggingControllerModule controller = startCore(variables);
 
-        ModuleManager.setEnvironmentVariable("FILE_LOGGING_MODE", FileLoggingModule.MODE_ALL_IN_ONE);
+        ModuleManager.setVariable("FILE_LOGGING_MODE", FileLoggingModule.MODE_ALL_IN_ONE);
         new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
 
         FileLoggingControllerModule replacementController = ModuleManager.getFileLoggingControllerModule();
@@ -177,11 +177,50 @@ public class FileLoggingRebuildIntegrationTest {
         assertTrue(content.contains("Restarted file logging accepted new settings."));
     }
 
+    // core-log-retention S6a: end-to-end reload verification — a
+    // FILE_LOGGING_RETENTION_* var delta picked up by "$ rb-modules"
+    // must ride the hasSameLifecycleSettings hot-update path: the
+    // running controller is NOT restarted (same instance, same run
+    // folder) and the new retention policy is applied immediately by
+    // updateModule
+    @Test
+    public void testRebuildRetentionDeltaHotUpdatesPolicyWithoutControllerRestart() throws Exception {
+        LxVariablesInt variables = fetchBaseVariables();
+        FileLoggingControllerModule controller = startCore(variables);
+        Path liveAppSessionBefore = controller.getRunDirectory().getParent();
+
+        // three old app-session dirs seeded after start (the
+        // start-time pass ran with retention disabled); the live
+        // session created by start() is the newest and stays inside
+        // the keepRuns=1 floor
+        Path oldest = Files.createDirectories(tempDir.resolve("legacy-run-2020.01.01-000000"));
+        Path middle = Files.createDirectories(tempDir.resolve("legacy-run-2020.01.02-000000"));
+        Path newest = Files.createDirectories(tempDir.resolve("legacy-run-2020.01.03-000000"));
+
+        ModuleManager.setVariable("FILE_LOGGING_RETENTION_ENABLED", "true");
+        ModuleManager.setVariable("FILE_LOGGING_RETENTION_KEEP_RUNS", "1");
+        new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+
+        assertTrue(ModuleManager.getFileLoggingModule().FILE_LOGGING_RETENTION_ENABLED);
+        assertEquals(1, ModuleManager.getFileLoggingModule().FILE_LOGGING_RETENTION_KEEP_RUNS);
+        assertSame(controller, ModuleManager.getFileLoggingControllerModule());
+        assertTrue(controller.isRunning());
+        assertEquals(liveAppSessionBefore, controller.getRunDirectory().getParent());
+
+        assertFalse(Files.exists(oldest), "the retention delta must prune the oldest session immediately.");
+        assertFalse(Files.exists(middle), "the retention delta must prune the middle session immediately.");
+        assertFalse(Files.exists(newest), "only the newest keepRuns session may survive.");
+        assertTrue(Files.isDirectory(liveAppSessionBefore), "the live app-session must survive.");
+
+        ProcessingResult.success(LogStatus.MESSAGE, "Retention rebuild kept the controller and pruned old sessions.");
+        controller.stop();
+    }
+
     private FileLoggingControllerModule startCore(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
-        CoreStarterModule coreStarter = new CoreStarterModule("file-logging-rebuild-test", environment);
-        ProcessingResult<Boolean> startResult = coreStarter.processing(environment);
+        CoreStarterModule coreStarter = new CoreStarterModule("file-logging-rebuild-test", variables);
+        ProcessingResult<Boolean> startResult = coreStarter.processing(variables);
 
         assertTrue(startResult.getSuccess());
 
@@ -192,8 +231,8 @@ public class FileLoggingRebuildIntegrationTest {
         return controller;
     }
 
-    private LxEnvironmentInt fetchBaseEnvironment() {
-        return EnvironmentModule.of(new HashMap<String, String>())
+    private LxVariablesInt fetchBaseVariables() {
+        return VariablesModule.of(new HashMap<String, String>())
             .with("FILE_LOGGING_ENABLED", "true")
             .with("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString())
             .with("FILE_LOGGING_MODE", FileLoggingModule.MODE_PER_TYPE)

@@ -227,7 +227,7 @@ public class TerminalCommandLineParserModule {
 
             List<String> tokens = tokenize(prepared);
             if (tokens.isEmpty())
-                return ProcessingResult.success(LogStatus.MESSAGE,
+                return ProcessingResult.success(LogStatus.INFO,
                     "Terminal command line is empty.",
                     new TerminalCommandChain(Collections.<TerminalCommandSegment>emptyList()));
 
@@ -286,7 +286,7 @@ public class TerminalCommandLineParserModule {
             this.LAST_SEGMENT_OUTCOMES =
                 Collections.unmodifiableList(outcomes);
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Parsed terminal command chain with " + segments.size()
                     + " segment(s).",
                 new TerminalCommandChain(segments));
@@ -404,7 +404,7 @@ public class TerminalCommandLineParserModule {
             if (kind == TerminalMetaFlagOutcome.Kind.SHOW_HELP) {
                 writeHelpText(outcome.fetchHelpText());
 
-                return ProcessingResult.success(LogStatus.MESSAGE,
+                return ProcessingResult.success(LogStatus.INFO,
                     "Segment [" + commandName + "] resolved to SHOW_HELP.",
                     new SegmentBuild(
                         new TerminalCommandSegment(
@@ -428,7 +428,7 @@ public class TerminalCommandLineParserModule {
                 return ProcessingResult.error(LogStatus.ERROR,
                     bind.fetchError());
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Parsed terminal command segment [" + commandName + "].",
                 new SegmentBuild(
                     new TerminalCommandSegment(

@@ -37,7 +37,7 @@ export MAIN_MODULE_CORE_AUTO_START=true
 | Class | Method |
 |-------|--------|
 | `CoreStarterModule` | `processing()` — gates the auto-start branch |
-| `MainModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `MainModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 
 ## Stored in
 
@@ -47,4 +47,4 @@ export MAIN_MODULE_CORE_AUTO_START=true
 
 - [MAIN_MODULE_IS_APP_ACTIVE.md](MAIN_MODULE_IS_APP_ACTIVE.md) — business activity, independent of this flag
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

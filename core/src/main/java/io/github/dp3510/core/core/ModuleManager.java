@@ -39,7 +39,7 @@ import io.github.dp3510.core.interfaces.execution.LxDataStrategyInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionManagerInt;
 import io.github.dp3510.core.interfaces.execution.LxExecutionMetricsInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
@@ -48,7 +48,7 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
 import io.github.dp3510.core.interfaces.security.LxTokenManagerInt;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.terminal.LxSecretInputInt;
 import io.github.dp3510.core.terminal.tools.SecretInputModule;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
@@ -58,8 +58,8 @@ import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
 import io.github.dp3510.core.lifecycle.JvmLivenessSentinelModule;
 import io.github.dp3510.core.terminal.TerminalModule;
-import io.github.dp3510.core.tools.SecretEnvKeys;
-import io.github.dp3510.core.tools.SecretEnvProbe;
+import io.github.dp3510.core.tools.SecretVarKeys;
+import io.github.dp3510.core.tools.SecretVarProbe;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
 import io.github.dp3510.core.tools.debugging.CoreOperationEventEmitter;
 import io.github.dp3510.core.tools.debugging.CoreOperationKind;
@@ -371,82 +371,82 @@ public class ModuleManager {
         NORMAL_TERMINAL_SESSION_ESTABLISHED = true;
     }
 
-    // Environment
-    public static LxEnvironmentInt getEnvironment() {
-        return getModule(LxEnvironmentInt.class);
+    // Variables
+    public static LxVariablesInt getVariables() {
+        return getModule(LxVariablesInt.class);
     }
 
-    public static synchronized void setEnvironment(
-        LxEnvironmentInt environment
+    public static synchronized void setVariables(
+        LxVariablesInt variables
     ) {
-        if (environment == null)
+        if (variables == null)
             return;
 
-        if (rejectModuleWriteOnTerminalLifecycle("The ENVIRONMENT module set", CoreOperationKind.MODULE_REPLACED, LxEnvironmentInt.class.getName()))
+        if (rejectModuleWriteOnTerminalLifecycle("The VARIABLES module set", CoreOperationKind.MODULE_REPLACED, LxVariablesInt.class.getName()))
             return;
 
-        storeModule(LxEnvironmentInt.class, environment);
+        storeModule(LxVariablesInt.class, variables);
 
         emitModuleEvent(
             true,
             LogStatus.INFO,
-            "The ENVIRONMENT module was set.",
+            "The VARIABLES module was set.",
             CoreOperationKind.MODULE_REPLACED,
-            LxEnvironmentInt.class.getName(),
+            LxVariablesInt.class.getName(),
             null
         );
     }
 
-    public static boolean existEnvironmentVariable(
+    public static boolean existsVariable(
         String key
     ) {
         if (key == null || key.isEmpty())
             return false;
 
-        LxEnvironmentInt environment = getModule(LxEnvironmentInt.class);
-        if (environment == null)
+        LxVariablesInt variables = getModule(LxVariablesInt.class);
+        if (variables == null)
             return false;
 
-        if (environment.asMap().containsKey(key))
+        if (variables.asMap().containsKey(key))
             return true;
 
-        // secret-zero s4: EnvironmentModule.system() excludes declared
+        // secret-zero s4: VariablesModule.system() excludes declared
         // secret keys from its snapshot, so asMap() alone reports them
-        // absent even though the live process env still provides them.
+        // absent even though the live process variables still provides them.
         // Runtime overrides already land in asMap() and are covered
         // above; the probe decides live-source existence without ever
         // materializing the value.
-        if (SecretEnvKeys.DECLARED_SECRET_ENV_KEYS.contains(key))
-            return SecretEnvProbe.exists(key);
+        if (SecretVarKeys.DECLARED_SECRET_VAR_KEYS.contains(key))
+            return SecretVarProbe.exists(key);
 
         return false;
     }
 
-    public static synchronized ProcessingResult<LxEnvironmentInt> setEnvironmentVariable(
+    public static synchronized ProcessingResult<LxVariablesInt> setVariable(
         String key,
         String value
     ) {
         try {
             if (key == null || key.isEmpty())
-                return ProcessingResult.error(LogStatus.ERROR, "Variable [environment variable name] is null or empty.");
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [variable name] is null or empty.");
 
             if (value == null)
-                return ProcessingResult.error(LogStatus.ERROR, "Variable [environment variable value] is null.");
+                return ProcessingResult.error(LogStatus.ERROR, "Variable [variable value] is null.");
 
-            LxEnvironmentInt environment = getModule(LxEnvironmentInt.class);
-            if (environment == null)
-                return ProcessingResult.error(LogStatus.ERROR, "The ENVIRONMENT module is not registered.");
+            LxVariablesInt variables = getModule(LxVariablesInt.class);
+            if (variables == null)
+                return ProcessingResult.error(LogStatus.ERROR, "The VARIABLES module is not registered.");
 
-            if (rejectModuleWriteOnTerminalLifecycle("The environment variable set [" + key + "]", CoreOperationKind.MODULE_REPLACED, LxEnvironmentInt.class.getName()))
-                return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "Cannot set environment variable [" + key + "]: the core lifecycle does not permit module mutations.");
+            if (rejectModuleWriteOnTerminalLifecycle("The variable set [" + key + "]", CoreOperationKind.MODULE_REPLACED, LxVariablesInt.class.getName()))
+                return ProcessingResult.errorWithoutOutput(LogStatus.WARNING, "Cannot set variable [" + key + "]: the core lifecycle does not permit module mutations.");
 
-            LxEnvironmentInt updatedEnvironment = environment.with(key, value);
-            storeModule(LxEnvironmentInt.class, updatedEnvironment);
+            LxVariablesInt updatedVariables = variables.with(key, value);
+            storeModule(LxVariablesInt.class, updatedVariables);
 
-            return ProcessingResult.success(LogStatus.INFO, "Environment variable [" + key + "] was set.", updatedEnvironment);
+            return ProcessingResult.success(LogStatus.INFO, "Variable [" + key + "] was set.", updatedVariables);
         }
         catch (Exception e) {
-            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while setting environment variable [" + key + "].", e);
+            return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while setting variable [" + key + "].", e);
         }
     }
 
@@ -605,8 +605,12 @@ public class ModuleManager {
     // existModule, getAdditionalModules, require*) are NEVER gated, and
     // the store-level gate inside MUTATION_LOCK remains the authoritative
     // enforcement point — a lost race between this check and the store
-    // degrades to the store's WARNING rejection
-    private static boolean isModuleRegistryWritable() {
+    // degrades to the store's WARNING rejection.
+    // Public since the config-overlay reload consumers (L1/L2 *ConfigurationsReloader
+    // keyed-swap paths) need the SAME predicate to fail honestly BEFORE
+    // attempting a swap the store gate would deny anyway — one canonical
+    // source, no per-consumer lifecycle-state drift
+    public static boolean isModuleRegistryWritable() {
         CoreLifecycleState state = getCoreLifecycleState();
 
         return state == null
@@ -826,6 +830,13 @@ public class ModuleManager {
         if (key != null && !key.isEmpty())
             ProcessingResult.success(LogStatus.INFO, "[add] function argument: [" + key + "].");
 
+        // a-02 facade honesty — same pre-check the typed setters run:
+        // post-terminal lifecycle the store gate would deny anyway, so
+        // report the truthful lifecycle reason instead of letting the
+        // caller surface a bare "registry rejected" false
+        if (rejectModuleWriteOnTerminalLifecycle("The ADDITIONAL_MODULES [add]", CoreOperationKind.MODULE_REGISTERED, key))
+            return false;
+
         return registry().addModule(key, moduleObject);
     }
 
@@ -835,6 +846,9 @@ public class ModuleManager {
         if (key != null && !key.isEmpty())
             ProcessingResult.success(LogStatus.INFO, "[replace] function argument: [" + key + "].");
 
+        if (rejectModuleWriteOnTerminalLifecycle("The ADDITIONAL_MODULES [replace]", CoreOperationKind.MODULE_REPLACED, key))
+            return false;
+
         return registry().replaceModule(key, moduleObject);
     }
 
@@ -843,6 +857,9 @@ public class ModuleManager {
 
         if (key != null && !key.isEmpty())
             ProcessingResult.success(LogStatus.INFO, "[remove] function argument: [" + key + "].");
+
+        if (rejectModuleWriteOnTerminalLifecycle("The ADDITIONAL_MODULES [remove]", CoreOperationKind.MODULE_REMOVED, key))
+            return false;
 
         return registry().removeModule(key);
     }
@@ -901,6 +918,32 @@ public class ModuleManager {
     public static RuntimeResilienceConfigurationsModule getRuntimeResilienceConfigurations() {
         RuntimeResilienceConfigurationsModule configurations = getModule(RuntimeResilienceConfigurationsModule.class);
         return configurations != null ? configurations : RUNTIME_RESILIENCE_CONFIGURATIONS_DEFAULT;
+    }
+
+    // Variables/configuration knobs (variables-config standardization):
+    // the shared VARIABLES_* bound module built by
+    // VariablesConfigurationsModuleBuilder during basic-module build;
+    // absent-module default reproduces the previously hardcoded
+    // constants exactly (shared immutable instance — never null).
+    //
+    // PEEK-BASED READ (deliberate divergence from the sibling getters):
+    // the config machinery's own consumers — VarFileParserRegistry,
+    // DotConfSpecRegistry, DotConfOverlay — resolve this module at USE
+    // time, and some of those uses run DURING CoreVarBootstrap before
+    // the starter has touched ModuleManager at all. A constructing
+    // getModule() there would seed the whole registry (and start the
+    // degraded-mode probe) earlier than the bootstrap intends; the
+    // peek returns null pre-registry and the absent-module default
+    // applies, which is exactly the documented absent-module contract.
+    private static final VariablesConfigurationsModule VARIABLES_CONFIGURATIONS_DEFAULT =
+        new VariablesConfigurationsModule();
+
+    public static VariablesConfigurationsModule getVariablesConfigurations() {
+        ModuleManagerModule registry = peekModuleRegistry();
+        VariablesConfigurationsModule configurations = registry == null
+            ? null
+            : registry.getModule(VariablesConfigurationsModule.class);
+        return configurations != null ? configurations : VARIABLES_CONFIGURATIONS_DEFAULT;
     }
 
     // Security — token manager (sec-04): the seeded LxTokenManagerInt

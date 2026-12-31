@@ -41,7 +41,7 @@ export HTTP_BODY_READER_POOL_SIZE=8
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseLong()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseLong()` |
 | `NetworkRequestSenderModule` | `readStreamBody()` — lazy shared `ThreadPoolExecutor` |
 
 ## Stored in

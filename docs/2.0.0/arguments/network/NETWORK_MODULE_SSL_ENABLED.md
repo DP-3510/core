@@ -23,7 +23,7 @@ Optional in Phase 2. When `false`, keystore and truststore variables are not req
 ## Purpose
 
 Master switch for everything TLS related: `SslSetterModule` enabling SSL on Tomcat, the custom mTLS
-HTTP client build, and the secret loaders (env and Vault loaders skip themselves when it is
+HTTP client build, and the secret loaders (var and Vault loaders skip themselves when it is
 `false`). When `false`, keystore/truststore variables use defaults and are not required.
 
 ## Example
@@ -36,9 +36,9 @@ export NETWORK_MODULE_SSL_ENABLED=true
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBoolean()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseBoolean()` |
 | `SslSetterModule` | `customize()` — `ssl.setEnabled()` |
-| `NetworkSecretsEnvLoaderModule` / `VaultSecretsEnvLoaderModule` | `execute()` |
+| `NetworkSecretsVarLoaderModule` / `VaultSecretsVarLoaderModule` | `execute()` |
 | `CustomHttpClientBuilder` | `build()` |
 
 ## Stored in

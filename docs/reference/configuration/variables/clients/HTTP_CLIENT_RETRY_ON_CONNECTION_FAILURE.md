@@ -31,7 +31,7 @@ default, JDK-parity) makes connection failures surface immediately to the
 caller; the sender's own retry policy (`HTTP_REQUESTS_RETRY_*`) is the
 operator-facing retry mechanism on top.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-set` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -45,7 +45,7 @@ export HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseBoolean()` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.retryOnConnectionFailure()` |
 | `OkHttpHttpClientImpl` | constructor — `OkHttpClient.Builder.retryOnConnectionFailure(...)` |
 
@@ -58,4 +58,4 @@ export HTTP_CLIENT_RETRY_ON_CONNECTION_FAILURE=true
 - [HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) — sender-level retry stage allowlist (includes `connect`)
 - [HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md](HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS.md) — sender-level non-idempotent retry opt-in
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

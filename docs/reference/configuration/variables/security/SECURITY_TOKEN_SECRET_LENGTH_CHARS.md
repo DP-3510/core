@@ -49,7 +49,7 @@ export SECURITY_TOKEN_SECRET_LENGTH_CHARS=48
 
 | Class | Method |
 |-------|--------|
-| `SecurityModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()`, validates `>= 16` |
+| `SecurityModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()`, validates `>= 16` |
 | `SecurityModule` | `SECURITY_TOKEN_SECRET_LENGTH_CHARS` field |
 | `TokenSecretModule` | `resolveDefaultSecretLengthChars()` — lazy resolution |
 | `TokenManagerModule` | `IssuancePlan.DEFAULT_SECRET_LENGTH_CHARS` → `issueTokenLocked()` secret generation fallback |
@@ -63,4 +63,4 @@ export SECURITY_TOKEN_SECRET_LENGTH_CHARS=48
 
 - [SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md](SECURITY_TOKEN_ID_GENERATION_ATTEMPTS.md) — token-id collision-retry budget
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

@@ -48,7 +48,7 @@ export FILE_LOGGING_CORE_EVENT_FILE_NAME=core-audit.log
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseString()` + `isValidFileName` |
+| `FileLoggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseString()` + `isValidFileName` |
 | `FileLoggingModule` | `FILE_LOGGING_CORE_EVENT_FILE_NAME` field |
 | `FileLogSinkModule` | `writeCoreEvent()` — `writeToFile` target |
 

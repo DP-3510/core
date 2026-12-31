@@ -13,7 +13,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// progress-module env wiring: the TERMINAL_PROGRESS_* knobs must reach
+// progress-module var wiring: the TERMINAL_PROGRESS_* knobs must reach
 // the line layout through the latched ProgressModule while an absent
 // module reproduces the previous hardcoded defaults exactly
 public class ProgressModuleWiringTest {

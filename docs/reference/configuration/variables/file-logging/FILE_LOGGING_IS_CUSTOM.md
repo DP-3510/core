@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `FileLoggingModuleBuilder` parses the module's custom
-environment variables (`FILE_LOGGING_ENABLED`, `FILE_LOGGING_BASE_DIRECTORY`,
+variables (`FILE_LOGGING_ENABLED`, `FILE_LOGGING_BASE_DIRECTORY`,
 file names, output toggles, task-log and terminal-capture knobs). When set to
 `false`, every custom variable is ignored and the module is built with pure
 defaults — file logging stays disabled, exactly as if none of them were set.
@@ -39,7 +39,7 @@ export FILE_LOGGING_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `FileLoggingModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -51,4 +51,4 @@ Not stored — consumed only at build time; the built `FileLoggingModule` carrie
 - [README.md](README.md) — file-logging variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

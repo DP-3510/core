@@ -7,12 +7,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.WorkloadMetricSnapshot;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // mat-09e — SERIES-leak regression churn: N unique per-taskRun scope
@@ -34,7 +34,7 @@ public class PerfMetricsSeriesChurnTest {
         this.originalPerfMetrics = ModuleManager.getModule(LxPerfMetricsInt.class);
         ModuleManager.resetOutOfMemoryDetectedForTests();
 
-        PerformanceTuningModule tuningModule = new PerformanceTuningModuleBuilder(EnvironmentModule.of(new HashMap<>())).build().getData();
+        PerformanceTuningModule tuningModule = new PerformanceTuningModuleBuilder(VariablesModule.of(new HashMap<>())).build().getData();
         this.registry = new PerfMetricsRegistryModule(tuningModule);
         ModuleManager.getModuleRegistry().storeModule(LxPerfMetricsInt.class, this.registry);
     }

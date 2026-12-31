@@ -1,16 +1,16 @@
-# Example — secrets loading: env vs Vault
+# Example — secrets loading: var vs Vault
 
 Core keeps every secret behind `LxSecretStoreInt` (`SecretManagerModule`),
-seeded at bootstrap by `DataLoadControllerModule` in a fixed order: env vars
+seeded at bootstrap by `DataLoadControllerModule` in a fixed order: variables
 first, then Vault coordinates, then the remote secrets themselves. This page
 walks both supported paths. Contract:
 [secrets-management.md](secrets-management.md).
 
-## Path A — environment secrets (no Vault)
+## Path A — variable secrets (no Vault)
 
-Used when `VAULT_MODULE_USE=false` (the default). `NetworkSecretsEnvLoaderModule`
+Used when `VAULT_MODULE_USE=false` (the default). `NetworkSecretsVarLoaderModule`
 runs only when `NETWORK_MODULE.SSL_ENABLED` is true; it loads the two store
-passwords from env:
+passwords from var:
 
 ```bash
 export NETWORK_MODULE_SSL_ENABLED=true
@@ -20,16 +20,16 @@ export NETWORK_MODULE_KEY_STORE_ALIAS=myapp-key
 export NETWORK_MODULE_TRUST_STORE_PATH=/etc/myapp/truststore.p12
 export NETWORK_MODULE_TRUST_STORE_TYPE=PKCS12
 
-# the only secret env vars on this path
+# the only secret variables on this path
 export NETWORK_MODULE_KEY_STORE_PWD=change-me-keystore
 export NETWORK_MODULE_TRUST_STORE_PWD=change-me-truststore
 ```
 
-Rules (verified against `NetworkSecretsEnvLoaderModule`):
+Rules (verified against `NetworkSecretsVarLoaderModule`):
 
 - `NETWORK_MODULE_KEY_STORE_PWD` and `NETWORK_MODULE_TRUST_STORE_PWD` are read via
-  `environment.readSecretCharArray` (secret-zero s4 — the declared secret keys
-  are excluded from the environment snapshot and probed live as `char[]`)
+  `variables.readSecretCharArray` (secret-zero s4 — the declared secret keys
+  are excluded from the variables snapshot and probed live as `char[]`)
   and stored as `char[]` — **only when the key is
   not already in the store** (a pre-seeded key wins).
 - A missing or unparseable var fails the step (`ERROR`) and bootstrap aborts —
@@ -38,12 +38,12 @@ Rules (verified against `NetworkSecretsEnvLoaderModule`):
 
 ## Path B — Vault secrets
 
-When `VAULT_MODULE_USE=true`, env-secret loading is **skipped** and the passwords are
+When `VAULT_MODULE_USE=true`, var-secret loading is **skipped** and the passwords are
 fetched from Vault instead. `VAULT_MODULE` coordinates (`VaultModuleBuilder`):
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `VAULT_MODULE_USE` | `false` | Enables the Vault path; disables env-secret loading. |
+| `VAULT_MODULE_USE` | `false` | Enables the Vault path; disables var-secret loading. |
 | `VAULT_MODULE_PROTOCOL` | `https` | Only `http`/`https` (case-insensitive, stored lowercase). |
 | `VAULT_MODULE_HOST` | required when `VAULT_MODULE_USE=true` | `VAULT_ADDR` = `protocol://host:port`. |
 | `VAULT_MODULE_PORT` | `8200` | Parsed via `parsePort`. |
@@ -54,7 +54,7 @@ export VAULT_MODULE_PROTOCOL=https
 export VAULT_MODULE_HOST=vault.example.internal
 export VAULT_MODULE_PORT=8200
 
-# Vault coordinates — stored as char[] by VaultSecretsEnvLoaderModule,
+# Vault coordinates — stored as char[] by VaultSecretsVarLoaderModule,
 # requires VAULT_MODULE_USE=true AND NETWORK_MODULE_SSL_ENABLED=true
 export VAULT_MODULE_SECRET_PATH=secret/data/myapp   # KV path; embedded in the request URI
 export VAULT_MODULE_SECRET_TOKEN=hvs.xxxxxxxxxxxxxxxx # sent as X-Vault-Token header
@@ -75,9 +75,9 @@ export NETWORK_MODULE_TRUST_STORE_TYPE=PKCS12
 
 Fetch flow (`NetworkSecretsLoaderModule` + `VaultServerAdapterModule`):
 
-1. `VaultSecretsEnvLoaderModule` reads `VAULT_MODULE_SECRET_PATH` and
-   `VAULT_MODULE_SECRET_TOKEN` from env as `char[]` (via
-   `readSecretCharArray`/`SecretEnvProbe`) and stores them under the
+1. `VaultSecretsVarLoaderModule` reads `VAULT_MODULE_SECRET_PATH` and
+   `VAULT_MODULE_SECRET_TOKEN` from var as `char[]` (via
+   `readSecretCharArray`/`SecretVarProbe`) and stores them under the
    `NTW_VAULT_SECRET_*` coordinate keys.
 2. `VaultServerAdapterModule.fetchSecretEntries` (the
    `LxRemoteSecretsEntriesInt` contract — secret-zero s1) issues
@@ -98,7 +98,7 @@ Fetch flow (`NetworkSecretsLoaderModule` + `VaultServerAdapterModule`):
 
 ```java
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 LxSecretStoreInt secrets = ModuleManager.getSecretManager();
@@ -119,12 +119,12 @@ all registered in `setters/CommandSetterModule.java`.
 
 ## ki-13 hygiene notes
 
-- **`char[]` where core controls it:** env parsing (`readSecretCharArray`),
+- **`char[]` where core controls it:** var parsing (`readSecretCharArray`),
   store entries, `use`/`useAndClear` copies, the Vault response `byte[]`
   body, and the parsed `RemoteSecretEntry` values are all
   method-local/`char[]` — the entries list is never retained as a field and
   the coordinate keys are wiped after a successful fetch.
-- **Documented `String` escapes (secret-zero residual set):** env vars
+- **Documented `String` escapes (secret-zero residual set):** variables
   arrive as `String` (`ProcessEnvironment` is the JVM floor — declared
   secret keys are excluded from the core snapshot and probed live), the
   Vault request URI/`X-Vault-Token` header carry `String` values inside the
@@ -140,16 +140,16 @@ all registered in `setters/CommandSetterModule.java`.
   in immutable strings".
 - **Log redaction:** requests carrying `X-Vault-Token` get their URI path
   scrubbed to `/***` in sanitized log/progress targets (scheme/host/port kept);
-  `$ env`/`$ env-var` redact sensitive values.
+  `$ var`/`$ var-get` redact sensitive values.
 
 ## Verification
 
-- `VAULT_MODULE_USE=true` skips `NetworkSecretsEnvLoaderModule` entirely (`INFO`
-  success) — env `NETWORK_MODULE_KEY_STORE_PWD`/`NETWORK_MODULE_TRUST_STORE_PWD` are ignored on that path.
-- `VaultSecretsEnvLoaderModule` requires **both** `VAULT_MODULE_USE` and
+- `VAULT_MODULE_USE=true` skips `NetworkSecretsVarLoaderModule` entirely (`INFO`
+  success) — var `NETWORK_MODULE_KEY_STORE_PWD`/`NETWORK_MODULE_TRUST_STORE_PWD` are ignored on that path.
+- `VaultSecretsVarLoaderModule` requires **both** `VAULT_MODULE_USE` and
   `NETWORK_MODULE_SSL_ENABLED`; missing `VAULT_MODULE_SECRET_PATH`/`TOKEN` fails the parse.
 - `NetworkSecretsLoaderModule` requires `NETWORK_MODULE_SSL_ENABLED`, `VAULT_MODULE_USE`, and both
   coordinate keys present; any loader failure fails bootstrap.
 - Vault auth/permission failures surface as `LogStatus.SECURITY`, not `ERROR`.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

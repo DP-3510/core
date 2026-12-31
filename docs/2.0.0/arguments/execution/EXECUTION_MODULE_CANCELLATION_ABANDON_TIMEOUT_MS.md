@@ -55,7 +55,7 @@ export EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS=30000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ExecutionManagerModule` | `ensureAbandonWatchdog` / `checkAbandonDeadline` — watchdog lifecycle and escalation |
 
 ## Stored in

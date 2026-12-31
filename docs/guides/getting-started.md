@@ -6,9 +6,9 @@ This guide shows how to create a new Java application on `io.github.dp-3510:core
 
 Core is the L0 runtime layer. It is a library, not an application server. It provides:
 
-- immutable runtime `LxEnvironmentInt` configuration;
+- immutable runtime `LxVariablesInt` configuration;
 - main, debugging, file-logging, network, Vault, and HTTP-client modules;
-- environment and Vault secret loading;
+- variables and Vault secret loading;
 - secure HTTP clients and an explicit insecure trust-all fallback;
 - synchronized operational logging through `ProcessingResult` and `LogOutputModule`;
 - optional per-run file logging;
@@ -86,9 +86,9 @@ transient line on a real terminal before the terminal starts, and a single final
 directly to standard output in non-interactive output (the `ProcessingResult` message carries only the
 stats). See [core/terminal/TerminalProgress.md](../core/terminal/TerminalProgress.md).
 
-## 4. Start with zero environment configuration
+## 4. Start with zero variables configuration
 
-Core has safe defaults. With no environment variables it can perform a basic bootstrap. For a full operational service, set at least:
+Core has safe defaults. With no variables it can perform a basic bootstrap. For a full operational service, set at least:
 
 ```bash
 MAIN_MODULE_CORE_AUTO_START=true
@@ -98,13 +98,13 @@ MAIN_MODULE_APP_NAME=my-application
 
 Important feature-specific values are required only when the feature is enabled. For example, file logging requires `FILE_LOGGING_BASE_DIRECTORY` only when `FILE_LOGGING_ENABLED=true`.
 
-## 5. Use immutable environment injection in tests or embedded hosts
+## 5. Use immutable variables injection in tests or embedded hosts
 
-Applications and tests do not need to mutate process environment variables:
+Applications and tests do not need to mutate process variables:
 
 ```java
 import io.github.dp3510.core.core.CoreBootstrapModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -116,13 +116,13 @@ values.put("MAIN_MODULE_IS_APP_ACTIVE", "false");
 
 CoreBootstrapModule.builder()
     .appVersion("test")
-    .environment(EnvironmentModule.of(values))
+    .variables(VariablesModule.of(values))
     .startTerminal(false)
     .build()
     .start();
 ```
 
-At runtime, an existing variable can be edited through `$ env-edit`, after which `$ rb-modules` rebuilds modules that depend on it.
+At runtime, an existing variable can be edited through `$ var-set`, after which `$ rb-modules` rebuilds modules that depend on it.
 
 ## 6. Add application modules correctly
 
@@ -281,9 +281,9 @@ $ log-audit      interactively picks a log session and audits its log files
 $ exe-stats      execution metrics stats
 $ exe-status     live execution workload states
 $ term-stats     every effective TERMINAL_* configuration value
-$ env            lists environment variables visible to core
-$ env-var        inspects one environment variable in detail
-$ env-edit       edits an existing runtime environment variable value
+$ var            lists variables visible to core
+$ var-get        inspects one variable in detail
+$ var-set       sets a variable value, creating it when missing
 $ help           registered core commands
 ```
 
@@ -300,4 +300,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.0.2 — 2026-12-24
+**Last verified:** 2.0.2 — 2026-12-30

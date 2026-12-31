@@ -477,7 +477,7 @@ public class TerminalChainExecutorModuleTest {
         assertEquals(2, dispatchedIds(controller).size());
     }
 
-    // TESTS — env knob wiring
+    // TESTS — var knob wiring
     @Test
     public void testConfiguredSegmentTimeoutReachesAwait() {
         TerminalConfigurationsModule configurations =

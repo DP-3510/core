@@ -7,8 +7,8 @@ result-returning method runs a builder, checks its `ProcessingResult`, and store
 | Method | Builds |
 |--------|--------|
 | `buildLxModules()` | Phase 1 basic modules, then Phase 2 additional modules |
-| `buildBasicModulesWithResult()` / `buildBasicModules(LxEnvironmentInt)` | `DebuggingModule`, `FileLoggingModule`, `MainModule`, `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`, `RootProtectionModule`, `SecurityModule`, `ProgressModule`, `TerminalConfigurationsModule` (since `2.0.0-beta-01` — the ten `TERMINAL_*` editor/engine knobs, all-or-nothing env parse) |
-| `buildAdditionalModulesWithResult()` / `buildAdditionalModules(LxEnvironmentInt)` | `VaultModule`, `NetworkModule`, `ClientsModule` |
+| `buildBasicModulesWithResult()` / `buildBasicModules(LxVariablesInt)` | `DebuggingModule`, `FileLoggingModule`, `MainModule`, `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`, `RootProtectionModule`, `SecurityModule`, `ProgressModule`, `TerminalConfigurationsModule` (since `2.0.0-beta-01` — the ten `TERMINAL_*` editor/engine knobs, all-or-nothing var parse) |
+| `buildAdditionalModulesWithResult()` / `buildAdditionalModules(LxVariablesInt)` | `VaultModule`, `NetworkModule`, `ClientsModule` |
 | `assemblePerfModuleWithResult()` | `PerformanceConstraintsModule` plus perf engine assembly, run after all config modules are built |
 | `buildLxTools()` | Basic tools, then all configured HTTP clients |
 | `buildBasicToolsWithResult()` | `ObjectMapper`, `Scanner`, and the terminal progress controller (`ModuleManager.initTerminalProgressController()`) |
@@ -28,7 +28,7 @@ the builder's `LxBuildableInt.buildDefaultPreset()` and places the factory-defau
 The original failure keeps its `ERROR` logs and the fallback logs a `WARNING` naming the module
 key; a preset that is unavailable or also fails leaves the group failure unchanged. The flag is
 parsed once per group call and applies to **every** module in both groups with no exclusions —
-including `main-module`, whose empty-environment preset has `CORE_AUTO_START=true` and therefore
-runs the full bootstrap. Only the twelve env builders support presets (they rebuild against an
-empty environment); builders without an override — the HTTP client builders — inherit the
+including `main-module`, whose empty-variables preset has `CORE_AUTO_START=true` and therefore
+runs the full bootstrap. Only the twelve var builders support presets (they rebuild against an
+empty variables); builders without an override — the HTTP client builders — inherit the
 interface default and simply keep the original failure.

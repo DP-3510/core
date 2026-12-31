@@ -64,7 +64,7 @@ repositories are not edited in this core initiative.
 During migration, do not mix the old `DP-3510-frameworks:core` artifact with the current
 `io.github.dp-3510:core` artifact on one classpath. Because their Maven coordinates and Java package
 names differ, the two artifacts can coexist as distinct binaries while each copy owns independent
-static `ModuleManager` state. Modules, runtime environment, secrets, terminal ownership, and lifecycle
+static `ModuleManager` state. Modules, runtime variables, secrets, terminal ownership, and lifecycle
 state can then split between the two copies. Remove the old artifact before recompiling a consumer on
 the current artifact.
 
@@ -97,7 +97,7 @@ values.put("MAIN_MODULE_APP_NAME", "my-service");
 
 ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
     .appVersion("1.0.0")
-    .environment(EnvironmentModule.of(values))
+    .variables(VariablesModule.of(values))
     .startTerminal(false)
     .build()
     .start();
@@ -108,21 +108,21 @@ console. The lower-level `CoreStarterModule` API remains available:
 
 ```java
 ProcessingResult<Boolean> result =
-    new CoreStarterModule("1.0.0", environment).processingWithResult();
+    new CoreStarterModule("1.0.0", variables).processingWithResult();
 ```
 
-## 4. Typed environment access
+## 4. Typed variables access
 
 Upper layers can use the same typed parsing API core uses internally instead of repeating raw
 `System.getenv` and `Parse` calls:
 
 ```java
-LxEnvironmentInt environment = ModuleManager.getEnvironment();
+LxVariablesInt variables = ModuleManager.getVariables();
 
-ProcessingResult<Boolean> enabledResult = environment.parseBoolean("FEATURE_ENABLED", false);
-ProcessingResult<Integer> workersResult = environment.parseInt("WORKER_COUNT", 4);
-ProcessingResult<Integer> portResult = environment.parsePort("MAIN_MODULE_APP_PORT", 8080);
-ProcessingResult<String> modeResult = environment.parseString("APP_MODE", "standalone");
+ProcessingResult<Boolean> enabledResult = variables.parseBoolean("FEATURE_ENABLED", false);
+ProcessingResult<Integer> workersResult = variables.parseInt("WORKER_COUNT", 4);
+ProcessingResult<Integer> portResult = variables.parsePort("MAIN_MODULE_APP_PORT", 8080);
+ProcessingResult<String> modeResult = variables.parseString("APP_MODE", "standalone");
 ```
 
 The no-default overloads fail when a value is missing or invalid. The default overloads use the default
@@ -151,7 +151,7 @@ BUILD_DEFAULT_HTTP_CLIENT=true
 HTTP_REQUESTS_TIME_OUT_MS=30000
 ```
 
-### HTTPS with environment secrets and a one-way TLS custom client
+### HTTPS with variable secrets and a one-way TLS custom client
 
 ```bash
 MAIN_MODULE_CORE_AUTO_START=true
@@ -171,7 +171,7 @@ BUILD_CUSTOM_HTTP_CLIENT=true
 ```
 
 With `NETWORK_MODULE_MTLS_ENABLED=false`, `CustomHttpClientBuilder` uses the truststore for one-way TLS and does not
-install client-certificate key managers. `NETWORK_MODULE_KEY_STORE_PWD` is still shown here because environment
+install client-certificate key managers. `NETWORK_MODULE_KEY_STORE_PWD` is still shown here because variables
 network-secret loading and server-side SSL wiring have separate requirements.
 
 ### Vault-backed HTTPS/mTLS custom client

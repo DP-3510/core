@@ -10,20 +10,20 @@ services:
     tty: true
     stdin_open: true
     env_file:
-      - ./core-env/main.env
-      - ./core-env/debugging.env
-      - ./core-env/network.env
-      - ./core-env/clients.env
-      - ./core-env/vault.env
-      - ./core-env/secrets.env
-      - ./core-env/execution.env
-      - ./core-env/performance.env
-      - ./core-env/root-protection.env
-      - ./core-env/security.env
-      - ./core-env/progress.env
-#      - ./add-env/infr.env
-#      - ./add-env/add.env
-#      - ./add-env/shared.env  # optional operator-created shared env file
+      - ./core-var/main.env
+      - ./core-var/debugging.env
+      - ./core-var/network.env
+      - ./core-var/clients.env
+      - ./core-var/vault.env
+      - ./core-var/secrets.env
+      - ./core-var/execution.env
+      - ./core-var/performance.env
+      - ./core-var/root-protection.env
+      - ./core-var/security.env
+      - ./core-var/progress.env
+#      - ./add-var/infr.env
+#      - ./add-var/add.env
+#      - ./add-var/shared.env  # optional operator-created shared env file
     volumes:
       - ${APP_ROOT_PATH}/data:${APP_DATA_PATH}
       - ${APP_ROOT_PATH}/tls:${APP_TLS_PATH}:ro

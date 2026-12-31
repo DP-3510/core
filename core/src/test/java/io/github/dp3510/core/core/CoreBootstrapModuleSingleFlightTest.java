@@ -13,10 +13,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // with a WARNING result naming the contention, must NOT mark the lifecycle
 // FAILED, and must NOT engage the failsafe terminal keep-alive (the
 // rejection propagates before the failure path runs). The first bootstrap
-// is parked mid-flight by a latch injected into the environment read of
+// is parked mid-flight by a latch injected into the variables read of
 // NETWORK_MODULE_TLS_VERSION — the same deep additional-modules step
 // CoreStarterBootstrapSingleFlightTest uses — so the rejection is
 // exercised against a REAL claimed start(), not a simulated flag
@@ -53,13 +53,13 @@ public class CoreBootstrapModuleSingleFlightTest {
 
         CountDownLatch blockedReadEntered = new CountDownLatch(1);
         CountDownLatch releaseBlockedRead = new CountDownLatch(1);
-        LxEnvironmentInt blockingEnvironment = blockingEnvironment(EnvironmentModule.of(values), "NETWORK_MODULE_TLS_VERSION", blockedReadEntered, releaseBlockedRead);
+        LxVariablesInt blockingVariables = blockingVariables(VariablesModule.of(values), "NETWORK_MODULE_TLS_VERSION", blockedReadEntered, releaseBlockedRead);
 
         AtomicReference<ProcessingResult<Boolean>> firstResult = new AtomicReference<>();
         Thread bootstrapThread = new Thread(() ->
             firstResult.set(CoreBootstrapModule.builder()
                 .appVersion("ws-a-single-flight-test")
-                .environment(blockingEnvironment)
+                .variables(blockingVariables)
                 .startTerminal(false)
                 .build()
                 .start()),
@@ -72,13 +72,13 @@ public class CoreBootstrapModuleSingleFlightTest {
             // step — the start() claim AND the transaction claim are both
             // held for the whole window
             assertTrue(blockedReadEntered.await(30, TimeUnit.SECONDS),
-                "the first bootstrap never reached the blocked environment read");
+                "the first bootstrap never reached the blocked variables read");
 
             // the concurrent start() must lose the single-flight claim:
             // WARNING rejection with a clear contention message
             ProcessingResult<Boolean> secondResult = CoreBootstrapModule.builder()
                 .appVersion("ws-a-single-flight-test-second")
-                .environment(EnvironmentModule.of(values))
+                .variables(VariablesModule.of(values))
                 .startTerminal(false)
                 .build()
                 .start();
@@ -116,7 +116,7 @@ public class CoreBootstrapModuleSingleFlightTest {
 
         ProcessingResult<Boolean> sequentialResult = CoreBootstrapModule.builder()
             .appVersion("ws-a-sequential-test")
-            .environment(EnvironmentModule.of(sequentialValues))
+            .variables(VariablesModule.of(sequentialValues))
             .startTerminal(false)
             .build()
             .start();
@@ -140,19 +140,19 @@ public class CoreBootstrapModuleSingleFlightTest {
         return values;
     }
 
-    // a delegating LxEnvironmentInt that parks the FIRST read of the
+    // a delegating LxVariablesInt that parks the FIRST read of the
     // blocked key until the release latch fires — every accessor
     // (get/isSet/parseX) is intercepted by key name so the stall lands
     // regardless of which parse path the module builder uses
-    private static LxEnvironmentInt blockingEnvironment(
-        LxEnvironmentInt delegate,
+    private static LxVariablesInt blockingVariables(
+        LxVariablesInt delegate,
         String blockedKey,
         CountDownLatch entered,
         CountDownLatch release
     ) {
-        return (LxEnvironmentInt) Proxy.newProxyInstance(
-            LxEnvironmentInt.class.getClassLoader(),
-            new Class<?>[] { LxEnvironmentInt.class },
+        return (LxVariablesInt) Proxy.newProxyInstance(
+            LxVariablesInt.class.getClassLoader(),
+            new Class<?>[] { LxVariablesInt.class },
             (proxy, method, args) -> {
                 if (args != null && args.length > 0 && blockedKey.equals(args[0])) {
                     entered.countDown();

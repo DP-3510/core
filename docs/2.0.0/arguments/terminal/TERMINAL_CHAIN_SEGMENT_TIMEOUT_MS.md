@@ -48,7 +48,7 @@ export TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS=60000
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` field |
 | `TerminalChainExecutorModule` | `resolveChainSegmentTimeoutMillis()` — lazy resolution; per-segment `awaitCommandCompletion` timeout |
 

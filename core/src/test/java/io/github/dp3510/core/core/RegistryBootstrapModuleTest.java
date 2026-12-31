@@ -32,7 +32,7 @@ import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.security.TokenScopeModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -278,7 +278,7 @@ public class RegistryBootstrapModuleTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("ur-03-registry-bootstrap-test")
-            .environment(EnvironmentModule.of(baseValues(false)))
+            .variables(VariablesModule.of(baseValues(false)))
             .startTerminal(false)
             .build()
             .start();
@@ -293,7 +293,7 @@ public class RegistryBootstrapModuleTest {
     public void testCoreStarterClosesBootstrapPhaseOnFullPath() {
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("ur-03-registry-bootstrap-test")
-            .environment(EnvironmentModule.of(baseValues(true)))
+            .variables(VariablesModule.of(baseValues(true)))
             .startTerminal(false)
             .build()
             .start();
@@ -500,7 +500,7 @@ public class RegistryBootstrapModuleTest {
     public void testRepeatedStarterRunsKeepCompletedPhase() {
         ProcessingResult<Boolean> first = CoreBootstrapModule.builder()
             .appVersion("ur-03-registry-bootstrap-test")
-            .environment(EnvironmentModule.of(baseValues(false)))
+            .variables(VariablesModule.of(baseValues(false)))
             .startTerminal(false)
             .build()
             .start();
@@ -511,7 +511,7 @@ public class RegistryBootstrapModuleTest {
         // abort an otherwise successful bootstrap
         ProcessingResult<Boolean> second = CoreBootstrapModule.builder()
             .appVersion("ur-03-registry-bootstrap-test")
-            .environment(EnvironmentModule.of(baseValues(false)))
+            .variables(VariablesModule.of(baseValues(false)))
             .startTerminal(false)
             .build()
             .start();

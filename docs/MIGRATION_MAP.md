@@ -26,7 +26,7 @@ links are repointed (versioning.md, §17 publication scope).
 | Source (`docs/2.0.0/`) | Target | Notes | Status |
 |---|---|---|---|
 | `architecture/` (README, module-orientation) | `architecture/` | Verbatim copy + `Last verified` footer; mermaid diagrams added by doc-04 | migrated (doc-04b) |
-| `arguments/` (102 var pages + group READMEs) | `reference/configuration/` | Per-var pages retained under `reference/configuration/variables/`; doc-04 adds the consolidated configuration reference index. Group-index convention (uniform): every variable-group directory under `variables/<group>/` carries a group README — doc-04 backfills the 8 groups whose source coverage is only the master `arguments/README.md` table | migrated (doc-08c): 112 per-var pages + `variables/README.md` (master index copy) under `reference/configuration/variables/<group>/`; all 10 group READMEs present (8 backfilled from the master table, `execution/` + `perf-module/` copied); env-var names diffed 1:1 vs `builders/env`+`loaders/env` literals (112=112) |
+| `arguments/` (102 var pages + group READMEs) | `reference/configuration/` | Per-var pages retained under `reference/configuration/variables/`; doc-04 adds the consolidated configuration reference index. Group-index convention (uniform): every variable-group directory under `variables/<group>/` carries a group README — doc-04 backfills the 8 groups whose source coverage is only the master `arguments/README.md` table | migrated (doc-08c): 112 per-var pages + `variables/README.md` (master index copy) under `reference/configuration/variables/<group>/`; all 10 group READMEs present (8 backfilled from the master table, `execution/` + `perf-module/` copied); var names diffed 1:1 vs `builders/variables`+`loaders/var` literals (112=112) |
 | `components/` (42 pages) | split — see below | Public-contract pages → `api/components/`; framework-internal modules → `core/` | migrated (doc-08c): 41 pages placed per split table below (`components/README.md` index absorbed, not ported); borderline api-vs-core calls recorded in the detail table |
 | `conventions/` (README, command-naming, coding-style-pointer, result-statuses) | `reference/conventions/` | Canonical-owner rule preserved | migrated (doc-08c): 4 pages copied verbatim-ish + footers; canonical-owner rules preserved |
 | `execution/` (README + 9 pages + examples/) | `core/execution/` | Feature deep-dive; quickstart stays consumer-facing in `guides/` | migrated (doc-08b) |
@@ -47,7 +47,7 @@ links are repointed (versioning.md, §17 publication scope).
 | Pages | Target | Rationale |
 |---|---|---|
 | `ModuleManager`, `Modules`, `ModuleBuilderControllerModule` | `core/modules/` | Framework internals, not consumer API |
-| `CoreBootstrapModule`, `CoreStarterModule`, `CoreRuntimeStatus`, `CoreLifecycleStatus`, `LifecycleControllerModule`, `ShutdownControllerModule`, `EnvironmentModule` | `core/bootstrap/` | Boot/lifecycle surface |
+| `CoreBootstrapModule`, `CoreStarterModule`, `CoreRuntimeStatus`, `CoreLifecycleStatus`, `LifecycleControllerModule`, `ShutdownControllerModule`, `VariablesModule` | `core/bootstrap/` | Boot/lifecycle surface |
 | `SecretManagerModule`, `VaultServerAdapterModule`, `SslSetterModule`, `HttpClients`, `NetworkRequestSenderModule`, `NetworkRequestStage` | `core/` (network/secrets sub-area per doc-03 layout) | Infrastructure features |
 | `Execution*Module`, `ExecutionStrategies`, `CycleControllerModule`, `DataLoadControllerModule`, `AppActivityControllerModule`, `PerformanceMonitorModule` | `core/` (execution/performance sub-area) | Feature modules — cross-linked from `core/execution/`, `core/performance/` |
 | `Output`, `ProcessingResult`, `Parse`, `Sensitive`, `ExceptionDiagnostics`, `CallerUtil`, `FileLogging`, `TaskLogging`, `LogOutputModule`, `TerminalProgress`, `TerminalInputStreamModule`, `CommandSetterModule`, `ConsoleControllerModule` | `api/` or `core/` per doc-03 contract audit | Public utility/tooling surface — final split decided when `api/` pages are authored (doc-03) against the real `interfaces/` contracts |
@@ -61,8 +61,8 @@ and `core/` index pages authored by doc-03 against the contract audit.
 | Page | Landed at | Note |
 |---|---|---|
 | `ModuleManager.md`, `Modules.md`, `ModuleBuilderControllerModule.md` | `core/modules/` | as mapped |
-| `CoreBootstrapModule.md`, `CoreStarterModule.md`, `CoreRuntimeStatus.md`, `CoreLifecycleStatus.md`, `LifecycleControllerModule.md`, `ShutdownControllerModule.md`, `EnvironmentModule.md` | `core/bootstrap/` | as mapped |
-| `DataLoadControllerModule.md` | `core/bootstrap/` | borderline call: map row grouped it with execution/performance, but it orchestrates bootstrap Phase-2 env/secret loading (`LxDataLoadControllerInt`) — boot machinery, placed with `EnvironmentModule` |
+| `CoreBootstrapModule.md`, `CoreStarterModule.md`, `CoreRuntimeStatus.md`, `CoreLifecycleStatus.md`, `LifecycleControllerModule.md`, `ShutdownControllerModule.md`, `VariablesModule.md` | `core/bootstrap/` | as mapped |
+| `DataLoadControllerModule.md` | `core/bootstrap/` | borderline call: map row grouped it with execution/performance, but it orchestrates bootstrap Phase-2 var/secret loading (`LxDataLoadControllerInt`) — boot machinery, placed with `VariablesModule` |
 | `SecretManagerModule.md`, `VaultServerAdapterModule.md` | `core/` root (`SecretManagerModule.md`, `VaultServerAdapterModule.md`) | secrets sub-area is a flat page (`secrets-management.md`), not a directory — class pages sit beside it |
 | `SslSetterModule.md`, `HttpClients.md`, `NetworkRequestSenderModule.md`, `NetworkRequestStage.md` | `core/network/` | as mapped (network sub-area) |
 | `ExecutionManagerModule.md`, `ExecutionMetricsRegistryModule.md`, `ExecutionCancellationTokenModule.md`, `ExecutionModule.md`, `ExecutionProfileResolverModule.md`, `ExecutionSchedulerModule.md`, `ExecutionWorkerPoolModule.md`, `ExecutionStrategies.md`, `CycleControllerModule.md`, `AppActivityControllerModule.md` | `core/execution/` | as mapped (execution sub-area) |
@@ -96,4 +96,4 @@ convention in the versioning note.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

@@ -44,7 +44,7 @@ export TERMINAL_MAX_CHAIN_SEGMENTS=8
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_MAX_CHAIN_SEGMENTS` field |
 | `TerminalCommandLineParserModule` | `resolveMaxChainSegments()` — lazy resolution; chain-length cap |
 

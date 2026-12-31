@@ -150,7 +150,7 @@ Display stays interactive-only and degrades gracefully:
   `PerformanceTuningModule` as explicit rows (including
   `PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS`), falling back to fresh
   defaults when no tuning module is registered — the §7 effective-knob
-  dump. The values are build-time latches: an env edit appears here only
+  dump. The values are build-time latches: a var edit appears here only
   after a `$ rb-modules` rebuild.
 - **Footer**: `PerformanceLineBuilderModule` gained `[alloc …]` and
   `[direct …]` segments fed by `PerformanceMetrics` (which now captures

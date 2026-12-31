@@ -48,7 +48,7 @@ export TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS=60000
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` field |
 | `TerminalChainExecutorModule` | `resolveChainSegmentTimeoutMillis()` — lazy resolution; per-segment `awaitCommandCompletion` timeout |
 
@@ -64,4 +64,4 @@ export TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS=60000
 - [TERMINAL_MAX_CHAIN_SEGMENTS.md](TERMINAL_MAX_CHAIN_SEGMENTS.md) — chain-length cap
 - [TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md](TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) — bounded invocationId dispatch map
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

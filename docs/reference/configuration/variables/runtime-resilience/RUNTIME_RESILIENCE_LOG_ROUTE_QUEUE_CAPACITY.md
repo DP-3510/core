@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -37,7 +37,7 @@ export RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY=1024
 | Class | Method |
 |-------|--------|
 | `AsyncLogRouteDispatcher.RouteRecord` | constructor — sizes the per-route queue |
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 
 ## Stored in
 
@@ -48,4 +48,4 @@ export RUNTIME_RESILIENCE_LOG_ROUTE_QUEUE_CAPACITY=1024
 - [RUNTIME_RESILIENCE_LOG_MAX_ROUTES.md](RUNTIME_RESILIENCE_LOG_MAX_ROUTES.md)
 - [RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY.md](RUNTIME_RESILIENCE_LOG_QUEUE_CAPACITY.md)
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

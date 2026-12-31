@@ -40,7 +40,7 @@ export DEBUGGING_MODULE_CORE_OUT_PUT=true
 
 | Class | Method |
 |-------|--------|
-| `DebuggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `DebuggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ProcessingResult` | `tryOutPut()` / `tryOutPutWithStackTrace()` |
 
 ## Stored in
@@ -51,4 +51,4 @@ export DEBUGGING_MODULE_CORE_OUT_PUT=true
 
 - [DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md](DEBUGGING_MODULE_TOGGLE_TIME_HOURS.md) — time shift applied to log stamps
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

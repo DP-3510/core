@@ -31,7 +31,7 @@ neutral relative example; production installations normally choose an explicit a
 location.
 
 Every variable has its own contract page in the file-logging section of the
-[environment variables index](../arguments/README.md). Missing or empty values fall back to the
+[variables index](../arguments/README.md). Missing or empty values fall back to the
 documented defaults; an invalid non-empty value — an unparsable boolean, an unsupported mode, an
 invalid file or directory name, or a missing base directory while file logging is enabled — fails the
 file-logging configuration build instead of silently falling back.
@@ -301,7 +301,7 @@ command-approval prompt answer (masked the same way). Per-keystroke editing is n
 submitted line is the recorded unit.
 
 **Security note:** submitted input is captured verbatim, including secrets typed into interactive
-commands such as secret loaders and environment-variable editors. The session file lives in the
+commands such as secret loaders and variables-variable editors. The session file lives in the
 same date-session directory and trust domain as the other log files, but operators who must not persist
 terminal input should set `FILE_LOGGING_TERMINAL_CAPTURE=false`.
 
@@ -317,7 +317,7 @@ folder, exactly like the other lifecycle fields described below.
 ## Rebuild behavior (`$ rb-modules`)
 
 The `$ rb-modules` terminal command (`BuildModulesCommand`) rebuilds all
-modules from the runtime environment. The exact ordering is:
+modules from the runtime variables. The exact ordering is:
 
 1. The command snapshots the previous file-logging configuration module.
 2. It invokes both the basic configuration builder (debugging, file-logging, main) and the
@@ -388,7 +388,7 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 ## Module structure
 
 - `FileLoggingModule` — immutable configuration state and safe defaults;
-- `FileLoggingModuleBuilder` — environment parsing and validation;
+- `FileLoggingModuleBuilder` — variables parsing and validation;
 - `FileLoggingControllerModule` — app-session/date-session creation, recovery, shutdown rename,
   and lifecycle;
 - `LogSessionDirectoryNaming` — shared naming rules for the app-session and date-session directory

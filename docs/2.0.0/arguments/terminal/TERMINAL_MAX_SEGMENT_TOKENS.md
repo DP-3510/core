@@ -47,7 +47,7 @@ export TERMINAL_MAX_SEGMENT_TOKENS=128
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_MAX_SEGMENT_TOKENS` field |
 | `TerminalCommandLineParserModule` | `resolveMaxSegmentTokens()` — lazy resolution; per-segment token cap |
 

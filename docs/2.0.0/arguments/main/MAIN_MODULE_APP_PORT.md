@@ -36,7 +36,7 @@ export MAIN_MODULE_APP_PORT=8443
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parsePort()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parsePort()` |
 | `SslSetterModule` | `customize()` — `factory.setPort()` |
 | `NetworkStatusCommand` | displays in `$ ntw-stats` |
 

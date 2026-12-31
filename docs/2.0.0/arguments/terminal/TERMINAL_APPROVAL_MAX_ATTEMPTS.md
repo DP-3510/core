@@ -48,7 +48,7 @@ export TERMINAL_APPROVAL_MAX_ATTEMPTS=5
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_APPROVAL_MAX_ATTEMPTS` field |
 | `TerminalApprovalControllerModule` | `resolveMaxApprovalAttempts()` — lazy resolution; invalid-answer cap |
 

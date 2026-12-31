@@ -9,10 +9,13 @@ implements `LxExecutableInt`: `execute()` resolves `ModuleManager.getTerminal()`
 | Group | Commands |
 |-------|----------|
 | main | `$ help`, `$ clear`, `$ gc`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate` |
-| status | `$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ prf-stats`, `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ exe-stats`, `$ exe-status`, `$ term-stats` |
-| modules & secrets management | `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ rb-modules`, `$ ld-ntw-sec`, `$ rm-sec` |
+| status | `$ all-stats`, `$ main-stats`, `$ rtm-stats`, `$ dbg-stats`, `$ ntw-stats`, `$ vlt-stats`, `$ cli-stats`, `$ sec-stats`, `$ prf-stats`, `$ mod-stats`, `$ log-sessions`, `$ log-audit`, `$ log-retention`, `$ exe-stats`, `$ exe-status`, `$ term-stats` |
+| modules & secrets management | `$ var`, `$ var-get`, `$ var-set`, `$ rb-tools`, `$ rb-modules`, `$ ld-ntw-sec`, `$ rm-sec` |
 
-`$ help` prints the same grouping. Layers above core replace `$ help` / `$ all-stats` and add
+`$ help` does NOT print this registration grouping verbatim: it renders logical type sections —
+every `*-stats` command (from any layer) is consolidated into one Statistics table with a `Layer`
+column naming the command's source layer, and all other commands group under their declared docs
+group. Layers above core replace `$ help` / `$ all-stats` and add
 their own commands through the `TerminalModule` API — see [terminal](./).
 
 The legacy `Command_Setter` spelling was removed in `2.0.0` — use `CommandSetterModule` (see
@@ -21,4 +24,4 @@ The legacy `Command_Setter` spelling was removed in `2.0.0` — use `CommandSett
 Command names, scope codes, and the full registry of every `$` command are owned by
 [reference/conventions/command-naming.md](../../reference/conventions/command-naming.md).
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30

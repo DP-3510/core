@@ -17,7 +17,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // active-root-token cap. The module is resolved lazily through
 // ModuleManager; an absent module falls back to its no-arg defaults (the
 // absent-module-defaults pattern) and the section reports the module as
-// INACTIVE so the operator can tell env-resolved values from hardcoded
+// INACTIVE so the operator can tell var-resolved values from hardcoded
 // defaults. This command never reads interactive input.
 public class RootProtectionStatsCommand implements LxCommandInt {
 
@@ -47,7 +47,7 @@ public class RootProtectionStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective ROOT_PROTECTION_* configuration value.",
-            "Prints the \"Root protection\" section: every effective ROOT_PROTECTION_* env knob owned by RootProtectionModule (protection mode, max active tokens) with module registration state and ARE_SET flag.",
+            "Prints the \"Root protection\" section: every effective ROOT_PROTECTION_* var knob owned by RootProtectionModule (protection mode, max active tokens) with module registration state and ARE_SET flag.",
             null,
             null,
             null

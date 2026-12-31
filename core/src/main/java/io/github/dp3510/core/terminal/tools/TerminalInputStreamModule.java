@@ -455,6 +455,28 @@ public class TerminalInputStreamModule extends InputStream {
         }
     }
 
+    // RAW-KEY LANE — appends externally submitted KEYSTROKE bytes to
+    // the SAME inner session ring real stdin bytes feed, so the
+    // editor's processKey treats them as genuine typing: BUFFER
+    // editing, history, TAB completion, the '\'-continuation
+    // accumulator, the secret echo mask and the '> ' prompt redraws
+    // all run unchanged. This is the deliberate counterpart of
+    // injectExternalLine: gate LINES bypass the editor buffer (they
+    // must never merge into a half-typed operator line), while UI
+    // keystrokes MUST merge — the submitting frontend IS the
+    // keyboard, so its bytes interleave with stdin bytes on the
+    // shared ring in plain FIFO order. Fail-fast bounds come from
+    // InterruptibleInputStreamModule.injectInputBytes: a closed
+    // session or a full ring rejects honestly and the caller
+    // re-delivers.
+    public ProcessingResult<Boolean> injectKeyBytes(
+        byte[] bytes,
+        int offset,
+        int length
+    ) {
+        return this.INPUT_STREAM.injectInputBytes(bytes, offset, length);
+    }
+
     // CONSOLE_CONTROLLER-monitor variant of hasPendingInput(): true
     // when the inner session stream still holds undelivered bytes —
     // operator keystrokes or a previous injection the editor has not

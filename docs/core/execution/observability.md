@@ -16,7 +16,7 @@ them by implementing the contracts; no extra wiring is required.
   Always null-check.
 - Per-cycle progress adapts to the loop shape: bounded `maxCycles` → STEPS bar;
   unbounded with a duration budget → PERCENT of elapsed-vs-`maxDurationMillis`;
-  truly unbounded → STEPS sliding window of 100 (internal constant, not an env
+  truly unbounded → STEPS sliding window of 100 (internal constant, not a var
   var). Per-cycle bar updates are throttled (~250 ms) so hot loops never flood.
 - Sessions finalize **exactly once**: `complete` on success,
   `completeFailed` on failure, `completeInterrupted` on cancellation —
@@ -109,4 +109,4 @@ expected-but-unusual conditions (unsupported strategy downgrade, skipped
 per-cycle reload on shared data) at WARNING. Hot paths (per-batch, per-cycle,
 per-permit-attempt) use `...WithoutOutput` variants — they never flood logs.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

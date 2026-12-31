@@ -24,7 +24,7 @@ import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeControllerModule
 // "$ res-stats" — prints EVERY effective RUNTIME_RESILIENCE_* value
 // (lifecycle-hardening c-01): the knob module resolved through
 // ModuleManager with the absent-module-defaults fallback (the section
-// reports INACTIVE so the operator can tell env-resolved values from
+// reports INACTIVE so the operator can tell var-resolved values from
 // hardcoded defaults), plus the LIVE degraded-state model — current
 // state, epoch, recovery streak and probe counters when the default
 // controller is registered. Sibling steps (c-03/c-04/c-05/c-06) append
@@ -73,7 +73,7 @@ public class RuntimeResilienceStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective RUNTIME_RESILIENCE_* configuration value plus the live degraded state.",
-            "Prints the \"Runtime resilience\" and \"Degraded state\" sections: every effective RUNTIME_RESILIENCE_* env knob from RuntimeResilienceConfigurationsModule with module registration state and ARE_SET flag, plus the live degraded-state model (state, epoch, recovery streak, probe counters) from the LxDegradedModeInt controller and the emergency memory reserve held/released state.",
+            "Prints the \"Runtime resilience\" and \"Degraded state\" sections: every effective RUNTIME_RESILIENCE_* var knob from RuntimeResilienceConfigurationsModule with module registration state and ARE_SET flag, plus the live degraded-state model (state, epoch, recovery streak, probe counters) from the LxDegradedModeInt controller and the emergency memory reserve held/released state.",
             null,
             null,
             null

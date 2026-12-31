@@ -61,7 +61,7 @@ export HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES=536870912
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBytes()`; rejects values `<= 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseBytes()`; rejects values `<= 0` |
 | `NetworkRequestSenderModule` | `resolveAggregateMaxBodyBytes()` — per-send ceiling resolution feeding `HttpResponseBodyReaderModule` → `HttpResponseBodyBudgetModule` |
 
 ## Stored in

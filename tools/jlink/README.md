@@ -59,7 +59,7 @@ Deliberately excluded: `jdk.httpserver` (test-only — the image runs the
 consumer app on the classpath, not test fixtures).
 
 Consumers with exotic needs extend the list via the
-`JLINK_MODULES` env override (comma-separated, replaces the default):
+`JLINK_MODULES` var override (comma-separated, replaces the default):
 
 ```bash
 JLINK_MODULES="java.base,java.net.http,java.naming,jdk.crypto.cryptoki,..." \
@@ -76,7 +76,7 @@ JLINK_MODULES="java.base,java.net.http,java.naming,jdk.crypto.cryptoki,..." \
 The script does not auto-detect app modules; that is why this is a
 checked-in script rather than `maven-jlink-plugin`.
 
-## Environment knobs
+## Variables knobs
 
 | Variable | Default | Effect |
 |---|---|---|

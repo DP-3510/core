@@ -2,11 +2,11 @@ package io.github.dp3510.core.tools.debugging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.builders.env.modules.FileLoggingModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.FileLoggingModuleBuilder;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import java.io.IOException;
@@ -895,20 +895,20 @@ public class FileLoggingIntegrationTest {
         values.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "shared.log");
         values.put("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "shared.log");
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertFalse(result.getSuccess());
     }
 
     @Test
-    public void testTaskLoggingEnvironmentVariablesAreParsed() {
+    public void testTaskLoggingVariablesAreParsed() {
         HashMap<String, String> values = new HashMap<>();
         values.put("FILE_LOGGING_ENABLED", "true");
         values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
         values.put("FILE_LOGGING_TASKS_DIRECTORY_NAME", "task-dumps");
         values.put("FILE_LOGGING_TASK_LOGS_ENABLED", "false");
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertTrue(result.getSuccess());
         assertEquals("task-dumps", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
@@ -921,7 +921,7 @@ public class FileLoggingIntegrationTest {
         values.put("FILE_LOGGING_ENABLED", "true");
         values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertTrue(result.getSuccess());
         assertEquals("tasks", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
@@ -969,7 +969,7 @@ public class FileLoggingIntegrationTest {
         values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
         values.put("FILE_LOGGING_TASKS_DIRECTORY_NAME", "nested/tasks");
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertFalse(result.getSuccess());
     }

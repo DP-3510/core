@@ -6,7 +6,7 @@
 
 ## Type
 
-**Boolean** — `true`/`false` (parsed via `LxEnvironmentInt.parseBoolean`).
+**Boolean** — `true`/`false` (parsed via `LxVariablesInt.parseBoolean`).
 
 ## Category
 
@@ -26,7 +26,7 @@ Module-level switch for `ModuleBuildingModule`, the tiny configuration module
 that carries the `CORE_DEFAULT_PRESET_FALLBACK` flag consumed by
 `ModuleBuilderControllerModule` before each core-group build loop. Setting
 `MODULE_BUILDING_IS_CUSTOM=false` ignores every custom variable of this module
-and rebuilds it against an empty environment — i.e. pure defaults, which means
+and rebuilds it against an empty variables — i.e. pure defaults, which means
 `CORE_DEFAULT_PRESET_FALLBACK=false` (preset fallback disabled).
 
 An unparseable value fails the module build (`ERROR` result); `false` never
@@ -42,7 +42,7 @@ export MODULE_BUILDING_IS_CUSTOM=false   # force pure defaults
 
 | Class | Method |
 |-------|--------|
-| `ModuleBuildingModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds via `EnvironmentModule.of(Map.of())` |
+| `ModuleBuildingModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds via `VariablesModule.of(Map.of())` |
 | `ModuleBuilderControllerModule` | pre-step before the core-group build loop consults `ModuleBuildingModule` for the preset-fallback flag |
 
 ## Stored in

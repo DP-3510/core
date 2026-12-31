@@ -62,7 +62,7 @@ export HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES="connect,timeout"
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()`; validates every tag against `NetworkRequestStage` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseString()`; validates every tag against `NetworkRequestStage` |
 | `NetworkRequestSenderModule` | `resolveRetryPolicy()` / `isRetryableStage()` — consulted by the retry loop and by failure classification |
 
 ## Stored in
@@ -76,4 +76,4 @@ export HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES="connect,timeout"
 - [HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md](HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS.md) — exponential backoff cap
 - [HTTP_REQUESTS_RETRY_JITTER_MS.md](HTTP_REQUESTS_RETRY_JITTER_MS.md) — random jitter added to the retry delay
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

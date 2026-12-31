@@ -26,9 +26,10 @@ import io.github.dp3510.core.terminal.available_commands.main.StartCommand;
 import io.github.dp3510.core.terminal.available_commands.main.StopCommand;
 import io.github.dp3510.core.terminal.available_commands.main.TerminateCommand;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.BuildModulesCommand;
-import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.EditEnvironmentVariableCommand;
-import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.EnvListCommand;
-import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.EnvVarInspectCommand;
+import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.SetVariableCommand;
+import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.VarSyncCommand;
+import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.VarListCommand;
+import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.VarGetCommand;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.LoadNetworkSecretsCommand;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.RebuildToolsCommand;
 import io.github.dp3510.core.terminal.available_commands.modules_secrets_management.RemoveSecretsCommand;
@@ -40,6 +41,7 @@ import io.github.dp3510.core.terminal.available_commands.status.DebuggingStatusC
 import io.github.dp3510.core.terminal.available_commands.status.FileLoggingStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.ExecutionStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.ExecutionStatusCommand;
+import io.github.dp3510.core.terminal.available_commands.status.LogRetentionCommand;
 import io.github.dp3510.core.terminal.available_commands.status.LogsAuditCommand;
 import io.github.dp3510.core.terminal.available_commands.status.LogSessionsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.MainStatusCommand;
@@ -49,6 +51,8 @@ import io.github.dp3510.core.terminal.available_commands.status.RootProtectionSt
 import io.github.dp3510.core.terminal.available_commands.status.SecurityStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.RuntimeResilienceStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.RuntimeStatusCommand;
+import io.github.dp3510.core.terminal.available_commands.status.ModuleListCommand;
+import io.github.dp3510.core.terminal.available_commands.status.VariablesStatsCommand;
 import io.github.dp3510.core.terminal.available_commands.status.VaultStatusCommand;
 import io.github.dp3510.core.terminal.available_commands.status.TerminalStatsCommand;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
@@ -114,8 +118,12 @@ public class CommandSetterModuleTest {
         assertTrue(result.getSuccess());
         // 28 built-ins + config-01's "$ term-stats" + the sec-wave
         // stats commands ($ tok-stats/$ root-stats/$ filelog-stats)
-        // + lifecycle-hardening c-01's "$ res-stats" = 33
-        assertEquals(33, terminal.placedCommands.size());
+        // + lifecycle-hardening c-01's "$ res-stats"
+        // + core-log-retention's "$ log-retention"
+        // + variables-config standardization's "$ var-stats" +
+        //   "$ mod-list" = 36
+        // + the unified var surface's "$ var-sync" = 37
+        assertEquals(37, terminal.placedCommands.size());
 
         // main
         assertCommandPlaced(terminal, "$ help", HelpCommand.class);
@@ -155,6 +163,7 @@ public class CommandSetterModuleTest {
 
         // status — modules
         assertCommandPlaced(terminal, "$ mod-stats", AdditionalModulesStatsCommand.class);
+        assertCommandPlaced(terminal, "$ mod-list", ModuleListCommand.class);
 
         // status — logs audit
         assertCommandPlaced(terminal, "$ log-sessions", LogSessionsCommand.class);
@@ -167,18 +176,26 @@ public class CommandSetterModuleTest {
         // status — terminal configuration (config-01's 29th registration)
         assertCommandPlaced(terminal, "$ term-stats", TerminalStatsCommand.class);
 
+        // status — variables/.conf machinery configuration
+        // (variables-config standardization)
+        assertCommandPlaced(terminal, "$ var-stats", VariablesStatsCommand.class);
+
         // status — security/root-protection/file-logging (sec wave)
         assertCommandPlaced(terminal, "$ tok-stats", SecurityStatsCommand.class);
         assertCommandPlaced(terminal, "$ root-stats", RootProtectionStatsCommand.class);
         assertCommandPlaced(terminal, "$ filelog-stats", FileLoggingStatsCommand.class);
+        assertCommandPlaced(terminal, "$ log-retention", LogRetentionCommand.class);
 
         // status — runtime resilience (lifecycle-hardening c-01)
         assertCommandPlaced(terminal, "$ res-stats", RuntimeResilienceStatsCommand.class);
 
         // modules & secrets management
-        assertCommandPlaced(terminal, "$ env", EnvListCommand.class);
-        assertCommandPlaced(terminal, "$ env-var", EnvVarInspectCommand.class);
-        assertCommandPlaced(terminal, "$ env-edit", EditEnvironmentVariableCommand.class);
+        assertCommandPlaced(terminal, "$ var", VarListCommand.class);
+        assertCommandPlaced(terminal, "$ var-get", VarGetCommand.class);
+        assertCommandPlaced(terminal, "$ var-set", SetVariableCommand.class);
+        // unified var surface — $ var-sync persists the RAM register
+        // into the file layers through the writer seam
+        assertCommandPlaced(terminal, "$ var-sync", VarSyncCommand.class);
         assertCommandPlaced(terminal, "$ rb-tools", RebuildToolsCommand.class);
         assertCommandPlaced(terminal, "$ rb-modules", BuildModulesCommand.class);
         assertCommandPlaced(terminal, "$ ld-ntw-sec", LoadNetworkSecretsCommand.class);
@@ -191,7 +208,7 @@ public class CommandSetterModuleTest {
 
         new CommandSetterModule().setBuildInCommands(terminal);
 
-        assertEquals(33, terminal.placedCommands.size());
+        assertEquals(37, terminal.placedCommands.size());
 
         // every built-in must declare docs metadata and an explicit
         // fetchInteractiveInput() flag (the LxCommandInt default is false
@@ -208,11 +225,11 @@ public class CommandSetterModuleTest {
             assertNotNull(docs.fetchShortDescription(), "Command [" + commandName + "] docs have a null short description.");
 
             // interactive input survives ONLY for the three hybrid
-            // pickers: log-audit, env-var, env-edit (builtin-commands.md §3)
+            // pickers: log-audit, var, var-set (builtin-commands.md §3)
             boolean expectedInteractive =
                 command instanceof LogsAuditCommand
-                || command instanceof EnvVarInspectCommand
-                || command instanceof EditEnvironmentVariableCommand;
+                || command instanceof VarGetCommand
+                || command instanceof SetVariableCommand;
 
             assertEquals(expectedInteractive, command.fetchInteractiveInput(),
                 "Command [" + commandName + "] has an unexpected fetchInteractiveInput() flag.");

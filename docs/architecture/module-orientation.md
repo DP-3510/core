@@ -13,7 +13,7 @@ diagrams — see [core/module-registry.md](../core/module-registry.md) and
 [core/universal-registry.md](../core/universal-registry.md).
 
 All consumer-facing role interfaces live under `io.github.dp3510.core.interfaces`
-in role subpackages (`commands`, `configuration`, `environment`, `execution`,
+in role subpackages (`commands`, `configuration`, `variables`, `execution`,
 `lifecycle`, `logging`, `modules`, `network`, `performance`, `progress`,
 `registry`, `terminal`) and use the `Lx...Int` suffix convention. Engine-internal orchestration contracts live
 in `io.github.dp3510.core.execution.spi` as `...Int` **without** the `Lx` prefix
@@ -62,7 +62,7 @@ the same package as the class they replace.
 | `LxLogFileReaderInt` / `LxLogLineParserInt` | log file reading/parsing roles | `LogFileReaderModule`, `LogLineParserModule` |
 | `LxLogAuditVisitorInt` / `LxLogAuditTargetResolverInt` | audit traversal/target resolution roles | `LogAuditStatisticsModule`, `LogAuditTargetResolverModule` |
 
-### Network, secrets & environment
+### Network, secrets & variables
 
 | Interface | Role | Typical implementors |
 |---|---|---|
@@ -71,7 +71,7 @@ the same package as the class they replace.
 | `LxRemoteSecretsSourceInt` | remote (Vault) secrets source role (legacy `JsonNode` contract — external callers only) | `VaultServerAdapterModule` |
 | `LxRemoteSecretsEntriesInt` | String-minimizing remote secrets contract — `byte[]` body, `char[]` entries (secret-zero s1) | `VaultServerAdapterModule` |
 | `LxDataLoadControllerInt` | secrets/data loading orchestration role | `DataLoadControllerModule` |
-| `LxEnvironmentInt` | env overlay/parsing role | `EnvironmentModule` |
+| `LxVariablesInt` | var overlay/parsing role | `VariablesModule` |
 
 ### Universal registry (ur wave)
 
@@ -166,7 +166,7 @@ The registry reserves five fixed-root keys (`ModuleManagerModule.FIXED_ROOT_KEYS
 |---|---|
 | `module-registry` — `ModuleManagerModule` itself | All config POJOs (`XModule` classes under `modules/`) |
 | `terminal` — `TerminalModule` (+ `TerminalCommandControllerModule`, console/input tools) | `FileLoggingControllerModule`/`FileLogSinkModule`, loaders |
-| `terminal-progress-controller` — `TerminalProgressControllerModule` (+ renderers) | `SecretManagerModule`, `EnvironmentModule`, HTTP client builders' products |
+| `terminal-progress-controller` — `TerminalProgressControllerModule` (+ renderers) | `SecretManagerModule`, `VariablesModule`, HTTP client builders' products |
 | `network-request-sender` — `NetworkRequestSenderModule` | perf monitor/module, audit tooling, all `tools/*` helpers, all commands, execution engine modules |
 | `registry-manager` — `RegistryManagerModule` (ur bootstrap-owned, keyed only — no fixed-root type) | |
 
@@ -211,7 +211,7 @@ implementing ≥1 role interface (directly or via `extends`), a value type, an
 enum, an annotation, or a role interface itself. Sweep over 387 public types:
 
 - **105 interfaces** — 92 in `interfaces/` across the 13 role subpackages
-  (commands, configuration, environment, execution, lifecycle — incl.
+  (commands, configuration, variables, execution, lifecycle — incl.
   `Processing`, logging, modules, network, performance, progress, registry,
   security, terminal), 11 engine-internal `...Int` in `execution/spi/`,
   `lifecycle/ShutdownHandler`, and `modules/perf/MemoryAllocationProbeInt`
@@ -261,7 +261,7 @@ enum, an annotation, or a role interface itself. Sweep over 387 public types:
   (`CoreOperationEvent`),
   all `execution/models/*` and `modules/perf/models/*` POJOs/snapshots,
   `PerformanceMetrics`, `CallerUtil`, `ExceptionDiagnostics`, `LogEvent`,
-  `LogSessionDirectoryNaming`, `AnsiText`, `EnvironmentInspectorTool`,
+  `LogSessionDirectoryNaming`, `AnsiText`, `VariableInspectorTool`,
   `TaskRunExecutionSupport`, `ExecutionTaskLogSupport`,
   `ExecutionStrategySelector`, `AdaptivePolicyEngine`, `MemoryPressureMachine`,
   `MemoryScopeRegistry`, `TempResourceRegistry`, `PerfMetricsFacade`,
@@ -315,4 +315,4 @@ execution-model contract implementations listed above.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

@@ -9,7 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 import io.github.dp3510.core.interfaces.registry.RegistryBootstrapPhase;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
@@ -97,7 +97,7 @@ public class BootstrapTransactionModuleTest {
         assertSame(seededMainModule, ModuleManager.getMainModule(), "the seeded MainModule instance must be restored, not the replacement");
 
         // untouched seeded entries survive
-        assertNotNull(ModuleManager.getEnvironment());
+        assertNotNull(ModuleManager.getVariables());
         assertNotNull(ModuleManager.getDebuggingModule());
     }
 

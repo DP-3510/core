@@ -27,7 +27,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // audit-remediation F-02 acceptance: BUG-002 idempotent-only retry by default
-// with env opt-in for non-idempotent methods, BUG-004 bounded shared executor
+// with var opt-in for non-idempotent methods, BUG-004 bounded shared executor
 // for streaming bodies, SEC-002 sanitized exception echo; F-28 bounded
 // body-reader queue with opt-in bounded backpressure
 public class NetworkRequestSenderAuditRemediationTest {

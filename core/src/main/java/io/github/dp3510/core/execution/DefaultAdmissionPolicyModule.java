@@ -97,7 +97,7 @@ public class DefaultAdmissionPolicyModule implements LxAdmissionPolicyInt {
     private static final RejectionKind[] REJECTION_KINDS = RejectionKind.values();
 
     // VARIABLES — injected seams (default wiring resolves live through
-    // ModuleManager so module replacement / env rebuilds are picked up
+    // ModuleManager so module replacement / var rebuilds are picked up
     // per call; tests inject scripted fakes)
     private final Supplier<LxDegradedModeInt> degradedModeSupplier;
     private final Supplier<CoreLifecycleState> lifecycleStateSupplier;

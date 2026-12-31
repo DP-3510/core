@@ -1,6 +1,6 @@
 # Debugging module variables (`DEBUGGING_MODULE_*`)
 
-One file per environment variable consumed by `DebuggingModuleBuilder` — controls which `ProcessingResult` log statuses print to the console and the log-timestamp hour toggle. All variables are optional.
+One file per variable consumed by `DebuggingModuleBuilder` — controls which `ProcessingResult` log statuses print to the console and the log-timestamp hour toggle. All variables are optional.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -25,4 +25,4 @@ Controls which `ProcessingResult` log statuses are printed and the time toggle f
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

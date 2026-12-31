@@ -9,7 +9,7 @@
 #   target/jlink-runtime/bin/java -cp "app.jar:deps/*" <main-class>
 #
 # This mirrors the japicmp-baseline.sh conventions: deterministic
-# defaults, env-overridable knobs, clear logging, hard failure on
+# defaults, var-overridable knobs, clear logging, hard failure on
 # misconfiguration. See tools/jlink/README.md for the full recipe and
 # expl/jlink-runtime/run-with-runtime.sh for the end-to-end example.
 #

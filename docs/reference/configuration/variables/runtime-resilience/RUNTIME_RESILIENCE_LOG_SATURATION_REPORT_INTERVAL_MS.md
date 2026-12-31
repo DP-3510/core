@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -25,7 +25,7 @@ Optional.
 Report cadence in milliseconds for aggregated log-saturation counters. Must be >= 1. Consumed by lifecycle-hardening c-04: `LogOutputModule.reportThrottledStreamFailure` emits at most one human-readable drop report per kind per interval while the `LxLogSaturationMetricsInt` counters (visible via `CoreRuntimeStatus` and `$ res-stats`) carry the truth. Read live per report — a configurations-module rebuild reloads it without a restart.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-set` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -38,7 +38,7 @@ export RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS=60000
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `LogOutputModule` | `reportThrottledStreamFailure()` — per-kind report throttle interval |
 
 ## Stored in
@@ -50,4 +50,4 @@ export RUNTIME_RESILIENCE_LOG_SATURATION_REPORT_INTERVAL_MS=60000
 - [RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md](RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md)
 - [RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md](RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md)
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

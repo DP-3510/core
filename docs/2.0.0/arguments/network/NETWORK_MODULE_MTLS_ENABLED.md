@@ -36,7 +36,7 @@ export NETWORK_MODULE_MTLS_ENABLED=true
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBoolean()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseBoolean()` |
 | `CustomHttpClientBuilder` | `build()` — installs client-certificate key managers |
 | `SslSetterModule` | `customize()` — sets Tomcat client authentication to `NEED` |
 | `NetworkStatusCommand` | displays in `$ ntw-stats` |

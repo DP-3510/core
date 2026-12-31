@@ -37,7 +37,7 @@ export EXECUTION_MODULE_METRICS_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ModuleManagerModule.initExecutionMetrics` | pushes the flag into the registry at init |
 
 ## Stored in
@@ -49,4 +49,4 @@ export EXECUTION_MODULE_METRICS_ENABLED=false
 - [EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md](EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS.md) — file-line throttle
 - [core/execution/observability.md](../../../../core/execution/observability.md#metrics-registry) — metrics surfaces
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

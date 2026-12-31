@@ -44,7 +44,7 @@ export TERMINAL_PROGRESS_BLINK_PERIOD_MS=250
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_BLINK_PERIOD_MS` field |
 | `TerminalProgressBlinkClockModule` | `resolveBlinkPeriodMillis()` — lazy resolution; shared frontier-cell blink cadence |
 

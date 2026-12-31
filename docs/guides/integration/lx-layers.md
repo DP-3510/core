@@ -67,7 +67,7 @@ SDK, adapter, or remote infrastructure integration.
 | Starter | `L1AppStarter`, `L2AppStarter` | Starts lower dependencies and initializes the current layer |
 | Module builder | `L1ModuleBuilderControllerModule` | Builds SDK modules, clients, parsers, and tools |
 | Command setter | `L2CommandSetterModule` | Registers or replaces terminal commands |
-| Loader | `L1DataLoadControllerModule` | Loads environment or remote data/secrets when the SDK needs them |
+| Loader | `L1DataLoadControllerModule` | Loads variables or remote data/secrets when the SDK needs them |
 | Modules | `MarketDataModule` | SDK or application configuration state |
 | Client/adapter | `MarketDataClient`, `ExampleSdkAdapter` | Optional external system integration |
 | Parser/handler | `ResponseHandler`, `DataHandler` | Data transformation and processing support |
@@ -108,4 +108,4 @@ Detailed object-type examples are documented in
 Interfaces such as `LxAppStarterInt` and `LxCommandInt` define small reusable contracts, but they
 are only one part of the layer model. Most Lx modules are ordinary concrete classes. See
 [Core interfaces and upper-layer examples](interfaces.md).
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

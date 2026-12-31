@@ -35,12 +35,12 @@ memory-bounded by the queue capacity — only the wait is unbounded).
 
 Like the capacity knob, this value **is** an `ExecutionModule` field:
 `ExecutionModuleBuilder` parses it once at module build and the value is
-latched on the module POJO — an `$ env-edit` takes effect only after a
+latched on the module POJO — an `$ var-set` takes effect only after a
 `$ rb-modules` rebuild (or a fresh bootstrap), consistent with every sibling
 `EXECUTION_MODULE_*` knob. `BatchDistributionStrategyModule.
 createBatchDistributor()` resolves the latched module per run through
 `ModuleManager.getExecutionModule()` (absent module → documented default),
-never a live env read.
+never a live var read.
 
 ## Example
 
@@ -54,7 +54,7 @@ export EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS=0
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()`; any long accepted (`<= 0` = block until space frees) |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()`; any long accepted (`<= 0` = block until space frees) |
 | `BatchDistributionStrategyModule` | `createBatchDistributor()` — resolves the latched `ExecutionModule` via `ModuleManager.getExecutionModule()` (absent module → default `30000`) |
 | `WorkloadBatchDistributor` (inner class) | `offerBatch` `BlockingQueue.offer(batch, timeout, unit)` |
 
@@ -62,4 +62,4 @@ export EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS=0
 
 `ExecutionModule.EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS`
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

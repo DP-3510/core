@@ -24,12 +24,12 @@ before lookup, so `$ Help` and `$ help` resolve to the same command.
   - `-status` → LIVE process state (`$ exe-status` is the first user; kept for consumers).
   - `list-<noun>` / `<noun>-list`? → listing commands use `list-<noun>` ONLY outside group
     namespaces; inside a module family the bare noun or `<scope>-<noun>` form wins
-    (e.g. `$ env` already lists env vars — do not create `$ list-env`).
+    (e.g. `$ var` already lists variables — do not create `$ list-var`).
   - `load` = initial load; `reload`/`rb-*` = rebuild/refresh boundary preserved.
   - `force-` = job-modifier prefix for forced/destructive variants.
 - **R4. Module scope codes** (short prefixes): `rtm` runtime · `dbg` debugging · `ntw` network ·
   `vlt` vault · `cli` clients · `sec` secrets · `prf` performance · `mod` modules ·
-  `env` environment · `log` logs/audit · `exe` execution (reserved, this initiative).
+  `var` variables · `log` logs/audit · `exe` execution (reserved, this initiative).
   New modules MUST register their code here BEFORE shipping commands.
 - **R5. Global commands** (no scope): lifecycle `start/stop/interrupt/terminate/clear/help/gc` —
   single verbs, no prefix. New global commands must justify why they are not module-scoped.
@@ -64,15 +64,15 @@ before lookup, so `$ Help` and `$ help` resolve to the same command.
 | `sec` | secrets | `$ sec-stats`, `$ rm-sec` |
 | `prf` | performance | `$ prf-stats` |
 | `mod` | additional modules | `$ mod-stats`, `$ rb-modules` |
-| `env` | environment | `$ env`, `$ env-var`, `$ env-edit` |
-| `log` | logs/audit | `$ log-sessions`, `$ log-audit` |
+| `var` | variables | `$ var`, `$ var-get`, `$ var-set` |
+| `log` | logs/audit | `$ log-sessions`, `$ log-audit`, `$ log-retention` |
 | `exe` | execution | `$ exe-stats`, `$ exe-status` |
 | *(none)* | global | `$ help`, `$ start`, `$ stop`, `$ gc`, … |
 
 ## Command registry
 
-Every command currently placed by `CommandSetterModule` (29 `placeCommand` registrations as of
-`2.0.0-beta-01`). Kind uses the R3 vocabulary: `stats` = snapshot, `list` = listing,
+Every command currently placed by `CommandSetterModule` (39 `placeCommand` registrations as of
+`2.1.0-SNAPSHOT`). Kind uses the R3 vocabulary: `stats` = snapshot, `list` = listing,
 `action` = command/operation, `lifecycle` = start/stop family.
 
 ### Main (global scope)
@@ -101,22 +101,25 @@ Every command currently placed by `CommandSetterModule` (29 `placeCommand` regis
 | `$ sec-stats` | `sec` | stats | no | `AllSecretsStatusCommand` | outputs secrets status (keys only, never values) |
 | `$ prf-stats` | `prf` | stats | no | `PerfStatsCommand` | toggles the live performance metrics row on an interactive console; prints the performance stats section otherwise |
 | `$ mod-stats` | `mod` | stats | no | `AdditionalModulesStatsCommand` | shows all keys in the additional modules map |
+| `$ mod-list` | `mod` | list | no | `ModuleListCommand` | lists every loaded core module (typed built-ins + keyed additional modules) with kind, owner, type and colored status, plus the registered builder keys |
 | `$ log-sessions` | `log` | list | no | `LogSessionsCommand` | lists auditable root log-session directories |
 | `$ log-audit` | `log` | action | yes | `LogsAuditCommand` | interactively picks a log session and audits its log files |
+| `$ log-retention` | `log` | action | no | `LogRetentionCommand` | runs a bounded log-retention pass over the file-logging session tree (`dry-run` computes the plan without deleting) |
 | `$ exe-stats` | `exe` | stats | no | `ExecutionStatsCommand` | outputs execution metrics stats (registry, worker pool, per-scope series) |
 | `$ exe-status` | `exe` | status | no | `ExecutionStatusCommand` | outputs live execution workload run states |
 | `$ term-stats` | global | stats | no | `TerminalStatsCommand` | prints every effective `TERMINAL_*` configuration value |
+| `$ var-stats` | `var` | stats | no | `VariablesStatsCommand` | prints every effective `VARIABLES_*` configuration value |
 
 ### Modules & secrets management
 
 | Command | Scope | Kind | Interactive | Class | Description |
 |---------|-------|------|-------------|-------|-------------|
-| `$ env` | `env` | list | no | `EnvListCommand` | lists environment variables visible to core |
-| `$ env-var` | `env` | action | yes | `EnvVarInspectCommand` | inspects one environment variable in detail |
-| `$ env-edit` | `env` | action | yes | `EditEnvironmentVariableCommand` | edits an existing runtime environment variable value |
+| `$ var` | `var` | list | no | `VarListCommand` | lists variables visible to core |
+| `$ var-get` | `var` | action | yes | `VarGetCommand` | inspects one variable in detail |
+| `$ var-set` | `var` | action | yes | `SetVariableCommand` | sets a variable value, creating it when missing |
 | `$ rb-tools` | global (`rb-` rebuild) | action | no | `RebuildToolsCommand` | rebuilds tools used by core and the application |
-| `$ rb-modules` | `mod` | action | no | `BuildModulesCommand` | rebuilds core modules from the runtime environment |
-| `$ ld-ntw-sec` | `ntw`+`sec` | action | yes | `LoadNetworkSecretsCommand` | loads network secrets from environment or Vault |
+| `$ rb-modules` | `mod` | action | no | `BuildModulesCommand` | rebuilds core modules and every registered module reloader from the runtime variables |
+| `$ ld-ntw-sec` | `ntw`+`sec` | action | yes | `LoadNetworkSecretsCommand` | loads network secrets from variables or Vault |
 | `$ rm-sec` | `sec` | action | no | `RemoveSecretsCommand` | removes secrets from the secret manager in the module manager |
 
 ## Proposed / reserved (not yet registered)
@@ -137,4 +140,4 @@ Old name → new name → step id. Filled by the rename planner; this doc define
 |----------|----------|------|
 | `$ rb-config` | `$ rb-modules` | REN-04 |
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30

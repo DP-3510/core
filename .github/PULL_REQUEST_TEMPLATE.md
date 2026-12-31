@@ -26,7 +26,7 @@ platform-sensitive behavior. Write "none" explicitly when there is no compatibil
 - [ ] Migration or compatibility notes are updated where consumers are affected
 - [ ] Relevant `expl/` examples are updated or explicitly not affected
 - [ ] Platform-sensitive terminal, file-logging, path, or process behavior is documented or explicitly not affected
-- [ ] No secrets, credentials, private keys, tokens, passwords, local environment files, production data, or private local paths are included
+- [ ] No secrets, credentials, private keys, tokens, passwords, local variables files, production data, or private local paths are included
 
 ## Security and privacy
 

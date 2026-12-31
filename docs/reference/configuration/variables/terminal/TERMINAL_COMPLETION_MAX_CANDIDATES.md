@@ -46,7 +46,7 @@ export TERMINAL_COMPLETION_MAX_CANDIDATES=128
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_COMPLETION_MAX_CANDIDATES` field |
 | `TerminalCompletionProviderModule` | `resolveMaxCandidates()` — lazy resolution; candidate collection bound |
 
@@ -62,4 +62,4 @@ export TERMINAL_COMPLETION_MAX_CANDIDATES=128
 - [TERMINAL_COMPLETION_MAX_ROWS.md](TERMINAL_COMPLETION_MAX_ROWS.md) — rendered completion row cap
 - [TERMINAL_MAX_SEGMENT_TOKENS.md](TERMINAL_MAX_SEGMENT_TOKENS.md) — parser token cap per segment
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

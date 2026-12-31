@@ -299,7 +299,12 @@ public class ProcessingResult<T> {
         String date = createdAtStamp.format(DATE_FORMATTER);
         String time = createdAtStamp.format(TIME_FORMATTER);
 
-        return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
+        // expandTabs keeps getLog() byte-identical to the routed
+        // console line (LogEventRouterModule.formatEvent applies the
+        // same expansion to the same header+message prefix)
+        return LogLineLayout.expandTabs(
+            LogLineLayout.header(date, time, getColoredPrefix(logStatus)) + message
+        );
     }
 
     private DebuggingModule fetchDebuggingModule() {

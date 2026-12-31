@@ -46,7 +46,7 @@ export TERMINAL_PROGRESS_MIN_LINE_WIDTH=80
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()`, validates against the layout floor |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()`, validates against the layout floor |
 | `ProgressModule` | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveMinLineWidth()` — lazy resolution; lower bound of the line-width clamp |
 

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.management.ObjectName;
 // mvn
@@ -17,16 +18,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
+import io.github.dp3510.core.interfaces.logging.LxLogInterceptorInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.CleanupPoint;
 import io.github.dp3510.core.modules.perf.models.GcRequestContext;
 import io.github.dp3510.core.modules.perf.models.GcRequestDecision;
 import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
 import io.github.dp3510.core.modules.perf.models.MemoryPressureState;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
+import io.github.dp3510.core.tools.debugging.LogEvent;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -192,7 +196,7 @@ public class MemoryManagerPressureDriveTest {
     private PerformanceTuningModule buildTuningModule(
         Map<String, String> overrides
     ) {
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(overrides)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(overrides)).build().getData();
     }
 
     private PerformanceTuningModule buildExplicitGcTuningModule() {
@@ -427,6 +431,85 @@ public class MemoryManagerPressureDriveTest {
             assertEquals(MemoryPressureState.CRITICAL, fetchPressureState(memoryManager));
         }
         finally {
+            memoryManager.stop();
+        }
+    }
+
+    // spam-sweep regression — a heap hovering near the WARNING band
+    // flaps NORMAL<->WARNING and every re-entry used to emit a fresh
+    // WARNING line. The FIRST escalation into WARNING keeps WARNING;
+    // subsequent WARNING entries downgrade to INFO (still in the log
+    // pipeline, console-suppressed); recovery and CRITICAL keep their
+    // levels
+    @Test
+    public void testRepeatedWarningTransitionsDowngradeToInfo() throws Exception {
+        ScriptedMemoryMXBean memoryMXBean = new ScriptedMemoryMXBean(500L);
+        MemoryCaptureModule captureModule = buildCaptureModule(memoryMXBean);
+        PerformanceTuningModule tuningModule = buildExplicitGcTuningModule();
+        MemoryManagerModule memoryManager = activateManager(tuningModule, captureModule);
+
+        List<LogStatus> transitionStatuses = new CopyOnWriteArrayList<>();
+        LxLogInterceptorInt interceptor = new LxLogInterceptorInt() {
+            @Override
+            public String getInterceptorId() {
+                return "test-pressure-transition-levels";
+            }
+
+            @Override
+            public ProcessingResult<LogEvent<?>> intercept(
+                LogEvent<?> event
+            ) {
+                if (event != null && event.getMessage() != null
+                    && event.getMessage().contains("memory pressure state transitioned"))
+                    transitionStatuses.add(event.getLogStatus());
+
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+                    "pass-through.", event);
+            }
+        };
+
+        try {
+            LogOutputModule.getInstance().registerLogInterceptor(interceptor);
+
+            // NORMAL baseline — no transition, no emission
+            driveSampleTick(memoryManager);
+            assertEquals(MemoryPressureState.NORMAL, fetchPressureState(memoryManager));
+
+            // first WARNING escalation -> WARNING
+            memoryMXBean.setHeapUsedBytes(7_500L);
+            driveSampleTick(memoryManager);
+            assertEquals(MemoryPressureState.WARNING, fetchPressureState(memoryManager));
+
+            // recovery -> INFO
+            memoryMXBean.setHeapUsedBytes(6_000L);
+            driveSampleTick(memoryManager);
+            assertEquals(MemoryPressureState.NORMAL, fetchPressureState(memoryManager));
+
+            // second WARNING escalation -> INFO (flap telemetry)
+            memoryMXBean.setHeapUsedBytes(7_500L);
+            driveSampleTick(memoryManager);
+            assertEquals(MemoryPressureState.WARNING, fetchPressureState(memoryManager));
+
+            // recovery -> INFO
+            memoryMXBean.setHeapUsedBytes(6_000L);
+            driveSampleTick(memoryManager);
+            assertEquals(MemoryPressureState.NORMAL, fetchPressureState(memoryManager));
+
+            // third WARNING escalation -> still INFO
+            memoryMXBean.setHeapUsedBytes(7_500L);
+            driveSampleTick(memoryManager);
+            assertEquals(MemoryPressureState.WARNING, fetchPressureState(memoryManager));
+
+            assertEquals(List.of(
+                    LogStatus.WARNING, LogStatus.INFO,
+                    LogStatus.INFO, LogStatus.INFO,
+                    LogStatus.INFO),
+                transitionStatuses,
+                "first WARNING escalation warns; repeats and recoveries are INFO: "
+                    + transitionStatuses);
+        }
+        finally {
+            LogOutputModule.getInstance().unregisterLogInterceptor(interceptor);
             memoryManager.stop();
         }
     }

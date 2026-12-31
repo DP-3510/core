@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -22,10 +22,10 @@ Optional.
 
 ## Purpose
 
-Tick interval in milliseconds of the degraded-mode heap-pressure probe daemon. The probe starts at module registration and ticks while the state is NORMAL — it is the sole automatic PRESSURE producer. Must be >= 1000. Re-resolved every tick, so an `$ env-edit` plus `$ rb-modules` rebuild applies on the next tick without a restart.
+Tick interval in milliseconds of the degraded-mode heap-pressure probe daemon. The probe starts at module registration and ticks while the state is NORMAL — it is the sole automatic PRESSURE producer. Must be >= 1000. Re-resolved every tick, so an `$ var-edit` plus `$ rb-modules` rebuild applies on the next tick without a restart.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-edit` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -38,7 +38,7 @@ export RUNTIME_RESILIENCE_RECOVERY_PROBE_INTERVAL_MS=30000
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `RuntimeDegradedModeControllerModule` probe daemon — resolved per tick | |
 
 ## Stored in

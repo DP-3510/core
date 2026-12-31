@@ -7,12 +7,12 @@ import java.util.Scanner;
 // mvn
 import tools.jackson.databind.ObjectMapper;
 // own
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleBuilderControllerInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.builders.clients.*;
-import io.github.dp3510.core.builders.env.modules.*;
+import io.github.dp3510.core.builders.variables.modules.*;
 import io.github.dp3510.core.modules.*;
 import io.github.dp3510.core.core.BuilderRegistry;
 import io.github.dp3510.core.core.ModuleFactoryRegistry;
@@ -49,6 +49,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     public static final String PROGRESS_MODULE_KEY = "progress-module";
     public static final String TERMINAL_CONFIGURATIONS_MODULE_KEY = "terminal-configurations-module";
     public static final String RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY = "runtime-resilience-configurations-module";
+    public static final String VARIABLES_CONFIGURATIONS_MODULE_KEY = "variables-configurations-module";
     public static final String MODULE_BUILDING_MODULE_KEY = "module-building-module";
 
     public static final String DEFAULT_HTTP_CLIENT_KEY = "default-http-client";
@@ -66,7 +67,8 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
         SECURITY_MODULE_KEY,
         PROGRESS_MODULE_KEY,
         TERMINAL_CONFIGURATIONS_MODULE_KEY,
-        RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY
+        RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY,
+        VARIABLES_CONFIGURATIONS_MODULE_KEY
     );
 
     private static final List<String> ADDITIONAL_MODULE_KEYS = List.of(
@@ -97,19 +99,19 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     }
 
     public ProcessingResult<Boolean> buildBasicModulesWithResult() {
-        return buildBasicModules(ModuleManager.getEnvironment());
+        return buildBasicModules(ModuleManager.getVariables());
     }
 
     public ProcessingResult<Boolean> buildBasicModules(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
         try {
-            ProcessingResult<Boolean> registrationResult = registerModuleBuilders(environment, BASIC_MODULE_KEYS);
+            ProcessingResult<Boolean> registrationResult = registerModuleBuilders(variables, BASIC_MODULE_KEYS);
 
             if (!registrationResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot build basic modules because the module builders were not registered.");
 
-            boolean defaultPresetFallbackEnabled = ensureModuleBuildingModule(environment);
+            boolean defaultPresetFallbackEnabled = ensureModuleBuildingModule(variables);
 
             return buildRegisteredModules(BASIC_MODULE_KEYS, "basic", defaultPresetFallbackEnabled);
         }
@@ -119,19 +121,19 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     }
 
     public ProcessingResult<Boolean> buildAdditionalModulesWithResult() {
-        return buildAdditionalModules(ModuleManager.getEnvironment());
+        return buildAdditionalModules(ModuleManager.getVariables());
     }
 
     public ProcessingResult<Boolean> buildAdditionalModules(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
         try {
-            ProcessingResult<Boolean> registrationResult = registerModuleBuilders(environment, ADDITIONAL_MODULE_KEYS);
+            ProcessingResult<Boolean> registrationResult = registerModuleBuilders(variables, ADDITIONAL_MODULE_KEYS);
 
             if (!registrationResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot build additional modules because the module builders were not registered.");
 
-            boolean defaultPresetFallbackEnabled = ensureModuleBuildingModule(environment);
+            boolean defaultPresetFallbackEnabled = ensureModuleBuildingModule(variables);
 
             return buildRegisteredModules(ADDITIONAL_MODULE_KEYS, "additional", defaultPresetFallbackEnabled);
         }
@@ -314,12 +316,12 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
 
     // REGISTRY
     private ProcessingResult<Boolean> registerModuleBuilders(
-        LxEnvironmentInt environment,
+        LxVariablesInt variables,
         List<String> moduleKeys
     ) {
         try {
             boolean allBuildersWereRegistered = true;
-            List<ModuleBuildEntry> entries = createModuleBuildEntries(environment);
+            List<ModuleBuildEntry> entries = createModuleBuildEntries(variables);
 
             for (int i = 0; i < entries.size(); i++) {
                 ModuleBuildEntry entry = entries.get(i);
@@ -345,26 +347,30 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     }
 
     private List<ModuleBuildEntry> createModuleBuildEntries(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
         List<ModuleBuildEntry> entries = new ArrayList<>();
 
-        entries.add(new ModuleBuildEntry(DEBUGGING_MODULE_KEY, DebuggingModule.class, new DebuggingModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(FILE_LOGGING_MODULE_KEY, FileLoggingModule.class, new FileLoggingModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(MAIN_MODULE_KEY, MainModule.class, new MainModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(PERFORMANCE_MODULE_KEY, PerformanceModule.class, new PerformanceModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(PERFORMANCE_TUNING_MODULE_KEY, PerformanceTuningModule.class, new PerformanceTuningModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(EXECUTION_MODULE_KEY, ExecutionModule.class, new ExecutionModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(VAULT_MODULE_KEY, VaultModule.class, new VaultModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(NETWORK_MODULE_KEY, NetworkModule.class, new NetworkModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(CLIENTS_MODULE_KEY, ClientsModule.class, new ClientsModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(ROOT_PROTECTION_MODULE_KEY, RootProtectionModule.class, new RootProtectionModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(SECURITY_MODULE_KEY, SecurityModule.class, new SecurityModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(PROGRESS_MODULE_KEY, ProgressModule.class, new ProgressModuleBuilder(environment)));
-        entries.add(new ModuleBuildEntry(TERMINAL_CONFIGURATIONS_MODULE_KEY, TerminalConfigurationsModule.class, new TerminalConfigurationsModuleBuilder(environment)));
+        entries.add(new ModuleBuildEntry(DEBUGGING_MODULE_KEY, DebuggingModule.class, new DebuggingModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(FILE_LOGGING_MODULE_KEY, FileLoggingModule.class, new FileLoggingModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(MAIN_MODULE_KEY, MainModule.class, new MainModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(PERFORMANCE_MODULE_KEY, PerformanceModule.class, new PerformanceModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(PERFORMANCE_TUNING_MODULE_KEY, PerformanceTuningModule.class, new PerformanceTuningModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(EXECUTION_MODULE_KEY, ExecutionModule.class, new ExecutionModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(VAULT_MODULE_KEY, VaultModule.class, new VaultModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(NETWORK_MODULE_KEY, NetworkModule.class, new NetworkModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(CLIENTS_MODULE_KEY, ClientsModule.class, new ClientsModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(ROOT_PROTECTION_MODULE_KEY, RootProtectionModule.class, new RootProtectionModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(SECURITY_MODULE_KEY, SecurityModule.class, new SecurityModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(PROGRESS_MODULE_KEY, ProgressModule.class, new ProgressModuleBuilder(variables)));
+        entries.add(new ModuleBuildEntry(TERMINAL_CONFIGURATIONS_MODULE_KEY, TerminalConfigurationsModule.class, new TerminalConfigurationsModuleBuilder(variables)));
         // lifecycle-hardening c-01: shared RUNTIME_RESILIENCE_* knob
         // module — c-03/c-04/c-05/c-06 append fields to the same module
-        entries.add(new ModuleBuildEntry(RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY, RuntimeResilienceConfigurationsModule.class, new RuntimeResilienceConfigurationsModuleBuilder(environment)));
+        entries.add(new ModuleBuildEntry(RUNTIME_RESILIENCE_CONFIGURATIONS_MODULE_KEY, RuntimeResilienceConfigurationsModule.class, new RuntimeResilienceConfigurationsModuleBuilder(variables)));
+        // the variables/.conf machinery's own knob module — the
+        // VARIABLES_* residency bounds consumed lazily by
+        // VarFileParserRegistry / DotConfSpecRegistry / DotConfOverlay
+        entries.add(new ModuleBuildEntry(VARIABLES_CONFIGURATIONS_MODULE_KEY, VariablesConfigurationsModule.class, new VariablesConfigurationsModuleBuilder(variables)));
 
         return entries;
     }
@@ -387,7 +393,7 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
                 return builderRegistry.addBuilder(key, builder);
 
             // foreign builder replacements are preserved; only our own
-            // entries are refreshed with the current environment
+            // entries are refreshed with the current variables
             if (existingBuilder.getClass() != builder.getClass())
                 return true;
 
@@ -432,15 +438,15 @@ public class ModuleBuilderControllerModule implements LxModuleBuilderControllerI
     // CORE_DEFAULT_PRESET_FALLBACK is parsed ONCE per build pass by
     // ModuleBuildingModuleBuilder into the ModuleBuildingModule config
     // module (audit B6a) — the module is rebuilt on every call so an
-    // env-edit + rb-modules cycle picks up the new value, and the effective
+    // var-set + rb-modules cycle picks up the new value, and the effective
     // value stays visible to stats commands through ModuleManager. A failed
     // build degrades to the safe default (fallback disabled) with an error
     // log instead of failing the whole module group
     private boolean ensureModuleBuildingModule(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
         try {
-            ProcessingResult<ModuleBuildingModule> buildResult = new ModuleBuildingModuleBuilder(environment).build();
+            ProcessingResult<ModuleBuildingModule> buildResult = new ModuleBuildingModuleBuilder(variables).build();
 
             if (buildResult == null || !buildResult.getSuccess() || buildResult.getData() == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Failed to build the MODULE_BUILDING_MODULE module; the default preset fallback stays disabled.");

@@ -29,7 +29,7 @@ the task set may differ between runs.
 | Page | Covers |
 |------|--------|
 | [contracts.md](contracts.md) | Every consumer-facing `Lx*Int` role contract: workload/task/subtask, processors, contexts, cycle, profile, data/batch roles, listener, cancellation token, metrics handle, result snapshots |
-| [configuration.md](configuration.md) | The two configuration planes (global `EXECUTION_MODULE_*` env constraints + programmatic per-workload/task config), the `task > workload > core defaults > global clamps` resolution chain, the composed concurrency ceiling, and every `EXECUTION_MODULE_*` variable |
+| [configuration.md](configuration.md) | The two configuration planes (global `EXECUTION_MODULE_*` var constraints + programmatic per-workload/task config), the `task > workload > core defaults > global clamps` resolution chain, the composed concurrency ceiling, and every `EXECUTION_MODULE_*` variable |
 | [batch-and-data-strategies.md](batch-and-data-strategies.md) | The four `DataStrategyType` data strategies, `ExecutionStrategyType` execution strategies (`BATCH_DISTRIBUTION` / `PARTITIONING` / `SEQUENTIAL_SINGLE`), task scheduling modes, and batch distribution modes |
 | [multi-task-and-cancellation.md](multi-task-and-cancellation.md) | Lifecycle states and transitions, cooperative cancellation tokens and the `IS_APP_ACTIVE` link, failure policies, drain/shutdown behavior |
 | [admission-control.md](admission-control.md) | `LxAdmissionPolicyInt` contract, allocation-free `AdmissionDecision` kinds, degraded-state/lifecycle gating, the control-plane exemption list, and every admission gate |
@@ -43,10 +43,10 @@ Quick path: [guides/execution-quickstart.md](../../guides/execution-quickstart.m
 - Component contracts — [module-registry.md](../module-registry.md)
   (`getExecutionManager()`, `getAppActivity()`, `getExecutionMetrics()`,
   `getExecutionCancellationToken()`).
-- Global env-var contract pages — [reference/configuration/variables/execution/](../../reference/configuration/variables/execution/).
+- Global var contract pages — [reference/configuration/variables/execution/](../../reference/configuration/variables/execution/).
 - Terminal surfaces — `$ exe-stats` and `$ exe-status` (see
   [observability.md](observability.md#terminal-surfaces)).
 - Per-task log files — [logging/TaskLogging.md](../logging/TaskLogging.md) and
   [logging/per-task-logs.md](../logging/per-task-logs.md).
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

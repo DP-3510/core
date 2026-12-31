@@ -36,7 +36,7 @@ export NETWORK_MODULE_SSL_CONTEXT_NAME=TLS
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` with default `TLS` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` with default `TLS` |
 | `CustomHttpClientBuilder` | `build()` — `SSLContext.getInstance(...)` |
 | `NetworkStatusCommand` | displays in `$ ntw-stats` |
 
@@ -44,4 +44,4 @@ export NETWORK_MODULE_SSL_CONTEXT_NAME=TLS
 
 `NetworkModule.NETWORK_MODULE_SSL_CONTEXT_NAME`
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

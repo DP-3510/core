@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.core.ModuleManager;
@@ -125,7 +125,7 @@ public class HttpClientBuildersTest {
         assertFalse(result.getSuccess());
     }
 
-    // non-env builders inherit the unsupported LxBuildableInt.buildDefaultPreset()
+    // non-var builders inherit the unsupported LxBuildableInt.buildDefaultPreset()
     // contract — the default-preset fallback must leave them unchanged
     @Test
     public void testHttpClientBuildersDoNotSupportDefaultPreset() {

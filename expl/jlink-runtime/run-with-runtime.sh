@@ -23,7 +23,7 @@ MARKER="JLINK_RUNTIME_SMOKE_OK"
 log()  { echo "run-with-runtime: $*"; }
 fail() { echo "run-with-runtime: ERROR - $1" >&2; exit 1; }
 
-# 1. Build the runtime image (respects JLINK_* env overrides).
+# 1. Build the runtime image (respects JLINK_* var overrides).
 bash "${REPO_ROOT}/tools/jlink/build-runtime.sh"
 [ -x "${RUNTIME}/bin/java" ] || fail "runtime launcher missing: ${RUNTIME}/bin/java"
 

@@ -53,7 +53,7 @@ export EXECUTION_MODULE_PERMIT_WAIT_MILLIS=30000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ExecutionWorkerPoolModule` | `acquirePermitUnits` — deadline check inside the wait loop |
 
 ## Stored in

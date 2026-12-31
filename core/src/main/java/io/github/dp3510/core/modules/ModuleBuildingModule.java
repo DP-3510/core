@@ -6,11 +6,11 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // module-building config module (audit B6a) — process-wide settings for the
 // ModuleBuilderControllerModule build orchestration, built once at bootstrap
-// from the CORE_DEFAULT_PRESET_FALLBACK env var. When a module builder fails,
+// from the CORE_DEFAULT_PRESET_FALLBACK variable. When a module builder fails,
 // the controller may place the module's default preset instead of failing the
 // whole group; the effective value is parsed once here so it is visible to
 // stats commands and consumers through ModuleManager instead of an ad-hoc
-// call-site env read. An absent module reproduces the previous hardcoded
+// call-site var read. An absent module reproduces the previous hardcoded
 // default (fallback disabled) exactly.
 public class ModuleBuildingModule implements LxConfigurableInt {
 

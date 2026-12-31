@@ -18,13 +18,13 @@ and what problem it solves. Two to four sentences, verified against source.>
 
 ## Configuration
 
-<Mandatory if the subsystem reads env vars or builders; otherwise "N/A — no
+<Mandatory if the subsystem reads variables or builders; otherwise "N/A — no
 configuration surface." One row per knob. Defaults MUST be copied from
-`modules/*Module.java` / `builders/env/*`, never guessed.>
+`modules/*Module.java` / `builders/variables/*`, never guessed.>
 
 | Variable / knob | Default | Since | Notes |
 |-----------------|---------|-------|-------|
-| `EXAMPLE_MODULE_ENABLED` | `false` | 1.x | parsed in `builders/env/...` |
+| `EXAMPLE_MODULE_ENABLED` | `false` | 1.x | parsed in `builders/variables/...` |
 
 ## Usage
 

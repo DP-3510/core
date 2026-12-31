@@ -2,7 +2,7 @@
 
 perf-module configuration is two-level (sections/07 §4):
 
-1. **App-level** — `PerformanceTuningModule` env vars (see
+1. **App-level** — `PerformanceTuningModule` variables (see
    [configuration.md](configuration.md)): JVM/app-wide ceilings and
    policies.
 2. **Per-workload runtime** — `WorkloadPerformanceProfile` objects
@@ -10,7 +10,7 @@ perf-module configuration is two-level (sections/07 §4):
    `LxWorkloadPerformanceProfileInt`): immutable value objects carrying
    performance **intent** — hints, never policy.
 
-Env vars cannot express per-workload configuration; profiles are
+Var vars cannot express per-workload configuration; profiles are
 programmatic by design. Consumers may implement `LxWorkloadPerformanceProfileInt`
 themselves — the contract is the interchange point.
 

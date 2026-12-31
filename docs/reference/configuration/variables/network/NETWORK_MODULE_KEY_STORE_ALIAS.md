@@ -37,7 +37,7 @@ export NETWORK_MODULE_KEY_STORE_ALIAS=server
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `SslSetterModule` | `customize()` — wraps the key manager in `JSSEKeyManager` for the alias |
 
 ## Stored in
@@ -48,4 +48,4 @@ export NETWORK_MODULE_KEY_STORE_ALIAS=server
 
 - [NETWORK_MODULE_KEY_STORE_PATH.md](NETWORK_MODULE_KEY_STORE_PATH.md), [NETWORK_MODULE_KEY_STORE_TYPE.md](NETWORK_MODULE_KEY_STORE_TYPE.md)
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

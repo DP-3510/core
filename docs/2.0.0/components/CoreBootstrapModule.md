@@ -5,7 +5,7 @@
 ```java
 ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
     .appVersion("1.0.0")
-    .environment(EnvironmentModule.system())
+    .variables(VariablesModule.system())
     .startTerminal(false)
     .build()
     .start();
@@ -16,8 +16,8 @@ ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
 | Method | Purpose |
 |--------|---------|
 | `appVersion(String)` | Application version exposed through `ModuleManager` |
-| `environment(LxEnvironmentInt)` | Immutable configuration source |
-| `property(key, value)` | Overlay one immutable environment value |
+| `variables(LxVariablesInt)` | Immutable configuration source |
+| `property(key, value)` | Overlay one immutable variables value |
 | `startTerminal(boolean)` | Initialize and start the interactive terminal after successful core startup |
 | `build()` | Create the bootstrap object |
 
@@ -34,7 +34,7 @@ module is initialized non-daemon, or an existing inactive terminal is upgraded t
 non-daemon **in place** so its command registry survives — and started regardless
 of `startTerminal`, logs a `WARNING`, and still returns the original failure
 result unchanged — the operator keeps a workable terminal while the lifecycle
-stays `FAILED`. The flag is read from the environment at failure time, so it
+stays `FAILED`. The flag is read from the variables at failure time, so it
 applies even when `MainModule` itself failed to build.
 
 The same flag additionally suppresses `ShutdownControllerModule.shutdown(status)`

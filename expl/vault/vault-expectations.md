@@ -2,7 +2,7 @@
 
 Core can load network keystore and truststore passwords from HashiCorp Vault KV v2. Vault is
 optional and is used only when `VAULT_MODULE_USE=true`; when SSL is enabled and Vault is disabled, core
-uses the environment network-secret loader instead. Remote network-secret loading is skipped when
+uses the variables network-secret loader instead. Remote network-secret loading is skipped when
 `NETWORK_MODULE_SSL_ENABLED=false`, so the meaningful remote-loading combination is `NETWORK_MODULE_SSL_ENABLED=true` with
 `VAULT_MODULE_USE=true`.
 
@@ -67,7 +67,7 @@ provide usable keystore passwords.
 
 ## Copyable example
 
-Use [../environment/vault-mtls.env.example](../environment/vault-mtls.env.example) as the environment
+Use [../variables/vault-mtls.env.example](../variables/vault-mtls.env.example) as the variables
 starting point. Replace its reserved example host, certificate-path placeholders, alias, Vault path,
 and `REPLACE_ME` token only in an operator-created private copy.
 

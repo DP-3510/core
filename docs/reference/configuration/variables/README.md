@@ -1,6 +1,6 @@
-# Environment Variables Index (Boot Contracts)
+# Variables Variables Index (Boot Contracts)
 
-Every configuration value in core can be supplied through an **environment variable**. Each variable
+Every configuration value in core can be supplied through an **variable**. Each variable
 is documented in its own file below. These files are the boot contracts an application customizes.
 
 Since `1.4.5`, variables are **optional by default**. Invalid non-empty values fail the affected
@@ -8,46 +8,67 @@ builder; missing values use documented defaults. Feature-specific variables are 
 their feature is enabled. For example, keystore values are not required when `NETWORK_MODULE_SSL_ENABLED=false`,
 and Vault connection values are not required when `VAULT_MODULE_USE=false`.
 
-> There is **no `APP_VERSION` environment variable**. The application version is set in code:
+> There is **no `APP_VERSION` variable**. The application version is set in code:
 > `new CoreStarterModule("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")`. Core's own version is
 > loaded from the Maven-filtered `core-version.properties` resource.
 
 ---
 
-## Runtime environment editing
+## Runtime variables editing
 
-Since 1.5.0, core keeps a runtime `LxEnvironmentInt` module (`EnvironmentModule`) in `ModuleManager`.
-It starts from the process environment or from the immutable environment injected into startup. The process environment itself
-is immutable for a running JVM; terminal editing therefore updates core's runtime environment module,
-not the operating-system environment of the process.
+Since 1.5.0, core keeps a runtime `LxVariablesInt` module (`VariablesModule`) in `ModuleManager`.
+It starts from the process variables or from the immutable variables injected into startup. The process variables itself
+is immutable for a running JVM; terminal editing therefore updates core's runtime variables module,
+not the operating-system variables of the process.
 
 Read-only inspection commands:
 
 ```text
-$ env
-$ env-var
+$ var
+$ var-get
 ```
 
-`$ env` lists every variable visible to core in a strict table; `$ env-var` prints the detailed
+`$ var` lists every variable visible to core in a strict table; `$ var-get` prints the detailed
 state of one named variable, including whether it was overridden at runtime.
 
 Interactive edit command:
 
 ```text
-$ env-edit
+$ var-set
 ```
 
-The command asks for an existing variable name, prints the current value, and
-then asks for the new value. Secret-like names such as passwords, tokens, keys, and credentials are
-redacted in the current-value output — the `Output.isSensitiveName` heuristic matches
-names containing password/pwd/token/secret/credential/private-key/api-key/access-key, so
-name secret variables with one of those keywords to keep them redacted in `$ env`,
-`$ env-var`, and `*-stats` output. Missing variables are not created by the command; it reports that
-the variable does not exist.
+The command asks for a variable name, prints the current value when one
+exists, and then asks for the new value — creating the variable in the
+runtime register when it is missing. `$ var-set` edits the unified
+in-memory register ONLY: it never writes a file and cannot mutate the OS
+environment (the JVM holds env vars read-only). Secret-like names such
+as passwords, tokens, keys, and credentials are redacted in the
+current-value output — the `Output.isSensitiveName` heuristic matches
+names containing password/pwd/token/secret/credential/private-key/api-key/access-key,
+so name secret variables with one of those keywords to keep them redacted in `$ var`,
+`$ var-get`, and `*-stats` output.
 
-Core configuration builders and secret loaders consume the runtime environment by default. Use
+Persistence is a separate explicit gesture:
+
+```text
+$ var-sync
+```
+
+`$ var-sync` writes every RUNTIME-EDITED register key back to the file
+layers: a key claimed by a registered app `DotConfSpec` manifest prefix
+lands in that spec's user-overlay `.conf`; an edited key no spec claims
+lands in core's built-in `runtime.conf` at the configs root (loaded
+last at boot, so it tops file-source precedence). Unedited keys,
+declared secrets, and env/arg winners are never written, and dirty marks
+clear for every key that persisted successfully. With no file source
+configured at all (pure env/args mode) the command reports honestly
+that there is nothing to sync to. External edits to those files apply
+only at next boot or through the app's own reload path — there is no
+auto-sync.
+
+Core configuration builders and secret loaders consume the runtime variables by default. Use
 `$ rb-modules` to rebuild L0 core modules after an edit. Upper layers can consume the
-same source through `ModuleManager.getEnvironment()` when they reload their own modules or secrets.
+same source through `ModuleManager.getVariables()` when they reload their own modules or secrets.
 
 ---
 
@@ -129,6 +150,11 @@ Controls optional persistent file logging. File logging is disabled by default. 
 | `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | `terminal-session.log` | [file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md](file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
 | `FILE_LOGGING_TASK_LOGS_ENABLED` | `true` | [file-logging/FILE_LOGGING_TASK_LOGS_ENABLED.md](file-logging/FILE_LOGGING_TASK_LOGS_ENABLED.md) |
 | `FILE_LOGGING_TASKS_DIRECTORY_NAME` | `tasks` | [file-logging/FILE_LOGGING_TASKS_DIRECTORY_NAME.md](file-logging/FILE_LOGGING_TASKS_DIRECTORY_NAME.md) |
+| `FILE_LOGGING_RETENTION_ENABLED` | `false` | [file-logging/FILE_LOGGING_RETENTION_ENABLED.md](file-logging/FILE_LOGGING_RETENTION_ENABLED.md) |
+| `FILE_LOGGING_RETENTION_KEEP_RUNS` | `0` | [file-logging/FILE_LOGGING_RETENTION_KEEP_RUNS.md](file-logging/FILE_LOGGING_RETENTION_KEEP_RUNS.md) |
+| `FILE_LOGGING_RETENTION_KEEP_DAYS` | `0` | [file-logging/FILE_LOGGING_RETENTION_KEEP_DAYS.md](file-logging/FILE_LOGGING_RETENTION_KEEP_DAYS.md) |
+| `FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS` | `1000` | [file-logging/FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS.md](file-logging/FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS.md) |
+| `FILE_LOGGING_RETENTION_SCAN_LIMIT` | `10000` | [file-logging/FILE_LOGGING_RETENTION_SCAN_LIMIT.md](file-logging/FILE_LOGGING_RETENTION_SCAN_LIMIT.md) |
 
 See [core/logging/FileLogging.md](../../../core/logging/FileLogging.md) for the run-folder lifecycle,
 crash-recovery format, and exact `$ rb-modules` restart behavior.
@@ -314,7 +340,7 @@ Two `EXECUTION_MODULE_*` variables are `ExecutionModule` fields like every
 sibling: `ExecutionModuleBuilder` parses them once at module build and
 `BatchDistributionStrategyModule.createBatchDistributor()` resolves the
 latched module per run via `ModuleManager.getExecutionModule()` — an
-`$ env-edit` takes effect only after a `$ rb-modules` rebuild; an absent
+`$ var-set` takes effect only after a `$ rb-modules` rebuild; an absent
 module falls back to the documented defaults.
 
 | Variable | Default | File |
@@ -388,7 +414,7 @@ escape-sequence grace, chain/parser caps, approval attempts, the per-segment
 completion timeout, and the bounded command-tracker map — plus
 `TERMINAL_MAX_CONCURRENT_COMMANDS`, the tenth module knob: the dispatch
 concurrency cap whose live consumer (`TerminalConcurrencyGateModule`)
-re-resolves the same env name per dispatch so an `$ env-edit` applies without
+re-resolves the same var name per dispatch so an `$ var-set` applies without
 a rebuild — plus the known-issues ws-b width-watch pair
 (`TERMINAL_WIDTH_WATCH_ENABLED` / `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`),
 the eleventh and twelfth module knobs gating the opt-in
@@ -417,8 +443,8 @@ probe); the twelve
 `TerminalConfigurationsModule` values — including
 `TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
 non-empty value fails the module build, which fails the Phase-1 bootstrap.
-The gate's live per-dispatch env read of the same name is a consumer-side
-nuance only: an `$ env-edit` reaches it immediately and an invalid value
+The gate's live per-dispatch var read of the same name is a consumer-side
+nuance only: an `$ var-set` reaches it immediately and an invalid value
 degrades to `32` with a `WARNING` on that path.
 
 `$ term-stats` prints every effective `TERMINAL_*` value (the twelve module knobs,
@@ -534,7 +560,7 @@ degraded-state heap probe plus knobs consumed by the c-02 emergency memory reser
 c-03 admission policy, the c-04 async logging pipeline, the c-05 secret input
 lane, and the c-06 secret redaction pipeline. All
 variables are optional; a single invalid value fails the whole module build. Effective
-values are printed by the `$ res-stats` terminal command. `$ env-edit` + `$ rb-modules`
+values are printed by the `$ res-stats` terminal command. `$ var-set` + `$ rb-modules`
 applies without a restart for every knob EXCEPT `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES`,
 which is committed once at bootstrap and requires a restart.
 
@@ -605,4 +631,4 @@ Secrets are never given defaults. They are required only for the active secret-l
 **Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
 remote loader and removed from memory after successful loading.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-31

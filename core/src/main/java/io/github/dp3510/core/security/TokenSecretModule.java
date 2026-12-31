@@ -142,7 +142,7 @@ public class TokenSecretModule implements LxTokenSecretInt {
         }
     }
 
-    // security-module env wiring: the manager-default secret length is
+    // security-module var wiring: the manager-default secret length is
     // resolved lazily from the latched SecurityModule so issuance honors
     // SECURITY_TOKEN_SECRET_LENGTH_CHARS; an absent module (or a failed
     // lookup) reproduces the built-in DEFAULT_SECRET_LENGTH_CHARS

@@ -249,7 +249,7 @@ public class ExecutionStatsCommandTest {
             }
         });
 
-        // the latched build-time values are printed verbatim — an env edit
+        // the latched build-time values are printed verbatim — a var edit
         // only reaches this output after a $ rb-modules rebuild
         assertTrue(output.contains("=== Execution configuration"));
         assertTrue(output.contains("777"));

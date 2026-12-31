@@ -13,7 +13,7 @@ Core bootstrap is unchanged — the engine lazy-initializes on first use:
 LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
 ```
 
-`EXECUTION_MODULE_*` env vars tune global ceilings and toggles; see
+`EXECUTION_MODULE_*` variables tune global ceilings and toggles; see
 [core/execution/configuration.md](../core/execution/configuration.md) and
 [reference/configuration/variables/execution/](../reference/configuration/variables/execution/). Defaults are safe: sequential
 tasks, one cycle, `SHARED_READ_ONLY` data, cancellation enabled.
@@ -76,4 +76,4 @@ Live state: `manager.fetchWorkloadStates()`; blocking wait:
 - [core/execution/multi-task-and-cancellation.md](../core/execution/multi-task-and-cancellation.md) — lifecycle, tokens, drain
 - [core/execution/observability.md](../core/execution/observability.md) — progress bars, per-task logs, metrics, `$ exe-stats`/`$ exe-status`
 - [core/execution/examples/](../core/execution/examples/) — minimal, batched, multi-task, cancelling workloads
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

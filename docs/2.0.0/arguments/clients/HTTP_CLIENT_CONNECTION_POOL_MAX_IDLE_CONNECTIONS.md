@@ -30,7 +30,7 @@ connections are closed after each exchange instead of being pooled. Raise it
 when many short-lived exchanges to the same hosts would otherwise pay repeated
 TCP+TLS handshakes; lower it under memory pressure.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-edit` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -44,7 +44,7 @@ export HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS=20
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects negatives and values `> Integer.MAX_VALUE` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects negatives and values `> Integer.MAX_VALUE` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.connectionPoolMaxIdleConnections()` |
 | `OkHttpHttpClientImpl` | constructor — `new ConnectionPool(maxIdleConnections, keepAliveDuration, MILLISECONDS)` |
 

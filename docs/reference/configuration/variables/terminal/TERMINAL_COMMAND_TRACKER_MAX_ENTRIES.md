@@ -47,7 +47,7 @@ export TERMINAL_COMMAND_TRACKER_MAX_ENTRIES=128
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` field |
 | `TerminalCommandControllerModule` | `resolveTrackerMaxEntries()` — lazy resolution; tracker-map bound |
 
@@ -63,4 +63,4 @@ export TERMINAL_COMMAND_TRACKER_MAX_ENTRIES=128
 - [TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md](TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) — per-segment completion timeout
 - [TERMINAL_MAX_CHAIN_SEGMENTS.md](TERMINAL_MAX_CHAIN_SEGMENTS.md) — chain-length cap
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

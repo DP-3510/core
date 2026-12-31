@@ -113,6 +113,14 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     private static final String SECRET_FALLBACK_WARNING =
         "Secret input is expected but the masked secret input lane is not available; "
             + "the secret will be read through the ordinary input path and may remain in String/byte[] residuals — see docs/core/module-security.md.";
+    // live-defects-r2 C1: one-time warning when the session input
+    // source has ENDED while a secret prompt is still pending — the
+    // masked lane's read() can only fail instantly on a dead stream,
+    // so it is skipped and gate-submitted secret answers become the
+    // only masked path (pollPendingSecret runs every await cycle)
+    private static final String SECRET_ENDED_WARNING =
+        "The terminal input source has ended; the masked secret input lane cannot read. "
+            + "Secret answers must be submitted through the terminal input gate.";
 
     // c-05 masked-lane wake: the parked-input poll cadence. The old
     // unbounded scanner.hasNextLine() block made the masked lane
@@ -209,6 +217,15 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     // terminal thread only, reset at the top of every processing()
     // session
     private boolean secretFallbackWarned;
+
+    // live-defects-r2 C1 gate-only liveness latches — terminal thread
+    // only, reset at the top of every processing() session:
+    //   terminalInputEndedLogged — one-time INFO when the input SOURCE
+    //     reports ended and the loop keeps running on gate input alone
+    //   secretEndedWarned — one-time WARNING when a pending secret
+    //     prompt outlives the input source (masked lane skipped)
+    private boolean terminalInputEndedLogged;
+    private boolean secretEndedWarned;
 
     // CONSTRUCTORS
     // the terminal thread is a daemon by default: an interactive input loop
@@ -347,6 +364,67 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
      */
     @Override
     public LxTerminalInputGateInt fetchInputGate() { return this.INPUT_GATE; }
+
+    /**
+     * Raw-key input lane — the keystroke-level counterpart of the P2
+     * line gate for frontends that ARE a terminal keyboard (the
+     * ui-sdk core-terminal component bound to the Core-stdio stream):
+     * the bytes are appended to the ACTIVE session stream's input
+     * ring and processed by the line editor as genuine typing —
+     * prompt/echo redraws, BUFFER editing, history, TAB completion,
+     * the '\' continuation accumulator, the secret echo mask and
+     * every downstream command/approval/secret semantic apply exactly
+     * like bytes arriving on physical stdin.
+     *
+     * <p>Resolution order mirrors {@link #start()}: the interactive
+     * {@link TerminalInputStreamModule} editor when the console
+     * controller is installed, the plain
+     * {@link InterruptibleInputStreamModule} in simple mode. A
+     * stopped/absent session or an unsupported stream type is an
+     * honest error result — never a silent drop. Ordering against
+     * gate-submitted LINES is stream FIFO: keystrokes land in the
+     * editor's byte ring while gate lines take the pendingLine slot,
+     * so a queued whole line can complete before bytes typed after
+     * it — the same interleaving two typists on one terminal
+     * produce.</p>
+     *
+     * @param bytes the keystroke bytes (UTF-8 text payloads and
+     *        terminal control/CSI sequences alike)
+     * @param offset first byte index
+     * @param length byte count
+     * @return the injection outcome; an error {@link ProcessingResult}
+     *         on invalid arguments, no active session, an unsupported
+     *         stream or a closed/full ring (fail-fast — the caller
+     *         re-delivers, nothing is silently evicted)
+     */
+    public ProcessingResult<Boolean> injectTerminalKeyBytes(
+        byte[] bytes,
+        int offset,
+        int length
+    ) {
+        try {
+            InputStream input = this.terminalInputStream;
+
+            if (input == null)
+                return ProcessingResult.errorWithoutOutput(LogStatus.WARNING,
+                    "Cannot inject terminal key bytes: no terminal input session is active.", false);
+
+            if (input instanceof TerminalInputStreamModule)
+                return ((TerminalInputStreamModule) input)
+                    .injectKeyBytes(bytes, offset, length);
+
+            if (input instanceof InterruptibleInputStreamModule)
+                return ((InterruptibleInputStreamModule) input)
+                    .injectInputBytes(bytes, offset, length);
+
+            return ProcessingResult.errorWithoutOutput(LogStatus.WARNING,
+                "Cannot inject terminal key bytes: the active input stream does not support key injection.", false);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while injecting terminal key bytes.", e);
+        }
+    }
 
     // ur-07: the universal-registry store backing the command registry; a
     // NON-ROOT consumer-owned registry that self-registers with the
@@ -828,7 +906,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
     // TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS, and both resolve through
     // the latched TerminalConfigurationsModule with absent-module
     // defaults (disabled / 2000 ms) — the same lazy-resolution contract
-    // every other terminal consumer follows, so `$ env-edit` +
+    // every other terminal consumer follows, so `$ var-set` +
     // `$ rb-modules` applies to the NEXT start() without a restart
     private void maybeStartTerminalWidthWatcher() {
         try {
@@ -906,6 +984,8 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         this.pendingContinuationLine = null;
         this.pendingContinuationFragments = 0;
         this.secretFallbackWarned = false;
+        this.terminalInputEndedLogged = false;
+        this.secretEndedWarned = false;
 
         try {
             Thread.sleep(500);
@@ -1201,7 +1281,7 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 || fetchCommand(firstInvocation.fetchCommandName()) == null) {
                 // SEC-A1: unroutable input (unknown first command) has
                 // no resolvable docs for the leading segment — scrub
-                // before capture so "$ env-edit DB_PASSWORD s3cr3t"
+                // before capture so "$ var-set DB_PASSWORD s3cr3t"
                 // with a typo cannot leak the value
                 recordSessionInput(sanitizeCaptureText(logicalLine),
                     CAPTURE_KIND_INVALID);
@@ -1387,6 +1467,30 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 return false;
             }
 
+            // live-defects-r2 C1 gate-only liveness: on an ENDED session
+            // stream the masked lane's blocking read() can only return
+            // -1/throw instantly — calling readSecret every poll cycle
+            // would fail-spam and reprint "prompt remains active" at
+            // poll cadence. The honest post-EOF contract: the masked
+            // lane is skipped (warned once per session) while the GATE
+            // secret lane above stays fully live — pollPendingSecret
+            // runs BEFORE this point every await cycle — and plain
+            // gate lines are still secret-routed downstream by
+            // submitLine's own isSecretInputExpected check. Custom
+            // LxSecretInputInt implementations bound to a DIFFERENT
+            // live source are unaffected only when the session stream
+            // itself is still alive; an ended session stream means the
+            // shared pump source is dead for the default wiring too
+            InputStream sessionInput = this.terminalInputStream;
+            if (sessionInput != null && isTerminalInputEnded(sessionInput)) {
+                if (!this.secretEndedWarned) {
+                    this.secretEndedWarned = true;
+                    ProcessingResult.error(LogStatus.WARNING, SECRET_ENDED_WARNING);
+                    System.out.println("WARNING: " + SECRET_ENDED_WARNING);
+                }
+                return false;
+            }
+
             int maxSecretLength = ModuleManager
                 .getRuntimeResilienceConfigurations()
                 .RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH;
@@ -1484,8 +1588,21 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                 if (isTerminalInputReady(input))
                     return TerminalInputWait.INPUT_READY;
 
-                if (isTerminalInputEnded(input))
-                    return TerminalInputWait.INPUT_CLOSED;
+                if (isTerminalInputEnded(input)) {
+                    // live-defects-r2 C1 gate-only liveness (D-1): an
+                    // ended input SOURCE no longer kills the loop.
+                    // stdin EOF is the normal state of packaged and
+                    // headless launches, and the P2 input gate remains
+                    // a live submission surface — drainInputGate()
+                    // above still runs every cycle and injected lines
+                    // make the stream ready again on the next poll.
+                    // The loop now parks on the gate alone until
+                    // terminalEnabled flips, the thread is interrupted
+                    // or stop() closes the session — $ terminate and
+                    // every other exit path are unchanged. Logged once
+                    // per session; the transition is silent afterwards
+                    logTerminalInputEndedOnce();
+                }
             }
             catch (IOException e) {
                 ProcessingResult.error(LogStatus.ERROR,
@@ -1736,6 +1853,19 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
         return false;
     }
 
+    // live-defects-r2 C1: one-time INFO marker for the gate-only
+    // transition — emitted from BOTH drain sites (the await cycle and
+    // the approval-answer wait) but logged only on the first ended
+    // observation of the session; terminal thread only
+    private void logTerminalInputEndedOnce() {
+        if (this.terminalInputEndedLogged)
+            return;
+
+        this.terminalInputEndedLogged = true;
+        ProcessingResult.success(LogStatus.INFO,
+            "The terminal input source ended; the terminal continues in gate-only mode — lines submitted through the input gate are still accepted.");
+    }
+
     // CAPTURE SANITIZE (SEC-A1/A2/A3) — two layers before ANY kind
     // reaches recordSessionInput:
     //   1. maskSensitiveFlagValues: dash-flag values whose flag NAME is
@@ -1903,8 +2033,19 @@ public class TerminalModule implements LxTerminalInt, LxStartableInt, LxStoppabl
                             : new String(lineBytes, Charset.defaultCharset());
                     }
 
-                    if (isTerminalInputEnded(input))
-                        return null;
+                    if (isTerminalInputEnded(input)) {
+                        // live-defects-r2 C1 gate-only liveness (D-1):
+                        // source EOF must NOT auto-decline the prompt.
+                        // Keep polling — drainInputGate() above still
+                        // injects a gate-submitted answer into the
+                        // stream every cycle and isTerminalInputReady
+                        // above delivers it. The wait still ends on
+                        // terminalEnabled=false, thread interrupt or
+                        // stop() exactly as before; only a genuinely
+                        // absent input (null stream / read failure)
+                        // declines
+                        logTerminalInputEndedOnce();
+                    }
                 }
                 catch (IOException e) {
                     ProcessingResult.error(LogStatus.ERROR,

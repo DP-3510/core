@@ -6,12 +6,12 @@ defines the rules around it.
 
 ## Hard rules
 
-1. **No invented behavior.** Every claim — defaults, env var names, command
+1. **No invented behavior.** Every claim — defaults, variable names, command
    names, state transitions, error semantics — is verified against source before
    it is written. Unverifiable items are listed as open questions, never guessed.
 2. **Real config defaults only.** Any documented default is copied from
    `core/src/main/java/io/github/dp3510/core/modules/*Module.java` and
-   `builders/env/*` (and `builders/clients/`, `builders/loaders/` where the var
+   `builders/variables/*` (and `builders/clients/`, `builders/loaders/` where the var
    is parsed there). Cite the source class in the page.
 3. **`ProcessingResult` / error behavior is documented where relevant.** Pages
    for modules or commands that return `ProcessingResult` state the success /
@@ -45,7 +45,7 @@ Every page starts with an H1 title and ends with a footer line:
 
 - American English, second person for guides ("you"), third person for
   reference pages.
-- Tables for enumerations (env vars, commands, statuses); short paragraphs for
+- Tables for enumerations (variables, commands, statuses); short paragraphs for
   rationale. Code blocks are `java`, `bash`, or `text` as appropriate and must
   be copy-paste runnable where the page claims they are.
 - Relative links only inside `docs/`; links out of `docs/` go up with `../`
@@ -76,4 +76,4 @@ Every page starts with an H1 title and ends with a footer line:
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

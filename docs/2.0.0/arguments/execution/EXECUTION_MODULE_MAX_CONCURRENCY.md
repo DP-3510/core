@@ -38,7 +38,7 @@ export EXECUTION_MODULE_MAX_CONCURRENCY=8
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()` |
 | `ExecutionProfileResolverModule` | composed-ceiling clamp during profile resolution |
 | `ExecutionWorkerPoolModule` | permit-gate sizing |
 

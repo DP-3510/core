@@ -7,11 +7,11 @@
 
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.3-SNAPSHOT</version>
+    <version>2.1.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>DP-3510 Core</name>
-    <description>Environment-driven bootstrap, configuration, secrets, HTTP client, SSL, terminal, and output toolkit for JVM services.</description>
+    <description>Variable-driven bootstrap, configuration, secrets, HTTP client, SSL, terminal, and output toolkit for JVM services.</description>
     <url>https://github.com/DP-3510/core</url>
 
     <licenses>
@@ -592,9 +592,9 @@
                mvn -f core/pom.xml verify -Pmutation
              or a single bounded package:
                mvn -f core/pom.xml -Pmutation verify \
-                 -Dpitest.targetClasses=io.github.dp3510.core.builders.env.modules.*
+                 -Dpitest.targetClasses=io.github.dp3510.core.builders.variables.modules.*
              Scope choice (documented): the default targetClasses is the
-             env-module builder package — the mat-08 negative-path sweep
+             var-module builder package — the mat-08 negative-path sweep
              surface — because a full-module PIT run over ~324 classes is
              too slow for routine use. Widen via -Dpitest.targetClasses.
              Report-only (D21 precedent): HTML+XML reports land in
@@ -603,7 +603,7 @@
         <profile>
             <id>mutation</id>
             <properties>
-                <pitest.targetClasses>io.github.dp3510.core.builders.env.modules.*</pitest.targetClasses>
+                <pitest.targetClasses>io.github.dp3510.core.builders.variables.modules.*</pitest.targetClasses>
             </properties>
             <build>
                 <plugins>
@@ -717,7 +717,7 @@
 
         <!-- mat-10 (D27): opt-in dependency vulnerability scan.
              NOT bound to the default lifecycle: plugin 13.x requires an
-             NVD API key (NVD_API_KEY env / -DnvdApiKey) and downloads
+             NVD API key (NVD_API_KEY var / -DnvdApiKey) and downloads
              vulnerability data, so the scan runs only on demand:
                mvn -f core/pom.xml verify -Psecurity-scan
              The GitHub-side scan (Dependabot + CI job) is configured
@@ -754,7 +754,7 @@
              checked-in script at package phase:
                mvn -B -ntp -f core/pom.xml package -Pjlink-runtime
              JLINK_MODULES / JLINK_OUTPUT / JLINK_ADD_OPTIONS / JLINK_JDK
-             env vars pass through to the script unchanged. Output lands
+             variables pass through to the script unchanged. Output lands
              in <repo-root>/target/jlink-runtime (see tools/jlink/README.md). -->
         <profile>
             <id>jlink-runtime</id>

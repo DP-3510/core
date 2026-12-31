@@ -15,7 +15,7 @@ import io.github.dp3510.core.interfaces.registry.RootProtectionMode;
 import io.github.dp3510.core.modules.RootProtectionModule;
 import io.github.dp3510.core.registry.RegistryManagerModule;
 import io.github.dp3510.core.registry.RegistryModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -76,7 +76,7 @@ public class RegistryBootstrapProtectionModeTest {
     @Test
     public void testCompleteBootstrapLatchesConfiguredDynamicAccess() {
         // a manually placed RootProtectionModule drives the resolution —
-        // the same typed module the env builder places during
+        // the same typed module the var builder places during
         // buildBasicModules
         ModuleManager.getModuleRegistry().storeModule(RootProtectionModule.class, new RootProtectionModule("DYNAMIC_ACCESS", 4));
 
@@ -92,7 +92,7 @@ public class RegistryBootstrapProtectionModeTest {
     @Test
     public void testCompleteBootstrapRejectsUnresolvableConfiguredMode() {
         // an unparseable stored value can only come from a manually placed
-        // module (the env builder validates) — it must fail the completion
+        // module (the var builder validates) — it must fail the completion
         // instead of silently defaulting, leaving phase IN_PROGRESS
         ModuleManager.getModuleRegistry().storeModule(RootProtectionModule.class, new RootProtectionModule("NOT_A_MODE", 4));
 
@@ -107,13 +107,13 @@ public class RegistryBootstrapProtectionModeTest {
     }
 
     @Test
-    public void testCoreBootstrapLatchesDynamicAccessFromEnvironment() {
-        // ROOT_PROTECTION_MODE=DYNAMIC_ACCESS flows through the env
+    public void testCoreBootstrapLatchesDynamicAccessFromVariables() {
+        // ROOT_PROTECTION_MODE=DYNAMIC_ACCESS flows through the var
         // builder into the config module and is latched at the close of
         // the bootstrap window on the basic (auto-start off) path
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("rgp-3a-protection-mode-test")
-            .environment(EnvironmentModule.of(baseValues(false)))
+            .variables(VariablesModule.of(baseValues(false)))
             .property("ROOT_PROTECTION_MODE", "DYNAMIC_ACCESS")
             .startTerminal(false)
             .build()
@@ -123,16 +123,16 @@ public class RegistryBootstrapProtectionModeTest {
 
         LxRegistryManagerInt registryManager = ModuleManager.getRegistryManager();
         assertEquals(RegistryBootstrapPhase.COMPLETED, registryManager.getBootstrapPhase());
-        assertEquals(RootProtectionMode.DYNAMIC_ACCESS, registryManager.getProtectionMode(), "The env-configured DYNAMIC_ACCESS mode must be latched at bootstrap close.");
+        assertEquals(RootProtectionMode.DYNAMIC_ACCESS, registryManager.getProtectionMode(), "The var-configured DYNAMIC_ACCESS mode must be latched at bootstrap close.");
         assertTrue(((RegistryManagerModule) registryManager).isRootTokenIssuancePermitted());
     }
 
     @Test
-    public void testCoreBootstrapLatchesStrictProtectionFromEnvironment() {
-        // explicit STRICT_PROTECTION through the same env path
+    public void testCoreBootstrapLatchesStrictProtectionFromVariables() {
+        // explicit STRICT_PROTECTION through the same var path
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("rgp-3a-protection-mode-test")
-            .environment(EnvironmentModule.of(baseValues(false)))
+            .variables(VariablesModule.of(baseValues(false)))
             .property("ROOT_PROTECTION_MODE", "STRICT_PROTECTION")
             .startTerminal(false)
             .build()

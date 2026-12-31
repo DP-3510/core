@@ -25,7 +25,7 @@ Optional in Phase 1.
 Fallback terminal width in columns used when no live terminal-width probe is
 available. `TerminalProgressLineBuilderModule.resolveDefaultTerminalWidth()`
 reads the latched `ProgressModule` lazily at every use, so consumers honor
-the env value even when they were constructed before the module was built;
+the var value even when they were constructed before the module was built;
 an absent module or a non-positive resolved value reproduces the public
 `DEFAULT_TERMINAL_WIDTH` constant (`240`).
 
@@ -47,7 +47,7 @@ export TERMINAL_PROGRESS_DEFAULT_WIDTH=200
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_DEFAULT_WIDTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveDefaultTerminalWidth()` — lazy resolution |
 | `TerminalProgressModule` | renderer construction and fallback line rendering |
@@ -63,4 +63,4 @@ export TERMINAL_PROGRESS_DEFAULT_WIDTH=200
 - [TERMINAL_PROGRESS_MIN_WIDTH.md](TERMINAL_PROGRESS_MIN_WIDTH.md) — minimum console width for the interactive renderer
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) / [TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) — rendered progress-line width bounds
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

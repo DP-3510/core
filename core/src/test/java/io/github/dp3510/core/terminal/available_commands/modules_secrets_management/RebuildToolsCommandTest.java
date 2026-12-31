@@ -158,7 +158,7 @@ public class RebuildToolsCommandTest {
 
         TerminalCommandDocs docs = command.fetchCommandDocs();
         assertNotNull(docs);
-        assertEquals("Modules & secrets management", docs.fetchGroup());
+        assertEquals("Modules", docs.fetchGroup());
         assertEquals("rebuilds tools used by core and the application.", docs.fetchShortDescription());
         assertTrue(docs.fetchArgs().isEmpty());
     }

@@ -239,7 +239,7 @@ A task killed mid-run by shutdown shows the abandoned marker instead of a finish
 
 - [File logging](FileLogging.md) — session tree, gating variables, `$ rb-modules` lifecycle;
   [per-task logs directory](FileLogging.md#per-task-logs-directory) subsection
-- [Environment variables index](../arguments/README.md) — `FILE_LOGGING_TASK_LOGS_ENABLED` and
+- [Variables index](../arguments/README.md) — `FILE_LOGGING_TASK_LOGS_ENABLED` and
   `FILE_LOGGING_TASKS_DIRECTORY_NAME` contract pages under
   [file-logging/](../arguments/file-logging/)
 - [Logging and diagnostics usage](../usage/logging-and-diagnostics.md) — `$ log-sessions` /

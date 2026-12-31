@@ -30,7 +30,7 @@ cannot run more calls per host than its global `maxRequests` cap. Raise it for
 workloads that fan out many parallel requests to one service; lower it to keep
 one slow host from monopolizing the pool.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-set` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -44,7 +44,7 @@ export HTTP_CLIENT_MAX_REQUESTS_PER_HOST=10
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects non-positive values and `> Integer.MAX_VALUE` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects non-positive values and `> Integer.MAX_VALUE` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.maxRequestsPerHost()` |
 | `OkHttpHttpClientImpl` | constructor — `dispatcher.setMaxRequestsPerHost(...)` |
 
@@ -56,4 +56,4 @@ export HTTP_CLIENT_MAX_REQUESTS_PER_HOST=10
 
 - [HTTP_CLIENT_MAX_REQUESTS.md](HTTP_CLIENT_MAX_REQUESTS.md) — global dispatcher cap and async admission bound
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

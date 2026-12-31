@@ -75,7 +75,7 @@ java.base,java.net.http,java.management,jdk.management,jdk.crypto.ec,java.loggin
 Deliberately excluded: `jdk.httpserver` (test-only — the image runs the consumer app on the
 classpath, not test fixtures).
 
-### Environment knobs
+### Variables knobs
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -85,7 +85,7 @@ classpath, not test fixtures).
 | `JLINK_ADD_OPTIONS` | empty | Passed verbatim to jlink `--add-options`, baking consumer JVM flags into the image launcher (e.g. `"-Xmx512m -XX:+UseParallelGC"`). |
 
 These are tool-level knobs of the packaging script, not core runtime configuration — they do not
-follow the core `*_MODULE_*` env-var conventions.
+follow the core `*_MODULE_*` var conventions.
 
 **Automatic-module trap:** never pass app jars or dependency jars to `--module-path`/`--add-modules`
 — jlink errors on automatic modules. That is why this is a checked-in script rather than

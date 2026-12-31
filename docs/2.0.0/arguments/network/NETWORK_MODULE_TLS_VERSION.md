@@ -35,7 +35,7 @@ export NETWORK_MODULE_TLS_VERSION=TLSv1.3
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `SslSetterModule` | `customize()` — `ssl.setEnabledProtocols()` |
 | `CustomHttpClientBuilder` | `build()` — `sslParameters.setProtocols()` |
 

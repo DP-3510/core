@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `SecurityModuleBuilder` parses the module's custom
-environment variables (`SECURITY_TOKEN_SECRET_LENGTH_CHARS` and
+variables (`SECURITY_TOKEN_SECRET_LENGTH_CHARS` and
 `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS`). When set to `false`, every custom
 variable is ignored and the module is built with pure defaults — the
 previous hardcoded token-infrastructure defaults, exactly as if none of
@@ -39,7 +39,7 @@ export SECURITY_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `SecurityModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `SecurityModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -51,4 +51,4 @@ Not stored — consumed only at build time; the built `SecurityModule` carries t
 - [README.md](README.md) — security variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

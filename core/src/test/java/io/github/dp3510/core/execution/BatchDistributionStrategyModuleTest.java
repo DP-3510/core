@@ -2,11 +2,11 @@ package io.github.dp3510.core.execution;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.builders.env.modules.ExecutionModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.ExecutionModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.spi.BatchDistributorInt;
 import io.github.dp3510.core.modules.ExecutionModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.util.HashMap;
 import java.util.Map;
@@ -59,19 +59,19 @@ public class BatchDistributionStrategyModuleTest {
     }
 
     // the public no-arg factory resolves the bounds from the registered
-    // ExecutionModule (formalized knobs), not a live env read — a custom
+    // ExecutionModule (formalized knobs), not a live var read — a custom
     // module must shrink the distributor queue and timeout accordingly
     @Test
     public void testNoArgFactoryHonorsExecutionModuleBatchBounds() {
         ExecutionModule originalModule = ModuleManager.getExecutionModule();
 
         try {
-            Map<String, String> env = new HashMap<>();
-            env.put("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", "1");
-            env.put("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", "50");
+            Map<String, String> var = new HashMap<>();
+            var.put("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY", "1");
+            var.put("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS", "50");
 
             ProcessingResult<ExecutionModule> buildResult =
-                new ExecutionModuleBuilder(EnvironmentModule.of(env)).build();
+                new ExecutionModuleBuilder(VariablesModule.of(var)).build();
             assertTrue(buildResult.getSuccess());
             ModuleManager.setExecutionModule(buildResult.getData());
 

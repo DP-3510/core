@@ -41,7 +41,7 @@ export TERMINAL_PROGRESS_NAME_MAX_LENGTH=32
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_NAME_MAX_LENGTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveNameMaxLength()` — lazy resolution; name-column width cap |
 

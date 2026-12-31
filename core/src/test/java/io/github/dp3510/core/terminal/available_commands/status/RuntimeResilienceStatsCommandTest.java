@@ -134,7 +134,7 @@ public class RuntimeResilienceStatsCommandTest {
 
     @Test
     public void testProcessingReportsConfiguredValuesAndLiveState() {
-        // env-resolved module wins over absent-module defaults — the
+        // var-resolved module wins over absent-module defaults — the
         // stats command prints the EFFECTIVE value
         ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
         ModuleManager.getModuleRegistry().storeModule(

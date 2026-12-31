@@ -811,7 +811,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         // check itself stays atomic inside
         int maxActiveTokens = type.getMaxActiveTokens();
 
-        // security-module env wiring: the manager-default secret length
+        // security-module var wiring: the manager-default secret length
         // and the token-id retry budget are resolved ONCE here, lock-free,
         // so the locked issuance section never touches the module
         // registry (TOKEN_LOCK -> module-store ordering stays out of the
@@ -1556,7 +1556,7 @@ public class TokenManagerModule implements LxTokenManagerInt, TokenModule.TokenS
         return System.currentTimeMillis() * 1000L;
     }
 
-    // security-module env wiring: the token-id collision-retry budget is
+    // security-module var wiring: the token-id collision-retry budget is
     // resolved lazily from the latched SecurityModule so issuance honors
     // SECURITY_TOKEN_ID_GENERATION_ATTEMPTS; an absent module (or a
     // failed lookup) reproduces the built-in TOKEN_ID_GENERATION_ATTEMPTS

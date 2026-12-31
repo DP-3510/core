@@ -107,7 +107,7 @@ public class LogSessionsCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Status",
+            "Logging",
             "lists auditable root log-session directories.",
             "Scans the file logging base directory for auditable application log-session directories and prints them as a table; pick one with [$ log-audit] to audit it interactively.",
             null,

@@ -41,7 +41,7 @@ export FILE_LOGGING_ERROR_OUT_PUT=false
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `FileLoggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ProcessingResult` | `isFileOutPutEnabled()` — emission gate |
 | `FileLogSinkModule` | `isEnabled()` — sink gate |
 
@@ -53,4 +53,4 @@ export FILE_LOGGING_ERROR_OUT_PUT=false
 
 - [FILE_LOGGING_ENABLED.md](FILE_LOGGING_ENABLED.md), [FILE_LOGGING_MODE.md](FILE_LOGGING_MODE.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

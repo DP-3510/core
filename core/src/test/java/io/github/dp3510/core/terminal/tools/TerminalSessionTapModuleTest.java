@@ -182,6 +182,31 @@ public class TerminalSessionTapModuleTest {
         assertFalse(tap.registerObserver(new RecordingObserver("third-id")).getSuccess());
     }
 
+    @Test
+    public void testIsObserverRegisteredReadsWithoutMutating() {
+        TerminalSessionTapModule tap = new TerminalSessionTapModule(16, 64, 4);
+
+        // empty registry — every probe reads false, including the
+        // degenerate ids
+        assertFalse(tap.isObserverRegistered("probe-id"));
+        assertFalse(tap.isObserverRegistered(null));
+        assertFalse(tap.isObserverRegistered("  "));
+        assertFalse(tap.isObserverRegistered(""));
+
+        assertTrue(tap.registerObserver(new RecordingObserver("probe-id")).getSuccess());
+        assertTrue(tap.isObserverRegistered("probe-id"));
+        assertFalse(tap.isObserverRegistered("other-id"));
+
+        // the read is non-mutating: a duplicate register is still
+        // rejected afterwards exactly as before
+        assertFalse(tap.registerObserver(new RecordingObserver("probe-id")).getSuccess());
+        assertTrue(tap.isObserverRegistered("probe-id"));
+
+        // unregister flips the read honestly
+        assertTrue(tap.unregisterObserver("probe-id").getSuccess());
+        assertFalse(tap.isObserverRegistered("probe-id"));
+    }
+
     // =====================================================================
     // SINGLETON / STREAM-WRAP TESTS
     // =====================================================================

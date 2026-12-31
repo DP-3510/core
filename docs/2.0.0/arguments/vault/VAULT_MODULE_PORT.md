@@ -34,7 +34,7 @@ export VAULT_MODULE_PORT=8200
 
 | Class | Method |
 |-------|--------|
-| `VaultModuleBuilder` | `build()` — through `LxEnvironmentInt.parsePort()` |
+| `VaultModuleBuilder` | `build()` — through `LxVariablesInt.parsePort()` |
 
 ## Stored in
 

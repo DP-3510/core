@@ -8,13 +8,13 @@ import java.util.Map;
 import java.util.Set;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleRegistryInt;
 import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
 import io.github.dp3510.core.interfaces.execution.LxAdmissionPolicyInt;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.terminal.LxSecretInputInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryEntryInt;
 import io.github.dp3510.core.interfaces.registry.RegistryEntryState;
@@ -36,7 +36,7 @@ import io.github.dp3510.core.registry.RegistryMutationBatch;
 import io.github.dp3510.core.security.OpenSecurityPolicyModule;
 import io.github.dp3510.core.security.TokenManagerModule;
 import io.github.dp3510.core.secrets.SecretManagerModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.SecretInputModule;
 import io.github.dp3510.core.tools.debugging.CoreOperationEvent;
@@ -867,7 +867,7 @@ public final class ModuleManagerModule implements LxModuleRegistryInt {
     private void seedDefaults() {
         // seed default modules (moved from the former ModuleManager static block)
         RegistryMutationBatch seedBatch = new RegistryMutationBatch();
-        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxEnvironmentInt.class, EnvironmentModule.system());
+        seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, LxVariablesInt.class, VariablesModule.system());
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, MainModule.class, new MainModule());
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, DebuggingModule.class, new DebuggingModule());
         seedBatch.addTypedReplace(OWNER_MODULE_REGISTRY, FileLoggingModule.class, new FileLoggingModule());

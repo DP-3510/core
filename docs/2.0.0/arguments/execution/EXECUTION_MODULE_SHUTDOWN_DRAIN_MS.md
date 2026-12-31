@@ -38,7 +38,7 @@ export EXECUTION_MODULE_SHUTDOWN_DRAIN_MS=10000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ShutdownControllerModule` | `shutdown(int)` — drain-first step budget |
 | `ExecutionProfileResolverModule` | clamps resolved `shutdownTimeoutMillis` |
 

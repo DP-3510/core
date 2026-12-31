@@ -51,7 +51,7 @@ public class CycleControllerModule implements CycleControllerInt {
     // often so cancellation latency stays <= 100 ms (§5.4 checkpoint rule)
     private static final long INTERVAL_SLEEP_SLICE_MILLIS = 100;
     // sliding-window total for the STEPS progress bar of unbounded cycles
-    // without a duration budget — internal constant, NOT an env var (OQ-5.4)
+    // without a duration budget — internal constant, NOT a variable (OQ-5.4)
     private static final long UNBOUNDED_CYCLE_PROGRESS_WINDOW = 100;
     // progress session calls construct log results, so per-cycle updates are
     // throttled to this interval (hot-loop rule §5.9.7); the final complete()

@@ -129,7 +129,7 @@ public class RootProtectionStatsCommandTest {
         assertEquals(Boolean.TRUE, result.getData());
 
         assertTrue(output.contains("[ACTIVE]"));
-        // env-resolved (ARE_SET) values print for non-sensitive knobs;
+        // var-resolved (ARE_SET) values print for non-sensitive knobs;
         // the token-named knob value stays redacted
         assertTrue(output.contains("PERMISSIVE"));
         assertTrue(output.contains("true"));

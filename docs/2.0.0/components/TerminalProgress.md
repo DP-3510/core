@@ -32,7 +32,7 @@ The whole line is padded with spaces to occupy the effective width —
 `min(max(terminalWidth - 1, 71), 360)` — so columns never shift between frames, between sibling
 bars, or between nested bars. The width-budget defaults were tripled in `2.0.0-beta-01`
 (fallback terminal width `80 → 240`, max line width `120 → 360`); every value remains
-env-overridable through the `TERMINAL_PROGRESS_*` knobs (`TERMINAL_PROGRESS_DEFAULT_WIDTH`,
+var-overridable through the `TERMINAL_PROGRESS_*` knobs (`TERMINAL_PROGRESS_DEFAULT_WIDTH`,
 `TERMINAL_PROGRESS_MIN_LINE_WIDTH`, `TERMINAL_PROGRESS_MAX_LINE_WIDTH`, …) resolved lazily from
 `ProgressModule`, and the console width probe's own `stty` fallback stays `80` columns — that
 fallback only applies when no TTY width can be read at all.
@@ -88,7 +88,7 @@ ModuleManager.setTerminalProgressController(customController);  // replaceable f
 descendant, i.e. root→leaf) instead of a single active session. A second `start` while sessions
 are live no longer fails: it creates a **nested child** session (see [Nested sessions](#nested-sessions)).
 The controller resolves the renderer once per session through `TerminalProgressRendererResolverModule`,
-so renderers remain interchangeable modules selected by environment, not hardcoded branches; all
+so renderers remain interchangeable modules selected by variables, not hardcoded branches; all
 sessions of one controller share a single composite display owner that renders them as one stacked
 footer block.
 

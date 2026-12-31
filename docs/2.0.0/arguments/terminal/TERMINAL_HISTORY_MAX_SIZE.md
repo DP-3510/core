@@ -49,7 +49,7 @@ export TERMINAL_HISTORY_MAX_SIZE=200
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_HISTORY_MAX_SIZE` field |
 | `TerminalInputStreamModule` | `resolveHistoryMaxSize()` — lazy resolution; `HISTORY` trim on submit |
 

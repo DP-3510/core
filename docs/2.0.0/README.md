@@ -2,8 +2,8 @@
 
 Documentation for the **`io.github.dp-3510:core`** library, version `2.0.0`.
 
-Core is a Java 27 library for JVM applications. It reads configuration from environment variables,
-manages secrets directly from the environment or through HashiCorp Vault, builds HTTP clients with
+Core is a Java 27 library for JVM applications. It reads configuration from variables,
+manages secrets directly from the variables or through HashiCorp Vault, builds HTTP clients with
 optional mTLS, wires SSL into compatible Spring Boot embedded Tomcat applications when Spring is used,
 provides an interactive terminal that can run in its own console stream, and exposes runtime/module
 state for operational debugging. It is a library JAR, not a standalone application server.
@@ -23,7 +23,7 @@ notes keep their original `1.x` "since" tags for history; see
 - A **library JAR**, not a standalone application — it has no `main` method.
 - A **configuration and tooling bootstrap** that consuming applications call before their own
   startup logic.
-- **Environment-variable driven for configuration**, with safe defaults since `1.4.5`. There are
+- **Variables-variable driven for configuration**, with safe defaults since `1.4.5`. There are
   no `application.properties` or YAML files inside this project.
 - A **terminal host** with built-in commands and a registration API for layers above it.
 - A **structured output toolkit** for readable arrays, maps, objects, terminal sections, and
@@ -44,7 +44,7 @@ notes keep their original `1.x` "since" tags for history; see
 | **Getting started** | [getting-started.md](getting-started.md) | Build a core-based application from zero |
 | **Usage guides** | [usage/](usage/) | Configuration, terminal, logging, output, modules |
 | **Overview & architecture** | [architecture/](architecture/) | How the library is structured, boot phases, threads |
-| **Boot contracts (environment variables)** | [arguments/](arguments/) | One file per variable — type, default, purpose, examples |
+| **Boot contracts (variables)** | [arguments/](arguments/) | One file per variable — type, default, purpose, examples |
 | **Components** | [components/](components/) | Detailed docs for each class |
 | **Network adapter** | [network/](network/) | Universal HTTP egress: contract, configuration, error model, progress |
 | **Execution framework** | [execution/](execution/) | Workload/task/cycle engine: contracts, config resolution, strategies, cancellation; quick path: [usage/execution-quickstart.md](usage/execution-quickstart.md) |
@@ -77,7 +77,7 @@ public class Main {
 }
 ```
 
-Core can bootstrap with no environment variables. Enable full initialization with
+Core can bootstrap with no variables. Enable full initialization with
 `MAIN_MODULE_CORE_AUTO_START=true`; feature-specific settings are required only when that feature is enabled.
 
 If your application embeds a web server and wants core's SSL wiring, prefer compile-time-safe import
@@ -113,9 +113,9 @@ Everything an application can customize on boot:
 
 | Contract | How |
 |----------|-----|
-| Main / debugging / file-logging / performance / performance-tuning / execution / root-protection / security / progress / network / vault / clients / terminal configuration | environment variables, one per value — [arguments/](arguments/) |
-| Network secrets (`NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) | environment variables or Vault — [arguments/secrets/](arguments/secrets/) |
-| Vault path & token for remote secret loading | environment variables — [arguments/secrets/](arguments/secrets/) |
+| Main / debugging / file-logging / performance / performance-tuning / execution / root-protection / security / progress / network / vault / clients / terminal configuration | variables, one per value — [arguments/](arguments/) |
+| Network secrets (`NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) | variables or Vault — [arguments/secrets/](arguments/secrets/) |
+| Vault path & token for remote secret loading | variables — [arguments/secrets/](arguments/secrets/) |
 | Application version | `CoreBootstrapModule.builder().appVersion("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")` |
 | Business activity flag | `$ start` / `$ stop` terminal commands or `MAIN_MODULE_IS_APP_ACTIVE` on boot |
 | Terminal commands | `TerminalModule.placeCommand` / `replaceCommand` / `removeCommand` |

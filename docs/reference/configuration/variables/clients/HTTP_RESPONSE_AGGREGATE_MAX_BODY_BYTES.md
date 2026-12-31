@@ -61,7 +61,7 @@ export HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES=536870912
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseBytes()`; rejects values `<= 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseBytes()`; rejects values `<= 0` |
 | `NetworkRequestSenderModule` | `resolveAggregateMaxBodyBytes()` — per-send ceiling resolution feeding `HttpResponseBodyReaderModule` → `HttpResponseBodyBudgetModule` |
 
 ## Stored in
@@ -73,4 +73,4 @@ export HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES=536870912
 - [HTTP_RESPONSE_MAX_BODY_BYTES.md](HTTP_RESPONSE_MAX_BODY_BYTES.md) — per-response body cap (the per-request bound; this variable is the aggregate bound)
 - [HTTP_REQUESTS_TIME_OUT_MS.md](HTTP_REQUESTS_TIME_OUT_MS.md) — request/response timeout that also bounds the body-read window
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

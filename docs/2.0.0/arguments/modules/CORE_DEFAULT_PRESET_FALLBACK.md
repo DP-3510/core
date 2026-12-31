@@ -40,11 +40,11 @@ Rules:
   `performance-tuning-module`, `execution-module`, `root-protection-module`,
   `security-module`, `progress-module`) and the three additional modules
   (`vault-module`, `network-module`, `clients-module`). There are **no exclusions**.
-- The flag is parsed once per group call from the `environment` argument of
+- The flag is parsed once per group call from the `variables` argument of
   `buildBasicModules`/`buildAdditionalModules` via `parseBoolean(..., false)`; a parse
   problem falls back to the default (off).
-- Only builders that override `buildDefaultPreset()` can fall back — all twelve env
-  builders do (each rebuilds against an empty environment, equivalent to the
+- Only builders that override `buildDefaultPreset()` can fall back — all twelve var
+  builders do (each rebuilds against an empty variables, equivalent to the
   `*_IS_CUSTOM=false` path). Builders that do not support presets — for example the
   HTTP client builders — inherit the interface default, which reports an error, so a
   failed build of those simply keeps the original failure.
@@ -57,7 +57,7 @@ Accepted risks — read before enabling:
   `vault-module` defaults to `VAULT_MODULE_USE=false` (Vault secret loading skipped) and
   `network-module` defaults to `NETWORK_MODULE_SSL_ENABLED=false`/`NETWORK_MODULE_MTLS_ENABLED=false` (no mutual-TLS
   client auth). The WARNING log is the only signal that the app booted degraded.
-- **`MAIN_MODULE` fallback yields a degraded bootstrap.** The empty-environment
+- **`MAIN_MODULE` fallback yields a degraded bootstrap.** The empty-variables
   `MainModule` defaults to `CORE_AUTO_START=true`, so `CoreStarterModule` runs the
   full bootstrap against factory-default sibling modules. Under this opt-in flag
   that is survivable-but-degraded — watch for the fallback WARNING.
@@ -77,11 +77,11 @@ export CORE_DEFAULT_PRESET_FALLBACK=true
 |-------|--------|
 | `ModuleBuilderControllerModule` | `buildBasicModules`/`buildAdditionalModules` — parses the flag once per group call; `buildRegisteredModules` threads it into `tryPlaceDefaultPreset` |
 | `ModuleBuilderControllerModule` | `tryPlaceDefaultPreset` — calls `builder.buildDefaultPreset()`, logs the WARNING, places the preset module on success |
-| `LxBuildableInt` | `buildDefaultPreset()` — default method returns an "unsupported" error; the twelve env builders override it |
+| `LxBuildableInt` | `buildDefaultPreset()` — default method returns an "unsupported" error; the twelve var builders override it |
 
 ## Stored in
 
-Not stored — parsed from the environment per group-build call.
+Not stored — parsed from the variables per group-build call.
 
 ## Related variables
 
@@ -89,4 +89,4 @@ Not stored — parsed from the environment per group-build call.
 - [MAIN_MODULE_FAILSAFE_MODE.md](../main/MAIN_MODULE_FAILSAFE_MODE.md) — keeps a terminal alive when bootstrap still fails
 - [MAIN_MODULE_NEVER_TERMINATE_MODE.md](../main/MAIN_MODULE_NEVER_TERMINATE_MODE.md) — suppresses failure-status shutdowns app-wide
 - [README.md](README.md) — module-build variable index
-- [../README.md](../README.md) — environment variables index
+- [../README.md](../README.md) — variables index

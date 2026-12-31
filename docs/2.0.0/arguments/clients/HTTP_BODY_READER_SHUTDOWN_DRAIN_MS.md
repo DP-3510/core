@@ -47,7 +47,7 @@ export HTTP_BODY_READER_SHUTDOWN_DRAIN_MS=10000
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseLong()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseLong()` |
 | `NetworkRequestSenderModule` | `stop()` — `resolveBodyReaderShutdownDrainMillis()` → `awaitTermination()` |
 
 ## Stored in

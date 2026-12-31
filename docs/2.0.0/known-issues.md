@@ -13,7 +13,7 @@ the codebase.
 
 Java does not allow two methods that differ only by return type, so programmatic status is exposed
 exclusively through `ProcessingResult`-returning methods (`processingWithResult()`,
-`buildLxModules()`, `loadEnvData()`, and the `...WithResult` builder overloads). New code must use
+`buildLxModules()`, `loadVarData()`, and the `...WithResult` builder overloads). New code must use
 those forms.
 
 ## Process-wide runtime registry
@@ -166,12 +166,12 @@ escapes are unavoidable and documented, not bugs:
   `LxRemoteSecretsEntriesInt.fetchSecretEntries` and never builds the tree;
 - `System.getenv` values are the JVM floor: `ProcessEnvironment` holds
   `String` copies for the process lifetime. Since secret-zero s4 the four
-  declared secret env keys (`VAULT_MODULE_SECRET_PATH`,
+  declared secret var keys (`VAULT_MODULE_SECRET_PATH`,
   `VAULT_MODULE_SECRET_TOKEN`, `NETWORK_MODULE_KEY_STORE_PWD`,
   `NETWORK_MODULE_TRUST_STORE_PWD`) are excluded from the
-  `EnvironmentModule.system()` snapshot — core retains no second `String`
+  `VariablesModule.system()` snapshot — core retains no second `String`
   copy — and are read live through
-  `LxEnvironmentInt.readSecretCharArray`/`SecretEnvProbe` as `char[]`.
+  `LxVariablesInt.readSecretCharArray`/`SecretVarProbe` as `char[]`.
   Runtime overrides of declared keys via `with`/`withAll` remain
   `String`-typed by contract — an operator-initiated residual;
 - keystore/truststore passwords reach the TLS stack as `char[]` only —
@@ -271,8 +271,8 @@ here is the contract.
   scheduler's `taskRunStates` bookkeeping remains as a documented diagnostic-only projection
   (`ExecutionSchedulerInt.fetch*`/`mark*`, separate `TaskRunState` enum, may lag, no production
   consumers). Consumers must still use `fetchWorkloadStates()`/listeners for lifecycle truth.
-- **`EXECUTION_MODULE_MAX_WORKLOADS` env cannot express unlimited.** `<= 0` means unlimited only
-  for a programmatically constructed `ExecutionModule`; `ExecutionModuleBuilder` rejects env
+- **`EXECUTION_MODULE_MAX_WORKLOADS` var cannot express unlimited.** `<= 0` means unlimited only
+  for a programmatically constructed `ExecutionModule`; `ExecutionModuleBuilder` rejects var
   values below `1`.
 
 ### Shutdown teardown, abandonment & cancellation (Areas 4-5)
@@ -324,11 +324,11 @@ here is the contract.
 
 - **Seeded modules are removable — but bootstrap validates them.** `MainModule`,
   `DebuggingModule`, `FileLoggingModule`, `PerformanceModule`, `ExecutionModule`,
-  `CoreLifecycleStatus`, `LxSecretStoreInt`, `LxEnvironmentInt`, and
+  `CoreLifecycleStatus`, `LxSecretStoreInt`, `LxVariablesInt`, and
   `HttpClientModules` (the seeded holder for the three `HttpClient`s) are
   seeded but are **not** fixed roots — a consumer `removeModule`/`replaceModule` can remove them.
   `CoreStarterModule` no longer dies on a null dereference: it validates the seeded modules it
-  cannot rebuild (`LxEnvironmentInt` always; `LxSecretStoreInt` on SSL/Vault secret paths;
+  cannot rebuild (`LxVariablesInt` always; `LxSecretStoreInt` on SSL/Vault secret paths;
   `FileLoggingModule`/`MainModule` via post-build guards) and fails bootstrap with a named
   error. Other seeded modules are rebuilt by the builders, recreated by setters, or fixed-root
   protected. Treat removal as consumer misuse — it still breaks the affected phase.
@@ -370,10 +370,10 @@ here is the contract.
   achievable leaks are fixed — the Vault `/data/data` JSON stays method-local (no retained
   field) and requests carrying `X-Vault-Token` get their URI path redacted in sanitized log
   targets — but `char[]` hygiene is still defeated downstream by unavoidable `String`
-  escapes narrowed by the secret-zero initiative to: the JVM env floor
+  escapes narrowed by the secret-zero initiative to: the JVM var floor
   (`ProcessEnvironment`), the `HttpRequest` URI/`X-Vault-Token` header held
   until GC, the legacy `JsonNode` fetch contract for external callers,
-  TLS/JVM internals, runtime env overrides of declared secret keys, and the
+  TLS/JVM internals, runtime var overrides of declared secret keys, and the
   terminal late-flag micro-window. Strings cannot be cleared on the JVM.
 - **`OUTPUT_LOCK` blocking queue operations removed (lifecycle-hardening c-04).** Every enqueue
   reachable under `OUTPUT_LOCK` is now a bounded-time offer resolved through the polymorphic
@@ -434,7 +434,7 @@ here is the contract.
   c-06 `SecretRedactionInterceptor` pipeline stage + flattened-print scrub
   (heuristic defense-in-depth; `LogEvent.data` payloads and
   `printCommandOutput` stay unscrubbed by contract), and the c-07 secret
-  handles/wipe residuals (`LxSecretHandleInt`, env/Vault loader wipes — see
+  handles/wipe residuals (`LxSecretHandleInt`, var/Vault loader wipes — see
   [core/secret-lifecycle.md](../core/secret-lifecycle.md)). What is
   still missing: per-module shed policies beyond the existing emit/progress guards,
   and under true heap exhaustion even the bounded report path can still fail.
@@ -517,8 +517,8 @@ the overflow behavior is intentional, not a defect:
   `32`, `>= 1`, parsed all-or-nothing like its siblings — it is the tenth
   `TerminalConfigurationsModule` knob) bounds process-wide in-flight command threads and
   `&&`/`&&*` chain threads through `TerminalConcurrencyGateModule`'s `AtomicInteger` permit
-  counter. The gate additionally live-resolves the same env name on every acquire, so an
-  `$ env-edit` applies immediately without `$ rb-modules`; an invalid value degrades to the
+  counter. The gate additionally live-resolves the same var name on every acquire, so an
+  `$ var-edit` applies immediately without `$ rb-modules`; an invalid value degrades to the
   default with a `WARNING` on that live path only (the module build itself rejects it).
   Acquisition past the cap is **fail-fast**: the
   dispatch is rejected with a clear error `ProcessingResult` and no thread is created;
@@ -534,7 +534,7 @@ the overflow behavior is intentional, not a defect:
     plus `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` (default `30000`; `<= 0` blocks until
     space frees) — **block-with-timeout, then fail-fast** `offerBatch`; both are
     `ExecutionModule` fields resolved per run by `BatchDistributionStrategyModule`
-    via `ModuleManager.getExecutionModule()` (env edits need a `$ rb-modules`
+    via `ModuleManager.getExecutionModule()` (var edits need a `$ rb-modules`
     rebuild — see
     [arguments/execution/](arguments/execution/));
   - execution metric names: `MAX_METRIC_NAMES_PER_KIND = 512` per kind; names past the cap
@@ -557,9 +557,9 @@ the overflow behavior is intentional, not a defect:
   override it to `true` or it loses interactive-input eligibility — this is the replacement
   for the deleted `LxNonInteractiveCommandInt` marker and a deliberate BC break. Former
   non-interactive implementers need no change. See [migration.md](migration.md) §11.2.
-- **Env-var module-prefix rename.** Bare SSL/Vault/debugging/main/performance variable names
+- **Var-var module-prefix rename.** Bare SSL/Vault/debugging/main/performance variable names
   were renamed to `<MODULE>_MODULE_*`; secret-store keys (`KEY_STORE_PWD`,
-  `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_*`) deliberately kept their names — env names and
+  `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_*`) deliberately kept their names — var names and
   store keys now diverge on purpose. Full old-to-new table: [migration.md](migration.md) §6.
 - **`FILE_LOGGING_BASE_DIRECTORY` "not-set" guard.** `FileLoggingControllerModule.start()`
   refuses to start file logging when the base directory is unset, empty, or the literal

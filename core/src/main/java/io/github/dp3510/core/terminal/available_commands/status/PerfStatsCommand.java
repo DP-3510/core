@@ -189,7 +189,7 @@ public class PerfStatsCommand implements LxCommandInt {
     // instance — the same absent-module-defaults contract the perf
     // engines' DEFAULT_TUNING_MODULE fallbacks use, so the printed
     // values always match what an unconfigured build would get. The
-    // values are build-time latches: an env edit reaches this output
+    // values are build-time latches: a var edit reaches this output
     // only after a $ rb-modules rebuild
     private void printPerformanceTuningSection() {
         try {

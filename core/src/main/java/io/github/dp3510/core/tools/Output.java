@@ -220,7 +220,7 @@ public class Output {
 
     // redactSensitiveCells=false leaves cell redaction to the caller, which
     // is required when a column legitimately holds sensitive-looking names
-    // (for example the NAME column of the environment table)
+    // (for example the NAME column of the variables table)
     public static String formatTable(
         String title,
         ArrayList<String> headers,
@@ -776,9 +776,13 @@ public class Output {
         return escapeText(variableName);
     }
 
-    // dedicated table cell formatter: keeps ANSI escape sequences intact so
-    // colored cells keep working, flattens line breaks into spaces, redacts
-    // sensitive-looking raw values and truncates to TABLE_MAX_COLUMN_LENGTH
+    // dedicated table cell formatter: keeps well-formed ANSI SGR
+    // sequences intact so colored cells keep working, flattens EVERY
+    // remaining control character (line breaks, tabs, stray escapes —
+    // anything that would break the fixed-width column math or the
+    // terminal's column accounting) into a plain space, redacts
+    // sensitive-looking raw values and truncates to
+    // TABLE_MAX_COLUMN_LENGTH
     private static String formatTableCell(
         String cell,
         boolean redactSensitiveCells
@@ -793,7 +797,25 @@ public class Output {
         for (int i = 0; i < cell.length(); i++) {
             char currentChar = cell.charAt(i);
 
-            if (currentChar == '\n' || currentChar == '\r')
+            if (currentChar == 27) {
+                // ESC opens an ANSI sequence ONLY when it begins a
+                // well-formed SGR sequence (ESC '[' <params> 'm') —
+                // the same zero-width shape AnsiText measures. A
+                // stray ESC or a non-SGR sequence would corrupt both
+                // the width math and the terminal, so it flattens
+                // to a space like any other control character
+                int sequenceEnd = fetchSgrSequenceEnd(cell, i);
+                if (sequenceEnd > i) {
+                    cellBuilder.append(cell, i, sequenceEnd);
+                    i = sequenceEnd - 1;
+                    continue;
+                }
+
+                cellBuilder.append(' ');
+                continue;
+            }
+
+            if (Character.isISOControl(currentChar))
                 cellBuilder.append(' ');
             else
                 cellBuilder.append(currentChar);
@@ -807,6 +829,36 @@ public class Output {
             return AnsiText.truncate(flattenedCell, TABLE_MAX_COLUMN_LENGTH, '~');
 
         return flattenedCell;
+    }
+
+    // end index (exclusive) of the SGR sequence starting at escIndex
+    // — ESC '[' <param bytes> 'm' — or -1 when the escape does not
+    // form one. Param bytes are the CSI parameter/intermediate range
+    // (0x30-0x3F plus the 0x20-0x2F intermediates); the final byte
+    // MUST be 'm' so the preserved sequence is exactly the shape
+    // AnsiText.fetchVisibleLength/truncate treat as zero-width.
+    private static int fetchSgrSequenceEnd(
+        String cell,
+        int escIndex
+    ) {
+        int cursor = escIndex + 1;
+        if (cursor >= cell.length() || cell.charAt(cursor) != '[')
+            return -1;
+
+        cursor++;
+        while (cursor < cell.length()) {
+            char currentChar = cell.charAt(cursor);
+
+            if (currentChar == 'm')
+                return cursor + 1;
+
+            if (currentChar < 0x20 || currentChar > 0x3F)
+                return -1;
+
+            cursor++;
+        }
+
+        return -1;
     }
 
     private static void appendTableRow(

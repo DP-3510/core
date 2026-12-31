@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -25,7 +25,7 @@ Optional.
 Heap-used percentage below which a recovery evaluation counts as qualifying evidence for a downward degraded-state transition (EMERGENCY to PRESSURE, or PRESSURE to NORMAL). Valid range is 1..99; the builder rejects any other value and fails the whole module build.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-edit` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -38,7 +38,7 @@ export RUNTIME_RESILIENCE_RECOVERY_HEAP_THRESHOLD_PERCENT=70
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `RuntimeDegradedModeControllerModule` probe loop — resolves `ModuleManager.getRuntimeResilienceConfigurations()` on every tick | |
 
 ## Stored in

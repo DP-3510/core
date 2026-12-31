@@ -8,14 +8,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirectiveTarget;
 import io.github.dp3510.core.modules.perf.models.AdaptiveEvaluationResult;
 import io.github.dp3510.core.modules.perf.models.MemoryPressureState;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 
 // PERF-06 policy tests (sections/08 §3.4) — the decision core is driven
 // by injected heap%/pressure readings against the adaptive hysteresis
@@ -57,7 +57,7 @@ public class AdaptivePolicyEngineTest {
     private PerformanceTuningModule buildTuningModule(
         Map<String, String> values
     ) {
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(values)).build().getData();
     }
 
     private PerformanceTuningModule buildDefaultTuningModule() {

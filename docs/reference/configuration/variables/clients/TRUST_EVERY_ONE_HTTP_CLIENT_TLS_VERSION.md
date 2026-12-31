@@ -37,7 +37,7 @@ export TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `TrustEveryOneHttpClientBuilder` | `build()` — `SSLContext.getInstance(...)`, passes the protocol to `TrustEveryOneHttpClientImpl` (OkHttp `ConnectionSpec`) |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 
@@ -45,4 +45,4 @@ export TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 
 `ClientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION`
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-30

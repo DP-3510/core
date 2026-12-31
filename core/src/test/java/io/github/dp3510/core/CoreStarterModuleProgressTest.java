@@ -28,8 +28,8 @@ import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -39,7 +39,7 @@ import io.github.dp3510.core.tools.progress.TerminalProgressLineBuilderModule;
 @Tag("integration")
 public class CoreStarterModuleProgressTest {
 
-    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
+    private final LxVariablesInt originalVariables = ModuleManager.getVariables();
     private final String originalAppVersion = ModuleManager.getAppVersion();
     private final MainModule originalMainModule = ModuleManager.getMainModule();
     private final DebuggingModule originalDebuggingModule = ModuleManager.getDebuggingModule();
@@ -98,7 +98,7 @@ public class CoreStarterModuleProgressTest {
             ModuleManager.setTerminalProgressController(originalProgressController);
         else
             TestSupport.uninstallFixedRootModule(LxProgressControllerInt.class, ModuleManagerModule.TERMINAL_PROGRESS_CONTROLLER_KEY);
-        ModuleManager.setEnvironment(originalEnvironment);
+        ModuleManager.setVariables(originalVariables);
         ModuleManager.setAppVersion(originalAppVersion);
         ModuleManager.setMainModule(originalMainModule);
         ModuleManager.setDebuggingModule(originalDebuggingModule);
@@ -167,7 +167,7 @@ public class CoreStarterModuleProgressTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("progress-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();
@@ -235,7 +235,7 @@ public class CoreStarterModuleProgressTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("progress-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();
@@ -290,7 +290,7 @@ public class CoreStarterModuleProgressTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("progress-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();
@@ -345,7 +345,7 @@ public class CoreStarterModuleProgressTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("progress-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();

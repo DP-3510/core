@@ -274,7 +274,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
             else {
                 // failure-status shutdown: the latch is deliberately NOT
                 // claimed yet — the survivable-mode flags are evaluated
-                // outside the lock because the env parse and the
+                // outside the lock because the var parse and the
                 // keep-alive ensure may log and allocate, and no
                 // ProcessingResult may be constructed inside
                 // SHUTDOWN_LOCK (T-0002)
@@ -352,7 +352,7 @@ public class ShutdownControllerModule implements LxStoppableInt {
             // survivable-mode flags are build-time configuration on
             // MainModule (parsed once by MainModuleBuilder, audit B6a) —
             // an absent module reads as off, matching the previous
-            // unset/unparsable env fallback
+            // unset/unparsable var fallback
             MainModule mainModule = ModuleManager.getMainModule();
             boolean neverTerminateMode = mainModule != null && mainModule.NEVER_TERMINATE_MODE;
 

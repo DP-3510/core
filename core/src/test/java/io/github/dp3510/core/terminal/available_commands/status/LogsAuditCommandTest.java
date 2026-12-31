@@ -438,7 +438,7 @@ public class LogsAuditCommandTest {
 
         TerminalCommandDocs docs = this.command.fetchCommandDocs();
         assertNotNull(docs);
-        assertEquals("Status", docs.fetchGroup());
+        assertEquals("Logging", docs.fetchGroup());
         assertEquals("interactively picks a log session and audits its log files.", docs.fetchShortDescription());
         assertTrue(docs.fetchArgs().isEmpty());
     }

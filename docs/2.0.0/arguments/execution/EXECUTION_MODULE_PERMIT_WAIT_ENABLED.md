@@ -6,7 +6,7 @@
 
 ## Type
 
-**Boolean** — `true` / `false` (parsed via `LxEnvironmentInt.parseBoolean()`).
+**Boolean** — `true` / `false` (parsed via `LxVariablesInt.parseBoolean()`).
 
 ## Category
 
@@ -56,7 +56,7 @@ export EXECUTION_MODULE_PERMIT_WAIT_MILLIS=30000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ExecutionWorkerPoolModule` | constructor — resolves the flag once per pool |
 
 ## Stored in

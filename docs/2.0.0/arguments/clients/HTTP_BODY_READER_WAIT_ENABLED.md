@@ -44,7 +44,7 @@ export HTTP_BODY_READER_WAIT_MILLIS=500
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `NetworkRequestSenderModule` | `readStreamBody()` — bounded `Semaphore.tryAcquire()` before submit |
 
 ## Stored in

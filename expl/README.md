@@ -7,7 +7,7 @@ not service definitions and they are not a second production implementation.
 
 Use this README as the operator index for the directory. It explains every example artifact, the safe way to
 copy it, and the artifact categories that deliberately do not exist for core. This README itself is only a
-guide: do not copy it as an environment file, Maven file, Java source file, Vault payload, or deployment
+guide: do not copy it as a variables file, Maven file, Java source file, Vault payload, or deployment
 configuration.
 
 ## Safety and secret hygiene
@@ -20,8 +20,8 @@ configuration.
 3. Copy an `*.env.example` file before editing it. Edit only the operator-created copy. The copy is local
    deployment configuration and must remain outside publication content.
 4. Core does not automatically load `.env` files. A consuming application, test, process manager, container
-   runtime, or deployment template must provide the values as process environment variables or inject them
-   through `io.github.dp3510.core.tools.EnvironmentModule`.
+   runtime, or deployment template must provide the values as process variables or inject them
+   through `io.github.dp3510.core.tools.VariablesModule`.
 5. `vault.example.invalid` is a reserved example host, not a real Vault server. `REPLACE_ME` and angle-bracket
    values are placeholders, not usable credentials or paths.
 6. The trust-all HTTP client is insecure and opt-in only. Prefer a correct truststore or a protected secret
@@ -64,7 +64,7 @@ expl/
 │   ├── maven-dependency.example.xml
 │   ├── runtime-resilience-expectations.md
 │   └── spring-import.example.java
-├── environment/
+├── variables/
 │   ├── basic-bootstrap.env.example
 │   ├── file-logging.env.example
 │   ├── plain-http.env.example
@@ -85,14 +85,14 @@ expl/
 standalone compilable consumer locations. The older
 `examples/basic-consumer` location is superseded and must not be created.
 
-## Environment examples
+## Variables examples
 
-The four files in [environment/](environment/) are alternative starting points, not files that core reads by
+The four files in [variables/](variables/) are alternative starting points, not files that core reads by
 itself. Choose one scenario, or merge several intentionally after checking every variable in the
 [arguments reference](../docs/reference/configuration/variables/README.md). The generic copy shape is:
 
 ```bash
-cp expl/environment/basic-bootstrap.env.example <deployment-dir>/basic-bootstrap.env
+cp expl/variables/basic-bootstrap.env.example <deployment-dir>/basic-bootstrap.env
 ```
 
 Replace `<deployment-dir>` with the consuming application's private deployment directory, replace the example
@@ -101,9 +101,9 @@ runtime mechanism. When Docker Compose is used, prefer the copy workflow documen
 [docker/java-27-template-expectations.md](docker/java-27-template-expectations.md) and the
 [Docker guide](../docs/guides/integration/docker-java-27.md).
 
-### `environment/basic-bootstrap.env.example`
+### `variables/basic-bootstrap.env.example`
 
-[This file](environment/basic-bootstrap.env.example) is the minimal zero/low-configuration bootstrap example.
+[This file](variables/basic-bootstrap.env.example) is the minimal zero/low-configuration bootstrap example.
 It keeps `MAIN_MODULE_CORE_AUTO_START=false`, names the application `example-application`, keeps the application activity
 flag off, uses safe console-output defaults, and disables file logging. Because full auto-start is disabled,
 Vault, network, and HTTP-client modules are not part of this scenario.
@@ -112,9 +112,9 @@ Copy/adapt it when smoke-testing basic bootstrap behavior or embedding core with
 at least `MAIN_MODULE_APP_NAME` and the output toggles for the consuming application. Keep `MAIN_MODULE_CORE_AUTO_START=false` unless
 the application intentionally needs the full bootstrap phase.
 
-### `environment/plain-http.env.example`
+### `variables/plain-http.env.example`
 
-[This file](environment/plain-http.env.example) is the plain-HTTP full-bootstrap example. It enables
+[This file](variables/plain-http.env.example) is the plain-HTTP full-bootstrap example. It enables
 `MAIN_MODULE_CORE_AUTO_START=true`, uses `MAIN_MODULE_APP_PORT=8080`, disables SSL, mTLS, and Vault, enables the secure default JDK
 HTTP client, and keeps the custom TLS and trust-all clients disabled.
 
@@ -123,9 +123,9 @@ Copy/adapt it for a compatible application intentionally using plain HTTP inside
 security posture. If TLS is needed, start from the Vault/mTLS example or follow the network and client
 variable documentation instead of editing this file blindly.
 
-### `environment/file-logging.env.example`
+### `variables/file-logging.env.example`
 
-[This file](environment/file-logging.env.example) is the focused file-logging example. It keeps
+[This file](variables/file-logging.env.example) is the focused file-logging example. It keeps
 `MAIN_MODULE_CORE_AUTO_START=false`, enables file logging below neutral relative `./logs`, selects `ALL_IN_ONE`, keeps
 `core.log` as the combined file name, and documents the `ALL_IN_ONE`, `PER_TYPE`, and `MIXED` alternatives in
 comments.
@@ -135,9 +135,9 @@ Copy/adapt it only after choosing a writable base directory owned by one applica
 the [platform-support guide](../docs/operations/platform-support.md) before relying on the `current-run` folder,
 date-index archive names, platform limitations, container volume permissions, or multi-instance behavior.
 
-### `environment/vault-mtls.env.example`
+### `variables/vault-mtls.env.example`
 
-[This file](environment/vault-mtls.env.example) is the Vault plus mTLS full-bootstrap example. It enables
+[This file](variables/vault-mtls.env.example) is the Vault plus mTLS full-bootstrap example. It enables
 `MAIN_MODULE_CORE_AUTO_START=true`, SSL, mTLS, and Vault; uses the reserved host `vault.example.invalid`; uses placeholder
 keystore/truststore paths, types, and alias; and uses the placeholder KV-v2 path
 `secret/data/example-application/network`. `VAULT_MODULE_SECRET_TOKEN=REPLACE_ME` is a placeholder only.
@@ -168,7 +168,7 @@ protocol/port expectations, the `X-Vault-Token` header, the `/data/data` extract
 ordering, the insecure trust-all fallback warning, and removal of Vault coordinate secrets after successful
 remote loading.
 
-Read it before adapting `environment/vault-mtls.env.example`. It does not need to be copied into an
+Read it before adapting `variables/vault-mtls.env.example`. It does not need to be copied into an
 application. If an operator runbook needs a local copy, copy it as documentation only and keep real Vault
 connection values in the protected deployment system rather than in the copied note.
 
@@ -183,10 +183,10 @@ core as a library.
 Use it together with the real template under `docker/java-27/` and the detailed
 [Docker guide](../docs/guides/integration/docker-java-27.md). The concrete adaptation workflow is: copy the
 template into the consuming application's deployment workspace, copy `.env.example` to `.env`, copy
-`add-env/add.env.example` to `add-env/add.env`, copy `add-env/infr.env.example` to `add-env/infr.env`, copy
-each `core-env/*.env.example` to the matching `core-env/*.env`, edit only those copies, and then run Docker
+`add-var/add.env.example` to `add-var/add.env`, copy `add-var/infr.env.example` to `add-var/infr.env`, copy
+each `core-var/*.env.example` to the matching `core-var/*.env`, edit only those copies, and then run Docker
 Compose with the operator-created `.env`. Adapt the application JAR name, host/container paths, external
-network, ports, JVM options, TLS mounts, and application-specific env files. Never commit the real runtime
+network, ports, JVM options, TLS mounts, and application-specific .env files. Never commit the real runtime
 files or secret values.
 
 ## Downstream integration artifacts
@@ -268,13 +268,13 @@ artifact; do not reintroduce the historical `DP-3510-frameworks` coordinate.
 ### `consumer-maven/src/main/java/consumer_example/Main.java`
 
 [This file](consumer-maven/src/main/java/consumer_example/Main.java) is the minimal executable example. It
-injects an empty in-memory environment, starts core through `CoreBootstrapModule`, disables terminal startup, checks
+injects an empty in-memory variables, starts core through `CoreBootstrapModule`, disables terminal startup, checks
 the returned `ProcessingResult`, and exits nonzero when bootstrap fails.
 
 Copy/adapt it as a smoke-test entry point only. In a real application, replace the application version,
 provide intentional configuration, decide explicitly whether the process owns the interactive terminal, keep
 one clear bootstrap owner, and continue to application startup only after inspecting the result. Do not treat
-this zero-environment example as a complete production configuration.
+this zero-variables example as a complete production configuration.
 
 ### `consumer-maven/src/main/java/consumer_example/TerminalProgressExample.java`
 
@@ -345,11 +345,11 @@ the full contracts.
 ### `consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java`
 
 [This file](consumer-maven/src/test/java/consumer_example/CoreBootstrapConsumerTest.java) is the consumer
-smoke test. It performs a zero-environment bootstrap through `EnvironmentModule.of(Collections.emptyMap())`, keeps
+smoke test. It performs a zero-variables bootstrap through `VariablesModule.of(Collections.emptyMap())`, keeps
 the terminal disabled, and asserts `ProcessingResult.getSuccess()`.
 
 Copy/adapt it as the first binary-compatibility smoke test in a consumer test suite. Keep the injected
-in-memory environment and disabled terminal so the test remains independent of the operator machine. Add
+in-memory variables and disabled terminal so the test remains independent of the operator machine. Add
 separate tests for application-specific configuration instead of widening this minimal contract test into a
 service test.
 
@@ -397,7 +397,7 @@ The smoke script is a manual verification tool only — it is never wired into s
 1. Read the [integration guide](../docs/guides/integration/README.md) and
    [migration guide](../docs/guides/migration.md) before choosing coordinates, imports, Spring integration, or
    dependency versions.
-2. Choose one environment scenario from `expl/environment/` and copy it into private deployment configuration.
+2. Choose one variables scenario from `expl/variables/` and copy it into private deployment configuration.
 3. Validate every variable against the [arguments reference](../docs/reference/configuration/variables/README.md). Supply real
    secrets only through the approved protected mechanism.
 4. If Vault is used, compare the private Vault deployment with
@@ -416,7 +416,7 @@ The smoke script is a manual verification tool only — it is never wired into s
 ## Related documentation
 
 - [Core documentation index](../docs/README.md)
-- [Environment arguments reference](../docs/reference/configuration/variables/README.md)
+- [Variables arguments reference](../docs/reference/configuration/variables/README.md)
 - [Integration guide](../docs/guides/integration/README.md)
 - [Migration guide](../docs/guides/migration.md)
 - [Platform-support guide](../docs/operations/platform-support.md)
