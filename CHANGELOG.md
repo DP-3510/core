@@ -101,6 +101,13 @@ and the project uses semantic versioning once published.
   args/env layers only (a file-layer value cannot steer the merge that
   produces it). Latched on `VariablesConfigurationsModule` and printed by
   `$ var-stats` alongside the other `VARIABLES_*` knobs.
+- **`LxWorkloadInt.isProgressReportingEnabled()`** — new BC-safe `default`
+  method (returns `true`) letting a workload suppress BOTH its
+  workload-level and task-level terminal progress sessions for a run;
+  `ExecutionManagerModule` honors it when creating the progress handles.
+  Perpetual maintenance workloads (gpu-sdk's `GpuMemoryDrainWorkload`
+  opts out) no longer repaint a stuck 0%-forever bar into fresh
+  console/scrollback lines on every drain cycle.
 
 ### Notes
 

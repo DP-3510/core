@@ -24,11 +24,21 @@ public interface LxWorkloadInt {
     ProcessingResult<List<LxTaskInt>> fetchTasks();          // called ONCE PER runWorkload invocation — fresh list each run
     LxWorkloadConfigurationInt getConfiguration();           // may return null -> resolver falls through to defaults
     ProcessingResult<Boolean> validate();                    // consumer-side validation; engine calls it before run
+    default boolean isProgressReportingEnabled() { return true; } // false suppresses workload AND task progress bars for the run
 }
 ```
 
 A workload is a **definition, not a thread**. `fetchTasks()` runs once per run —
 never cache the list inside the workload if the task set may change between runs.
+
+`isProgressReportingEnabled()` defaults to `true` (BC-safe); returning `false`
+suppresses BOTH the workload-level and every task-level terminal progress
+session for that run — intended for perpetual maintenance workloads (scheduled
+drain/poll drivers) where a completion fraction can never advance and a
+0%-forever bar would repaint into fresh console/scrollback lines on every
+cycle. The engine still finalizes metrics and cancellation normally; consumers
+MUST keep null-checking `getWorkloadProgress()`/`getTaskProgress()` since the
+sessions are simply never started.
 
 ### `LxTaskInt` — schedulable unit inside a workload
 

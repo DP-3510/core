@@ -490,8 +490,16 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
 
             List<LxTaskInt> tasks = tasksResult.getData();
 
+            // progress opt-out — perpetual maintenance workloads
+            // (LxWorkloadInt.isProgressReportingEnabled) suppress BOTH
+            // bar levels: a 0%-forever bar repaints into fresh
+            // console/scrollback lines forever, which is noise
+            boolean progressEnabled = workload == null
+                || workload.isProgressReportingEnabled();
+
             // progress + metrics handles — quiet fetches, null-safe per contract
-            LxProgressSessionInt workloadProgress = startWorkloadProgress(runId, workload, tasks.size());
+            LxProgressSessionInt workloadProgress = progressEnabled
+                ? startWorkloadProgress(runId, workload, tasks.size()) : null;
             ExecutionMetricsRegistryModule metricsRegistry = fetchMetricsRegistry();
             LxExecutionMetricsInt workloadMetrics = createWorkloadMetricsHandle(metricsRegistry, runId);
 
@@ -528,7 +536,8 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 taskLifecycles.put(taskRunId, taskLifecycle);
 
                 LxExecutionMetricsInt taskMetrics = createTaskMetricsHandle(metricsRegistry, runId, taskRunId);
-                LxProgressSessionInt taskProgress = startTaskProgress(taskRunId, workloadProgress);
+                LxProgressSessionInt taskProgress = progressEnabled
+                    ? startTaskProgress(taskRunId, workloadProgress) : null;
 
                 ExecutionTaskContext taskContext = new ExecutionTaskContext(
                     workloadId,

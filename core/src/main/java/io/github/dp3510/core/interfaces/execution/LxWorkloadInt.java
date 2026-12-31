@@ -49,4 +49,22 @@ public interface LxWorkloadInt {
      *         {@link ProcessingResult} describing the problem otherwise
      */
     public ProcessingResult<Boolean> validate();
+
+    /**
+     * @return {@code false} to suppress the workload AND task progress
+     *         bars for this run entirely — for perpetual maintenance
+     *         workloads (scheduled drain/poll drivers) a completion
+     *         fraction is meaningless: the bar would sit at 0% forever
+     *         and every repaint lands as a fresh console/scrollback
+     *         line, which is noise, not observability. The opt-out
+     *         suppresses only the run-level workload and task progress
+     *         bars — task-INTERNAL progress sessions a task may open
+     *         itself (e.g., cycle-level bars via CycleControllerModule)
+     *         are unaffected. Default {@code true} keeps the historical
+     *         bar behavior for every existing workload (BC-safe default
+     *         method).
+     */
+    public default boolean isProgressReportingEnabled() {
+        return true;
+    }
 }

@@ -24,6 +24,7 @@ public interface LxWorkloadInt {
     ProcessingResult<List<LxTaskInt>> fetchTasks();          // called ONCE PER runWorkload invocation — fresh list each run
     LxWorkloadConfigurationInt getConfiguration();           // may return null -> resolver falls through to defaults
     ProcessingResult<Boolean> validate();                    // consumer-side validation; engine calls it before run
+    default boolean isProgressReportingEnabled() { return true; } // false suppresses workload AND task progress bars for the run
 }
 ```
 
