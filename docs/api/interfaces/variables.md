@@ -175,8 +175,10 @@ Every SUCCESSFUL `process()`/`resolve()` also latches a
 `config.VarBootstrapReport` (`CoreVarBootstrap.resolveReport()`): the
 active sources, the effective precedence order, `--config-dir`, the
 explicit `--config-file` entries with their resolved absolute paths,
-and the `runtime.conf` path — paths and source names only, never
-values. The latch clears at the start of every resolve and is set only
+every `--config-manifest` entry with its resolved path plus the file
+specs each manifest expanded to (load order) with their resolved
+absolute paths, and the `runtime.conf` path — paths and source names
+only, never values. The latch clears at the start of every resolve and is set only
 on success, so a failed bootstrap never leaves a stale report;
 `resetReport()` is the test seam. `$ var-stats` renders it in its
 "Var sources" section (INACTIVE when bootstrap never ran) alongside a

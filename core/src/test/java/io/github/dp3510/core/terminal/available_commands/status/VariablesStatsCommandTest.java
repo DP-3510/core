@@ -279,6 +279,46 @@ public class VariablesStatsCommandTest {
     }
 
     @Test
+    public void testVarSourcesListsConfigManifestPaths() throws Exception {
+        Path configDir = tempDir.resolve("configs");
+        Files.createDirectories(configDir);
+
+        Path listed = configDir.resolve("app.conf");
+        Files.writeString(listed, "VAR_STATS_TEST_MANIFEST_KEY=manifest-value\n");
+
+        Path manifest = configDir.resolve("files.manifest");
+        Files.writeString(manifest, "# shipped read set\napp.conf\n");
+
+        ProcessingResult<LxVariablesInt> bootstrap = CoreVarBootstrap.process(
+            new String[] {
+                "--config-source=env,file",
+                "--config-dir=" + configDir,
+                "--config-manifest=files.manifest" });
+
+        assertTrue(bootstrap.getSuccess(), "bootstrap must resolve: " + bootstrap.getMessage());
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+
+        // the manifest entry itself resolves to its absolute path
+        // marked EXISTS, and the expanded file spec resolves too —
+        // the full read path is visible in "Var sources"
+        assertTrue(output.contains("VAR_CONFIG_MANIFESTS"));
+        assertTrue(output.contains("files.manifest -> " + manifest + " [EXISTS]"));
+        assertTrue(output.contains("VAR_MANIFEST_FILES"));
+        assertTrue(output.contains("app.conf -> " + listed + " [EXISTS]"));
+
+        // file VALUES never leak into stats output — paths only
+        assertFalse(output.contains("manifest-value"));
+    }
+
+    @Test
     public void testConfigFileLayersListsSpecDirsAndFiles() throws Exception {
         Path appRoot = tempDir.resolve("app");
         Path shipped = appRoot.resolve("configs");

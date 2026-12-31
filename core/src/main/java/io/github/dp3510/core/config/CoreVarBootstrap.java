@@ -431,8 +431,14 @@ public final class CoreVarBootstrap {
 
             Map<String, String> argValues = argResult.getData();
 
+            // manifestFileSpecs collects the EXPANDED --config-manifest
+            // file specs (load order) for the report latch — pure
+            // observability, filled only on the success path
+            List<String> manifestFileSpecs = new ArrayList<>();
+
             ProcessingResult<Map<String, String>> fileResult =
-                collectFileValues(directives, spec, shippedDir, overlayDir, runtimeConf);
+                collectFileValues(directives, spec, shippedDir, overlayDir, runtimeConf,
+                    manifestFileSpecs);
 
             if (fileResult == null || !fileResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR,
@@ -514,9 +520,15 @@ public final class CoreVarBootstrap {
             // inactive source consulted nothing. runtimeConf is the
             // path already registered with RuntimeConfFile above.
             List<Path> resolvedFiles = new ArrayList<>();
+            List<Path> resolvedManifests = new ArrayList<>();
+            List<Path> resolvedManifestFiles = new ArrayList<>();
             if (directives.sources().contains(SOURCE_FILE)) {
                 for (String fileSpec : directives.files())
                     resolvedFiles.add(resolveVarFile(fileSpec, directives));
+                for (String manifestSpec : directives.manifests())
+                    resolvedManifests.add(resolveVarFile(manifestSpec, directives));
+                for (String manifestFileSpec : manifestFileSpecs)
+                    resolvedManifestFiles.add(resolveVarFile(manifestFileSpec, directives));
             }
 
             report = new VarBootstrapReport(
@@ -525,6 +537,10 @@ public final class CoreVarBootstrap {
                 directives.configDir(),
                 directives.files(),
                 resolvedFiles,
+                directives.manifests(),
+                resolvedManifests,
+                manifestFileSpecs,
+                resolvedManifestFiles,
                 runtimeConf);
 
             return ProcessingResult.success(LogStatus.INFO,
@@ -838,7 +854,8 @@ public final class CoreVarBootstrap {
         DotConfSpec spec,
         Path shippedDirOverride,
         Path overlayDirOverride,
-        Path runtimeConf
+        Path runtimeConf,
+        List<String> manifestFileSpecsOut
     ) {
         try {
             Map<String, String> values = new LinkedHashMap<>();
@@ -873,6 +890,10 @@ public final class CoreVarBootstrap {
                     "Cannot merge the config-manifest file values: "
                         + (manifestMerged != null && manifestMerged.getMessage() != null
                             ? manifestMerged.getMessage() : "unknown merge failure"));
+
+            // report observability — the expanded specs in load order
+            if (manifestFileSpecsOut != null)
+                manifestFileSpecsOut.addAll(manifestSpecs.getData());
 
             // SPEC LAYER — the app-declared DotConfSpec two-layer
             // contract (shipped configs dir + user overlay dir)

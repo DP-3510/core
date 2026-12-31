@@ -119,7 +119,12 @@ and the project uses semantic versioning once published.
   `DotConfSpec`'s resolved shipped/overlay dirs, the `.conf` files
   present in each layer (new `DotConfOverlay.listConfFiles` scan seam)
   and manifest files missing from both. Paths and source names only —
-  variable values are never printed.
+  variable values are never printed. `VarBootstrapReport` also latches
+  the `--config-manifest` read path: every manifest entry with its
+  resolved path (`VAR_CONFIG_MANIFESTS`) plus the file specs each
+  manifest expanded to in load order with their resolved paths
+  (`VAR_MANIFEST_FILES`), so the full shipped read set is checkable
+  from `$ var-stats`.
 - **`--config-manifest=<path>` bootstrap directive** — an app ships ONE
   manifest file listing its config paths (one file spec per line,
   `#` comments/blank lines skipped, repeatable — never csv) and passes

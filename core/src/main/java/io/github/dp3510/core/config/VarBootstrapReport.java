@@ -11,8 +11,10 @@ import java.util.Set;
 // CoreVarBootstrap.process()/resolve() run: WHICH var sources were
 // active, the EFFECTIVE precedence chain that was applied, and the
 // config FILE LOCATIONS that were consulted (explicit --config-file
-// entries with their resolved absolute paths, the --config-dir root
-// and the built-in runtime.conf path). "$ var-stats" reads it through
+// entries with their resolved absolute paths, every --config-manifest
+// entry with its resolved path AND the file specs it expanded to with
+// their resolved paths, the --config-dir root and the built-in
+// runtime.conf path). "$ var-stats" reads it through
 // CoreVarBootstrap.resolveReport() to answer "which env mode is in
 // use and where are the files" without re-running resolution.
 //
@@ -32,6 +34,17 @@ import java.util.Set;
 //                  failed path resolution; the file list is only
 //                  populated when the file source was active — an
 //                  inactive file source consulted nothing)
+//   manifestSpecs  the raw --config-manifest= entries in argument
+//                  order (empty when none were given)
+//   resolvedManifests  the absolute Path each manifestSpec resolved
+//                  to, PARALLEL to manifestSpecs (same null-entry and
+//                  file-source-active semantics as resolvedFiles)
+//   manifestFileSpecs  the file specs the manifests EXPANDED to, in
+//                  manifest/line load order — these load BEFORE the
+//                  spec overlay and --config-file entries
+//   resolvedManifestFiles  the absolute Path each expanded spec
+//                  resolved to, PARALLEL to manifestFileSpecs (same
+//                  semantics as resolvedFiles)
 //   runtimeConf    the built-in runtime.conf path registered with
 //                  RuntimeConfFile for this resolution (null when no
 //                  file source root existed — env-only mode)
@@ -47,6 +60,10 @@ public record VarBootstrapReport(
     String configDir,
     List<String> fileSpecs,
     List<Path> resolvedFiles,
+    List<String> manifestSpecs,
+    List<Path> resolvedManifests,
+    List<String> manifestFileSpecs,
+    List<Path> resolvedManifestFiles,
     Path runtimeConf
 ) {
 
@@ -58,16 +75,23 @@ public record VarBootstrapReport(
             : Collections.unmodifiableSet(new LinkedHashSet<>(sources));
         order = order == null ? List.of() : List.copyOf(order);
         fileSpecs = fileSpecs == null ? List.of() : List.copyOf(fileSpecs);
+        manifestSpecs = manifestSpecs == null ? List.of() : List.copyOf(manifestSpecs);
+        manifestFileSpecs = manifestFileSpecs == null ? List.of() : List.copyOf(manifestFileSpecs);
 
-        // resolvedFiles stays PARALLEL to fileSpecs — null entries
-        // mark specs that failed path resolution, so a plain
-        // List.copyOf (null-hostile) is not usable here
-        if (resolvedFiles == null) {
-            resolvedFiles = List.of();
-        }
-        else {
-            resolvedFiles = Collections.unmodifiableList(
-                new ArrayList<>(resolvedFiles));
-        }
+        // the resolved* lists stay PARALLEL to their spec lists —
+        // null entries mark specs that failed path resolution, so a
+        // plain List.copyOf (null-hostile) is not usable here
+        resolvedFiles = copyParallel(resolvedFiles);
+        resolvedManifests = copyParallel(resolvedManifests);
+        resolvedManifestFiles = copyParallel(resolvedManifestFiles);
+    }
+
+    private static List<Path> copyParallel(
+        List<Path> paths
+    ) {
+        if (paths == null)
+            return List.of();
+
+        return Collections.unmodifiableList(new ArrayList<>(paths));
     }
 }

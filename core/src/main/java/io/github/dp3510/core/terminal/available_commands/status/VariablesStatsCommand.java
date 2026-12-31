@@ -28,7 +28,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // OBSERVABILITY the knobs alone cannot answer: which var SOURCES are
 // active (env/file/args), the effective precedence order, and the
 // config FILE PATHS actually consulted — the latched
-// CoreVarBootstrap VarBootstrapReport ("Var sources" section) and
+// CoreVarBootstrap VarBootstrapReport ("Var sources" section:
+// --config-file entries, --config-manifest entries and the
+// manifest-expanded file specs, all resolved to absolute paths) and
 // every registered DotConfSpec's resolved shipped/overlay dirs with
 // the .conf files present in each layer ("Config file layers"
 // section). The module is resolved lazily through ModuleManager; an
@@ -79,7 +81,7 @@ public class VariablesStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective VARIABLES_* configuration value plus the var-source and config-file observability report.",
-            "Prints three sections: \"Variables configuration\" (every effective VARIABLES_* var knob — residency bounds and the default precedence order from VariablesConfigurationsModule — with module registration state and the ARE_SET flag), \"Var sources\" (the latched CoreVarBootstrap report: active env/file/args sources, the effective precedence order, --config-dir, explicit --config-file entries with resolved paths, and the runtime.conf path — INACTIVE when bootstrap never ran), and \"Config file layers\" (every registered DotConfSpec's resolved shipped/overlay dirs, the .conf files present in each layer, and manifest files missing from both). Paths and source names only — never values.",
+            "Prints three sections: \"Variables configuration\" (every effective VARIABLES_* var knob — residency bounds and the default precedence order from VariablesConfigurationsModule — with module registration state and the ARE_SET flag), \"Var sources\" (the latched CoreVarBootstrap report: active env/file/args sources, the effective precedence order, --config-dir, explicit --config-file entries with resolved paths, every --config-manifest entry with its resolved path plus the file specs each manifest expanded to with their resolved paths, and the runtime.conf path — INACTIVE when bootstrap never ran), and \"Config file layers\" (every registered DotConfSpec's resolved shipped/overlay dirs, the .conf files present in each layer, and manifest files missing from both). Paths and source names only — never values.",
             null,
             null,
             null
@@ -119,7 +121,9 @@ public class VariablesStatsCommand implements LxCommandInt {
     // VAR SOURCES — the latched CoreVarBootstrap report: which var
     // sources were active at boot, the EFFECTIVE precedence chain,
     // and the config file locations consulted (explicit --config-file
-    // entries resolved to absolute paths, --config-dir, runtime.conf).
+    // entries, --config-manifest entries and their expanded file
+    // specs — all resolved to absolute paths — --config-dir,
+    // runtime.conf).
     // A null report means process() never ran in this JVM — the
     // section reports INACTIVE honestly instead of fabricating an
     // env-only story (env-only vars could also come from a bare
@@ -145,7 +149,11 @@ public class VariablesStatsCommand implements LxCommandInt {
                 rows.put("VAR_CONFIG_DIR",
                     report.configDir() != null && !report.configDir().isBlank()
                         ? report.configDir() : "(unset — cwd)");
-                rows.put("VAR_CONFIG_FILES", describeConfigFiles(report));
+                rows.put("VAR_CONFIG_FILES", describeSpecPaths(report.fileSpecs(), report.resolvedFiles()));
+                rows.put("VAR_CONFIG_MANIFESTS",
+                    describeSpecPaths(report.manifestSpecs(), report.resolvedManifests()));
+                rows.put("VAR_MANIFEST_FILES",
+                    describeSpecPaths(report.manifestFileSpecs(), report.resolvedManifestFiles()));
                 rows.put("VAR_RUNTIME_CONF",
                     report.runtimeConf() != null
                         ? report.runtimeConf().toString()
@@ -159,20 +167,22 @@ public class VariablesStatsCommand implements LxCommandInt {
         }
     }
 
-    // the explicit --config-file entries as "spec -> resolved
-    // (EXISTS|MISSING)" lines — the resolvedFiles list is parallel to
-    // fileSpecs and only populated when the file source was active
-    private List<String> describeConfigFiles(
-        VarBootstrapReport report
+    // the explicit file specs as "spec -> resolved (EXISTS|MISSING)"
+    // lines — the resolved list is parallel to the spec list and only
+    // populated when the file source was active; shared by
+    // --config-file entries, --config-manifest entries and the
+    // manifest-expanded file specs
+    private List<String> describeSpecPaths(
+        List<String> specs,
+        List<Path> resolved
     ) {
-        if (report.fileSpecs().isEmpty())
+        if (specs.isEmpty())
             return List.of("(none)");
 
         List<String> entries = new ArrayList<>();
-        List<Path> resolved = report.resolvedFiles();
 
-        for (int i = 0; i < report.fileSpecs().size(); i++) {
-            String spec = report.fileSpecs().get(i);
+        for (int i = 0; i < specs.size(); i++) {
+            String spec = specs.get(i);
 
             if (i >= resolved.size() || resolved.get(i) == null) {
                 entries.add(spec + " -> (unresolved path; file source inactive or bad spec)");
