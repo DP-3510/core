@@ -14,6 +14,11 @@ import java.util.Set;
 //   files          the --config-file= entries (raw, in argument
 //                  order); resolved against configDir/pathMode at
 //                  load time
+//   manifests      the --config-manifest= entries (raw manifest
+//                  paths, in argument order; each occurrence names
+//                  ONE line-based manifest file — never csv). Each
+//                  manifest expands to file specs that load BEFORE
+//                  the spec overlay and the --config-file entries
 //   formats        the --config-format= ids (validated against
 //                  VarFileParserRegistry at parse time); empty means
 //                  "infer per file by extension"
@@ -33,6 +38,7 @@ import java.util.Set;
 public record VarBootstrapDirectives(
     Set<String> sources,
     List<String> files,
+    List<String> manifests,
     Set<String> formats,
     String configDir,
     boolean absolutePaths,

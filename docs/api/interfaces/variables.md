@@ -103,8 +103,9 @@ The LEVEL-0/LEVEL-1 var resolution engine (universal-app-config plan
 S2): the single entry point an L2 `main(String[])` hands its raw
 arguments to BEFORE any starter runs. It parses resolver directives
 first, resolves the active sources — OS process variables, the app
-`DotConfSpec` two-layer overlay plus explicit `--config-file` entries
-through the parser SPI, and `--KEY=VALUE` arguments — into ONE unified
+`DotConfSpec` two-layer overlay plus `--config-manifest`-listed and
+explicit `--config-file` entries through the parser SPI, and
+`--KEY=VALUE` arguments — into ONE unified
 `LxVariablesInt`, and returns it for the app to hand to the starter
 chain exactly like the `DotConfOverlay.resolveOverlay` seam (the
 starter publishes via `ModuleManager.setVariables` during bootstrap).
@@ -125,6 +126,7 @@ and any unknown `--config-*` token fails honestly):
 |-----------|--------|---------|
 | `--config-source=` | `env`, `file`, `args`, csv, `both` (=env+file), `all` | `env` |
 | `--config-file=` | file name/path, repeatable and/or csv | — |
+| `--config-manifest=` | manifest file path, repeatable — ONE path per occurrence (never csv); each non-blank, non-`#` line is ONE file spec | — |
 | `--config-format=` | registered parser id, repeatable and/or csv | extension inference |
 | `--config-dir=` | base dir for relative file specs | cwd |
 | `--config-path=` | `relative` (under config-dir/cwd) or `absolute` (cwd-direct) | `relative` |
@@ -147,13 +149,24 @@ mark `fetchFileLayerKeys` (`file`), arg winners mark
 `fetchArgLayerKeys` (`arg`), process-variable winners stay genuinely
 system-sourced. Declared secret var keys are never injected from file
 layers; arg-supplied secret keys follow the documented `withAll`
-runtime-override residual. Honest failure is the default: unknown
+runtime-override residual. `--config-manifest=<path>` is the
+app-shipped file list: an app ships ONE manifest naming its config
+file paths and passes it via main args; core expands every listed
+spec (same `--config-dir`/`--config-path` resolution as
+`--config-file`) and loads those files BEFORE the spec overlay
+merges, so user overlay edits still outrank shipped manifest files
+and `--config-file`/`runtime.conf` keep their later positions. A
+missing/unreadable manifest is an honest error unless
+`--config-fallback=on` skips it; an empty manifest contributes
+nothing. Honest failure is the default: unknown
 directives, invalid values, missing/unreadable files, within-file
 duplicate keys and invalid arg keys are all error results; a key
 declared by MORE THAN ONE file source is NOT an error — core logs a
 WARNING naming the key and its sources and applies the LATEST file in
 resolution order (docker-style last-wins; `runtime.conf`, resolved
-last, therefore tops file precedence). `--config-fallback=on` degrades
+last, therefore tops file precedence). A duplicate whose incoming
+VALUE is identical to the existing one merges silently — only
+differing values warn. `--config-fallback=on` degrades
 FILE-source failures only
 (the offending file — or the whole spec overlay — is skipped with a
 WARNING) while directive and argument errors stay fatal.
@@ -261,7 +274,8 @@ ProcessingResult<Boolean> registered =
 - **`runtime.conf`** — core's built-in catch-all file for edited vars no
   spec claims. `CoreVarBootstrap` resolves its path once per `process()`
   call (`RuntimeConfFile`): the root of the active file configuration —
-  the `--config-dir` root, else the parent of the first `--config-file`,
+  the `--config-dir` root, else the parent of the first `--config-file`
+  (else the first `--config-manifest` entry),
   else the spec's shipped-configs root — and appends it LAST to the
   resolved file list so it loads through the normal parser path (and
   therefore wins file-source duplicates by the latest-wins rule). The

@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 // mvn
@@ -25,8 +26,9 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // L2 main(String[]) hands its raw arguments to BEFORE any starter
 // runs. It parses RESOLVER DIRECTIVES (--config-*) first, resolves
 // the active sources — OS process variables, app file layers
-// (DotConfSpec two-layer overlay + explicit --config-file entries
-// through the LxVarFileParserInt SPI) and --KEY=VALUE arguments —
+// (DotConfSpec two-layer overlay + --config-manifest-listed files +
+// explicit --config-file entries through the LxVarFileParserInt SPI)
+// and --KEY=VALUE arguments —
 // into ONE unified LxVariablesInt behind the precedence chain, and
 // returns it for the app to hand to the starter chain EXACTLY like
 // the pre-engine DotConfOverlay.resolveOverlay seam: the starter
@@ -50,6 +52,17 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 //                                                  (default: env)
 //     --config-file=<name>[,<name>...]              repeatable; the
 //                                                  files to load
+//     --config-manifest=<path>                      repeatable; ONE
+//                                                  line-based manifest
+//                                                  file per occurrence
+//                                                  (never csv) — every
+//                                                  non-blank,
+//                                                  non-'#' line is ONE
+//                                                  file spec, loaded
+//                                                  BEFORE the spec
+//                                                  overlay and the
+//                                                  --config-file
+//                                                  entries
 //     --config-format=<id>[,<id>...]                repeatable;
 //                                                  registered parser
 //                                                  ids (empty =
@@ -82,8 +95,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 //
 //   HONEST FAILURE: unknown/malformed directives, invalid source or
 //   order sets, unparsable --KEY=VALUE arg keys, duplicate arg keys,
-//   missing/unreadable/duplicate-key files and cross-file duplicate
-//   config keys are all ERROR results. --config-fallback=on degrades
+//   missing/unreadable manifests or files and within-file duplicate
+//   keys are all ERROR results; cross-file duplicate keys resolve
+//   latest-wins with a WARNING only when the VALUES DIFFER
+//   (identical-value duplicates merge silently). --config-fallback=on degrades
 //   FILE-source failures only (the offending file — or the whole spec
 //   overlay — is skipped with a WARNING); directive and argument
 //   errors stay fatal — a typo'd meta-config must never silently
@@ -190,6 +205,7 @@ public final class CoreVarBootstrap {
         try {
             Set<String> sources = null;
             List<String> files = new ArrayList<>();
+            List<String> manifests = new ArrayList<>();
             Set<String> formats = new LinkedHashSet<>();
             String configDir = null;
             boolean absolutePaths = false;
@@ -237,6 +253,16 @@ public final class CoreVarBootstrap {
                                     ? parsed.getMessage() : "invalid --config-file value.");
 
                             files.addAll(parsed.getData());
+                        }
+                        case "manifest" -> {
+                            // repeatable, ONE manifest path per
+                            // occurrence — the value is a single
+                            // path, never a csv list
+                            if (value == null || value.isBlank())
+                                return directiveError(
+                                    "--config-manifest requires a non-blank path.");
+
+                            manifests.add(value.trim());
                         }
                         case "format" -> {
                             ProcessingResult<Set<String>> parsed = parseFormatList(value);
@@ -333,6 +359,7 @@ public final class CoreVarBootstrap {
             VarBootstrapDirectives directives = new VarBootstrapDirectives(
                 java.util.Collections.unmodifiableSet(new LinkedHashSet<>(sources)),
                 List.copyOf(files),
+                List.copyOf(manifests),
                 java.util.Collections.unmodifiableSet(new LinkedHashSet<>(formats)),
                 configDir,
                 absolutePaths,
@@ -798,13 +825,14 @@ public final class CoreVarBootstrap {
         }
     }
 
-    // FILE — the spec-driven two-layer overlay (DotConfSpec dir
-    // sysprops / in-tree defaults) PLUS explicit --config-file
-    // entries through the parser SPI. Every file value merges into
-    // ONE map under the cross-file uniqueness mandate: the same key
-    // from two different file sources is an honest error, never a
-    // silent winner. Missing/unparsable/duplicate files degrade per
-    // --config-fallback.
+    // FILE — --config-manifest-expanded entries FIRST, then the
+    // spec-driven two-layer overlay (DotConfSpec dir sysprops /
+    // in-tree defaults), then explicit --config-file entries through
+    // the parser SPI, with runtime.conf appended last. Every file
+    // value merges into ONE map under latest-wins: a duplicate key
+    // across file sources is overwritten by the later file and WARNED
+    // only when the values differ. Missing/unparsable files and
+    // manifests degrade per --config-fallback.
     private static ProcessingResult<Map<String, String>> collectFileValues(
         VarBootstrapDirectives directives,
         DotConfSpec spec,
@@ -819,6 +847,32 @@ public final class CoreVarBootstrap {
             if (!directives.sources().contains(SOURCE_FILE))
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO,
                     "The file source is inactive; no file variables collected.", values);
+
+            // MANIFEST FILES — every --config-manifest expands to file
+            // specs that load FIRST, before the spec overlay merges:
+            // the overlay (which already merged user config-overlay/
+            // edits per key) still outranks shipped manifest files on
+            // conflict, and --config-file entries + runtime.conf keep
+            // their later positions. Missing/unreadable manifests are
+            // honest errors unless --config-fallback=on skips them.
+            ProcessingResult<List<String>> manifestSpecs =
+                expandManifestFiles(directives);
+
+            if (manifestSpecs == null || !manifestSpecs.getSuccess()
+                || manifestSpecs.getData() == null)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Cannot resolve the variables from config manifests: "
+                        + (manifestSpecs != null && manifestSpecs.getMessage() != null
+                            ? manifestSpecs.getMessage() : "manifest expansion failed"));
+
+            ProcessingResult<Boolean> manifestMerged = mergeExplicitFileSpecs(
+                values, owners, manifestSpecs.getData(), null, directives, spec);
+
+            if (manifestMerged == null || !manifestMerged.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Cannot merge the config-manifest file values: "
+                        + (manifestMerged != null && manifestMerged.getMessage() != null
+                            ? manifestMerged.getMessage() : "unknown merge failure"));
 
             // SPEC LAYER — the app-declared DotConfSpec two-layer
             // contract (shipped configs dir + user overlay dir)
@@ -885,6 +939,144 @@ public final class CoreVarBootstrap {
                 fileSpecs.add(runtimeConfSpec);
             }
 
+            ProcessingResult<Boolean> filesMerged = mergeExplicitFileSpecs(
+                values, owners, fileSpecs, runtimeConfSpec, directives, spec);
+
+            if (filesMerged == null || !filesMerged.getSuccess())
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Cannot merge the explicit file values: "
+                        + (filesMerged != null && filesMerged.getMessage() != null
+                            ? filesMerged.getMessage() : "unknown merge failure"));
+
+            // SECRET FILTER — declared secret var keys are never
+            // injected into the snapshot from file layers
+            // (secret-zero s4, same guard as withFileLayer); arg-
+            // supplied secret keys follow the documented withAll
+            // runtime-override residual and are NOT filtered here
+            int droppedSecrets = 0;
+            for (String secretKey : SecretVarKeys.DECLARED_SECRET_VAR_KEYS) {
+                if (values.containsKey(secretKey)) {
+                    values.remove(secretKey);
+                    owners.remove(secretKey);
+                    droppedSecrets++;
+                }
+            }
+
+            if (droppedSecrets > 0)
+                ProcessingResult.error(LogStatus.WARNING,
+                    "Dropped [" + droppedSecrets
+                        + "] declared secret key(s) supplied by file sources;"
+                        + " secret-grade vars resolve through the live secret channel only.");
+
+            // honest empty-configuration signal: file source active,
+            // spec absent AND no explicit files or manifests — nothing
+            // can ever resolve from this source
+            if (spec == null && directives.files().isEmpty()
+                && directives.manifests().isEmpty() && values.isEmpty())
+                ProcessingResult.error(LogStatus.WARNING,
+                    "The file source is active but no DotConfSpec, no --config-file"
+                        + " or --config-manifest entries and no runtime.conf were"
+                        + " configured; no file variables will resolve.");
+
+            return ProcessingResult.success(LogStatus.INFO,
+                "The file sources resolved [" + values.size() + "] variable(s).", values);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while collecting file-source variables.", e, Map.of());
+        }
+    }
+
+    // MANIFEST EXPANSION — every --config-manifest=<path> names ONE
+    // line-based manifest file resolved under the same
+    // --config-dir/--config-path rules as --config-file. Each
+    // non-blank line whose first non-whitespace character is not '#'
+    // is ONE file spec, collected in manifest/line order. A missing,
+    // non-regular or unreadable manifest is an honest error unless
+    // --config-fallback=on degrades it to a WARNING skip (the same
+    // contract as a missing --config-file). An EMPTY manifest is
+    // honest — it simply contributes no specs.
+    private static ProcessingResult<List<String>> expandManifestFiles(
+        VarBootstrapDirectives directives
+    ) {
+        try {
+            List<String> specs = new ArrayList<>();
+
+            if (directives.manifests().isEmpty())
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO,
+                    "No --config-manifest entries; nothing to expand.", specs);
+
+            for (String manifestArg : directives.manifests()) {
+                Path manifest = resolveVarFile(manifestArg, directives);
+
+                List<String> lines = null;
+                if (manifest != null && Files.isRegularFile(manifest)) {
+                    try {
+                        lines = Files.readAllLines(manifest);
+                    }
+                    catch (Exception readFailure) {
+                        lines = null;
+                    }
+                }
+
+                if (lines == null) {
+                    if (directives.fallback()) {
+                        ProcessingResult.error(LogStatus.WARNING,
+                            "The config manifest [" + manifestArg + "] is missing"
+                                + " or unreadable; --config-fallback=on skips it.");
+                        continue;
+                    }
+
+                    return ProcessingResult.error(LogStatus.ERROR,
+                        "The config manifest [" + manifestArg + "] does not exist,"
+                            + " is not a regular file or could not be read.");
+                }
+
+                int entries = 0;
+                for (String line : lines) {
+                    if (line == null)
+                        continue;
+
+                    String spec = line.trim();
+                    if (spec.isEmpty() || spec.startsWith("#"))
+                        continue;
+
+                    specs.add(spec);
+                    entries++;
+                }
+
+                if (entries == 0)
+                    ProcessingResult.error(LogStatus.INFO,
+                        "The config manifest [" + manifestArg + "] listed no file"
+                            + " entries; it contributes nothing.");
+            }
+
+            return ProcessingResult.success(LogStatus.INFO,
+                "The config manifests expanded [" + specs.size()
+                    + "] file spec(s).", specs);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while expanding the config manifests.", e, List.of());
+        }
+    }
+
+    // the shared per-file-spec load/parse/merge routine — used for
+    // BOTH the manifest-expanded batch (runtimeConfSpec null) and the
+    // --config-file + runtime.conf batch. Each spec resolves under
+    // --config-dir/--config-path, parses through the
+    // LxVarFileParserInt SPI, loses spec exception keys, passes the
+    // within-file duplicate guard and merges latest-wins; every
+    // failure degrades per --config-fallback exactly like before.
+    private static ProcessingResult<Boolean> mergeExplicitFileSpecs(
+        Map<String, String> values,
+        Map<String, String> owners,
+        List<String> fileSpecs,
+        String runtimeConfSpec,
+        VarBootstrapDirectives directives,
+        DotConfSpec spec
+    ) {
+        try {
             for (String fileSpec : fileSpecs) {
                 Path file = resolveVarFile(fileSpec, directives);
 
@@ -1001,51 +1193,56 @@ public final class CoreVarBootstrap {
                 }
             }
 
-            // SECRET FILTER — declared secret var keys are never
-            // injected into the snapshot from file layers
-            // (secret-zero s4, same guard as withFileLayer); arg-
-            // supplied secret keys follow the documented withAll
-            // runtime-override residual and are NOT filtered here
-            int droppedSecrets = 0;
-            for (String secretKey : SecretVarKeys.DECLARED_SECRET_VAR_KEYS) {
-                if (values.containsKey(secretKey)) {
-                    values.remove(secretKey);
-                    owners.remove(secretKey);
-                    droppedSecrets++;
-                }
-            }
-
-            if (droppedSecrets > 0)
-                ProcessingResult.error(LogStatus.WARNING,
-                    "Dropped [" + droppedSecrets
-                        + "] declared secret key(s) supplied by file sources;"
-                        + " secret-grade vars resolve through the live secret channel only.");
-
-            // honest empty-configuration signal: file source active,
-            // spec absent AND no explicit files — nothing can ever
-            // resolve from this source
-            if (spec == null && directives.files().isEmpty() && values.isEmpty())
-                ProcessingResult.error(LogStatus.WARNING,
-                    "The file source is active but no DotConfSpec, no --config-file"
-                        + " entries and no runtime.conf were configured; no file"
-                        + " variables will resolve.");
-
             return ProcessingResult.success(LogStatus.INFO,
-                "The file sources resolved [" + values.size() + "] variable(s).", values);
+                "merged [" + fileSpecs.size() + "] explicit file spec(s).", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION,
-                "Exception while collecting file-source variables.", e, Map.of());
+                "Exception while merging explicit file specifications.", e);
         }
+    }
+
+    // best-effort SILENT probe for the runtime.conf anchor: the
+    // first file spec listed by the first readable --config-manifest
+    // (resolveRuntimeConfPath fallback when no --config-dir, spec or
+    // --config-file root exists). The honest expansion — errors,
+    // warnings, full spec list — happens in collectFileValues; this
+    // probe never logs and never fails.
+    private static String firstManifestFileSpec(
+        VarBootstrapDirectives directives
+    ) {
+        try {
+            for (String manifestArg : directives.manifests()) {
+                Path manifest = resolveVarFile(manifestArg, directives);
+                if (manifest == null || !Files.isRegularFile(manifest))
+                    continue;
+
+                for (String line : Files.readAllLines(manifest)) {
+                    if (line == null)
+                        continue;
+
+                    String spec = line.trim();
+                    if (!spec.isEmpty() && !spec.startsWith("#"))
+                        return spec;
+                }
+            }
+        }
+        catch (Exception ignored) { }
+
+        return null;
     }
 
     // merge one file's entries into the accumulated map — LATEST-WINS
     // (docker-style, user-mandated): a key already supplied by an
-    // earlier file source is OVERWRITTEN by the later file and every
-    // conflict is WARNED, never silent. Load order decides the winner:
-    // the spec overlay merges first, --config-file entries follow in
-    // argument order, and the built-in runtime.conf is appended last —
-    // it therefore outranks every other file source.
+    // earlier file source is OVERWRITTEN by the later file. A
+    // duplicate key WARNS only when the incoming VALUE DIFFERS from
+    // the existing one — identical-value duplicates (the manifest
+    // lists shipped files the spec overlay also loads) merge
+    // silently, owner still updated. Load order decides the winner:
+    // manifest-expanded files merge first, then the spec overlay,
+    // then --config-file entries in argument order, and the built-in
+    // runtime.conf is appended last — it therefore outranks every
+    // other file source.
     private static ProcessingResult<Boolean> mergeFileValues(
         Map<String, String> target,
         Map<String, String> owners,
@@ -1059,7 +1256,8 @@ public final class CoreVarBootstrap {
 
             List<String> conflicts = new ArrayList<>();
             for (Map.Entry<String, String> entry : incoming.entrySet()) {
-                if (owners.containsKey(entry.getKey()))
+                if (owners.containsKey(entry.getKey())
+                    && !Objects.equals(target.get(entry.getKey()), entry.getValue()))
                     conflicts.add(entry.getKey());
             }
 
@@ -1070,7 +1268,7 @@ public final class CoreVarBootstrap {
                         + " and " + (conflicts.size() - 10) + " more";
 
                 ProcessingResult.error(LogStatus.WARNING,
-                    "Duplicate config key(s) [" + shown + "] across file"
+                    "Duplicate config key(s) [" + shown + "] differ across file"
                         + " sources; the later file [" + owner
                         + "] wins (latest-wins).", null);
             }
@@ -1083,7 +1281,7 @@ public final class CoreVarBootstrap {
             return ProcessingResult.success(LogStatus.INFO,
                 "merged [" + incoming.size() + "] key(s)"
                     + (conflicts.isEmpty() ? "" : " (" + conflicts.size()
-                        + " duplicate(s) resolved latest-wins)"), true);
+                        + " differing duplicate(s) resolved latest-wins)"), true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION,
@@ -1097,8 +1295,11 @@ public final class CoreVarBootstrap {
     //   2. DotConfSpec           the shipped configs dir (the canonical
     //                             configs root — configs/runtime.conf
     //                             sits beside configs/core/ etc.)
-    //   3. parent of the first   ad-hoc --config-file entries' folder
-    //      --config-file
+    //   3. parent of the first   ad-hoc --config-file entry's folder,
+    //      --config-file           else the first --config-manifest
+    //      (else first manifest    entry's folder (best-effort silent
+    //       entry)                 probe — the honest expansion runs
+    //                              in collectFileValues)
     // No file source or no resolvable root -> null (env-only mode:
     // "$ var-sync" has nothing to write into).
     private static Path resolveRuntimeConfPath(
@@ -1119,10 +1320,16 @@ public final class CoreVarBootstrap {
                 root = shippedDirOverride != null
                     ? shippedDirOverride : DotConfOverlay.shippedDir(spec);
 
-            if (root == null && !directives.files().isEmpty()) {
-                Path first = resolveVarFile(directives.files().get(0), directives);
-                if (first != null)
-                    root = first.getParent();
+            if (root == null) {
+                String firstSpec = !directives.files().isEmpty()
+                    ? directives.files().get(0)
+                    : firstManifestFileSpec(directives);
+
+                if (firstSpec != null) {
+                    Path first = resolveVarFile(firstSpec, directives);
+                    if (first != null)
+                        root = first.getParent();
+                }
             }
 
             return root == null ? null : root.resolve(RuntimeConfFile.FILE_NAME);

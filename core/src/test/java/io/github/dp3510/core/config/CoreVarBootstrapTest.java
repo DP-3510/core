@@ -8,15 +8,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.dp3510.core.interfaces.logging.LxLogInterceptorInt;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.tools.VariablesModule;
+import io.github.dp3510.core.tools.debugging.LogEvent;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
+import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // CoreVarBootstrapTest — hermetic coverage of the LEVEL-0/LABEL-1
 // var resolution engine: directive parsing (every rejection branch),
@@ -734,6 +739,227 @@ class CoreVarBootstrapTest {
         assertEquals("plain", result.getData().get(FILE_KEY));
     }
 
+    // SECTION — --config-manifest
+
+    @Test
+    void manifestDirectiveParsesRepeatedSinglePaths() {
+        ProcessingResult<VarBootstrapDirectives> parsed = CoreVarBootstrap.parseDirectives(
+            new String[] {
+                "--config-manifest=/abs/files.txt",
+                "--config-manifest=rel/files.txt" });
+
+        assertTrue(parsed.getSuccess());
+        assertEquals(List.of("/abs/files.txt", "rel/files.txt"),
+            parsed.getData().manifests());
+
+        // one path per occurrence — commas are NOT a separator
+        ProcessingResult<VarBootstrapDirectives> csv = CoreVarBootstrap.parseDirectives(
+            new String[] { "--config-manifest=a.txt,b.txt" });
+
+        assertTrue(csv.getSuccess());
+        assertEquals(List.of("a.txt,b.txt"), csv.getData().manifests());
+
+        assertFalse(CoreVarBootstrap.parseDirectives(
+            new String[] { "--config-manifest=" }).getSuccess());
+        assertFalse(CoreVarBootstrap.parseDirectives(
+            new String[] { "--config-manifest" }).getSuccess());
+        assertFalse(CoreVarBootstrap.parseDirectives(
+            new String[] { "--config-manifest=   " }).getSuccess());
+    }
+
+    @Test
+    void manifestExpandsListedFilesIntoTheRegistry() throws Exception {
+        writeFile("vars.conf", FILE_KEY + "=from-manifest\n");
+        writeFile("files.manifest",
+            "# shipped config files\n" +
+            "\n" +
+            "   \n" +
+            "   # indented comment\n" +
+            "vars.conf\n");
+
+        ProcessingResult<LxVariablesInt> result = CoreVarBootstrap.process(new String[] {
+            "--config-source=file",
+            "--config-dir=" + tempDir,
+            "--config-manifest=files.manifest" });
+
+        assertTrue(result.getSuccess(), result.getMessage());
+        assertEquals("from-manifest", result.getData().get(FILE_KEY));
+        assertTrue(result.getData().fetchFileLayerKeys().contains(FILE_KEY));
+    }
+
+    @Test
+    void manifestAcceptsAbsoluteAndRelativeSpecs() throws Exception {
+        Path abs = writeFile("abs-listed.conf", FILE_KEY + "=abs\n");
+        writeFile("rel-listed.conf", "REL_KEY=rel\n");
+        writeFile("mixed.manifest",
+            abs.toAbsolutePath() + "\nrel-listed.conf\n");
+
+        ProcessingResult<LxVariablesInt> result = CoreVarBootstrap.process(new String[] {
+            "--config-source=file",
+            "--config-dir=" + tempDir,
+            "--config-manifest=mixed.manifest" });
+
+        assertTrue(result.getSuccess(), result.getMessage());
+        assertEquals("abs", result.getData().get(FILE_KEY));
+        assertEquals("rel", result.getData().get("REL_KEY"));
+    }
+
+    @Test
+    void missingManifestFailsUnlessFallback() {
+        assertFalse(CoreVarBootstrap.process(new String[] {
+            "--config-source=file",
+            "--config-dir=" + tempDir,
+            "--config-manifest=no-such-manifest.txt" }).getSuccess());
+
+        ProcessingResult<LxVariablesInt> degraded = CoreVarBootstrap.process(new String[] {
+            "--config-source=file",
+            "--config-dir=" + tempDir,
+            "--config-manifest=no-such-manifest.txt",
+            "--config-fallback=on" });
+
+        assertTrue(degraded.getSuccess(),
+            "--config-fallback=on degrades a missing manifest to a warning");
+        assertEquals(0, degraded.getData().asMap().size());
+    }
+
+    @Test
+    void emptyManifestContributesNothing() throws Exception {
+        writeFile("empty.manifest", "# only comments\n\n   \n");
+
+        ProcessingResult<LxVariablesInt> result = CoreVarBootstrap.process(new String[] {
+            "--config-source=file",
+            "--config-dir=" + tempDir,
+            "--config-manifest=empty.manifest" });
+
+        assertTrue(result.getSuccess(), result.getMessage());
+        assertEquals(0, result.getData().asMap().size());
+    }
+
+    @Test
+    void manifestFilesRankBelowSpecOverlayAndConfigFile() throws Exception {
+        Path shipped = tempDir.resolve("shipped-manifest");
+        Files.createDirectories(shipped);
+        Files.writeString(shipped.resolve("core.conf"), SPEC_KEY + "=from-spec\n");
+
+        writeFile("listed.conf", SPEC_KEY + "=from-manifest\n");
+        writeFile("explicit.conf", SPEC_KEY + "=from-explicit\n");
+        writeFile("files.manifest", "listed.conf\n");
+
+        // the manifest batch merges BEFORE the spec overlay: the
+        // overlay's shipped value still wins over the manifest file
+        ProcessingResult<LxVariablesInt> specWins = CoreVarBootstrap.resolve(
+            new String[] {
+                "--config-source=file",
+                "--config-dir=" + tempDir,
+                "--config-manifest=files.manifest" },
+            DotConfTestSpec.SPEC, shipped, null);
+
+        assertTrue(specWins.getSuccess(), specWins.getMessage());
+        assertEquals("from-spec", specWins.getData().get(SPEC_KEY),
+            "the spec overlay outranks manifest-listed files");
+
+        // --config-file entries keep their later position: they beat
+        // BOTH the manifest batch and the spec overlay
+        ProcessingResult<LxVariablesInt> explicitWins = CoreVarBootstrap.resolve(
+            new String[] {
+                "--config-source=file",
+                "--config-dir=" + tempDir,
+                "--config-manifest=files.manifest",
+                "--config-file=explicit.conf" },
+            DotConfTestSpec.SPEC, shipped, null);
+
+        assertTrue(explicitWins.getSuccess(), explicitWins.getMessage());
+        assertEquals("from-explicit", explicitWins.getData().get(SPEC_KEY),
+            "--config-file entries outrank manifest files and the spec overlay");
+    }
+
+    @Test
+    void runtimeConfStillOutranksManifestListedFiles() throws Exception {
+        writeFile("listed.conf", FILE_KEY + "=from-manifest\n");
+        writeFile("files.manifest", "listed.conf\n");
+        // --config-dir=<tempDir> anchors runtime.conf at the root
+        writeFile("runtime.conf", FILE_KEY + "=from-runtime\n");
+
+        ProcessingResult<LxVariablesInt> result = CoreVarBootstrap.process(new String[] {
+            "--config-source=file",
+            "--config-dir=" + tempDir,
+            "--config-manifest=files.manifest" });
+
+        assertTrue(result.getSuccess(), result.getMessage());
+        assertEquals("from-runtime", result.getData().get(FILE_KEY),
+            "runtime.conf is appended last and keeps top file precedence");
+    }
+
+    @Test
+    void identicalDuplicateAcrossManifestAndOverlayIsSilent() throws Exception {
+        Path shipped = tempDir.resolve("shipped-silent");
+        Files.createDirectories(shipped);
+        Files.writeString(shipped.resolve("core.conf"), SPEC_KEY + "=same\n");
+
+        // the manifest lists a shipped file the spec overlay ALSO
+        // loads with the IDENTICAL value — the duplicate merges
+        // silently (no boot-log spam)
+        writeFile("listed.conf", SPEC_KEY + "=same\n");
+        writeFile("files.manifest", "listed.conf\n");
+
+        RecordingInterceptor interceptor = new RecordingInterceptor();
+        LogOutputModule.getInstance().registerLogInterceptor(interceptor);
+
+        try {
+            ProcessingResult<LxVariablesInt> result = CoreVarBootstrap.resolve(
+                new String[] {
+                    "--config-source=file",
+                    "--config-dir=" + tempDir,
+                    "--config-manifest=files.manifest" },
+                DotConfTestSpec.SPEC, shipped, null);
+
+            assertTrue(result.getSuccess(), result.getMessage());
+            assertEquals("same", result.getData().get(SPEC_KEY));
+            assertTrue(interceptor.events.stream().noneMatch(CoreVarBootstrapTest::isDuplicateWarning),
+                "an identical-value duplicate across file sources must not warn");
+        }
+        finally {
+            LogOutputModule.getInstance().unregisterLogInterceptor(interceptor);
+        }
+    }
+
+    @Test
+    void differingDuplicateAcrossManifestAndOverlayWarns() throws Exception {
+        Path shipped = tempDir.resolve("shipped-differing");
+        Files.createDirectories(shipped);
+        Files.writeString(shipped.resolve("core.conf"), SPEC_KEY + "=from-spec\n");
+
+        writeFile("listed.conf", SPEC_KEY + "=from-manifest\n");
+        writeFile("files.manifest", "listed.conf\n");
+
+        RecordingInterceptor interceptor = new RecordingInterceptor();
+        LogOutputModule.getInstance().registerLogInterceptor(interceptor);
+
+        try {
+            ProcessingResult<LxVariablesInt> result = CoreVarBootstrap.resolve(
+                new String[] {
+                    "--config-source=file",
+                    "--config-dir=" + tempDir,
+                    "--config-manifest=files.manifest" },
+                DotConfTestSpec.SPEC, shipped, null);
+
+            assertTrue(result.getSuccess(), result.getMessage());
+            assertEquals("from-spec", result.getData().get(SPEC_KEY),
+                "the later spec overlay still wins the differing duplicate");
+            assertTrue(interceptor.events.stream().anyMatch(CoreVarBootstrapTest::isDuplicateWarning),
+                "a differing duplicate across file sources must warn");
+        }
+        finally {
+            LogOutputModule.getInstance().unregisterLogInterceptor(interceptor);
+        }
+    }
+
+    private static boolean isDuplicateWarning(LogEvent<?> event) {
+        return event.getLogStatus() == LogStatus.WARNING
+            && event.getMessage() != null
+            && event.getMessage().contains("differ across file sources");
+    }
+
     // SECTION — helpers
 
     private static void restoreProperty(String key, String prior) {
@@ -741,5 +967,25 @@ class CoreVarBootstrapTest {
             System.clearProperty(key);
         else
             System.setProperty(key, prior);
+    }
+
+    // INNER CLASSES — the log-pipeline interceptor seam: interceptors
+    // observe every emitted event BEFORE output toggles gate the
+    // sinks, so WARNING assertions stay hermetic (no console capture)
+    private static class RecordingInterceptor implements LxLogInterceptorInt {
+
+        private final List<LogEvent<?>> events = new ArrayList<>();
+
+        @Override
+        public String getInterceptorId() {
+            return "core-var-bootstrap-test-recorder";
+        }
+
+        @Override
+        public ProcessingResult<LogEvent<?>> intercept(LogEvent<?> event) {
+            events.add(event);
+            return ProcessingResult.successWithoutOutput(
+                LogStatus.INFO, "event intercepted.", event);
+        }
     }
 }

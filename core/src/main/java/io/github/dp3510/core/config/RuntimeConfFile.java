@@ -8,6 +8,8 @@ import java.nio.file.Path;
 //
 //   --config-dir=<dir>            -> <dir>/runtime.conf
 //   --config-file=<spec> only     -> <parent-of-first-file>/runtime.conf
+//   --config-manifest=<path> only -> <parent-of-first-manifest-entry>/
+//                                    runtime.conf (best-effort probe)
 //   DotConfSpec layer             -> <shipped configs dir>/runtime.conf
 //   none of the above (env-only)  -> NO file; $ var-sync reports
 //                                    honestly that there is nothing
