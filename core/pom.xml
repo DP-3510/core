@@ -168,6 +168,17 @@
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
             </resource>
+            <!-- Apache-2.0 best practice for Central: ship LICENSE and NOTICE
+                 inside the jar under META-INF. Paths are relative to this
+                 module (core/), so repo-root files resolve as ../. -->
+            <resource>
+                <directory>${project.basedir}/..</directory>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>NOTICE</include>
+                </includes>
+                <targetPath>META-INF</targetPath>
+            </resource>
         </resources>
 
         <plugins>

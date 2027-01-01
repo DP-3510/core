@@ -1,7 +1,9 @@
 # Migration guide — `1.5.x` → `2.0.0`
 
 This guide is the breaking-change reference for consumers upgrading core from the
-`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0`.
+`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0`. Consumers already on
+`2.0.x` upgrading to `2.1.0` should use
+[Migration 2.1.0](migration-2.1.0.md) instead.
 
 ## Status and scope
 
