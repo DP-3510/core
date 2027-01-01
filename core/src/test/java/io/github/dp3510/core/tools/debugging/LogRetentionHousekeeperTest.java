@@ -568,4 +568,25 @@ public class LogRetentionHousekeeperTest {
         assertEquals(104, report.getDeletedCount());
         assertEquals(LogRetentionReport.MAX_RECORDED_DELETED_PATHS, report.getDeletedPaths().size());
     }
+
+    // TESTS — index-named app-session recognition
+    @Test
+    public void testIndexNamedSessionIsRecognizedWithoutChildren() throws Exception {
+        // an index-named app-session (<slug>-<yyyy.MM.dd>-<runIndex>)
+        // carries no parseable timestamp and may have zero children
+        // (crash between the level-1 and level-2 createDirectories);
+        // the index-suffix rule still recognizes it so retention can
+        // delete it instead of leaking it as a foreign dir
+        Path indexed = session("app-2024.06.15-0");
+        Path timestamped = timestampedSession("app", "2024.06.14-000000");
+        Path foreign = session("random-dir");
+
+        ProcessingResult<LogRetentionReport> result = housekeeper.apply(tempDir, enabledPolicy(0, 0), false);
+
+        assertTrue(result.getSuccess());
+        assertEquals(2, result.getData().getRecognized());
+        assertTrue(Files.exists(indexed));
+        assertTrue(Files.exists(timestamped));
+        assertTrue(Files.exists(foreign));
+    }
 }

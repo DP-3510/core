@@ -23,7 +23,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // core-log-retention S1: stateless-per-call retention engine over the
 // level-1 app-session directories of the file-logging tree. A level-1
 // entry is a deletion candidate ONLY on a POSITIVE app-session match —
-// a parseable trailing -yyyy.MM.dd-HHmmss name suffix OR at least one
+// a parseable trailing -yyyy.MM.dd-HHmmss name suffix (legacy timestamp
+// names), a -<yyyy.MM.dd>-<runIndex> index-name suffix, OR at least one
 // date-session child directory; foreign dirs, regular files, symlinks
 // and the orphaned-flat-layout quarantine are never candidates. The
 // pass is strictly best-effort like quarantineOrphanedFlatLayoutRuns:
@@ -192,11 +193,18 @@ public class LogRetentionHousekeeper {
             Instant timestampInstant = parseAppSessionTimestamp(name);
             ChildScan children = scanChildNames(entry);
 
-            // rule (a): parseable trailing -yyyy.MM.dd-HHmmss suffix
+            // rule (a): parseable trailing -yyyy.MM.dd-HHmmss suffix on a
+            // legacy timestamp name
+            // rule (a2): -<yyyy.MM.dd>-<runIndex> suffix on an index-named
+            // app-session — carries no time-of-day, so its instant falls
+            // back to mtime like rule (b)-only dirs; keeps crashed-before-
+            // first-write empty index dirs recognizable and deletable
             // rule (b): at least one date-session child directory —
             // covers hand-named/collided app-session dirs that still
             // hold real run directories
-            if (timestampInstant == null && !children.hasDateSession)
+            if (timestampInstant == null
+                && !LogSessionDirectoryNaming.hasAppSessionIndexSuffix(name)
+                && !children.hasDateSession)
                 return null;
 
             SessionEntry session = new SessionEntry();

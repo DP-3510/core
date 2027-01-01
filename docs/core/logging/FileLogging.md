@@ -90,7 +90,7 @@ date-session directories:
 
 ```text
 <FILE_LOGGING_BASE_DIRECTORY>/
-    market-data-collector-2026.12.15-143052/    # level 1 — app-session, created once, never renamed
+    market-data-collector-2026.12.15-0/       # level 1 — app-session, created once, never renamed
         current-run/                            # level 2 — in-progress date-session
         2026.12.15-01/                           # level 2 — finalized date-session(s)
         !2026.12.15-01/                          # level 2 — interrupted/recovered date-session
@@ -112,15 +112,19 @@ date-session directory (`current-run` while running), never directly in the app-
 ### Level 1 — the app-session directory
 
 At startup core creates exactly one app-session directory named
-`<app-slug>-<yyyy.MM.dd-HHmmss>`:
+`<app-slug>-<yyyy.MM.dd>-<runIndex>`:
 
 - `app-slug` is derived from `MAIN_MODULE_APP_NAME`: lowercased to `[a-z0-9._-]`, every other
   character becomes `-`, separator runs collapse into one `-`, and edge separators are trimmed.
   A missing, empty, `not-set`, or fully-invalid name falls back to the slug `app`. Set
   `MAIN_MODULE_APP_NAME` so the directory is self-describing.
-- The timestamp uses the `yyyy.MM.dd-HHmmss` format at session start.
-- If the complete candidate name already exists, core appends `-2`, `-3`, and so on until the
-  path is free — the same collision rule as the level-2 names.
+- `runIndex` is a per-date run counter starting at `0`: core scans the base directory for
+  existing `<app-slug>-<yyyy.MM.dd>-<index>` names and takes the next free index, so runs on
+  the same date number `0`, `1`, `2`, … Legacy `<app-slug>-<yyyy.MM.dd-HHmmss>` timestamp
+  names from earlier builds stay recognizable but are never produced anymore and do not
+  consume index values.
+- If the complete candidate name already exists (a same-instant race), core appends `-2`,
+  `-3`, and so on until the path is free — the same collision rule as the level-2 names.
 - The app-session directory is created once and is **never renamed**; all level-2 lifecycle
   happens inside it.
 
@@ -254,7 +258,9 @@ sessions and sessions younger than `KEEP_DAYS` days are kept; every other recogn
 session is deleted oldest-first. Both bounds at `0` is an explicit keep-everything no-op.
 
 Deletion candidates are POSITIVELY matched only: a level-1 directory must end in a
-parseable `-yyyy.MM.dd-HHmmss` timestamp or contain at least one date-session child.
+parseable `-yyyy.MM.dd-HHmmss` timestamp (legacy names), carry a
+`-<yyyy.MM.dd>-<runIndex>` index-name suffix, or contain at least one
+date-session child.
 Foreign directories, regular files, symlinks, and the `orphaned-flat-layout` quarantine
 are never candidates. A session containing an active run (`current-run*` or a legacy run
 name) is protected — reported `skippedActive` — and still consumes a keepRuns slot.

@@ -25,8 +25,9 @@ Optional. Only meaningful when `FILE_LOGGING_RETENTION_ENABLED=true`.
 Age bound for the retention pass: app-session directories whose session
 instant is strictly older than `N` days before the pass clock are deletion
 candidates. The session instant comes from the trailing `-yyyy.MM.dd-HHmmss`
-name timestamp interpreted in the JVM default zone; directories recognized
-only through their date-session children fall back to last-modified time, and
+name timestamp on legacy timestamp-named directories, interpreted in the JVM
+default zone; index-named (`-<yyyy.MM.dd>-<runIndex>`) and otherwise
+child-recognized directories fall back to last-modified time, and
 a directory whose instant cannot be determined sorts newest (safest). The
 bound combines with `FILE_LOGGING_RETENTION_KEEP_RUNS` by union — a session
 survives when EITHER bound spares it — so `KEEP_DAYS` alone prunes purely by

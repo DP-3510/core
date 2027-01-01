@@ -12,7 +12,7 @@ import java.time.format.DateTimeParseException;
 // single owner of the log-session directory naming rules shared by
 // FileLoggingControllerModule (creation, interrupted-run recovery, finish
 // rename) and LogAuditTargetResolverModule (audit target resolution):
-//   level 1  <base>/<app-session>/        app-session = <slug>-<yyyy.MM.dd-HHmmss>
+//   level 1  <base>/<app-session>/        app-session = <slug>-<yyyy.MM.dd>-<runIndex>
 //   level 2  current-run[-N] -> [!]yyyy.MM.dd-NN   (date-session lifecycle)
 // level-1 names are free-form, so they are recognized by EXCLUSION: any
 // directory name that is neither an active nor an archived date-session name
@@ -202,12 +202,117 @@ public final class LogSessionDirectoryNaming {
         return slug.toString();
     }
 
-    // level-1 directory name: <slug>-<yyyy.MM.dd-HHmmss>
+    // level-1 directory name: <slug>-<yyyy.MM.dd>-<runIndex> — runIndex is
+    // the per-date run counter the caller derives from a base-directory
+    // scan (0-based, plain digits, never padded); pre-index legacy names
+    // <slug>-<yyyy.MM.dd-HHmmss> stay recognizable through
+    // APP_SESSION_TIMESTAMP_FORMATTER but are never produced anymore
     public static String formatAppSessionDirectoryName(
         String appName,
-        ZonedDateTime timestamp
+        ZonedDateTime timestamp,
+        int runIndex
     ) {
-        return sanitizeAppSessionSlug(appName) + "-" + APP_SESSION_TIMESTAMP_FORMATTER.format(timestamp);
+        return sanitizeAppSessionSlug(appName) + "-" + DATE_SESSION_DATE_FORMATTER.format(timestamp) + "-" + runIndex;
+    }
+
+    // extracts the per-date run index from a level-1 name
+    // <slug>-<yyyy.MM.dd>-<index>; returns -1 when the name does not carry
+    // that exact shape. A trailing 6-digit suffix that forms a valid
+    // HHmmss is a legacy timestamp name, never an index — without this
+    // exclusion app-2026.01.15-143052 would read as run index 143052
+    public static int parseAppSessionRunIndex(
+        String directoryName,
+        String appSessionSlug,
+        String runDate
+    ) {
+        if (directoryName == null || appSessionSlug == null || runDate == null)
+            return -1;
+
+        String prefix = appSessionSlug + "-" + runDate + "-";
+        if (!directoryName.startsWith(prefix))
+            return -1;
+
+        String indexPart = directoryName.substring(prefix.length());
+        if (!containsOnlyDigits(indexPart) || isLegacyAppSessionTimeSuffix(indexPart))
+            return -1;
+
+        try {
+            return Integer.parseInt(indexPart);
+        }
+        catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    // next free per-date run index over a base-directory listing: max
+    // existing index + 1, or 0 when the date has no indexed runs yet.
+    // Legacy timestamp names and foreign entries are ignored
+    public static int nextAppSessionRunIndex(
+        Iterable<String> directoryNames,
+        String appSessionSlug,
+        String runDate
+    ) {
+        int maxIndex = -1;
+
+        for (String directoryName : directoryNames) {
+            int index = parseAppSessionRunIndex(directoryName, appSessionSlug, runDate);
+            if (index > maxIndex)
+                maxIndex = index;
+        }
+
+        return maxIndex + 1;
+    }
+
+    // right-anchored index-name check: -<yyyy.MM.dd>-<digits> at the end
+    // of a directory name with a valid date. The slug boundary is unknown
+    // (slugs contain dashes), so the date+index tail is validated from the
+    // right; legacy timestamp names also satisfy the shape but consumers
+    // try the timestamp parse first, so the order disambiguates them
+    public static boolean hasAppSessionIndexSuffix(
+        String directoryName
+    ) {
+        if (directoryName == null)
+            return false;
+
+        int indexDash = directoryName.lastIndexOf('-');
+        if (indexDash <= 0 || indexDash == directoryName.length() - 1)
+            return false;
+
+        if (!containsOnlyDigits(directoryName.substring(indexDash + 1)))
+            return false;
+
+        int dateDash = directoryName.lastIndexOf('-', indexDash - 1);
+        if (dateDash <= 0)
+            return false;
+
+        String datePart = directoryName.substring(dateDash + 1, indexDash);
+        if (datePart.length() != 10)
+            return false;
+
+        try {
+            LocalDate.parse(datePart, DATE_SESSION_DATE_FORMATTER);
+            return true;
+        }
+        catch (DateTimeParseException e) {
+            return false;
+        }
+    }
+
+    // exactly-6-digit suffixes that form a valid HHmmss mark a legacy
+    // <slug>-<yyyy.MM.dd-HHmmss> timestamp name; indexed run names never
+    // reach 6 digits in practice (that would take 100000 runs in one day),
+    // and even then only an invalid-time 6-digit value could be an index
+    private static boolean isLegacyAppSessionTimeSuffix(
+        String digits
+    ) {
+        if (digits.length() != 6)
+            return false;
+
+        int hour = (digits.charAt(0) - '0') * 10 + (digits.charAt(1) - '0');
+        int minute = (digits.charAt(2) - '0') * 10 + (digits.charAt(3) - '0');
+        int second = (digits.charAt(4) - '0') * 10 + (digits.charAt(5) - '0');
+
+        return hour <= 23 && minute <= 59 && second <= 59;
     }
 
     private static boolean isFolderNameWithCollisionIndex(

@@ -173,8 +173,9 @@ public class LogSessionsCommand implements LxCommandInt {
     }
 
     // formats the parsed app-session start timestamp back into the
-    // <yyyy.MM.dd-HHmmss> shape used by the directory names; "-" when the
-    // name carried no parseable timestamp
+    // <yyyy.MM.dd-HHmmss> shape used by legacy directory names; index-named
+    // sessions (<slug>-<yyyy.MM.dd>-<runIndex>) carry no time-of-day and
+    // report their directory mtime instead; "-" when neither applies
     static String formatSessionStartedAt(
         long startedAtMillis
     ) {

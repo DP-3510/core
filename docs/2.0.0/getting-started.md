@@ -260,7 +260,7 @@ Mixed mode writes each enabled status both to its per-type file and to the all-i
 FILE_LOGGING_MODE=MIXED
 ```
 
-Each run creates one app-session folder `<app-slug>-<yyyy.MM.dd-HHmmss>` below the base directory (the slug derives from `MAIN_MODULE_APP_NAME`, falling back to `app`). Inside it, the active date-session folder is named `current-run` (collision variants are `current-run-2`, `current-run-3`, and so on). Graceful shutdown renames the date-session folder to `yyyy.MM.dd-NN`, using the run start date and a sequence index of at least two digits, zero-padded below 10. An interrupted run recovered on the next startup — including legacy `<run>` children left by older versions — is renamed to `!yyyy.MM.dd-NN`. Per-task logs go to a `tasks/` subdirectory of the date-session folder when `FILE_LOGGING_TASK_LOGS_ENABLED=true` (the default).
+Each run creates one app-session folder `<app-slug>-<yyyy.MM.dd>-<runIndex>` below the base directory (the slug derives from `MAIN_MODULE_APP_NAME`, falling back to `app`). Inside it, the active date-session folder is named `current-run` (collision variants are `current-run-2`, `current-run-3`, and so on). Graceful shutdown renames the date-session folder to `yyyy.MM.dd-NN`, using the run start date and a sequence index of at least two digits, zero-padded below 10. An interrupted run recovered on the next startup — including legacy `<run>` children left by older versions — is renamed to `!yyyy.MM.dd-NN`. Per-task logs go to a `tasks/` subdirectory of the date-session folder when `FILE_LOGGING_TASK_LOGS_ENABLED=true` (the default).
 
 ## 10. Inspect the runtime
 

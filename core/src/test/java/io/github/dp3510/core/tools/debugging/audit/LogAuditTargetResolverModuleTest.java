@@ -100,6 +100,25 @@ public class LogAuditTargetResolverModuleTest {
     }
 
     @Test
+    public void testListAuditableSessionsSortsIndexNamedSessionByMtime() throws Exception {
+        // legacy timestamp names keep their parsed instant; index-named
+        // sessions (<slug>-<date>-<runIndex>) carry no time-of-day and
+        // fall back to the directory mtime — a freshly created index dir
+        // must sort newest, never last
+        Files.createDirectories(tempDir.resolve("app-2020.01.01-000000").resolve("2020.01.01-01"));
+        Files.createDirectories(tempDir.resolve("app-2026.01.15-0").resolve("2026.01.15-01"));
+
+        ProcessingResult<List<LogAuditSessionInfo>> result = this.resolver.listAuditableSessions(tempDir);
+
+        assertTrue(result.getSuccess());
+        List<LogAuditSessionInfo> sessions = result.getData();
+        assertEquals(2, sessions.size());
+        assertEquals("app-2026.01.15-0", sessions.get(0).getDisplayName());
+        assertTrue(sessions.get(0).getStartedAtMillis() > 0);
+        assertEquals("app-2020.01.01-000000", sessions.get(1).getDisplayName());
+    }
+
+    @Test
     public void testListAuditableSessionsReturnsEmptyOnMissingDirectory() {
         ProcessingResult<List<LogAuditSessionInfo>> result = this.resolver.listAuditableSessions(tempDir.resolve("absent"));
 

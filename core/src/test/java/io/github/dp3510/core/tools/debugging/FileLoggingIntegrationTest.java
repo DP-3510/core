@@ -63,7 +63,7 @@ public class FileLoggingIntegrationTest {
         Path appSessionDirectory = controller.getRunDirectory().getParent();
         assertNotNull(appSessionDirectory);
         assertEquals(tempDir, appSessionDirectory.getParent());
-        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}"));
+        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-0"));
         assertTrue(Files.isDirectory(appSessionDirectory.resolve("current-run")));
 
         ProcessingResult.success(LogStatus.MESSAGE, "File logging integration message.");
@@ -385,22 +385,22 @@ public class FileLoggingIntegrationTest {
         ModuleManager.setFileLoggingControllerModule(controller);
 
         Path appSessionDirectory = controller.getRunDirectory().getParent();
-        assertTrue(appSessionDirectory.getFileName().toString().matches("my-cool-app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}"));
+        assertTrue(appSessionDirectory.getFileName().toString().matches("my-cool-app-\\d{4}\\.\\d{2}\\.\\d{2}-0"));
 
         controller.stop();
     }
 
     @Test
-    public void testAppSessionDirectoryCollisionUsesNumberedFallback() throws Exception {
+    public void testAppSessionRunIndexIncrementsPerDate() throws Exception {
         ModuleManager.setMainModule(new MainModule());
 
-        // occupy every app-session candidate name the controller can pick in
-        // the near future so fetchUniquePath must fall back to the -2 suffix
-        ZonedDateTime now = ZonedDateTime.now();
-        for (int offset = -2; offset <= 3; offset++) {
-            String candidateName = LogSessionDirectoryNaming.formatAppSessionDirectoryName(null, now.plusSeconds(offset));
-            Files.createDirectories(tempDir.resolve(candidateName));
-        }
+        // occupy the first two per-date run indexes; the controller's
+        // base-directory scan must pick the next free index 2. Legacy
+        // timestamp names for the same date must NOT count as indexes
+        String runDate = LogSessionDirectoryNaming.DATE_SESSION_DATE_FORMATTER.format(ZonedDateTime.now());
+        Files.createDirectories(tempDir.resolve("app-" + runDate + "-0"));
+        Files.createDirectories(tempDir.resolve("app-" + runDate + "-1"));
+        Files.createDirectories(tempDir.resolve("app-" + runDate + "-235959"));
 
         FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
         ModuleManager.setFileLoggingModule(fileLoggingModule);
@@ -412,7 +412,7 @@ public class FileLoggingIntegrationTest {
         assertTrue(startResult.getSuccess());
 
         Path appSessionDirectory = controller.getRunDirectory().getParent();
-        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}-2"));
+        assertEquals("app-" + runDate + "-2", appSessionDirectory.getFileName().toString());
 
         controller.stop();
     }

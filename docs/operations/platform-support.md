@@ -72,7 +72,7 @@ uses `sh`, `stty`, and `/dev/tty`. No Windows terminal parity claim is made.
 File logging is optional and disabled by default. The exact current run-folder behavior is part of
 the platform contract because it uses literal filenames rather than platform-neutral placeholders:
 
-- the base directory holds one app-session directory per run, named `<app-slug>-<yyyy.MM.dd-HHmmss>`
+- the base directory holds one app-session directory per run, named `<app-slug>-<yyyy.MM.dd>-<runIndex>`
   (the slug derives from `MAIN_MODULE_APP_NAME`, falling back to `app`);
 - inside each app-session directory the active date-session is literally named `current-run`; if
   `current-run` already exists as a file or directory, the implementation probes `current-run-2`,

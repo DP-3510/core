@@ -2,6 +2,7 @@ package io.github.dp3510.core.tools.debugging;
 // java
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.List;
 // mvn
 // core
 // sdk
@@ -145,18 +146,68 @@ public class LogSessionDirectoryNamingTest {
     public void testFormatAppSessionDirectoryName() {
         ZonedDateTime timestamp = ZonedDateTime.of(2026, 12, 15, 14, 30, 52, 0, ZoneId.systemDefault());
 
-        assertEquals("market-data-collector-2026.12.15-143052",
-            LogSessionDirectoryNaming.formatAppSessionDirectoryName("Market Data Collector", timestamp));
-        assertEquals("app-2026.12.15-143052",
-            LogSessionDirectoryNaming.formatAppSessionDirectoryName(null, timestamp));
+        assertEquals("market-data-collector-2026.12.15-0",
+            LogSessionDirectoryNaming.formatAppSessionDirectoryName("Market Data Collector", timestamp, 0));
+        assertEquals("app-2026.12.15-7",
+            LogSessionDirectoryNaming.formatAppSessionDirectoryName(null, timestamp, 7));
+        assertEquals("my_app.v2-2026.12.15-42",
+            LogSessionDirectoryNaming.formatAppSessionDirectoryName("My_App.v2", timestamp, 42));
     }
 
     @Test
     public void testFormattedAppSessionNameIsNotMisclassifiedAsDateSession() {
         ZonedDateTime timestamp = ZonedDateTime.of(2026, 12, 15, 14, 30, 52, 0, ZoneId.systemDefault());
-        String directoryName = LogSessionDirectoryNaming.formatAppSessionDirectoryName("2026.12.15", timestamp);
+        String directoryName = LogSessionDirectoryNaming.formatAppSessionDirectoryName("2026.12.15", timestamp, 0);
 
         assertFalse(LogSessionDirectoryNaming.isDateSessionDirectoryName(directoryName));
         assertTrue(LogSessionDirectoryNaming.isAppSessionDirectoryName(directoryName));
+    }
+
+    @Test
+    public void testParseAppSessionRunIndex() {
+        assertEquals(0, LogSessionDirectoryNaming.parseAppSessionRunIndex("app-2026.12.15-0", "app", "2026.12.15"));
+        assertEquals(7, LogSessionDirectoryNaming.parseAppSessionRunIndex("app-2026.12.15-7", "app", "2026.12.15"));
+        assertEquals(42, LogSessionDirectoryNaming.parseAppSessionRunIndex("my-app-2026.12.15-42", "my-app", "2026.12.15"));
+
+        // legacy timestamp names are never indexes
+        assertEquals(-1, LogSessionDirectoryNaming.parseAppSessionRunIndex("app-2026.12.15-143052", "app", "2026.12.15"));
+        assertEquals(-1, LogSessionDirectoryNaming.parseAppSessionRunIndex("app-2026.12.15-000000", "app", "2026.12.15"));
+        // wrong date, wrong slug, foreign shapes
+        assertEquals(-1, LogSessionDirectoryNaming.parseAppSessionRunIndex("app-2026.12.16-0", "app", "2026.12.15"));
+        assertEquals(-1, LogSessionDirectoryNaming.parseAppSessionRunIndex("other-2026.12.15-0", "app", "2026.12.15"));
+        assertEquals(-1, LogSessionDirectoryNaming.parseAppSessionRunIndex("app-2026.12.15-0-2", "app", "2026.12.15"));
+        assertEquals(-1, LogSessionDirectoryNaming.parseAppSessionRunIndex("app-2026.12.15-x", "app", "2026.12.15"));
+        assertEquals(-1, LogSessionDirectoryNaming.parseAppSessionRunIndex(null, "app", "2026.12.15"));
+    }
+
+    @Test
+    public void testNextAppSessionRunIndex() {
+        assertEquals(0, LogSessionDirectoryNaming.nextAppSessionRunIndex(List.of(), "app", "2026.12.15"));
+        assertEquals(0, LogSessionDirectoryNaming.nextAppSessionRunIndex(
+            List.of("app-2026.12.14-9", "other-2026.12.15-5", "app-2026.12.15-143052", "random-dir"),
+            "app", "2026.12.15"));
+        assertEquals(3, LogSessionDirectoryNaming.nextAppSessionRunIndex(
+            List.of("app-2026.12.15-0", "app-2026.12.15-2", "app-2026.12.15-143052"),
+            "app", "2026.12.15"));
+        assertEquals(10, LogSessionDirectoryNaming.nextAppSessionRunIndex(
+            List.of("app-2026.12.15-9"), "app", "2026.12.15"));
+    }
+
+    @Test
+    public void testHasAppSessionIndexSuffix() {
+        assertTrue(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("app-2026.12.15-0"));
+        assertTrue(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("my-app-2026.12.15-42"));
+        // legacy timestamp names satisfy the tail shape too — consumers
+        // disambiguate by trying the timestamp parse first
+        assertTrue(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("app-2026.12.15-143052"));
+
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix(null));
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix(""));
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("app-2026.12.15"));
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("app-2026.12.15-x"));
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("app-2026.13.15-0"));
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("2026.12.15-01"));
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("current-run"));
+        assertFalse(LogSessionDirectoryNaming.hasAppSessionIndexSuffix("app-2026.12.15-0-2"));
     }
 }

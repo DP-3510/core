@@ -170,17 +170,23 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
                 quarantineOrphanedFlatLayoutRuns(baseDirectory);
 
                 // level 1: one app-session directory per application run,
-                // named <app-slug>-<yyyy.MM.dd-HHmmss> and never renamed
+                // named <app-slug>-<yyyy.MM.dd>-<runIndex> with a per-date
+                // 0-based run counter and never renamed
+                String appName = fetchAppName();
+                ZonedDateTime now = ZonedDateTime.now();
+                String runDate = LogSessionDirectoryNaming.DATE_SESSION_DATE_FORMATTER.format(now);
+                String appSessionSlug = LogSessionDirectoryNaming.sanitizeAppSessionSlug(appName);
+                int appSessionRunIndex = fetchNextAppSessionRunIndex(baseDirectory, appSessionSlug, runDate);
                 Path appSessionDirectory = fetchUniquePath(
                     baseDirectory,
-                    LogSessionDirectoryNaming.formatAppSessionDirectoryName(fetchAppName(), ZonedDateTime.now())
+                    LogSessionDirectoryNaming.formatAppSessionDirectoryName(appName, now, appSessionRunIndex)
                 );
                 Files.createDirectories(appSessionDirectory);
 
                 // level 2: the in-progress date-session keeps the current-run
                 // name and lifecycle; FileLogSink and the terminal session
                 // capture only ever see this directory
-                runStartDate = LogSessionDirectoryNaming.DATE_SESSION_DATE_FORMATTER.format(ZonedDateTime.now());
+                runStartDate = runDate;
                 runDirectory = fetchUniquePath(appSessionDirectory, LogSessionDirectoryNaming.ACTIVE_RUN_FOLDER_NAME);
                 Files.createDirectories(runDirectory);
 
@@ -536,6 +542,28 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
             return 0;
 
         return LogSessionDirectoryNaming.parseCanonicalArchivedIndex(indexString);
+    }
+
+    // scans the base directory for the next free per-date app-session run
+    // index; a listing failure degrades to index 0 and fetchUniquePath
+    // still guarantees a unique directory name
+    private int fetchNextAppSessionRunIndex(
+        Path baseDirectory,
+        String appSessionSlug,
+        String runDate
+    ) {
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(baseDirectory)) {
+            List<String> directoryNames = new ArrayList<>();
+            for (Path entry : stream)
+                directoryNames.add(entry.getFileName().toString());
+
+            return LogSessionDirectoryNaming.nextAppSessionRunIndex(directoryNames, appSessionSlug, runDate);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.WARNING,
+                "Cannot scan [" + baseDirectory + "] for existing app-session run indexes; starting at 0.", e);
+            return 0;
+        }
     }
 
     private Path fetchUniquePath(

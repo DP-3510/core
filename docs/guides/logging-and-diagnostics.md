@@ -31,7 +31,7 @@ For the dedicated logging section — the two-level tree overview, configuration
 logs, and the audit command pair — see [core/logging/](../core/logging/). File logging is disabled by default. When enabled, `FILE_LOGGING_BASE_DIRECTORY` is mandatory. `ALL_IN_ONE` writes enabled statuses into one file; `PER_TYPE` writes one file per enabled status; `MIXED` writes each enabled status both to its per-type file and to the combined file. Console and file toggles are independent.
 
 The tree is two levels deep: every run gets one app-session directory
-`<app-slug>-<yyyy.MM.dd-HHmmss>` below the base directory — the slug comes from `MAIN_MODULE_APP_NAME`
+`<app-slug>-<yyyy.MM.dd>-<runIndex>` below the base directory — the slug comes from `MAIN_MODULE_APP_NAME`
 (fallback `app`) — and inside it the date-session folders below. When
 `FILE_LOGGING_TASK_LOGS_ENABLED=true` (default) a `tasks/` directory (name from
 `FILE_LOGGING_TASKS_DIRECTORY_NAME`) is created inside the date-session folder for per-task logs.
@@ -95,16 +95,16 @@ recovery scan leaves in place, as described under
 ```text
 === Log sessions ===
 
-NAME                                       STARTED            SESSIONS  ACTIVE  FILES  SIZE
-market-data-collector-2026.12.15-143052    2026.12.15-143052  2         yes     14     412.5 KB
-app-2026.12.14-091530                      2026.12.14-091530  1         no      8      96.2 KB
+NAME                                  STARTED            SESSIONS  ACTIVE  FILES  SIZE
+market-data-collector-2026.12.15-0    2026.12.15-143052  2         yes     14     412.5 KB
+app-2026.12.14-0                      2026.12.14-091530  1         no      8      96.2 KB
 ```
 
 Column meanings:
 
-- `NAME` — the app-session directory name (`<app-slug>-<yyyy.MM.dd-HHmmss>`);
-- `STARTED` — the session start timestamp parsed back out of the directory name
-  (`-` when the name carries no parseable timestamp);
+- `NAME` — the app-session directory name (`<app-slug>-<yyyy.MM.dd>-<runIndex>`);
+- `STARTED` — the session instant: parsed from legacy timestamp names,
+  directory mtime for index-named sessions (`-` when neither applies);
 - `SESSIONS` — the number of finalized (`yyyy.MM.dd-NN` / `!yyyy.MM.dd-NN`)
   date-session directories inside the app-session;
 - `ACTIVE` — `yes` when an in-progress `current-run[-N]` date-session is present;

@@ -47,9 +47,9 @@ uniformly.
 $ log-sessions
 === Log sessions ===
 
-NAME                                       STARTED            SESSIONS  ACTIVE  FILES  SIZE
-market-data-collector-2026.12.15-143052    2026.12.15-143052  2         yes     14     412.5 KB
-app-2026.12.14-091530                      2026.12.14-091530  1         no      8      96.2 KB
+NAME                                  STARTED            SESSIONS  ACTIVE  FILES  SIZE
+market-data-collector-2026.12.15-0    2026.12.15-143052  2         yes     14     412.5 KB
+app-2026.12.14-0                      2026.12.14-091530  1         no      8      96.2 KB
 ```
 
 `$ log-sessions` is a non-interactive, read-only scan of

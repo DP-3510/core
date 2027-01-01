@@ -24,7 +24,7 @@ loose in the app-session directory:
 
 ```text
 ./logs/                                          # FILE_LOGGING_BASE_DIRECTORY
-└── market-data-collector-2026.12.15-143052/     # level 1 — app-session, created once, never renamed
+└── market-data-collector-2026.12.15-0/     # level 1 — app-session, created once, never renamed
     ├── current-run/                             # level 2 — in-progress date-session (running now)
     │   ├── core.log                             # ALL_IN_ONE / MIXED all-in-one file; PER_TYPE CORE file
     │   ├── info.log                             # per-type files (PER_TYPE / MIXED)

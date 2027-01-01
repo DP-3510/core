@@ -145,6 +145,20 @@ and the project uses semantic versioning once published.
   width to the detected console width so tables fit the surface they
   are actually drawn on instead of the launching terminal's stty size.
 
+### Changed
+
+- **App-session log directory naming** — level-1 run directories are now
+  `<app-slug>-<yyyy.MM.dd>-<runIndex>` with a per-date 0-based run counter
+  (`app-2026.12.15-0`, `-1`, `-2`, …) instead of the
+  `<app-slug>-<yyyy.MM.dd-HHmmss>` start timestamp. Core scans the base
+  directory for existing index names and takes the next free index;
+  legacy timestamp names stay recognizable (retention, audit, recovery)
+  but are never produced anymore and do not consume index values.
+  Index-named sessions carry no time-of-day: `$ log-sessions`/`$ log-audit`
+  report the directory mtime as the session instant, and log retention
+  recognizes index-suffixed names even with zero children so crashed
+  before-first-write dirs stay deletable.
+
 ### Fixed
 
 - **`Output.formatTableCell` SGR sandbox** — a cell carrying a
