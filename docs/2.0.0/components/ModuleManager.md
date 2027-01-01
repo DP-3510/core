@@ -9,7 +9,7 @@ The registry is intentionally process-scoped: the supported model is one core ru
 
 | Module | Setter / Getter |
 |--------|-----------------|
-| `LxEnvironmentInt` (`EnvironmentModule`) | `set/getEnvironment`, `setEnvironmentVariable`, `existEnvironmentVariable` — since 1.5.0 |
+| `LxVariablesInt` (`VariablesModule`) | `set/getVariables`, `setVariable`, `existsVariable` — since 1.5.0 |
 | `MainModule`, `DebuggingModule`, `FileLoggingModule` | `set/getMainModule`, `set/getDebuggingModule`, `set/getFileLoggingModule` |
 | `NetworkModule`, `VaultModule`, `ClientsModule` | `set/get*Module` |
 | `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule` | `set/getPerformanceModule`, `set/getPerformanceTuningModule`, `set/getExecutionModule` |
@@ -32,13 +32,13 @@ The registry is intentionally process-scoped: the supported model is one core ru
 Most accessors log at `INFO` level. This is silent with the default `DEBUGGING_MODULE_INFO_OUT_PUT=false` but can be
 noisy when info output is enabled.
 
-## Runtime environment
+## Runtime variables
 
-Since 1.5.0 the registry owns the runtime `LxEnvironmentInt` selected during bootstrap. It starts from the
-process environment unless an isolated environment is injected. `setEnvironmentVariable(name, value)`
-replaces the immutable environment with an overlaid copy, so readers always see a consistent snapshot.
-`$ env-edit` uses this API. Core builders and secret loaders consume `getEnvironment()` by default;
-upper layers should use the same source when they reload environment-driven modules.
+Since 1.5.0 the registry owns the runtime `LxVariablesInt` selected during bootstrap. It starts from the
+process variables unless an isolated variables is injected. `setVariable(name, value)`
+replaces the immutable variables with an overlaid copy, so readers always see a consistent snapshot.
+`$ var-edit` uses this API. Core builders and secret loaders consume `getVariables()` by default;
+upper layers should use the same source when they reload variables-driven modules.
 
 ## String-keyed additional modules
 

@@ -11,7 +11,9 @@ import org.junit.jupiter.api.Test;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.RuntimeDegradedState;
 import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // lifecycle-hardening c-01 — RuntimeResilienceStatsCommand: prints
@@ -23,11 +25,15 @@ public class RuntimeResilienceStatsCommandTest {
     private final RuntimeResilienceConfigurationsModule originalConfigurations =
         ModuleManager.getModule(RuntimeResilienceConfigurationsModule.class);
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     private ProcessingResult<Boolean> lastResult;
 
     @AfterEach
     public void restoreRuntimeState() {
         restoreModule(RuntimeResilienceConfigurationsModule.class, this.originalConfigurations);
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
         ModuleManager.resetOutOfMemoryDetectedForTests();
     }
 
@@ -38,6 +44,16 @@ public class RuntimeResilienceStatsCommandTest {
     ) {
         // typed addModule is putIfAbsent and typed replaceModule is
         // update-only, so a faithful restore is remove-then-add
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    private <T> void installModule(
+        Class<T> type,
+        T module
+    ) {
         ModuleManager.removeModule(type);
 
         if (module != null)
@@ -134,7 +150,7 @@ public class RuntimeResilienceStatsCommandTest {
 
     @Test
     public void testProcessingReportsConfiguredValuesAndLiveState() {
-        // env-resolved module wins over absent-module defaults — the
+        // var-resolved module wins over absent-module defaults — the
         // stats command prints the EFFECTIVE value
         ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
         ModuleManager.getModuleRegistry().storeModule(
@@ -162,5 +178,75 @@ public class RuntimeResilienceStatsCommandTest {
         // probe counters appear while the default controller is seeded
         assertTrue(output.contains("PROBE_TICK_COUNT"));
         assertTrue(output.contains("RECOVERY_STREAK"));
+    }
+
+    // TESTS — layer-colored-output s10: every section title goes
+    // through the layer overload with LayerOutput.resolveCommand
+    // ("core" -> cyan under the default style map);
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain fallback
+    @Test
+    public void testSectionTitlesCarryCoreLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new RuntimeResilienceStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // every section title carries the resolved command layer
+        // style — the command lives in io.github.dp3510.core.* so the
+        // expected layer is "core"; applyStyle computes the effective
+        // SGR so the assertion stays honest under any
+        // TERMINAL_OUTPUT_* config
+        String commandLayer =
+            LayerOutput.resolveCommand(new RuntimeResilienceStatsCommand());
+        assertEquals("core", commandLayer);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Runtime resilience")), output);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Degraded state")), output);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Admission control")), output);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Log saturation")), output);
+    }
+
+    @Test
+    public void testSectionTitlesPlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+        ModuleManager.removeModule(RuntimeResilienceConfigurationsModule.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new RuntimeResilienceStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // plain fallback intact: the titles render without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Runtime resilience"), output);
+        assertTrue(output.contains("=== Degraded state"), output);
+        assertTrue(output.contains("=== Admission control"), output);
+        assertTrue(output.contains("=== Log saturation"), output);
+        assertFalse(output.contains("\u001B[36mRuntime resilience"), output);
     }
 }

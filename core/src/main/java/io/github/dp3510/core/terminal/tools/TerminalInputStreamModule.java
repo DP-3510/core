@@ -386,6 +386,112 @@ public class TerminalInputStreamModule extends InputStream {
         }
     }
 
+    // P2 terminal input gate: delivers ONE externally submitted line as
+    // a committed pendingLine — the same byte contract a submitted
+    // editor line produces, so the terminal loop's line read, the
+    // interactive guard, continuation accumulation, approval answers
+    // and session capture all treat it identically to typed input.
+    //
+    // WHY pendingLine AND NOT KEYSTROKE INJECTION: routing the bytes
+    // through INPUT_STREAM as fake keystrokes would (a) merge the line
+    // into an operator's half-typed BUFFER and (b) DEADLOCK on a
+    // gate-driven `\`-continuation — the busy check below rejects while
+    // BUFFER/continuationActive is set, but a continuation fragment
+    // keeps BOTH set until the NEXT fragment arrives, so the second
+    // fragment could never be injected. The pendingLine slot bypasses
+    // the editor buffer entirely: the loop-level continuation
+    // accumulator in TerminalModule joins the fragments exactly like
+    // typed input, and the busy check becomes exact — inject only when
+    // the editor is completely idle (no undelivered committed line, no
+    // buffer content, no unprocessed keystrokes in the inner stream).
+    //
+    // BUSY CONTRACT: success=false WITHOUT injecting means "remains
+    // queued" — the gate requeues and retries on the next await cycle;
+    // lines never overtake each other. The injected line is NOT echoed
+    // to the physical console (the submitting frontend owns its own
+    // display; session capture still records it) and does NOT enter
+    // line history — identical to the interactive-answer suppression
+    // outcome, documented honestly.
+    public ProcessingResult<Boolean> injectExternalLine(
+        String line
+    ) {
+        try {
+            if (line == null)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Variable [line] is null.");
+
+            if (line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0)
+                return ProcessingResult.error(LogStatus.ERROR,
+                    "Terminal input gate line must not contain an embedded line break; the gate owns the terminator.");
+
+            boolean injected = false;
+            synchronized (CONSOLE_CONTROLLER) {
+                if (this.pendingLinePosition >= this.pendingLine.length
+                    && this.BUFFER.length() == 0
+                    && !this.continuationActive
+                    && !hasPendingKeystrokesUnsafe()) {
+                    this.pendingLine = (line + "\n")
+                        .getBytes(StandardCharsets.UTF_8);
+                    this.pendingLinePosition = 0;
+                    // the injected line never passed submitLine, so no
+                    // secret marker can describe it — clearing here
+                    // keeps a stale marker from a previous submit from
+                    // being misattributed to this line's read
+                    this.lastLineSecret = false;
+                    injected = true;
+                }
+            }
+
+            if (!injected)
+                return ProcessingResult.errorWithoutOutput(LogStatus.INFO,
+                    "Terminal input gate line remains queued: the line editor is busy.");
+
+            return ProcessingResult.success(LogStatus.INFO,
+                "Terminal input gate line was injected.", true);
+        }
+        catch (Exception e) {
+            return ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while injecting a terminal input gate line.", e);
+        }
+    }
+
+    // RAW-KEY LANE — appends externally submitted KEYSTROKE bytes to
+    // the SAME inner session ring real stdin bytes feed, so the
+    // editor's processKey treats them as genuine typing: BUFFER
+    // editing, history, TAB completion, the '\'-continuation
+    // accumulator, the secret echo mask and the '> ' prompt redraws
+    // all run unchanged. This is the deliberate counterpart of
+    // injectExternalLine: gate LINES bypass the editor buffer (they
+    // must never merge into a half-typed operator line), while UI
+    // keystrokes MUST merge — the submitting frontend IS the
+    // keyboard, so its bytes interleave with stdin bytes on the
+    // shared ring in plain FIFO order. Fail-fast bounds come from
+    // InterruptibleInputStreamModule.injectInputBytes: a closed
+    // session or a full ring rejects honestly and the caller
+    // re-delivers.
+    public ProcessingResult<Boolean> injectKeyBytes(
+        byte[] bytes,
+        int offset,
+        int length
+    ) {
+        return this.INPUT_STREAM.injectInputBytes(bytes, offset, length);
+    }
+
+    // CONSOLE_CONTROLLER-monitor variant of hasPendingInput(): true
+    // when the inner session stream still holds undelivered bytes —
+    // operator keystrokes or a previous injection the editor has not
+    // consumed yet. An IOException degrades to BUSY (true): an
+    // availability failure must never let a gate line merge into
+    // unverifiable input
+    private boolean hasPendingKeystrokesUnsafe() {
+        try {
+            return this.INPUT_STREAM.available() > 0;
+        }
+        catch (IOException e) {
+            return true;
+        }
+    }
+
     // IMPL INTERNAL
     void eraseFooterUnderLock() {
         eraseFooterUnsafe();

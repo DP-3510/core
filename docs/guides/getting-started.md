@@ -6,9 +6,9 @@ This guide shows how to create a new Java application on `io.github.dp-3510:core
 
 Core is the L0 runtime layer. It is a library, not an application server. It provides:
 
-- immutable runtime `LxEnvironmentInt` configuration;
+- immutable runtime `LxVariablesInt` configuration;
 - main, debugging, file-logging, network, Vault, and HTTP-client modules;
-- environment and Vault secret loading;
+- variables and Vault secret loading;
 - secure HTTP clients and an explicit insecure trust-all fallback;
 - synchronized operational logging through `ProcessingResult` and `LogOutputModule`;
 - optional per-run file logging;
@@ -86,9 +86,9 @@ transient line on a real terminal before the terminal starts, and a single final
 directly to standard output in non-interactive output (the `ProcessingResult` message carries only the
 stats). See [core/terminal/TerminalProgress.md](../core/terminal/TerminalProgress.md).
 
-## 4. Start with zero environment configuration
+## 4. Start with zero variables configuration
 
-Core has safe defaults. With no environment variables it can perform a basic bootstrap. For a full operational service, set at least:
+Core has safe defaults. With no variables it can perform a basic bootstrap. For a full operational service, set at least:
 
 ```bash
 MAIN_MODULE_CORE_AUTO_START=true
@@ -98,13 +98,13 @@ MAIN_MODULE_APP_NAME=my-application
 
 Important feature-specific values are required only when the feature is enabled. For example, file logging requires `FILE_LOGGING_BASE_DIRECTORY` only when `FILE_LOGGING_ENABLED=true`.
 
-## 5. Use immutable environment injection in tests or embedded hosts
+## 5. Use immutable variables injection in tests or embedded hosts
 
-Applications and tests do not need to mutate process environment variables:
+Applications and tests do not need to mutate process variables:
 
 ```java
 import io.github.dp3510.core.core.CoreBootstrapModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -116,13 +116,13 @@ values.put("MAIN_MODULE_IS_APP_ACTIVE", "false");
 
 CoreBootstrapModule.builder()
     .appVersion("test")
-    .environment(EnvironmentModule.of(values))
+    .variables(VariablesModule.of(values))
     .startTerminal(false)
     .build()
     .start();
 ```
 
-At runtime, an existing variable can be edited through `$ env-edit`, after which `$ rb-modules` rebuilds modules that depend on it.
+At runtime, an existing variable can be edited through `$ var-set`, after which `$ rb-modules` rebuilds modules that depend on it.
 
 ## 6. Add application modules correctly
 
@@ -260,7 +260,7 @@ Mixed mode writes each enabled status both to its per-type file and to the all-i
 FILE_LOGGING_MODE=MIXED
 ```
 
-Each run creates one app-session folder `<app-slug>-<yyyy.MM.dd-HHmmss>` below the base directory (the slug derives from `MAIN_MODULE_APP_NAME`, falling back to `app`). Inside it, the active date-session folder is named `current-run` (collision variants are `current-run-2`, `current-run-3`, and so on). Graceful shutdown renames the date-session folder to `yyyy.MM.dd-NN`, using the run start date and a sequence index of at least two digits, zero-padded below 10. An interrupted run recovered on the next startup — including legacy `<run>` children left by older versions — is renamed to `!yyyy.MM.dd-NN`. Per-task logs go to a `tasks/` subdirectory of the date-session folder when `FILE_LOGGING_TASK_LOGS_ENABLED=true` (the default).
+Each run creates one app-session folder `<app-slug>-<yyyy.MM.dd>-<runIndex>` below the base directory (the slug derives from `MAIN_MODULE_APP_NAME`, falling back to `app`). Inside it, the active date-session folder is named `current-run` (collision variants are `current-run-2`, `current-run-3`, and so on). Graceful shutdown renames the date-session folder to `yyyy.MM.dd-NN`, using the run start date and a sequence index of at least two digits, zero-padded below 10. An interrupted run recovered on the next startup — including legacy `<run>` children left by older versions — is renamed to `!yyyy.MM.dd-NN`. Per-task logs go to a `tasks/` subdirectory of the date-session folder when `FILE_LOGGING_TASK_LOGS_ENABLED=true` (the default).
 
 ## 10. Inspect the runtime
 
@@ -281,9 +281,9 @@ $ log-audit      interactively picks a log session and audits its log files
 $ exe-stats      execution metrics stats
 $ exe-status     live execution workload states
 $ term-stats     every effective TERMINAL_* configuration value
-$ env            lists environment variables visible to core
-$ env-var        inspects one environment variable in detail
-$ env-edit       edits an existing runtime environment variable value
+$ var            lists variables visible to core
+$ var-get        inspects one variable in detail
+$ var-set       sets a variable value, creating it when missing
 $ help           registered core commands
 ```
 
@@ -300,4 +300,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.0.2 — 2026-12-24
+**Last verified:** 2.0.2 — 2026-12-30

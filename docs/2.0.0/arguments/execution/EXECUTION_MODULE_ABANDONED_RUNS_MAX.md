@@ -51,7 +51,7 @@ uncapped counter) after the record was fetched.
 The value is read from the registered `ExecutionModule` on every abandoned-run
 insert (`ExecutionManagerModule.putAbandonedRunBounded` →
 `fetchExecutionModule()`), so it tracks the latched module field — an
-`$ env-edit` takes effect only after a `$ rb-modules` rebuild, like every
+`$ var-edit` takes effect only after a `$ rb-modules` rebuild, like every
 sibling `EXECUTION_MODULE_*` field.
 
 ## Example
@@ -64,7 +64,7 @@ export EXECUTION_MODULE_ABANDONED_RUNS_MAX=256
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()`; rejects values `< -1` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()`; rejects values `< -1` |
 | `ExecutionManagerModule` | `putAbandonedRunBounded` / `registerAbandonedRunQuietly` — bounded insert; `fetchAbandonedRuns` / `fetchWorkloadStates` — bounded reads |
 | `ExecutionStatsCommand` | `$ exe-stats` — "Execution configuration" row `EXECUTION_MODULE_ABANDONED_RUNS_MAX` and the "Abandoned audit" rows (`RUNS`, `DECLARED_OPEN_SLOTS`, `LATE_OUTCOMES_OBSERVED`, `WORKER_OBSERVED_COMPLETE`, `OLDEST_ABANDON_AGE_MS`) |
 

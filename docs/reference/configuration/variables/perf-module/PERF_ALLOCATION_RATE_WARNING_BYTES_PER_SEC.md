@@ -13,7 +13,7 @@ the suffix denotes the byte quantity of the rate, e.g. `10MB` =
 
 ## Category
 
-Performance tuning configuration (`PerformanceTuningModule`, env prefix `PERF_`).
+Performance tuning configuration (`PerformanceTuningModule`, var prefix `PERF_`).
 
 ## Required when
 
@@ -37,7 +37,7 @@ export PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC=0
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBytes()` |
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBytes()` |
 
 ## Stored in
 
@@ -50,4 +50,4 @@ export PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC=0
 - [PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md](PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md)
 - [PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md](PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md)
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

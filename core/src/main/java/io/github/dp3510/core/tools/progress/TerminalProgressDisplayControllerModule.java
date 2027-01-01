@@ -578,7 +578,7 @@ public class TerminalProgressDisplayControllerModule {
     }
 
     // TOOLS
-    // progress-module env wiring: the visible-row cap is resolved lazily
+    // progress-module var wiring: the visible-row cap is resolved lazily
     // from the latched ProgressModule
     // (TERMINAL_PROGRESS_MAX_VISIBLE_ROWS); an absent module reproduces
     // the built-in MAX_VISIBLE_PROGRESS_ROWS default

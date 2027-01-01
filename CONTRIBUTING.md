@@ -75,7 +75,7 @@ are:
 ## Secrets and local files
 
 Never commit or print secrets, tokens, passwords, private keys, secret-bearing objects, real runtime
-environment files, or environment-specific local files. Use placeholders in documentation and tests.
+variables files, or variables-specific local files. Use placeholders in documentation and tests.
 Generated build output under `core/target/` is local build output, not contribution content.
 
 ## Release process
@@ -96,7 +96,7 @@ operational notes, or machine-specific files into a contribution.
 2. Run `git diff --check` and correct whitespace errors.
 3. Confirm the style-guide requirements above.
 4. Confirm documentation still matches behavior.
-5. Confirm no secrets, real environment files, private machine paths, or environment-specific local
+5. Confirm no secrets, real variables files, private machine paths, or variables-specific local
    files are included.
 
 ## Reporting issues

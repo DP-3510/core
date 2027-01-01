@@ -27,8 +27,10 @@ import io.github.dp3510.core.interfaces.execution.LxWorkloadInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.ExecutionFailurePolicy;
 import io.github.dp3510.core.modules.ExecutionModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class ExecutionStatsCommandTest {
@@ -37,6 +39,8 @@ public class ExecutionStatsCommandTest {
     private final LxExecutionManagerInt originalExecutionManager = ModuleManager.getModule(LxExecutionManagerInt.class);
     private final WorkerPoolInt originalWorkerPool = ModuleManager.getModule(WorkerPoolInt.class);
     private final ExecutionModule originalExecutionModule = ModuleManager.getExecutionModule();
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
 
     @AfterEach
     public void restoreRuntimeState() {
@@ -44,6 +48,40 @@ public class ExecutionStatsCommandTest {
         restoreTyped(LxExecutionManagerInt.class, this.originalExecutionManager);
         restoreTyped(WorkerPoolInt.class, this.originalWorkerPool);
         restoreTyped(ExecutionModule.class, this.originalExecutionModule);
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
+    }
+
+    private <T> void restoreModule(
+        Class<T> type,
+        T module
+    ) {
+        // typed addModule is putIfAbsent and typed replaceModule is
+        // update-only, so a faithful restore is remove-then-add
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    private <T> void installModule(
+        Class<T> type,
+        T module
+    ) {
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    // the expected decorated header for a section/table title — the
+    // layer overload styles the title through LayerOutput.applyStyle,
+    // which stays honest under any TERMINAL_OUTPUT_* config (plain
+    // text when styling is disabled)
+    private String styledHeader(
+        String title
+    ) {
+        return "=== " + LayerOutput.applyStyle(
+            LayerOutput.resolveCommand(new ExecutionStatsCommand()), title);
     }
 
     private <T> void restoreTyped(
@@ -150,7 +188,9 @@ public class ExecutionStatsCommandTest {
         });
 
         // graceful empty-state rendering: no NPE, MISSING/NONE rows
-        assertTrue(output.contains("=== Execution"));
+        // (titles carry the command layer style since s10 — assert the
+        // styled header form, honest under any TERMINAL_OUTPUT_* config)
+        assertTrue(output.contains(styledHeader("Execution")), output);
         assertTrue(output.contains("MISSING"));
         assertTrue(output.contains("Metrics series"));
         assertTrue(output.contains("NONE"));
@@ -179,7 +219,7 @@ public class ExecutionStatsCommandTest {
         });
 
         // registry state + totals
-        assertTrue(output.contains("=== Execution"));
+        assertTrue(output.contains(styledHeader("Execution")), output);
         assertTrue(output.contains("ACTIVE"));
         assertTrue(output.contains("TRACKED_SCOPES"));
         assertTrue(output.contains("TASKS_TOTAL"));
@@ -187,7 +227,7 @@ public class ExecutionStatsCommandTest {
         assertTrue(output.contains("ITEMS_PROCESSED"));
 
         // per-scope series table rows (task scope + workload scope)
-        assertTrue(output.contains("=== Metrics series"));
+        assertTrue(output.contains(styledHeader("Metrics series")), output);
         assertTrue(output.contains("run-alpha/task-run-1"));
         assertTrue(output.contains("run-alpha"));
         assertTrue(output.contains("ITEMS_PER_SEC"));
@@ -206,7 +246,7 @@ public class ExecutionStatsCommandTest {
 
         // absent ExecutionModule -> the same defaults the batch
         // distributor itself falls back to (absent-module-defaults contract)
-        assertTrue(output.contains("=== Execution configuration"));
+        assertTrue(output.contains(styledHeader("Execution configuration")), output);
         assertTrue(output.contains("EXECUTION_MODULE_ARE_SET"));
         assertTrue(output.contains("EXECUTION_MODULE_BATCH_QUEUE_CAPACITY"));
         assertTrue(output.contains("EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS"));
@@ -249,9 +289,9 @@ public class ExecutionStatsCommandTest {
             }
         });
 
-        // the latched build-time values are printed verbatim — an env edit
+        // the latched build-time values are printed verbatim — a var edit
         // only reaches this output after a $ rb-modules rebuild
-        assertTrue(output.contains("=== Execution configuration"));
+        assertTrue(output.contains(styledHeader("Execution configuration")), output);
         assertTrue(output.contains("777"));
         assertTrue(output.contains("1234"));
         assertTrue(output.contains("250"));
@@ -274,5 +314,61 @@ public class ExecutionStatsCommandTest {
         assertTrue(output.contains("ADAPTIVE_DELAYED_TASKS"));
         assertTrue(output.contains("ADAPTIVE_DELAY_NANOS"));
         assertTrue(output.contains("MISSING"));
+    }
+
+    // TESTS — layer-colored-output s10: every section/table title goes
+    // through the layer overload with LayerOutput.resolveCommand
+    // ("core" -> cyan under the default style map);
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain fallback
+    @Test
+    public void testSectionAndTableTitlesCarryCoreLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        ModuleManager.removeModule(LxExecutionMetricsInt.class);
+        ModuleManager.removeModule(LxExecutionManagerInt.class);
+        ModuleManager.removeModule(WorkerPoolInt.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        // the command lives in io.github.dp3510.core.* so the expected
+        // layer is "core"
+        assertEquals("core",
+            LayerOutput.resolveCommand(new ExecutionStatsCommand()));
+        assertTrue(output.contains(styledHeader("Execution")), output);
+        assertTrue(output.contains(styledHeader("Execution configuration")), output);
+        assertTrue(output.contains(styledHeader("Metrics series")), output);
+    }
+
+    @Test
+    public void testSectionAndTableTitlesPlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+        ModuleManager.removeModule(LxExecutionMetricsInt.class);
+        ModuleManager.removeModule(LxExecutionManagerInt.class);
+        ModuleManager.removeModule(WorkerPoolInt.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new ExecutionStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        // plain fallback intact: the titles render without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Execution"), output);
+        assertTrue(output.contains("=== Execution configuration"), output);
+        assertTrue(output.contains("=== Metrics series"), output);
+        assertFalse(output.contains("\u001B[36mExecution"), output);
     }
 }

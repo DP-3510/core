@@ -1,7 +1,9 @@
 # Migration guide — `1.5.x` → `2.0.0`
 
 This guide is the breaking-change reference for consumers upgrading core from the
-`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0`.
+`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0`. Consumers already on
+`2.0.x` upgrading to `2.1.0` should use
+[Migration 2.1.0](migration-2.1.0.md) instead.
 
 ## Status and scope
 
@@ -15,7 +17,7 @@ This guide is the breaking-change reference for consumers upgrading core from th
 - The Maven coordinate did **not** change in this release: consumers already on
   `io.github.dp-3510:core` keep the same `groupId`/`artifactId` and only bump `<version>`. The Java
   package root `io.github.dp3510.core` also did not change — but many **sub-packages, class names,
-  method names, environment variables, and terminal commands did**. Appendix A covers consumers still
+  method names, variables, and terminal commands did**. Appendix A covers consumers still
   on the pre-`1.5.x` legacy `core.*` / `DP-3510-frameworks:core` line, which must apply **both**
   migrations.
 
@@ -24,7 +26,7 @@ This guide is the breaking-change reference for consumers upgrading core from th
 | Line | Maven coordinate | Java package root | Consumer effect |
 | --- | --- | --- | --- |
 | `1.5.x` | `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Source/binary identity of the previous line; not compatible with `2.0.0`. |
-| `2.0.0` | `io.github.dp-3510:core:2.0.0` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, env-var and command updates, and recompilation. |
+| `2.0.0` | `io.github.dp-3510:core:2.0.0` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, var and command updates, and recompilation. |
 | Pre-`1.5.x` legacy | `DP-3510-frameworks:core` | `core.*` | Legacy source/binary identity; requires the Appendix A coordinate migration **and** this guide. |
 
 ## 1. Version and dependency changes
@@ -61,7 +63,7 @@ Align the consumer POM with all three before upgrading the core artifact.
 | --- | --- | --- |
 | `io.github.dp3510.core.main` | `io.github.dp3510.core.core` | `ModuleManager`, `CoreStarterModule`, `CoreBootstrapModule`, `CoreRuntimeStatus`, `CoreVersion` (the `main/` directory was emptied and removed). |
 | `io.github.dp3510.core.configs` | `io.github.dp3510.core.modules` | The seven module configuration POJOs (`XModule` classes). |
-| `io.github.dp3510.core.builders.env.configurations` | `io.github.dp3510.core.builders.env.modules` | The seven `XModuleBuilder` classes. |
+| `io.github.dp3510.core.builders.env.configurations` | `io.github.dp3510.core.builders.variables.modules` | The seven `XModuleBuilder` classes. |
 | `io.github.dp3510.core.terminal.available_commands.configurations_secrets_managment` | `io.github.dp3510.core.terminal.available_commands.modules_secrets_management` | Module/secrets management commands (spelling corrected: `managment` → `management`). |
 | `io.github.dp3510.core.tools.other` | `io.github.dp3510.core.tools.network` | Network adapter classes (`NetworkRequestSenderModule`, `HttpResponseBodyReaderModule`, `BufferedHttpResponse`, `NetworkRequestStage`). |
 | *(new)* | `io.github.dp3510.core.execution` (+ `.models`, `.spi`) | Execution engine modules, models, and internal SPI contracts. |
@@ -87,13 +89,13 @@ rename inventory; test classes mirror the same renames (`XTest` → `XModuleTest
 | `configs.VaultConfigurations` | `modules.VaultModule` |
 | `configs.ClientsConfigurations` | `modules.ClientsModule` |
 | `configs.PerformanceConfigurations` | `modules.PerformanceModule` |
-| `builders.env.configurations.MainConfigurationsBuilder` | `builders.env.modules.MainModuleBuilder` |
-| `builders.env.configurations.DebuggingConfigurationsBuilder` | `builders.env.modules.DebuggingModuleBuilder` |
-| `builders.env.configurations.FileLoggingConfigurationsBuilder` | `builders.env.modules.FileLoggingModuleBuilder` |
-| `builders.env.configurations.NetworkConfigurationsBuilder` | `builders.env.modules.NetworkModuleBuilder` |
-| `builders.env.configurations.VaultConfigurationsBuilder` | `builders.env.modules.VaultModuleBuilder` |
-| `builders.env.configurations.ClientsConfigurationsBuilder` | `builders.env.modules.ClientsModuleBuilder` |
-| `builders.env.configurations.PerformanceConfigurationsBuilder` | `builders.env.modules.PerformanceModuleBuilder` |
+| `builders.env.configurations.MainConfigurationsBuilder` | `builders.variables.modules.MainModuleBuilder` |
+| `builders.env.configurations.DebuggingConfigurationsBuilder` | `builders.variables.modules.DebuggingModuleBuilder` |
+| `builders.env.configurations.FileLoggingConfigurationsBuilder` | `builders.variables.modules.FileLoggingModuleBuilder` |
+| `builders.env.configurations.NetworkConfigurationsBuilder` | `builders.variables.modules.NetworkModuleBuilder` |
+| `builders.env.configurations.VaultConfigurationsBuilder` | `builders.variables.modules.VaultModuleBuilder` |
+| `builders.env.configurations.ClientsConfigurationsBuilder` | `builders.variables.modules.ClientsModuleBuilder` |
+| `builders.env.configurations.PerformanceConfigurationsBuilder` | `builders.variables.modules.PerformanceModuleBuilder` |
 
 Field names inside the POJOs are unchanged; only the type and class names changed. New POJOs
 `modules.PerformanceTuningModule` (perf-module app-level config) and `modules.ExecutionModule`
@@ -143,11 +145,11 @@ Field names inside the POJOs are unchanged; only the type and class names change
 | `tools.debugging.audit.LogAuditVisitorInt` | `interfaces.logging.LxLogAuditVisitorInt` (moved to the role-contract package) |
 | *(new)* | `tools.debugging.TaskLogSessionControllerModule`, `tools.debugging.TaskLogTaskContext` (per-task log writer) |
 
-### 3.5 Tools: environment, performance, progress, network, secrets, loaders, lifecycle
+### 3.5 Tools: variables, performance, progress, network, secrets, loaders, lifecycle
 
 | `1.5.x` | `2.0.0` |
 | --- | --- |
-| `tools.Environment` | `tools.EnvironmentModule` |
+| `tools.Variables` | `tools.VariablesModule` |
 | `tools.performance.PerformanceMonitor` | `tools.performance.PerformanceMonitorModule` |
 | `tools.performance.PerformanceLineBuilder` | `tools.performance.PerformanceLineBuilderModule` |
 | `tools.progress.TerminalProgress` | `tools.progress.TerminalProgressModule` |
@@ -169,8 +171,8 @@ Field names inside the POJOs are unchanged; only the type and class names change
 | `tools.adapters.VaultServerAddapter` (typo alias) | **removed** — use `VaultServerAdapterModule` |
 | `secrets.SecretManager` | `secrets.SecretManagerModule` |
 | `loaders.DataLoadController` | `loaders.DataLoadControllerModule` |
-| `loaders.env.secrets.NetworkSecretsEnvLoader` | `loaders.env.secrets.NetworkSecretsEnvLoaderModule` |
-| `loaders.env.secrets.VaultSecretsEnvLoader` | `loaders.env.secrets.VaultSecretsEnvLoaderModule` |
+| `loaders.variables.secrets.NetworkSecretsVarLoader` | `loaders.variables.secrets.NetworkSecretsVarLoaderModule` |
+| `loaders.variables.secrets.VaultSecretsVarLoader` | `loaders.variables.secrets.VaultSecretsVarLoaderModule` |
 | `loaders.remote.secrets.NetworkSecretsLoader` | `loaders.remote.secrets.NetworkSecretsLoaderModule` |
 | `processing.ProcessingController` | `processing.ProcessingControllerModule` |
 | `lifecycle.ShutdownController` | `lifecycle.ShutdownControllerModule` |
@@ -194,7 +196,7 @@ modules/secrets-management group changed (see §2).
 | `getClientsConfigurations()` / `setClientsConfigurations(ClientsConfigurations)` | `getClientsModule()` / `setClientsModule(ClientsModule)` |
 | `getPerformanceConfigurations()` / `setPerformanceConfigurations(PerformanceConfigurations)` | `getPerformanceModule()` / `setPerformanceModule(PerformanceModule)` |
 | `getFileLoggingController()` / `setFileLoggingController(FileLoggingController)` | `getFileLoggingControllerModule()` / `setFileLoggingControllerModule(FileLoggingControllerModule)` |
-| `getEnvironment()` → `Environment` | `getEnvironment()` → `LxEnvironmentInt` (implemented by `EnvironmentModule`) |
+| `getVariables()` → `Variables` | `getVariables()` → `LxVariablesInt` (implemented by `VariablesModule`) |
 | `getSecretManager()` → `SecretManager` | `getSecretManager()` → `LxSecretStoreInt` (implemented by `SecretManagerModule`) |
 | `getTerminal()` / `fetchTerminal()` → `Terminal` | `getTerminal()` / `fetchTerminal()` → `TerminalModule` |
 | `getTerminalProgressController()` → `LxTerminalProgressControllerInt` | `getTerminalProgressController()` → `LxProgressControllerInt` |
@@ -239,7 +241,7 @@ now returns `LxProgressControllerInt` and `startProgress(...)`/`startStepProgres
 | Interface | `1.5.x` shape | `2.0.0` shape |
 | --- | --- | --- |
 | `LxCommandInt` | standalone `void processing()` command contract | `extends LxExecutableInt`; `processing(TerminalCommandInvocation)` returns `ProcessingResult<Boolean>` — the data flag is the `&&` chain gate; `execute()`/`execute(invocation)` adapt to `LxExecutableInt`; marker interfaces `LxNonInteractiveCommandInt`/`LxInterruptibleCommandInt` deleted — see §11 |
-| `LxDataLoadControllerInt` | `void loadEnvData()`, `void loadRemoteData()`, `void loadEnvSecrets()`, `void loadRemoteSecrets()` | all four return `ProcessingResult<Boolean>` |
+| `LxDataLoadControllerInt` | `void loadVarData()`, `void loadRemoteData()`, `void loadVarSecrets()`, `void loadRemoteSecrets()` | all four return `ProcessingResult<Boolean>` |
 | `LxModuleBuilderControllerInt` | `void buildLxConfigurationModules()`, `void buildLxTools()` | `ProcessingResult<Boolean> buildLxModules()`, `ProcessingResult<Boolean> buildLxTools()` |
 | `LxBuildableInt<T>` | *(did not exist)* | new generic builder contract: `ProcessingResult<T> build()` — implemented by every `XModuleBuilder` and HTTP client builder (replaces each builder's old `processing()` entry point) |
 
@@ -265,24 +267,24 @@ migrating from `1.5.x` see these as part of the new contracts.
 | `LxTeardownInt` *(new)* | optional `LxStoppableInt` extension adding `teardownOwnership()` (`TeardownOwnership`: `APP`/`CORE_INFRA`/`EXTERNAL`) and `teardownOrder()` (default `0`). Teardown order: `APP` before `CORE_INFRA`, `teardownOrder()` ascending, reverse registration (LIFO) within a class, `EXTERNAL` audit-logged but never invoked. An unmigrated `LxStoppableInt` is classified `CORE_INFRA`/`0` with a one-time WARNING |
 | `LxExecutionManagerInt.fetchAbandonedRuns()` *(new)* | **default** method returning an empty success list — foreign implementations keep compiling; override it to expose the bounded abandoned-run audit (`AbandonedRunRecord`) |
 | `LifecycleControllerInt.recordCancellationObservation(...)` *(new)* | default no-op observation hook used by the engine to record cancel acknowledgement (`STOP_REQUESTED → STOPPING`, `cancel-acknowledged`) |
-| env knobs *(new)* | `EXECUTION_MODULE_ABANDONED_RUNS_MAX` (abandoned-audit bound; default `1024`, `-1` = unbounded residency opt-in, `0` = disabled) and `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` (body-reader executor drain on shutdown; default `5000`). Pages: `docs/reference/configuration/variables/execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md`, `docs/reference/configuration/variables/clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md` |
+| var knobs *(new)* | `EXECUTION_MODULE_ABANDONED_RUNS_MAX` (abandoned-audit bound; default `1024`, `-1` = unbounded residency opt-in, `0` = disabled) and `HTTP_BODY_READER_SHUTDOWN_DRAIN_MS` (body-reader executor drain on shutdown; default `5000`). Pages: `docs/reference/configuration/variables/execution/EXECUTION_MODULE_ABANDONED_RUNS_MAX.md`, `docs/reference/configuration/variables/clients/HTTP_BODY_READER_SHUTDOWN_DRAIN_MS.md` |
 
 No interface signature was removed; `LxAppActivityInt.unsubscribe(String)` is
 unchanged (the execution manager's teardown now calls the pre-existing method).
 
-## 6. Environment variable renames
+## 6. Variable renames
 
-Env vars are still parsed by the `builders/env/modules/*ModuleBuilder` classes and the env secret
+Var vars are still parsed by the `builders/variables/modules/*ModuleBuilder` classes and the var secret
 loaders; the parsing mechanics are unchanged. The rename applied the **module-prefix** rule: every
 variable is now namespaced by its owning module (`<MODULE>_MODULE_*`). Variables that already carried a
 module or subsystem prefix (`FILE_LOGGING_*`, `HTTP_REQUESTS_*`, `HTTP_BODY_READER_*`,
 `HTTP_RESPONSE_*`, `*_HTTP_CLIENT_*`, `BUILD_*_HTTP_CLIENT`, `PERF_*`, `TERMINAL_*`, `EXECUTION_MODULE_*`,
 `ROOT_PROTECTION_*`, `SECURITY_TOKEN_*`, `MAIN_MODULE_*`, `DEBUGGING_MODULE_*`, `PERFORMANCE_MODULE_*`,
 `CLIENTS_MODULE_IS_CUSTOM`, `*_MODULE_IS_CUSTOM`) kept their names; the bare SSL/Vault/keystore names
-below were renamed. Secret-store keys are **not** env vars and kept their names
+below were renamed. Secret-store keys are **not** variables and kept their names
 (`KEY_STORE_PWD`, `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_PATH`, `NTW_VAULT_SECRET_TOKEN`).
 
-| `1.5.x` env var | `2.0.0` env var | Owner |
+| `1.5.x` variable | `2.0.0` variable | Owner |
 | --- | --- | --- |
 | `INFO_OUT_PUT` | `DEBUGGING_MODULE_INFO_OUT_PUT` | `DebuggingModule` |
 | `MESSAGE_OUT_PUT` | `DEBUGGING_MODULE_MESSAGE_OUT_PUT` | `DebuggingModule` |
@@ -306,16 +308,16 @@ below were renamed. Secret-store keys are **not** env vars and kept their names
 | `TRUST_STORE_PATH` | `NETWORK_MODULE_TRUST_STORE_PATH` | `NetworkModule` |
 | `TRUST_STORE_TYPE` | `NETWORK_MODULE_TRUST_STORE_TYPE` | `NetworkModule` |
 | `mTLS_ENABLED` | `NETWORK_MODULE_MTLS_ENABLED` | `NetworkModule` |
-| `KEY_STORE_PWD` (env) | `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsEnvLoaderModule` |
-| `TRUST_STORE_PWD` (env) | `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsEnvLoaderModule` |
+| `KEY_STORE_PWD` (var) | `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsVarLoaderModule` |
+| `TRUST_STORE_PWD` (var) | `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsVarLoaderModule` |
 | `VAULT_USE` | `VAULT_MODULE_USE` | `VaultModule` |
 | `VAULT_PROTOCOL` | `VAULT_MODULE_PROTOCOL` | `VaultModule` |
 | `VAULT_HOST` | `VAULT_MODULE_HOST` | `VaultModule` |
 | `VAULT_PORT` | `VAULT_MODULE_PORT` | `VaultModule` |
-| `NTW_VAULT_SECRET_PATH` (env) | `VAULT_MODULE_SECRET_PATH` | `VaultSecretsEnvLoaderModule` |
-| `NTW_VAULT_SECRET_TOKEN` (env) | `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsEnvLoaderModule` |
+| `NTW_VAULT_SECRET_PATH` (var) | `VAULT_MODULE_SECRET_PATH` | `VaultSecretsVarLoaderModule` |
+| `NTW_VAULT_SECRET_TOKEN` (var) | `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsVarLoaderModule` |
 
-New env vars introduced by `2.0.0` (all optional; see `docs/reference/configuration/variables/` for the per-variable
+New variables introduced by `2.0.0` (all optional; see `docs/reference/configuration/variables/` for the per-variable
 contract pages):
 
 - `DEBUGGING_MODULE_CORE_OUT_PUT`, `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`,
@@ -335,7 +337,7 @@ contract pages):
   `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` (default `1024`; `< 1` fails the module build)
   and `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` (default `30000`; `<= 0` blocks until space
   frees). Both are `ExecutionModule` fields parsed once by `ExecutionModuleBuilder` at
-  module build — like every sibling `EXECUTION_MODULE_*` knob, an env edit takes effect
+  module build — like every sibling `EXECUTION_MODULE_*` knob, a var edit takes effect
   only after a `$ rb-modules` rebuild; `BatchDistributionStrategyModule` resolves the
   latched module per run via `ModuleManager.getExecutionModule()`.
 - `PERF_*` (37 vars under ``arguments/perf-module/``, incl. `PERF_MODULE_IS_CUSTOM`) — perf-module policies: CPU/core ceilings,
@@ -353,7 +355,7 @@ contract pages):
 - `ROOT_PROTECTION_MODE`, `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` — root-registry protection policy.
 - `SECURITY_TOKEN_SECRET_LENGTH_CHARS`, `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` — token infrastructure.
 - `TERMINAL_PROGRESS_*` (8 vars under ``arguments/perf-module/`/progress/`) — terminal progress rendering.
-- `TERMINAL_*` (10 vars under [``terminal/``](../reference/configuration/variables/terminal/README.md)) — `TerminalConfigurationsModule` line-editor/engine knobs: `TERMINAL_HISTORY_MAX_SIZE`, `TERMINAL_COMPLETION_MAX_ROWS`, `TERMINAL_COMPLETION_MAX_CANDIDATES`, `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS`, `TERMINAL_MAX_CHAIN_SEGMENTS`, `TERMINAL_MAX_SEGMENT_TOKENS`, `TERMINAL_APPROVAL_MAX_ATTEMPTS`, `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS`, `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES`, `TERMINAL_MAX_CONCURRENT_COMMANDS`. The same release moved two progress defaults: `TERMINAL_PROGRESS_DEFAULT_WIDTH` `80`→`240` and `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360` (explicit env overrides still win; only the fallback defaults changed). `TERMINAL_MAX_CONCURRENT_COMMANDS` (default `32`, `>= 1`, all-or-nothing like its siblings) caps process-wide in-flight command + chain threads via `TerminalConcurrencyGateModule` — fail-fast on saturation; the gate additionally live-resolves the same env name per dispatch so an `$ env-edit` applies immediately without `$ rb-modules` (invalid values degrade to the default with a WARNING on that path only); `$ term-stats` prints the effective cap and in-flight count.
+- `TERMINAL_*` (10 vars under [``terminal/``](../reference/configuration/variables/terminal/README.md)) — `TerminalConfigurationsModule` line-editor/engine knobs: `TERMINAL_HISTORY_MAX_SIZE`, `TERMINAL_COMPLETION_MAX_ROWS`, `TERMINAL_COMPLETION_MAX_CANDIDATES`, `TERMINAL_ESCAPE_SEQUENCE_TIMEOUT_MS`, `TERMINAL_MAX_CHAIN_SEGMENTS`, `TERMINAL_MAX_SEGMENT_TOKENS`, `TERMINAL_APPROVAL_MAX_ATTEMPTS`, `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS`, `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES`, `TERMINAL_MAX_CONCURRENT_COMMANDS`. The same release moved two progress defaults: `TERMINAL_PROGRESS_DEFAULT_WIDTH` `80`→`240` and `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360` (explicit var overrides still win; only the fallback defaults changed). `TERMINAL_MAX_CONCURRENT_COMMANDS` (default `32`, `>= 1`, all-or-nothing like its siblings) caps process-wide in-flight command + chain threads via `TerminalConcurrencyGateModule` — fail-fast on saturation; the gate additionally live-resolves the same var name per dispatch so an `$ var-set` applies immediately without `$ rb-modules` (invalid values degrade to the default with a WARNING on that path only); `$ term-stats` prints the effective cap and in-flight count.
 - `MAIN_MODULE_FAILSAFE_MODE` — on core bootstrap failure, keep the JVM alive with a
   fully workable non-daemon terminal and return the original failure result; also
   suppresses `ShutdownControllerModule.shutdown(status != 0)` while the bootstrap
@@ -364,7 +366,7 @@ contract pages):
 - `CORE_DEFAULT_PRESET_FALLBACK` — on a failed module build in the core groups, fall
   back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default
   (WARNING-logged, original ERROR kept). **No exclusions**: a `main-module` fallback
-  yields `CORE_AUTO_START=false` and skips the full bootstrap, and security-posture
+  yields `CORE_AUTO_START=true` (the full bootstrap still runs), and security-posture
   defaults can weaken `vault-module` (`VAULT_MODULE_USE=false`) and `network-module`
   (`NETWORK_MODULE_SSL_ENABLED=false`/`NETWORK_MODULE_MTLS_ENABLED=false`) — see the
   [variable page](../reference/configuration/variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md).
@@ -375,8 +377,8 @@ contract pages):
   `VAULT_MODULE_IS_CUSTOM`, `MODULE_BUILDING_IS_CUSTOM`) — set to `false` to ignore every
   custom variable of that module and build it with pure defaults.
 
-Deployment artifacts carrying env literals were updated in the same release:
-`docker/java-27/core-env/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/environment/*.env.example`.
+Deployment artifacts carrying var literals were updated in the same release:
+`docker/java-27/core-var/*.env.example` (plus `*.filled.env.example` custom-value variants) and `expl/variables/*.env.example`.
 
 ## 7. Terminal command changes
 
@@ -402,14 +404,14 @@ Commands with **no** `1.5.x` equivalent (new in `2.0.0`):
 | `$ filelog-stats` | Every effective `FILE_LOGGING_*` value (enable flag, base directory, mode, capture and per-status toggles) with module state. |
 
 All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ terminate`, `$ clear`,
-`$ gc`, the `*-stats` family, `$ env`, `$ env-var`, `$ env-edit`, `$ rb-tools`, `$ ld-ntw-sec`,
+`$ gc`, the `*-stats` family, `$ var`, `$ var-get`, `$ var-set`, `$ rb-tools`, `$ ld-ntw-sec`,
 `$ rm-sec`) keep their `1.5.x` names.
 
 ## 8. Removed APIs (no replacement under the old name)
 
 | Removed in `2.0.0` | Replacement |
 | --- | --- |
-| `core.main.CoreStarter.processing()` — deprecated `void` method (`forRemoval`) | `CoreStarterModule.processingWithResult()` or `processing(LxEnvironmentInt)` |
+| `core.main.CoreStarter.processing()` — deprecated `void` method (`forRemoval`) | `CoreStarterModule.processingWithResult()` or `processing(LxVariablesInt)` |
 | `setters.Command_Setter` (deprecated duplicate) | `setters.CommandSetterModule` |
 | `tools.adapters.VaultServerAddapter` (misspelled alias) | `tools.adapters.VaultServerAdapterModule` |
 | `tools.other.HttpRequestSender` class | `ModuleManager.getNetworkClient()` → `LxNetworkClientInt.trySend(...)` |
@@ -430,21 +432,21 @@ Appendix A's "preserved deprecated APIs" section no longer exists unless re-list
 ## 9. New capabilities in `2.0.0`
 
 These are additions, not replacements — consumers can ignore them, but they change defaults worth
-knowing (e.g. per-task logs and the execution engine are env-gated and off by default).
+knowing (e.g. per-task logs and the execution engine are var-gated and off by default).
 
 - **Execution engine** (`io.github.dp3510.core.execution`): workloads → tasks → subtasks → cycles
   with batch/data strategies, schedulers, hierarchical configuration
   (task > workload > app/module > global constraints), cooperative cancellation, per-task progress
   bars, per-task logs, and per-task performance records. Consumer contracts are the `LxWorkloadInt` /
   `LxTaskInt` / `LxSubtaskInt` family in `interfaces/`; the engine façade is
-  `ModuleManager.getExecutionManager()`. Configured via `EXECUTION_MODULE_*` env vars or
+  `ModuleManager.getExecutionManager()`. Configured via `EXECUTION_MODULE_*` variables or
   `ExecutionModule`/`modules.ExecutionModuleBuilder`. Docs: [core/execution/](../core/execution/).
 - **perf-module** (`io.github.dp3510.core.modules.perf`): app-level performance configuration and
   policies (CPU/core ceilings, memory pressure, GC monitoring, adaptive directives, metrics
   persistence) at the same layer as the other core modules, plus per-workload runtime profiles
   (`LxWorkloadPerformanceProfileInt`). Facade: `ModuleManager.getPerfModule()` /
   `getPerformanceConstraints()`; config POJOs `PerformanceTuningModule` + `PerformanceModule`.
-  Configured via `PERF_*` env vars. Docs: [core/performance/](../core/performance/).
+  Configured via `PERF_*` variables. Docs: [core/performance/](../core/performance/).
 - **Universal network adapter** (`tools.network`): `NetworkRequestSenderModule` implements
   `LxNetworkClientInt` behind the fixed root `network-request-sender`, with stage-tagged typed
   failures (`NetworkRequestStage`: validation, DNS resolve, connect, TLS handshake, request write,
@@ -478,20 +480,20 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 2. Declare the released artifact as a normal Maven dependency — `2.0.0` is already published on
    Maven Central; install core locally only when developing core itself.
 3. Rewrite imports for the package moves in §2 (`main` → `core`, `configs` → `modules`,
-   `builders.env.configurations` → `builders.env.modules`,
+   `builders.env.configurations` → `builders.variables.modules`,
    `configurations_secrets_managment` → `modules_secrets_management`, `tools.other` →
    `tools.network`). The package root `io.github.dp3510.core` is unchanged, so a mechanical
    `io.github.dp3510.core.` → same-prefix rewrite is **not** needed — only the sub-packages.
 4. Apply the class renames in §3 (`XConfigurations` → `XModule`, service classes → `*Module`,
    deleted names in §8).
 5. Update `ModuleManager` accessor calls per §4 (config getters/setters, `getSecretManager()` /
-   `getEnvironment()` now return interfaces, `getTerminal()` returns `TerminalModule`).
+   `getVariables()` now return interfaces, `getTerminal()` returns `TerminalModule`).
 6. Update progress-bar code per §5.1 (`LxProgressSessionInt` etc.); update command implementations
    for the `LxCommandInt`/`LxExecutableInt` shape if you implement commands — the terminal command
    contract was fully reworked; follow §11.
 7. Replace `new HttpRequestSender(...)` usage with `ModuleManager.getNetworkClient()`
    (`LxNetworkClientInt.trySend`); align error handling with the `NetworkRequestStage` taxonomy.
-8. Rename the 30 env vars in §6 in deployment config, `.env` files, and `docker/`/`expl/` examples;
+8. Rename the 30 variables in §6 in deployment config, `.env` files, and `docker/`/`expl/` examples;
    review the new `EXECUTION_MODULE_*`, `PERF_*`, and `FILE_LOGGING_TASK_*` vars for opt-in features.
 9. Update terminal automation/scripts: `$ rb-config` → `$ rb-modules`; optionally adopt
    `$ log-sessions`/`$ log-audit` and `$ exe-stats`/`$ exe-status`.
@@ -499,12 +501,12 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 
     ```java
     import io.github.dp3510.core.core.CoreBootstrapModule;
-    import io.github.dp3510.core.tools.EnvironmentModule;
+    import io.github.dp3510.core.tools.VariablesModule;
     import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
     ProcessingResult<Boolean> bootstrapResult = CoreBootstrapModule.builder()
         .appVersion("my-app")
-        .environment(EnvironmentModule.of(System.getenv()))
+        .variables(VariablesModule.of(System.getenv()))
         .startTerminal(true)
         .build()
         .start();
@@ -518,7 +520,7 @@ knowing (e.g. per-task logs and the execution engine are env-gated and off by de
 13. Recompile every downstream module; do not deploy `1.5.x` bytecode against `2.0.0`.
 14. Run integration smoke tests: bootstrap, module lookup, terminal commands, file logging (including
     the new session tree), network sender error paths, and — if adopted — execution-engine workloads.
-15. Update downstream documentation, examples, and env templates in the SDK/infra-plane initiatives.
+15. Update downstream documentation, examples, and var templates in the SDK/infra-plane initiatives.
 
 ## 11. Terminal command-line rework (`LxCommandInt` contract, parser, meta flags, approval)
 
@@ -610,10 +612,10 @@ stray args must declare them or expect rejections.
   `sensitive=true` arg specs render as `***` in captured lines and approval
   echoes.
 
-### 11.6 Environment defaults, new knobs, and the shared blink clock
+### 11.6 Variables defaults, new knobs, and the shared blink clock
 
 - `TERMINAL_PROGRESS_DEFAULT_WIDTH` default `80`→`240` and
-  `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360`; explicit env overrides still
+  `TERMINAL_PROGRESS_MAX_LINE_WIDTH` `120`→`360`; explicit var overrides still
   win — only the fallback defaults moved.
 - New `TerminalConfigurationsModule` (Phase-1 basic module
   `terminal-configurations-module`, 10 `TERMINAL_*` knobs, all `>= 1`,
@@ -756,7 +758,7 @@ never deprecated.
 Never treat `DP-3510-frameworks:core` and `io.github.dp-3510:core` — or `1.5.x` and `2.0.0` — as
 interchangeable copies in one application. Different coordinates and package identities let Maven
 and the JVM load both at the same time; each copy owns independent static `ModuleManager` state, so a
-mixed classpath can split runtime environment values, modules, secrets, terminal ownership and
+mixed classpath can split runtime variables values, modules, secrets, terminal ownership and
 command registries, typed and string-keyed modules, lifecycle state, and Spring SSL/port
 customization. Remove old artifacts from the full dependency graph before recompiling and testing.
 
@@ -775,4 +777,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.2 — 2026-12-24
+**Last verified:** 2.0.2 — 2026-12-30

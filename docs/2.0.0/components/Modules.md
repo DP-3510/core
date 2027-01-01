@@ -26,7 +26,7 @@ construction; the common pattern is:
 | `TerminalConfigurationsModule` | the 10 `TERMINAL_*` fields — history/completion bounds, escape timeout, chain/segment limits, approval attempts, segment timeout, tracker bound, concurrency cap | `TerminalConfigurationsModuleBuilder` |
 | `ModuleBuildingModule` | `CORE_DEFAULT_PRESET_FALLBACK` (its `MODULE_BUILDING_IS_CUSTOM` flag is a builder gate, not a field) | `ModuleBuildingModuleBuilder` |
 
-The thirteen `*_IS_CUSTOM` env flags are builder-level gates, not module fields: when `false`, the builder rebuilds against an empty environment and the module gets pure defaults.
+The thirteen `*_IS_CUSTOM` var flags are builder-level gates, not module fields: when `false`, the builder rebuilds against an empty variables and the module gets pure defaults.
 
 `MainModule.APP_VERSION` is not a configuration field — the application version lives in
 `ModuleManager.getAppVersion()`.

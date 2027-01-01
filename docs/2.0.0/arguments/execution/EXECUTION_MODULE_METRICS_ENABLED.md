@@ -37,7 +37,7 @@ export EXECUTION_MODULE_METRICS_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ModuleManagerModule.initExecutionMetrics` | pushes the flag into the registry at init |
 
 ## Stored in

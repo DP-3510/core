@@ -326,6 +326,61 @@ public class ExecutionEngineIntegrationTest {
         assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
     }
 
+    // progress opt-out (LxWorkloadInt.isProgressReportingEnabled) — a
+    // workload that reports false (the perpetual-maintenance pattern,
+    // e.g. gpu-sdk GpuMemoryDrainWorkload) opens NEITHER the workload
+    // bar NOR per-task bars; a default workload still opens both
+    @Test
+    public void testProgressOptOutSuppressesWorkloadAndTaskSessions() {
+        FakeProgressController progressController = new FakeProgressController();
+        ModuleManager.setTerminalProgressController(progressController);
+
+        LxExecutionManagerInt manager = freshEngine(new ExecutionModule());
+
+        QuietWorkload quietWorkload = new QuietWorkload("wl-quiet",
+            new RecordingTask("quiet-a", new CopyOnWriteArrayList<>()),
+            new RecordingTask("quiet-b", new CopyOnWriteArrayList<>()));
+        assertTrue(manager.registerWorkload(quietWorkload).getSuccess());
+
+        ProcessingResult<String> quietResult = manager.runWorkloadSync("wl-quiet");
+        assertTrue(quietResult.getSuccess());
+
+        assertTrue(progressController.getSessions().isEmpty(),
+            "isProgressReportingEnabled=false must open no workload/task progress sessions, found ["
+                + progressController.getSessions().size() + "].");
+
+        // control — a default (true) workload on the same engine still
+        // opens one workload bar plus one bar per task
+        SampleWorkload loudWorkload = new SampleWorkload("wl-loud",
+            new RecordingTask("loud-a", new CopyOnWriteArrayList<>()),
+            new RecordingTask("loud-b", new CopyOnWriteArrayList<>()));
+        assertTrue(manager.registerWorkload(loudWorkload).getSuccess());
+
+        ProcessingResult<String> loudResult = manager.runWorkloadSync("wl-loud");
+        assertTrue(loudResult.getSuccess());
+
+        List<FakeProgressSession> sessions = progressController.getSessions();
+        assertEquals(3, sessions.size(),
+            "the default workload must open 1 workload + 2 task progress sessions, found [" + sessions.size() + "].");
+
+        boolean sawWorkloadBar = false;
+        int taskBars = 0;
+
+        for (int i = 0; i < sessions.size(); i++) {
+            FakeProgressSession session = sessions.get(i);
+
+            if (session.getName().startsWith("workload-"))
+                sawWorkloadBar = true;
+            else if (session.getName().startsWith("task-"))
+                taskBars++;
+        }
+
+        assertTrue(sawWorkloadBar, "the workload progress bar must be present for the default workload.");
+        assertEquals(2, taskBars, "each task must open its own nested progress bar.");
+
+        assertTrue(manager.fetchWorkloadStates().getData().isEmpty());
+    }
+
     // shutdown drain with straggler — a task that ignores BOTH the
     // cooperative token and the interrupt escalation survives the drain
     // budget; requestGlobalShutdown must still return inside the bounded
@@ -554,6 +609,22 @@ public class ExecutionEngineIntegrationTest {
         public ProcessingResult<Boolean> validate() {
             return ProcessingResult.success(true);
         }
+    }
+
+    // perpetual-maintenance workload — pins the LxWorkloadInt
+    // isProgressReportingEnabled opt-out to false (same contract
+    // gpu-sdk's GpuMemoryDrainWorkload relies on)
+    private static class QuietWorkload extends SampleWorkload {
+
+        public QuietWorkload(
+            String workloadId,
+            LxTaskInt... tasks
+        ) {
+            super(workloadId, tasks);
+        }
+
+        @Override
+        public boolean isProgressReportingEnabled() { return false; }
     }
 
     // processTask task that records its execution order into the shared

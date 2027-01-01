@@ -18,6 +18,7 @@ import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.LogSessionDirectoryNaming;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -77,11 +78,11 @@ public class LogSessionsCommand implements LxCommandInt {
 
                 List<LogAuditSessionInfo> sessions = sessionsResult.getData();
                 if (sessions == null || sessions.isEmpty()) {
-                    Output.printSection("Log sessions", "No auditable log sessions found in [" + baseDirectory + "].");
+                    Output.printSection(LayerOutput.resolveCommand(this), "Log sessions", "No auditable log sessions found in [" + baseDirectory + "].");
                     return ProcessingResult.success(LogStatus.INFO, "No auditable log sessions found in [" + baseDirectory + "].", true);
                 }
 
-                Output.printTable("Log sessions", buildSessionHeaders(false), buildSessionRows(sessions, false));
+                Output.printTable(LayerOutput.resolveCommand(this), "Log sessions", buildSessionHeaders(false), buildSessionRows(sessions, false));
                 return ProcessingResult.success(LogStatus.INFO, "Auditable log sessions listed.", true);
             }
             catch (Exception e) {
@@ -107,9 +108,9 @@ public class LogSessionsCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Status",
+            "Logging",
             "lists auditable root log-session directories.",
-            "Scans the file logging base directory for auditable application log-session directories and prints them as a table; pick one with [$ log-audit] to audit it interactively.",
+            "Scans the file logging base directory for auditable application log-session directories and prints them as a table; pick one with [$ log-audit] to audit it interactively. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -173,8 +174,9 @@ public class LogSessionsCommand implements LxCommandInt {
     }
 
     // formats the parsed app-session start timestamp back into the
-    // <yyyy.MM.dd-HHmmss> shape used by the directory names; "-" when the
-    // name carried no parseable timestamp
+    // <yyyy.MM.dd-HHmmss> shape used by legacy directory names; index-named
+    // sessions (<slug>-<yyyy.MM.dd>-<runIndex>) carry no time-of-day and
+    // report their directory mtime instead; "-" when neither applies
     static String formatSessionStartedAt(
         long startedAtMillis
     ) {

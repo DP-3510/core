@@ -37,7 +37,7 @@ export EXECUTION_MODULE_MAX_CYCLES=10000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ExecutionProfileResolverModule` / `CycleControllerModule` | `maxCycles` clamp and defensive re-check |
 
 ## Stored in

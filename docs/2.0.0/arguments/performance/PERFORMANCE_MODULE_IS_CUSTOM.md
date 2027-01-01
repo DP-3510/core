@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `PerformanceModuleBuilder` parses the module's custom
-environment variables (`PERFORMANCE_MODULE_STATS_LOG_ENABLED` and
+variables (`PERFORMANCE_MODULE_STATS_LOG_ENABLED` and
 `PERFORMANCE_MODULE_STATS_LOG_INTERVAL_MS`). When set to `false`, every
 custom variable is ignored and the module is built with pure defaults — the
 same result as bootstrapping with none of them set. An invalid non-empty
@@ -40,7 +40,7 @@ export PERFORMANCE_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `PerformanceModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `PerformanceModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -49,4 +49,4 @@ Not stored — consumed only at build time; the built `PerformanceModule` carrie
 ## Related variables
 
 - [PERFORMANCE_MODULE_STATS_LOG_ENABLED.md](PERFORMANCE_MODULE_STATS_LOG_ENABLED.md) — stats-log master switch
-- [../README.md](../README.md) — environment variables index
+- [../README.md](../README.md) — variables index

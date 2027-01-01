@@ -2,11 +2,11 @@ package io.github.dp3510.core.tools.debugging;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.dp3510.core.builders.env.modules.FileLoggingModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.FileLoggingModuleBuilder;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import java.io.IOException;
@@ -63,7 +63,7 @@ public class FileLoggingIntegrationTest {
         Path appSessionDirectory = controller.getRunDirectory().getParent();
         assertNotNull(appSessionDirectory);
         assertEquals(tempDir, appSessionDirectory.getParent());
-        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}"));
+        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-0"));
         assertTrue(Files.isDirectory(appSessionDirectory.resolve("current-run")));
 
         ProcessingResult.success(LogStatus.MESSAGE, "File logging integration message.");
@@ -385,22 +385,22 @@ public class FileLoggingIntegrationTest {
         ModuleManager.setFileLoggingControllerModule(controller);
 
         Path appSessionDirectory = controller.getRunDirectory().getParent();
-        assertTrue(appSessionDirectory.getFileName().toString().matches("my-cool-app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}"));
+        assertTrue(appSessionDirectory.getFileName().toString().matches("my-cool-app-\\d{4}\\.\\d{2}\\.\\d{2}-0"));
 
         controller.stop();
     }
 
     @Test
-    public void testAppSessionDirectoryCollisionUsesNumberedFallback() throws Exception {
+    public void testAppSessionRunIndexIncrementsPerDate() throws Exception {
         ModuleManager.setMainModule(new MainModule());
 
-        // occupy every app-session candidate name the controller can pick in
-        // the near future so fetchUniquePath must fall back to the -2 suffix
-        ZonedDateTime now = ZonedDateTime.now();
-        for (int offset = -2; offset <= 3; offset++) {
-            String candidateName = LogSessionDirectoryNaming.formatAppSessionDirectoryName(null, now.plusSeconds(offset));
-            Files.createDirectories(tempDir.resolve(candidateName));
-        }
+        // occupy the first two per-date run indexes; the controller's
+        // base-directory scan must pick the next free index 2. Legacy
+        // timestamp names for the same date must NOT count as indexes
+        String runDate = LogSessionDirectoryNaming.DATE_SESSION_DATE_FORMATTER.format(ZonedDateTime.now());
+        Files.createDirectories(tempDir.resolve("app-" + runDate + "-0"));
+        Files.createDirectories(tempDir.resolve("app-" + runDate + "-1"));
+        Files.createDirectories(tempDir.resolve("app-" + runDate + "-235959"));
 
         FileLoggingModule fileLoggingModule = fetchFileLoggingModule(FileLoggingModule.MODE_ALL_IN_ONE);
         ModuleManager.setFileLoggingModule(fileLoggingModule);
@@ -412,7 +412,7 @@ public class FileLoggingIntegrationTest {
         assertTrue(startResult.getSuccess());
 
         Path appSessionDirectory = controller.getRunDirectory().getParent();
-        assertTrue(appSessionDirectory.getFileName().toString().matches("app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}-2"));
+        assertEquals("app-" + runDate + "-2", appSessionDirectory.getFileName().toString());
 
         controller.stop();
     }
@@ -895,20 +895,20 @@ public class FileLoggingIntegrationTest {
         values.put("FILE_LOGGING_ALL_IN_ONE_FILE_NAME", "shared.log");
         values.put("FILE_LOGGING_TERMINAL_SESSION_FILE_NAME", "shared.log");
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertFalse(result.getSuccess());
     }
 
     @Test
-    public void testTaskLoggingEnvironmentVariablesAreParsed() {
+    public void testTaskLoggingVariablesAreParsed() {
         HashMap<String, String> values = new HashMap<>();
         values.put("FILE_LOGGING_ENABLED", "true");
         values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
         values.put("FILE_LOGGING_TASKS_DIRECTORY_NAME", "task-dumps");
         values.put("FILE_LOGGING_TASK_LOGS_ENABLED", "false");
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertTrue(result.getSuccess());
         assertEquals("task-dumps", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
@@ -921,7 +921,7 @@ public class FileLoggingIntegrationTest {
         values.put("FILE_LOGGING_ENABLED", "true");
         values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertTrue(result.getSuccess());
         assertEquals("tasks", result.getData().FILE_LOGGING_TASKS_DIRECTORY_NAME);
@@ -969,7 +969,7 @@ public class FileLoggingIntegrationTest {
         values.put("FILE_LOGGING_BASE_DIRECTORY", tempDir.toString());
         values.put("FILE_LOGGING_TASKS_DIRECTORY_NAME", "nested/tasks");
 
-        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(EnvironmentModule.of(values)).build();
+        ProcessingResult<FileLoggingModule> result = new FileLoggingModuleBuilder(VariablesModule.of(values)).build();
 
         assertFalse(result.getSuccess());
     }

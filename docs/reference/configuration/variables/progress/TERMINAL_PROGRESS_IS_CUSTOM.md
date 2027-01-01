@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `ProgressModuleBuilder` parses the module's custom
-environment variables (every `TERMINAL_PROGRESS_*` width, column-cap, blink,
+variables (every `TERMINAL_PROGRESS_*` width, column-cap, blink,
 and visible-row knob). When set to `false`, every custom variable is
 ignored and the module is built with pure defaults — the previous hardcoded
 progress-rendering defaults, exactly as if none of them were set. An
@@ -39,7 +39,7 @@ export TERMINAL_PROGRESS_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -51,4 +51,4 @@ Not stored — consumed only at build time; the built `ProgressModule` carries t
 - [README.md](README.md) — progress variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

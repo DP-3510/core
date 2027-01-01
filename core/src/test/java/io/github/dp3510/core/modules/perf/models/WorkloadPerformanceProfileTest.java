@@ -64,7 +64,7 @@ public class WorkloadPerformanceProfileTest {
     @Test
     public void testConstructorCopiesMetricLabelsDefensively() {
         Map<String, String> labels = new HashMap<>();
-        labels.put("env", "prod");
+        labels.put("var", "prod");
 
         WorkloadPerformanceProfile profile = new WorkloadPerformanceProfile(
             "wl-a",
@@ -84,10 +84,10 @@ public class WorkloadPerformanceProfileTest {
         assertEquals(5, profile.getRequestedWorkerPriority());
         assertEquals(268435456L, profile.getMemoryBudgetBytes());
         assertEquals(10000L, profile.getExpectedElementsPerCycle());
-        assertEquals("prod", profile.getMetricLabels().get("env"));
+        assertEquals("prod", profile.getMetricLabels().get("var"));
 
-        labels.put("env", "dev");
-        assertEquals("prod", profile.getMetricLabels().get("env"));
+        labels.put("var", "dev");
+        assertEquals("prod", profile.getMetricLabels().get("var"));
 
         assertThrows(UnsupportedOperationException.class, () -> profile.getMetricLabels().put("x", "y"));
     }

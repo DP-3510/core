@@ -5,7 +5,7 @@ package consumer_example;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.RuntimeDegradedState;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.execution.AdmissionContext;
 import io.github.dp3510.core.interfaces.execution.AdmissionDecision;
 import io.github.dp3510.core.interfaces.execution.LxAdmissionPolicyInt;

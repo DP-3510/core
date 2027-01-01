@@ -30,7 +30,7 @@ is required only in the mTLS rows. `NETWORK_MODULE_SSL_CONTEXT_NAME` selects the
 client and defaults to `TLS`; it must name a context supported by the JVM when the client is built.
 
 This matrix describes `CustomHttpClientBuilder` itself. Network configuration parsing still reads both
-store path values whenever `NETWORK_MODULE_SSL_ENABLED=true`, the environment network-secret loader attempts to load
+store path values whenever `NETWORK_MODULE_SSL_ENABLED=true`, the variables network-secret loader attempts to load
 both store passwords when SSL is enabled and Vault is disabled, and `SslSetterModule` uses both stores for
 server-side SSL wiring. Do not interpret one-way custom-client behavior as removing those separate
 server/bootstrap requirements.

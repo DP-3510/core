@@ -7,6 +7,7 @@ import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -47,7 +48,7 @@ public class RebuildToolsCommand implements LxCommandInt {
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("CORE_TOOLS",
                 rebuildSucceeded ? Output.OutputStatus.LOADED : Output.OutputStatus.FAILED);
-            Output.printSection("Core tools rebuild", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Core tools rebuild", outputRows);
 
             if (!rebuildSucceeded)
                 return ProcessingResult.error(LogStatus.ERROR,
@@ -90,9 +91,9 @@ public class RebuildToolsCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Modules & secrets management",
+            "Modules",
             "rebuilds tools used by core and the application.",
-            "Rebuilds the basic core tools and the HTTP client set from the current environment, then prints the \"Core tools rebuild\" section.",
+            "Rebuilds the basic core tools and the HTTP client set from the current variables, then prints the \"Core tools rebuild\" section. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

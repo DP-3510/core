@@ -24,7 +24,7 @@ new NetworkRequestSenderModule(client, maxAttempts, retryDelayMs,
   `TRUST_EVERY_ONE`, first non-null), so the fixed-root instance always tracks
   rebuilt HTTP clients.
 - Retry timing uses `-1` as "not configured": an explicitly passed non-negative
-  value always wins; unset values fall back to the `CLIENTS_MODULE` environment
+  value always wins; unset values fall back to the `CLIENTS_MODULE` variables
   configuration (`HTTP_REQUESTS_RETRY_*`, see
   [README.md](README.md#configuration-surface)) and
   finally to the historical defaults — fixed `0` ms delay, every failure stage
@@ -41,7 +41,7 @@ new NetworkRequestSenderModule(client, maxAttempts, retryDelayMs,
 ```
 
 - The two-arg overload uses `ModuleManager.getClientsModule().HTTP_REQUESTS_TIME_OUT_MS`
-  (env `HTTP_REQUESTS_TIME_OUT_MS`, default `30000` ms) and errors when the
+  (var `HTTP_REQUESTS_TIME_OUT_MS`, default `30000` ms) and errors when the
   `CLIENTS_MODULE` module is absent.
 - The request timeout covers response headers; the future timeout covers headers
   **and** stream-body buffering. A body read is aborted only after a full
@@ -49,7 +49,7 @@ new NetworkRequestSenderModule(client, maxAttempts, retryDelayMs,
 - `InputStream` bodies are buffered into a replayable `BufferedHttpResponse`
   (body becomes a `ByteArrayInputStream`) before the result returns. Buffering
   is bounded per response by `HTTP_RESPONSE_MAX_BODY_BYTES`
-  (`ClientsModule`, env-configurable, default 1 GiB) and in aggregate across
+  (`ClientsModule`, var-configurable, default 1 GiB) and in aggregate across
   all concurrent reads by `HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES` (ur-15 /
   DEV-003, default 1 GiB, shared `HttpResponseBodyBudgetModule` reservation
   counter): exceeding either cap fails the request with a `body-read`-stage
@@ -83,4 +83,4 @@ Fixed root under `LxNetworkClientInt.class` + key `network-request-sender`:
 generic registry is rejected. Core bootstrap calls `initNetworkClient()` after
 the HTTP clients are built.
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

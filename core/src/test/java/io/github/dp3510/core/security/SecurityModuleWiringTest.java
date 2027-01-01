@@ -19,7 +19,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// security-module env wiring: the SECURITY_* knobs must reach the token
+// security-module var wiring: the SECURITY_* knobs must reach the token
 // infrastructure through the latched SecurityModule while an absent
 // module reproduces the previous hardcoded defaults exactly
 public class SecurityModuleWiringTest {

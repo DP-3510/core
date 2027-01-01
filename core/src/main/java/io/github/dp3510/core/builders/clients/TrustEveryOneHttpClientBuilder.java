@@ -26,12 +26,12 @@ public class TrustEveryOneHttpClientBuilder implements LxBuildableInt<HttpClient
             return ProcessingResult.error(LogStatus.WARNING, "TRUST_EVERY_ONE_HTTP_CLIENT is not configured to be built.");
         }
 
-        // SEC-001 double opt-in: core has no production-environment indicator,
-        // so the insecure trust-all client is refused in EVERY environment unless
+        // SEC-001 double opt-in: core has no production-variables indicator,
+        // so the insecure trust-all client is refused in EVERY variables unless
         // BOTH BUILD_TRUST_EVERY_ONE_HTTP_CLIENT and
         // TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE are explicitly set to true
         if (!clientsModule.TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE) {
-            return ProcessingResult.error(LogStatus.SECURITY, "TRUST_EVERY_ONE_HTTP_CLIENT build refused: the trust-all client requires BOTH environment variables [BUILD_TRUST_EVERY_ONE_HTTP_CLIENT] and [TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE] to be true. The override flag is a second explicit opt-in for controlled local development only and must never be enabled in production.");
+            return ProcessingResult.error(LogStatus.SECURITY, "TRUST_EVERY_ONE_HTTP_CLIENT build refused: the trust-all client requires BOTH variables [BUILD_TRUST_EVERY_ONE_HTTP_CLIENT] and [TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE] to be true. The override flag is a second explicit opt-in for controlled local development only and must never be enabled in production.");
         }
 
         try {

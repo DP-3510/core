@@ -45,7 +45,7 @@ export FILE_LOGGING_TASK_LOGS_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `FileLoggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `FileLoggingControllerModule` | `start()` / `createTasksDirectory()` — gates tasks-directory creation |
 
 ## Stored in

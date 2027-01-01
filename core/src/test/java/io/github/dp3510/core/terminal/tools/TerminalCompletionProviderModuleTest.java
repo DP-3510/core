@@ -158,7 +158,7 @@ public class TerminalCompletionProviderModuleTest {
     public void testCommandNameContextPrefixCaseAndSigilMatching() {
         TerminalCompletionProviderModule provider =
             new TerminalCompletionProviderModule(terminalWithCommands(
-                "help", "Shows help", "env-var", "Edits env", "ping", "Pings"));
+                "help", "Shows help", "var", "Edits var", "ping", "Pings"));
 
         // partial token
         assertEquals(Arrays.asList("help"), insertTexts(
@@ -226,14 +226,14 @@ public class TerminalCompletionProviderModuleTest {
                 "value", Collections.<String>emptyList(), false, false, false));
 
         EngineTestFixtures.FakeTerminal terminal = coreFlagsTerminal()
-            .command("env-var", new EngineTestFixtures.FakeCommand(
-                EngineTestFixtures.docs("Edits env vars", argSpecs)));
+            .command("var", new EngineTestFixtures.FakeCommand(
+                EngineTestFixtures.docs("Edits variables", argSpecs)));
 
         TerminalCompletionProviderModule provider =
             new TerminalCompletionProviderModule(terminal);
 
         ProcessingResult<TerminalCompletionResult> result =
-            provider.fetchCandidates("env-var ", 8);
+            provider.fetchCandidates("var ", 8);
 
         assertTrue(result.getSuccess());
         assertEquals(TerminalCompletionContext.ARGUMENT,
@@ -264,19 +264,19 @@ public class TerminalCompletionProviderModuleTest {
                 "name", Arrays.asList("-n"), false, true, false));
 
         EngineTestFixtures.FakeTerminal terminal = coreFlagsTerminal()
-            .command("env-var", new EngineTestFixtures.FakeCommand(
-                EngineTestFixtures.docs("Edits env vars", argSpecs)));
+            .command("var", new EngineTestFixtures.FakeCommand(
+                EngineTestFixtures.docs("Edits variables", argSpecs)));
 
         TerminalCompletionProviderModule provider =
             new TerminalCompletionProviderModule(terminal);
 
         assertEquals(Collections.singletonList("--name"), insertTexts(
-            provider.fetchCandidates("env-var --n", 11).getData()));
+            provider.fetchCandidates("var --n", 11).getData()));
 
         // argument VALUES are never completed (A-editor-2): a partial
         // value token matches no flag candidate
         ProcessingResult<TerminalCompletionResult> valueResult =
-            provider.fetchCandidates("env-var --name F", 16);
+            provider.fetchCandidates("var --name F", 16);
         assertEquals(TerminalCompletionContext.ARGUMENT,
             valueResult.getData().fetchContext());
         assertTrue(valueResult.getData().fetchCandidates().isEmpty());
@@ -339,7 +339,7 @@ public class TerminalCompletionProviderModuleTest {
     public void testMetaFlagBeforeCommandNameKeepsCommandContext() {
         TerminalCompletionProviderModule provider =
             new TerminalCompletionProviderModule(coreFlagsTerminal()
-                .command("env-var", new EngineTestFixtures.FakeCommand())
+                .command("var", new EngineTestFixtures.FakeCommand())
                 .command("help", new EngineTestFixtures.FakeCommand()));
 
         // a bare meta flag is skipped; the current token is still the
@@ -348,7 +348,7 @@ public class TerminalCompletionProviderModuleTest {
             provider.fetchCandidates("-y ", 3);
         assertEquals(TerminalCompletionContext.COMMAND_NAME,
             flagOnly.getData().fetchContext());
-        assertEquals(Arrays.asList("env-var", "help"),
+        assertEquals(Arrays.asList("help", "var"),
             insertTexts(flagOnly.getData()));
 
         // a takes-arguments meta flag swallows its tail so tail tokens
@@ -357,12 +357,12 @@ public class TerminalCompletionProviderModuleTest {
             provider.fetchCandidates("--change-args foo ", 19);
         assertEquals(TerminalCompletionContext.COMMAND_NAME,
             tailSwallowed.getData().fetchContext());
-        assertEquals(Arrays.asList("env-var", "help"),
+        assertEquals(Arrays.asList("help", "var"),
             insertTexts(tailSwallowed.getData()));
 
         // meta flag + partial command token still completes names
-        assertEquals(Collections.singletonList("env-var"), insertTexts(
-            provider.fetchCandidates("-y env", 6).getData()));
+        assertEquals(Collections.singletonList("var"), insertTexts(
+            provider.fetchCandidates("-y var", 6).getData()));
     }
 
     // TESTS — caps and failure paths
@@ -372,7 +372,7 @@ public class TerminalCompletionProviderModuleTest {
 
         EngineTestFixtures.FakeTerminal terminal =
             new EngineTestFixtures.FakeTerminal();
-        for (String name : Arrays.asList("deploy", "env-var", "help", "ping", "version"))
+        for (String name : Arrays.asList("deploy", "var", "help", "ping", "version"))
             terminal.command(name, new EngineTestFixtures.FakeCommand());
 
         TerminalCompletionProviderModule provider =
@@ -382,7 +382,7 @@ public class TerminalCompletionProviderModuleTest {
             provider.fetchCandidates("", 0);
 
         // sorted registry order, truncated at the configured bound
-        assertEquals(Arrays.asList("deploy", "env-var", "help"),
+        assertEquals(Arrays.asList("deploy", "help", "ping"),
             insertTexts(result.getData()));
     }
 

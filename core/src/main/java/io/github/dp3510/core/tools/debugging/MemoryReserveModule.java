@@ -43,10 +43,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // pressure; a stop-the-world full GC is not guaranteed and can itself
 // stall the emergency path. If measurement shows the freed bytes are
 // not reclaimed promptly, a follow-up may add a bounded System.gc()
-// behind the same env knob — deliberately NOT added now.
+// behind the same var knob — deliberately NOT added now.
 //
 // RELOAD: NOT reloadable at runtime — the array is committed once at
-// bootstrap while the heap is healthy; changing the env var requires a
+// bootstrap while the heap is healthy; changing the variable requires a
 // restart (explicit, documented exception to live-reload). The stats
 // command prints "committed at bootstrap".
 //
@@ -112,7 +112,7 @@ public final class MemoryReserveModule {
             RuntimeResilienceConfigurationsModule configurations = ModuleManager.getRuntimeResilienceConfigurations();
             long configuredBytes = configurations == null ? 0L : configurations.RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES;
 
-            // defensive clamp — the env builder already validates >= 0;
+            // defensive clamp — the var builder already validates >= 0;
             // a foreign configurations module could still carry a
             // negative, which is treated as disabled rather than fatal
             if (configuredBytes < 0L)

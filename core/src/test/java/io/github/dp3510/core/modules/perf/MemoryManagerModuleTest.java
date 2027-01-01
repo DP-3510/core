@@ -22,7 +22,7 @@ import javax.management.ObjectName;
 import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 // own
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
@@ -33,7 +33,7 @@ import io.github.dp3510.core.modules.perf.models.GcRequestDecision;
 import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
 import io.github.dp3510.core.modules.perf.models.MemoryPoolSample;
 import io.github.dp3510.core.modules.perf.models.MemorySample;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class MemoryManagerModuleTest {
@@ -199,7 +199,7 @@ public class MemoryManagerModuleTest {
         for (Map.Entry<String, String> entry : extraValues.entrySet())
             values.put(entry.getKey(), entry.getValue());
 
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(values)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(values)).build().getData();
     }
 
     private MemoryCaptureModule buildHeapCaptureModule(

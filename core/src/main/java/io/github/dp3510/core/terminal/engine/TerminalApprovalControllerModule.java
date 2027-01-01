@@ -22,6 +22,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandSegment;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagContext;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagOutcome;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -201,7 +202,7 @@ public class TerminalApprovalControllerModule {
 
             // already approved on the command line (-y) — no prompt
             if (invocation.fetchApproved())
-                return ProcessingResult.success(LogStatus.MESSAGE,
+                return ProcessingResult.success(LogStatus.INFO,
                     "Invocation [" + invocation.fetchInvocationId()
                         + "] is already approved; skipping the prompt.",
                     new SegmentApproval(
@@ -215,7 +216,7 @@ public class TerminalApprovalControllerModule {
             // trigger rule R1: zero SUPPLIED non-meta args → no approval
             // (interactive prompting is itself user consent)
             if (suppliedArguments == null || suppliedArguments.isEmpty())
-                return ProcessingResult.success(LogStatus.MESSAGE,
+                return ProcessingResult.success(LogStatus.INFO,
                     "Invocation [" + invocation.fetchInvocationId()
                         + "] supplies no arguments; approval not required.",
                     new SegmentApproval(
@@ -321,7 +322,7 @@ public class TerminalApprovalControllerModule {
                 approvals.add(approved.getData());
             }
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Collected " + approvals.size()
                     + " terminal approval decision(s) for the command chain.",
                 Collections.unmodifiableList(approvals));
@@ -369,7 +370,7 @@ public class TerminalApprovalControllerModule {
                         "Approval input closed for invocation ["
                             + current.fetchInvocationId()
                             + "]; declining (fail-safe).");
-                    return ProcessingResult.success(LogStatus.MESSAGE,
+                    return ProcessingResult.success(LogStatus.INFO,
                         "Approval for invocation [" + current.fetchInvocationId()
                             + "] declined: input closed.",
                         new SegmentApproval(
@@ -393,12 +394,12 @@ public class TerminalApprovalControllerModule {
                     TerminalCommandInvocation approved =
                         copyWithApproval(current, true);
 
-                    ProcessingResult.success(LogStatus.MESSAGE,
+                    ProcessingResult.success(LogStatus.INFO,
                         "Approval granted for command ["
                             + current.fetchCommandName() + "] (invocation ["
                             + current.fetchInvocationId() + "]).");
 
-                    return ProcessingResult.success(LogStatus.MESSAGE,
+                    return ProcessingResult.success(LogStatus.INFO,
                         "Invocation [" + current.fetchInvocationId()
                             + "] approved by the user.",
                         new SegmentApproval(
@@ -411,12 +412,12 @@ public class TerminalApprovalControllerModule {
                     || normalized.equals("n")
                     || normalized.equals("no")
                     || normalized.equals("q")) {
-                    ProcessingResult.success(LogStatus.MESSAGE,
+                    ProcessingResult.success(LogStatus.INFO,
                         "Approval declined for command ["
                             + current.fetchCommandName() + "] (invocation ["
                             + current.fetchInvocationId() + "]).");
 
-                    return ProcessingResult.success(LogStatus.MESSAGE,
+                    return ProcessingResult.success(LogStatus.INFO,
                         "Invocation [" + current.fetchInvocationId()
                             + "] declined by the user.",
                         new SegmentApproval(
@@ -463,7 +464,7 @@ public class TerminalApprovalControllerModule {
                             + current.fetchInvocationId()
                             + "]; declining.");
 
-                    return ProcessingResult.success(LogStatus.MESSAGE,
+                    return ProcessingResult.success(LogStatus.INFO,
                         "Invocation [" + current.fetchInvocationId()
                             + "] declined: approval attempts exhausted.",
                         new SegmentApproval(
@@ -589,7 +590,11 @@ public class TerminalApprovalControllerModule {
             // redactSensitiveCells=false: masking is spec-driven above;
             // the cell redactor would also hide legitimate arg NAMES like
             // "api-key" via isSensitiveName heuristics
+            // layer-colored-output s11: the approval-prompt table title
+            // carries the engine's own layer (core) — the prompt is a
+            // core terminal-engine surface, not command-owned output
             String table = Output.formatTable(
+                LayerOutput.resolveCommand(this),
                 "Arguments", headers, rows, false);
 
             writeBlock(table);

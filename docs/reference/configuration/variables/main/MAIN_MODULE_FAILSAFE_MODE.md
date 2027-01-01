@@ -80,9 +80,9 @@ Scope and limitations:
 - Suppression applies only to `status != 0` shutdowns routed through
   `ShutdownControllerModule`; a consumer that calls `System.exit()` directly on the
   failure result still kills the process.
-- The flag is read from the environment **at failure time** by
+- The flag is read from the variables **at failure time** by
   `CoreBootstrapModule` and **at shutdown-call time** by
-  `ShutdownControllerModule` (null-guarded `ModuleManager.getEnvironment()`), so it
+  `ShutdownControllerModule` (null-guarded `ModuleManager.getVariables()`), so it
   still applies when `MainModule` itself failed to build.
 - **Parse asymmetry vs NEVER_TERMINATE:** `MainModuleBuilder.tryToBuild()`
   parses `MAIN_MODULE_FAILSAFE_MODE` **strictly** while building the basic
@@ -110,8 +110,8 @@ export MAIN_MODULE_FAILSAFE_MODE=true
 
 | Class | Method |
 |-------|--------|
-| `MainModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; stored on the built `MainModule` |
-| `CoreBootstrapModule` | `tryFailsafeTerminalKeepAlive()` — re-reads the flag from the environment on every bootstrap failure (both the result-failure and exception paths) and delegates the keep-alive to `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` |
+| `MainModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; stored on the built `MainModule` |
+| `CoreBootstrapModule` | `tryFailsafeTerminalKeepAlive()` — re-reads the flag from the variables on every bootstrap failure (both the result-failure and exception paths) and delegates the keep-alive to `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` |
 | `CoreStarterModule` | `processing()` — parses the flag after `BASIC_STARTED` (`isJvmLivenessFlagEnabled`) and engages `JvmLivenessSentinelModule` when either survivable flag is set |
 | `JvmLivenessSentinelModule` | `ensureSentinelEngaged()` — single-flight non-daemon park thread pinning the JVM for the app lifetime |
 | `ShutdownControllerModule` | `evaluateShutdownSuppression()` — re-reads the flag at shutdown-call time and suppresses `status != 0` shutdowns while the bootstrap window is open |
@@ -120,7 +120,7 @@ export MAIN_MODULE_FAILSAFE_MODE=true
 
 ## Stored in
 
-`MainModule.FAILSAFE_MODE` — and re-read directly from the environment by
+`MainModule.FAILSAFE_MODE` — and re-read directly from the variables by
 `CoreStarterModule` (sentinel gate), `CoreBootstrapModule` (bootstrap-failure
 keep-alive) and `ShutdownControllerModule` (suppression gate) at their
 respective call times.
@@ -134,4 +134,4 @@ respective call times.
 - [README.md](README.md) — main module variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-30

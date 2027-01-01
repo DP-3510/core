@@ -6,7 +6,7 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // terminal-progress config module — process-wide presentation tuning for
 // the tools/progress engine, built once at bootstrap from the
-// TERMINAL_PROGRESS_* env vars. Only user-facing layout/rendering knobs
+// TERMINAL_PROGRESS_* variables. Only user-facing layout/rendering knobs
 // are exposed here; the derived layout internals of
 // TerminalProgressLineBuilderModule (FIXED_COLUMNS_OVERHEAD,
 // WRAP_SAFETY_MARGIN, PROGRESS_PERCENT_WIDTH, PROGRESS_ETA_WIDTH,
@@ -29,7 +29,7 @@ public class ProgressModule implements LxConfigurableInt {
 
     public ProgressModule() {
         // width-budget defaults tripled (80 -> 240, 120 -> 360) per
-        // plan/terminal-rework A-prog-1; env overrides still win
+        // plan/terminal-rework A-prog-1; var overrides still win
         this.TERMINAL_PROGRESS_DEFAULT_WIDTH = 240;
         this.TERMINAL_PROGRESS_MIN_WIDTH = 13;
         this.TERMINAL_PROGRESS_MIN_LINE_WIDTH = 71;

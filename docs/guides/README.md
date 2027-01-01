@@ -7,13 +7,15 @@ performance tuning.
 | Guide | Purpose |
 |-------|---------|
 | [Getting started from zero](getting-started.md) | Create and boot a new core-based application |
-| [Configuration](configuration.md) | Environment, rebuilds, secrets, and safe defaults |
+| [Configuration](configuration.md) | Variables, rebuilds, secrets, and safe defaults |
 | [Execution quickstart](execution-quickstart.md) | Register and run a workload on the execution engine |
 | [Logging and diagnostics](logging-and-diagnostics.md) | `ProcessingResult`, file logging, root causes, output control |
 | [Output and modules](output-and-modules.md) | Strict output blocks, colored statuses, and module registration |
+| [Layer-colored output](layer-colored-output.md) | Layer-id resolution, descriptor registration, `Output` layer overloads, and style precedence |
 | [Progress and messages](progress-and-messages.md) | Progress bars vs `MESSAGE` logs — when to use which |
-| [Performance tuning](performance-tuning.md) | `PERF_*` env surface, per-workload profiles, `$ gc` / `$ prf-stats` |
+| [Performance tuning](performance-tuning.md) | `PERF_*` var surface, per-workload profiles, `$ gc` / `$ prf-stats` |
 | [Migration](migration.md) | `1.5.x` → `2.0.0` breaking-change reference (and the pre-`1.5.x` legacy appendix) |
+| [Migration 2.1.0](migration-2.1.0.md) | `2.0.x` → `2.1.0` breaking-change reference — the env→var API/command rename and precedence flip |
 
 ## Integration
 
@@ -35,9 +37,9 @@ registration, and terminal commands.
 - Class-level behavior: the public contract pages under [api/](../api/) and the core feature
   pages under [core/](../core/). The per-component reference pages are still being migrated
   from `docs/2.0.0/components/` (see [MIGRATION_MAP.md](../MIGRATION_MAP.md)).
-- Every environment variable with its verified default:
+- Every variable with its verified default:
   [reference/configuration/README.md](../reference/configuration/README.md).
 
 Read [Getting started](getting-started.md) first, then pick the guide that matches your task.
 
-**Last verified:** 2.0.2 — 2026-12-24
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

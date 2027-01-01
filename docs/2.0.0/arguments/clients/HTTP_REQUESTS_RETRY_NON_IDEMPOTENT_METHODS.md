@@ -43,7 +43,7 @@ export HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `NetworkRequestSenderModule` | `resolveEffectiveMaxAttempts()` / `isRetryPermittedForMethod()` |
 
 ## Stored in

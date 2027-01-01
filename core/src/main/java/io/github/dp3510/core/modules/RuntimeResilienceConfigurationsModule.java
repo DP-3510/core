@@ -6,7 +6,7 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // runtime-resilience configuration module (lifecycle-hardening c-01,
 // plan/lifecycle-hardening): the shared configurations module every
-// RUNTIME_RESILIENCE_* knob lands on — c-01 owns the module, its env
+// RUNTIME_RESILIENCE_* knob lands on — c-01 owns the module, its var
 // builder and the stats command; sibling steps APPEND further fields
 // to this same module instead of creating parallel ones (c-03 adds
 // RUNTIME_RESILIENCE_ADMISSION_ENABLED +
@@ -22,8 +22,8 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 // module lazily at use time with absent-module defaults, so a missing
 // module reproduces the hardcoded defaults exactly
 // (TerminalConfigurationsModule precedent). Hot-path consumers MUST
-// resolve the effective value at use time — either re-read the env var
-// through LxEnvironmentInt per use or via a RebuildToolsCommand-style
+// resolve the effective value at use time — either re-read the variable
+// through LxVariablesInt per use or via a RebuildToolsCommand-style
 // rebuild — and document the choice per knob; the stats command prints
 // the EFFECTIVE value either way.
 public class RuntimeResilienceConfigurationsModule implements LxConfigurableInt {

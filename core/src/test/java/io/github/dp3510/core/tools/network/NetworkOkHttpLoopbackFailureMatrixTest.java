@@ -138,7 +138,7 @@ public class NetworkOkHttpLoopbackFailureMatrixTest {
     }
 
     // leg (b) — RFC 2606 reserved TLD through the REAL OkHttp stack. The
-    // environment assumption is verified first so a wildcard-resolving
+    // variables assumption is verified first so a wildcard-resolving
     // resolver skips the leg instead of failing spuriously; whichever
     // java.net signature OkHttp delivers (UnknownHostException directly or
     // a ConnectException caused by one) must classify [dns-resolve]

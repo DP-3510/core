@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.terminal.TerminalModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -132,13 +132,13 @@ public class CoreBootstrapFailsafeModeTest {
     ) {
         return CoreBootstrapModule.builder()
             .appVersion("failsafe-mode-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();
     }
 
-    // same environment shape as CoreStarterBootstrapErrorTest.baseValues;
+    // same variables shape as CoreStarterBootstrapErrorTest.baseValues;
     // CORE_AUTO_START must be true so the bootstrap proceeds past the
     // basic-modules stage into the additional-modules build, where
     // NETWORK_MODULE_TLS_VERSION=TLSv1.0 makes NetworkModuleBuilder fail and

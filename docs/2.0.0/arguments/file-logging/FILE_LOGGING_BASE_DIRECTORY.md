@@ -25,7 +25,7 @@ logging is disabled, the value is optional and unused.
 ## Purpose
 
 Base directory below which core creates one app-session directory per run
-(`<app-slug>-<yyyy.MM.dd-HHmmss>`, derived from `MAIN_MODULE_APP_NAME`) and, inside it, the active
+(`<app-slug>-<yyyy.MM.dd>-<runIndex>`, derived from `MAIN_MODULE_APP_NAME`) and, inside it, the active
 `current-run` date-session folder and its `yyyy.MM.dd-NN` archive folders. Core creates the
 directory hierarchy when missing. The process user must be able to
 create and write below this path.
@@ -53,7 +53,7 @@ application-writable location.
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxEnvironmentInt.parseString()` |
+| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxVariablesInt.parseString()` |
 | `FileLoggingControllerModule` | `start()` — base creation, recovery scan, run-folder allocation |
 
 ## Stored in

@@ -16,7 +16,7 @@ public class MainModule implements LxConfigurableInt {
     public final boolean FAILSAFE_MODE;
     // MAIN_MODULE_NEVER_TERMINATE_MODE parsed once at build time (audit B6a);
     // read by CoreStarterModule and ShutdownControllerModule instead of an
-    // ad-hoc call-time env read so the effective value is visible in stats
+    // ad-hoc call-time var read so the effective value is visible in stats
     public final boolean NEVER_TERMINATE_MODE;
 
     public final boolean ARE_SET;

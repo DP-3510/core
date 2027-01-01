@@ -11,8 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -33,8 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
 // BootstrapTransactionModule.resetForTests() releases a leaked claim.
 public class CoreStarterModuleUnitTest {
 
-    // the LxEnvironmentInt read accessors that a faulting environment
-    // intercepts — mirrors CoreStarterBootstrapErrorTest.FaultingEnvironment,
+    // the LxVariablesInt read accessors that a faulting variables
+    // intercepts — mirrors CoreStarterBootstrapErrorTest.FaultingVariables,
     // which throws on exactly these methods and delegates with/withAll/
     // asMap/isOverridden/fetchOverriddenKeys verbatim
     private static final Set<String> READ_METHODS = Set.of(
@@ -63,55 +63,55 @@ public class CoreStarterModuleUnitTest {
 
     // CONSTRUCTOR CONTRACT — all three constructors, the nullable
     // app-version side effect on ModuleManager.APP_VERSION, and the
-    // explicit-environment fallback to the seeded module
+    // explicit-variables fallback to the seeded module
     @Test
-    public void testConstructorsExposeAppVersionAndEnvironment() {
-        LxEnvironmentInt seededEnvironment = ModuleManager.getEnvironment();
-        assertNotNull(seededEnvironment, "resetForTests must reseed the environment module");
+    public void testConstructorsExposeAppVersionAndVariables() {
+        LxVariablesInt seededVariables = ModuleManager.getVariables();
+        assertNotNull(seededVariables, "resetForTests must reseed the variables module");
 
-        // no-arg constructor: null version, seeded environment
+        // no-arg constructor: null version, seeded variables
         CoreStarterModule plain = new CoreStarterModule();
         assertNull(plain.getAppVersion());
-        assertSame(seededEnvironment, plain.getEnvironment());
+        assertSame(seededVariables, plain.getVariables());
         assertEquals("not-set", ModuleManager.getAppVersion(), "a null app version must not touch the static APP_VERSION");
 
         // version-only constructor: registers the version on ModuleManager
         CoreStarterModule versioned = new CoreStarterModule("unit-ctor-version");
         assertEquals("unit-ctor-version", versioned.getAppVersion());
-        assertSame(seededEnvironment, versioned.getEnvironment());
+        assertSame(seededVariables, versioned.getVariables());
         assertEquals("unit-ctor-version", ModuleManager.getAppVersion());
 
-        // explicit environment wins over the seeded module; a null
-        // explicit environment falls back to it
-        LxEnvironmentInt explicitEnvironment = EnvironmentModule.of(Map.of("UNIT_KEY", "unit-value"));
-        CoreStarterModule explicit = new CoreStarterModule(null, explicitEnvironment);
+        // explicit variables wins over the seeded module; a null
+        // explicit variables falls back to it
+        LxVariablesInt explicitVariables = VariablesModule.of(Map.of("UNIT_KEY", "unit-value"));
+        CoreStarterModule explicit = new CoreStarterModule(null, explicitVariables);
         assertNull(explicit.getAppVersion());
-        assertSame(explicitEnvironment, explicit.getEnvironment());
+        assertSame(explicitVariables, explicit.getVariables());
 
         CoreStarterModule fallback = new CoreStarterModule("unit-ctor-fallback", null);
-        assertSame(seededEnvironment, fallback.getEnvironment(), "a null explicit environment must fall back to the seeded module");
+        assertSame(seededVariables, fallback.getVariables(), "a null explicit variables must fall back to the seeded module");
     }
 
-    // SEEDED-MODULE GUARD — with the seeded LxEnvironmentInt removed and
-    // no explicit environment, validateSeededModules fails BEFORE any
+    // SEEDED-MODULE GUARD — with the seeded LxVariablesInt removed and
+    // no explicit variables, validateSeededModules fails BEFORE any
     // module building: the transaction is rolled back, the lifecycle is
     // marked FAILED and an honest ERROR result naming the missing module
     // is returned. Cheap path: no progress session, no registry window,
     // no builders run.
     @Test
-    public void testMissingSeededEnvironmentFailsBootstrapAndMarksLifecycleFailed() {
-        ModuleManager.removeModule(LxEnvironmentInt.class);
+    public void testMissingSeededVariablesFailsBootstrapAndMarksLifecycleFailed() {
+        ModuleManager.removeModule(LxVariablesInt.class);
 
-        CoreStarterModule starter = new CoreStarterModule("unit-missing-env");
-        assertNull(starter.getEnvironment(), "the constructor must capture the absent seeded environment as null");
+        CoreStarterModule starter = new CoreStarterModule("unit-missing-var");
+        assertNull(starter.getVariables(), "the constructor must capture the absent seeded variables as null");
 
         ProcessingResult<Boolean> result = starter.processingWithResult();
 
         assertNotNull(result, "the seeded-module guard must still return a ProcessingResult");
-        assertFalse(result.getSuccess(), "a missing seeded environment must fail the bootstrap");
+        assertFalse(result.getSuccess(), "a missing seeded variables must fail the bootstrap");
         assertEquals(LogStatus.ERROR, result.getLogStatus());
         assertNotNull(result.getMessage());
-        assertTrue(result.getMessage().contains("LxEnvironmentInt"),
+        assertTrue(result.getMessage().contains("LxVariablesInt"),
             "the failure must name the missing seeded module, got [" + result.getMessage() + "]");
         assertTrue(result.getMessage().contains("validating seeded modules"),
             "the failure must name the seeded-modules step, got [" + result.getMessage() + "]");
@@ -144,7 +144,7 @@ public class CoreStarterModuleUnitTest {
         try {
             ProcessingResult<Boolean> result = new CoreStarterModule(
                 "unit-held-claim",
-                EnvironmentModule.of(baseValues())
+                VariablesModule.of(baseValues())
             ).processingWithResult();
 
             assertNotNull(result);
@@ -170,7 +170,7 @@ public class CoreStarterModuleUnitTest {
             after.getData().abort();
     }
 
-    // DEEP FAILURE PATH — an Error thrown by the environment while the
+    // DEEP FAILURE PATH — an Error thrown by the variables while the
     // basic-modules builder reads MAIN_MODULE_APP_NAME propagates past
     // the builders' Exception-only catches into processing()'s
     // catch (Throwable) boundary: the bootstrap transaction rolls back
@@ -181,15 +181,15 @@ public class CoreStarterModuleUnitTest {
     // fails before file logging, the memory reserve, the app-activity
     // watchdog and every daemon starts.
     @Test
-    public void testEnvironmentErrorDuringBootstrapIsContainedAndMarksFailed() {
-        LxEnvironmentInt faultingEnvironment = faultingEnvironment(
-            EnvironmentModule.of(baseValues()),
+    public void testVariablesErrorDuringBootstrapIsContainedAndMarksFailed() {
+        LxVariablesInt faultingVariables = faultingVariables(
+            VariablesModule.of(baseValues()),
             "MAIN_MODULE_APP_NAME"
         );
 
         ProcessingResult<Boolean> result = null;
         try {
-            result = new CoreStarterModule("unit-bootstrap-error", faultingEnvironment).processingWithResult();
+            result = new CoreStarterModule("unit-bootstrap-error", faultingVariables).processingWithResult();
         }
         catch (Throwable t) {
             fail("an Error inside the bootstrap must be contained by the Throwable boundary, got escaped [" + t + "]");
@@ -205,7 +205,7 @@ public class CoreStarterModuleUnitTest {
     // basic modules/tools build return a failure ProcessingResult (not an
     // exception), exercising the !basicModuleResult/!basicToolsResult
     // branch with its first-failure/secondary-failure message composition
-    // and the full rollback funnel. Same env probe as
+    // and the full rollback funnel. Same var probe as
     // CoreStarterModuleProgressTest.testBasicModuleFailureFinalizesFailedAtAttemptedPercentage.
     @Test
     public void testBasicModulesFailureReturnsFailedBootstrapResult() {
@@ -214,7 +214,7 @@ public class CoreStarterModuleUnitTest {
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "unit-basic-modules-failure",
-            EnvironmentModule.of(values)
+            VariablesModule.of(values)
         ).processingWithResult();
 
         assertNotNull(result);
@@ -240,17 +240,17 @@ public class CoreStarterModuleUnitTest {
         return values;
     }
 
-    // a delegating LxEnvironmentInt proxy that throws the Error under
+    // a delegating LxVariablesInt proxy that throws the Error under
     // test on reads of the single fault key — the same fault contract as
-    // CoreStarterBootstrapErrorTest.FaultingEnvironment but without ~200
+    // CoreStarterBootstrapErrorTest.FaultingVariables but without ~200
     // lines of hand-written delegation
-    private static LxEnvironmentInt faultingEnvironment(
-        LxEnvironmentInt delegate,
+    private static LxVariablesInt faultingVariables(
+        LxVariablesInt delegate,
         String faultKey
     ) {
-        return (LxEnvironmentInt) Proxy.newProxyInstance(
-            LxEnvironmentInt.class.getClassLoader(),
-            new Class<?>[] { LxEnvironmentInt.class },
+        return (LxVariablesInt) Proxy.newProxyInstance(
+            LxVariablesInt.class.getClassLoader(),
+            new Class<?>[] { LxVariablesInt.class },
             (proxy, method, args) -> {
                 if (args != null && args.length > 0 && faultKey.equals(args[0]) && READ_METHODS.contains(method.getName()))
                     throw new StackOverflowError("core-starter-unit-fault");

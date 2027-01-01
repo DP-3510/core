@@ -30,7 +30,7 @@ each of the three shared HTTP clients (`DEFAULT_HTTP_CLIENT`,
 connection reuse instead, set
 `HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS=0`.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-set` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -44,7 +44,7 @@ export HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS=60000
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `<= 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects values `<= 0` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.connectionPoolKeepAliveDurationMillis()` |
 | `OkHttpHttpClientImpl` | constructor — `new ConnectionPool(..., keepAliveDuration, MILLISECONDS)` |
 
@@ -56,4 +56,4 @@ export HTTP_CLIENT_CONNECTION_POOL_KEEP_ALIVE_DURATION_MS=60000
 
 - [HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md](HTTP_CLIENT_CONNECTION_POOL_MAX_IDLE_CONNECTIONS.md) — `0` disables idle reuse (the "off" switch for this knob)
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

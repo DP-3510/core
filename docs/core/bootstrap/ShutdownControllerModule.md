@@ -7,7 +7,7 @@ runs the sequence; a concurrent caller receives an in-progress `WARNING` result,
 after completion receives the stored result — the cleanup steps never execute twice.
 
 **Survivable-mode suppression (since 2.0.0-beta-01):** a `status != 0` call may be *suppressed*
-before the latch is claimed when an opt-in env flag is on — `MAIN_MODULE_NEVER_TERMINATE_MODE`
+before the latch is claimed when an opt-in var flag is on — `MAIN_MODULE_NEVER_TERMINATE_MODE`
 (app lifetime) or `MAIN_MODULE_FAILSAFE_MODE` (only while the bootstrap window is open: the
 keep-alive already engaged, or no normal `TerminalModule.start()` session was ever established;
 `ModuleManager`'s `KEEP_ALIVE_TERMINAL_ENGAGED` /
@@ -17,7 +17,7 @@ in-progress checks still run first inside `SHUTDOWN_LOCK`, then the flag check a
 the latch is claimed only after re-verifying under the lock. A suppressed call returns a
 `WARNING` result naming the flag, touches no latch/lifecycle/teardown/`SHUTDOWN_HANDLER`, and
 leaves `SHUTDOWN_RESULT == null` so a later intentional terminate still works. Flags are
-read at call time via `ModuleManager.getEnvironment()`. Suppression requires the keep-alive
+read at call time via `ModuleManager.getVariables()`. Suppression requires the keep-alive
 ensure to succeed — **except** under `MAIN_MODULE_NEVER_TERMINATE_MODE` when a keep-alive was
 **already engaged** (the marker is a one-way engagement latch snapshotted before the re-invoke,
 not a liveness check): an already-engaged session keeps suppressing even if the fresh ensure
@@ -96,4 +96,4 @@ ShutdownControllerModule.setShutdownHandler(new ShutdownHandler() {
 
 Use `ShutdownControllerModule.resetToDefault()` to restore normal process termination behavior.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

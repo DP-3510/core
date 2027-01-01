@@ -9,7 +9,7 @@ a status can be muted on the console and still written to files, and vice versa.
 
 Every file-logging variable has its own contract page under
 [reference/configuration/variables/file-logging/](../../reference/configuration/variables/file-logging/), indexed from the
-[environment variables index](../../reference/configuration/variables/README.md#file-logging-configuration):
+[variables index](../../reference/configuration/variables/README.md#file-logging-configuration):
 
 | Group | Variables |
 |-------|-----------|
@@ -18,6 +18,7 @@ Every file-logging variable has its own contract page under
 | Terminal capture | `FILE_LOGGING_TERMINAL_CAPTURE`, `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` |
 | Per-status file toggles | `FILE_LOGGING_CORE_OUT_PUT`, `FILE_LOGGING_INFO_OUT_PUT`, `FILE_LOGGING_MESSAGE_OUT_PUT`, `FILE_LOGGING_SECURITY_OUT_PUT`, `FILE_LOGGING_WARNING_OUT_PUT`, `FILE_LOGGING_ERROR_OUT_PUT`, `FILE_LOGGING_EXCEPTION_OUT_PUT` |
 | Core-events channel | `FILE_LOGGING_CORE_EVENT_OUT_PUT`, `FILE_LOGGING_CORE_EVENT_FILE_NAME` — dedicated `core-events.log` file for `LogEventCategory.CORE` events in every `FILE_LOGGING_MODE` |
+| Retention | `FILE_LOGGING_RETENTION_ENABLED`, `FILE_LOGGING_RETENTION_KEEP_RUNS`, `FILE_LOGGING_RETENTION_KEEP_DAYS`, `FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS`, `FILE_LOGGING_RETENTION_SCAN_LIMIT` — opt-in pruning of old app-session directories (default off; see [FileLogging.md](FileLogging.md#log-retention)) |
 
 Minimal example:
 
@@ -48,7 +49,9 @@ is documented in [README.md](README.md) and specified in
 [FileLogging.md](FileLogging.md#session-directory-lifecycle). Changing a
 lifecycle variable through `$ rb-modules` stops and restarts file logging with a fresh
 app-session and date-session tree; output-toggle-only changes are pushed into the live sink
-without a restart. The exact rebuild ordering is in
+without a restart. Retention knobs (`FILE_LOGGING_RETENTION_*`) are lifecycle-neutral: a
+retention-only change takes the same in-place update path and re-applies the pruning pass
+immediately when the effective policy changed. The exact rebuild ordering is in
 [FileLogging.md](FileLogging.md#rebuild-behavior--rb-modules).
 
 ## Related
@@ -61,4 +64,4 @@ without a restart. The exact rebuild ordering is in
   `FILE_LOGGING_TASK_LOGS_ENABLED` / `FILE_LOGGING_TASKS_DIRECTORY_NAME`
 - [audit.md](audit.md) — reviewing the produced files with `$ log-sessions` / `$ log-audit`
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30

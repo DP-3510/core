@@ -18,7 +18,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  * everywhere they could be echoed: approval rendering,
  * {@code --change-args} echoes, {@code --help} examples, and the
  * session-capture {@code maskedSegment}. Commands declaring sensitive
- * args (e.g. {@code env-edit}'s value argument) rely on the engine and
+ * args (e.g. {@code var-set}'s value argument) rely on the engine and
  * capture paths honoring this flag — raw values must never reach logs
  * or session captures.
  *

@@ -11,16 +11,16 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 // own
 import io.github.dp3510.core.interfaces.network.LxNetworkClientInt;
-import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsEntriesInt;
-import io.github.dp3510.core.interfaces.environment.LxRemoteSecretsSourceInt;
-import io.github.dp3510.core.interfaces.environment.RemoteSecretEntry;
+import io.github.dp3510.core.interfaces.secrets.LxRemoteSecretsEntriesInt;
+import io.github.dp3510.core.interfaces.secrets.LxRemoteSecretsSourceInt;
+import io.github.dp3510.core.interfaces.secrets.RemoteSecretEntry;
 import io.github.dp3510.core.interfaces.security.LxSecretHandleInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.tools.network.NetworkRequestSenderModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 
 
 public class VaultServerAdapterModule implements LxRemoteSecretsSourceInt, LxRemoteSecretsEntriesInt {

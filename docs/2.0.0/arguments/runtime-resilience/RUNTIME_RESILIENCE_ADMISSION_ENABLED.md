@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -31,7 +31,7 @@ applies: control-plane work is always admitted, PRESSURE defers bounded by
 work.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-edit` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -44,7 +44,7 @@ export RUNTIME_RESILIENCE_ADMISSION_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `DefaultAdmissionPolicyModule` | admission evaluation — `false` short-circuits to ADMIT |
 
 ## Stored in

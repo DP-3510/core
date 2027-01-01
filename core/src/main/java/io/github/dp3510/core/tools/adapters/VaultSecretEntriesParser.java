@@ -8,7 +8,7 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.ObjectMapper;
 // own
-import io.github.dp3510.core.interfaces.environment.RemoteSecretEntry;
+import io.github.dp3510.core.interfaces.secrets.RemoteSecretEntry;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 

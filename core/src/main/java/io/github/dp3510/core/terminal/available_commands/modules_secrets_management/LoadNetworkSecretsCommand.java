@@ -10,7 +10,7 @@ import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
-// "$ ld-ntw-sec" — loads network secrets from the environment and the
+// "$ ld-ntw-sec" — loads network secrets from the variables and the
 // vault. Pure arg-map command: no declared args, never reads stdin.
 // It was previously registered through the interactive LxCommandInt
 // slot by mistake (a latent misclassification — it never consumed
@@ -36,14 +36,14 @@ public class LoadNetworkSecretsCommand implements LxCommandInt {
         try {
             DataLoadControllerModule dataLoadController = new DataLoadControllerModule();
 
-            ProcessingResult<Boolean> envSecretsResult = dataLoadController.loadEnvSecrets();
+            ProcessingResult<Boolean> varSecretsResult = dataLoadController.loadVarSecrets();
             ProcessingResult<Boolean> remoteSecretsResult = dataLoadController.loadRemoteSecrets();
 
             // command banner goes through the console command-output channel (ur-12)
             LogOutputModule.getInstance().printCommandOutput("\n=== Network secret loading was invoked ===\n\n");
 
             boolean secretsLoaded =
-                isSuccessfulLoad(envSecretsResult) &&
+                isSuccessfulLoad(varSecretsResult) &&
                 isSuccessfulLoad(remoteSecretsResult);
 
             if (!secretsLoaded)
@@ -88,9 +88,9 @@ public class LoadNetworkSecretsCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Modules & secrets management",
-            "loads network secrets from environment or Vault.",
-            "Loads environment-defined network secrets and remote (Vault) secrets into the secret manager, then prints the \"Network secret loading was invoked\" marker.",
+            "Secrets",
+            "loads network secrets from variables or Vault.",
+            "Loads variables-defined network secrets and remote (Vault) secrets into the secret manager, then prints the \"Network secret loading was invoked\" marker.",
             null,
             null,
             null

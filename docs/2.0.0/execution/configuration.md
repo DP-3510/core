@@ -4,11 +4,11 @@ The execution engine has **two configuration planes**:
 
 | Plane | Source | Lifetime | Consumer |
 |-------|--------|----------|----------|
-| **Global execution constraints** | `EXECUTION_MODULE_*` env vars → `ExecutionModule` (`modules/ExecutionModule.java`, built by `ExecutionModuleBuilder`) | process-wide, built at bootstrap | the resolver clamps every workload/task profile; engine modules read ceilings directly |
+| **Global execution constraints** | `EXECUTION_MODULE_*` variables → `ExecutionModule` (`modules/ExecutionModule.java`, built by `ExecutionModuleBuilder`) | process-wide, built at bootstrap | the resolver clamps every workload/task profile; engine modules read ceilings directly |
 | **Per-workload runtime configuration** | consumer-implemented `LxWorkloadConfigurationInt` / `LxTaskConfigurationInt` attached via `LxWorkloadInt.getConfiguration()` / `LxTaskInt.getConfiguration()` | per registration/run | `ExecutionProfileResolverModule` merges them with the global constraints |
 
-Env vars **cannot** express per-workload configuration — per-workload config is
-programmatic by design. There is no env parsing inside resolution.
+Var vars **cannot** express per-workload configuration — per-workload config is
+programmatic by design. There is no var parsing inside resolution.
 
 ## Configuration aspects
 
@@ -115,20 +115,20 @@ Every resolvable key and its compiled-in default (`ExecutionDefaults`):
 | `cancellationEnabled` | `true` | **override** — `EXECUTION_MODULE_CANCELLATION_ENABLED=false` wins unconditionally |
 | `shutdownTimeoutMillis` | `5000` (per-workload drain budget) | min(resolved, `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS`) |
 
-## Global constraints — `EXECUTION_MODULE_*` env vars
+## Global constraints — `EXECUTION_MODULE_*` variables
 
-All twenty `EXECUTION_MODULE_*` env vars are parsed by `ExecutionModuleBuilder`;
+All twenty `EXECUTION_MODULE_*` variables are parsed by `ExecutionModuleBuilder`;
 nineteen land as `public final` fields on the immutable `EXECUTION_MODULE` POJO —
 `EXECUTION_MODULE_IS_CUSTOM` is a builder-only switch that is not stored. One contract page per
 variable lives under [arguments/execution/](../arguments/execution/).
 
 ### Safety ceilings
 
-| Env var | Type | Default | Role |
+| Var var | Type | Default | Role |
 |---------|------|---------|------|
 | `EXECUTION_MODULE_ENABLED` | boolean | `true` | master switch — `false` rejects `runWorkload`/`runWorkloadSync` |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | int ≥ 1 | `availableProcessors()` | global worker/permit ceiling; composed-formula input |
-| `EXECUTION_MODULE_MAX_WORKLOADS` | int ≥ 1 | `8` | max simultaneously RUNNING workloads — a positive value is a hard atomic ceiling; `<= 0` in a programmatically built `ExecutionModule` means unlimited (the env builder rejects `< 1`, so unlimited is reachable only programmatically) |
+| `EXECUTION_MODULE_MAX_WORKLOADS` | int ≥ 1 | `8` | max simultaneously RUNNING workloads — a positive value is a hard atomic ceiling; `<= 0` in a programmatically built `ExecutionModule` means unlimited (the var builder rejects `< 1`, so unlimited is reachable only programmatically) |
 | `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | int | `4` | per-workload fan-out ceiling; composed-formula input |
 | `EXECUTION_MODULE_MAX_CYCLES` | long | `-1` | global cycle cap (`-1` = unlimited); clamps resolved `maxCycles` when ≥ 0 |
 | `EXECUTION_MODULE_QUEUE_CAPACITY` | int ≥ 1 | `1024` | worker-pool queue bound (shared across all priority lanes of `PriorityAwareWorkerQueue`) |
@@ -138,7 +138,7 @@ variable lives under [arguments/execution/](../arguments/execution/).
 
 ### Behavior toggles
 
-| Env var | Type | Default | Role |
+| Var var | Type | Default | Role |
 |---------|------|---------|------|
 | `EXECUTION_MODULE_CANCELLATION_ENABLED` | boolean | `true` | global kill-switch for *local* cancellation requests — `false` disables `requestWorkloadCancellation`/token cancels but NOT global `IS_APP_ACTIVE` shutdown |
 | `EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS` | long ≥ 0 | `0` | opt-in abandon deadline for unresponsive cancellations — `0` = disabled (purely cooperative); `> 0` lets the `execution-abandon-watchdog` thread force-finalize stuck runs — see [multi-task-and-cancellation.md](multi-task-and-cancellation.md#abandon-watchdog-opt-in) |
@@ -150,7 +150,7 @@ variable lives under [arguments/execution/](../arguments/execution/).
 
 ### Batch distributor bounds
 
-| Env var | Type | Default | Role |
+| Var var | Type | Default | Role |
 |---------|------|---------|------|
 | `EXECUTION_MODULE_BATCH_QUEUE_CAPACITY` | int ≥ 1 | `1024` | hand-off queue bound for `BatchDistributionStrategyModule`'s distributor — `< 1` fails the module build |
 | `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` | long | `30000` | block-with-timeout bound for batch offers; `<= 0` blocks until space frees |

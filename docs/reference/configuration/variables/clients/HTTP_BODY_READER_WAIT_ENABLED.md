@@ -44,7 +44,7 @@ export HTTP_BODY_READER_WAIT_MILLIS=500
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `NetworkRequestSenderModule` | `readStreamBody()` — bounded `Semaphore.tryAcquire()` before submit |
 
 ## Stored in
@@ -57,4 +57,4 @@ export HTTP_BODY_READER_WAIT_MILLIS=500
 - [HTTP_BODY_READER_WAIT_MILLIS.md](HTTP_BODY_READER_WAIT_MILLIS.md) — wait timeout
 - [HTTP_BODY_READER_POOL_SIZE.md](HTTP_BODY_READER_POOL_SIZE.md) — reader pool size
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

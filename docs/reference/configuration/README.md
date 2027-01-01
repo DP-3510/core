@@ -1,16 +1,16 @@
 # Configuration reference
 
-**Source:** `io.github.dp3510.core.builders.env.modules`, `io.github.dp3510.core.loaders.env.secrets`, `io.github.dp3510.core.tools.EnvironmentModule`, `io.github.dp3510.core.core.ModuleManager` — env builders, secret loaders, `LxEnvironmentInt`
-**API surface:** `LxEnvironmentInt`, `LxBuildableInt`, `LxConfigurableInt` (`io.github.dp3510.core.interfaces.*`); see [api/interfaces/environment.md](../../api/interfaces/environment.md) and [api/interfaces/modules.md](../../api/interfaces/modules.md)
+**Source:** `io.github.dp3510.core.builders.variables.modules`, `io.github.dp3510.core.loaders.variables.secrets`, `io.github.dp3510.core.tools.VariablesModule`, `io.github.dp3510.core.core.ModuleManager` — var builders, secret loaders, `LxVariablesInt`
+**API surface:** `LxVariablesInt`, `LxBuildableInt`, `LxConfigurableInt` (`io.github.dp3510.core.interfaces.*`); see [api/interfaces/variables.md](../../api/interfaces/variables.md) and [api/interfaces/modules.md](../../api/interfaces/modules.md)
 **Audience:** operators, integrators, contributors
 
 ## Purpose
 
-This page is the consolidated index of **every environment variable core reads** —
-**198 variables**, each parsed from the runtime `LxEnvironmentInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
-(see [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md)
+This page is the consolidated index of **every variable core reads** —
+**206 variables**, each parsed from the runtime `LxVariablesInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
+(see [core/variables-and-module-builders.md](../../core/variables-and-module-builders.md)
 for the builder pattern). Every default below was copied from
-`builders/env/modules/*Builder.java`, `loaders/env/secrets/*LoaderModule.java`,
+`builders/variables/modules/*Builder.java`, `loaders/variables/secrets/*LoaderModule.java`,
 and the `modules/*Module.java` POJOs — not guessed.
 
 Each variable also has a dedicated per-variable page under
@@ -20,9 +20,9 @@ snapshot; group indexes live in each `variables/<group>/README.md`). The
 
 ## How configuration is loaded
 
-1. `EnvironmentModule.system()` snapshots `System.getenv()` into an immutable
-   `LxEnvironmentInt` at bootstrap (overridable via
-   `CoreBootstrapModule.Builder.environment(...)` / `.property(key, value)`).
+1. `VariablesModule.system()` snapshots `System.getenv()` into an immutable
+   `LxVariablesInt` at bootstrap (overridable via
+   `CoreBootstrapModule.Builder.variables(...)` / `.property(key, value)`).
 2. `ModuleBuilderControllerModule` builds config POJOs in two phases:
    - **Phase 1 (always):** `debugging-module`, `file-logging-module`,
      `main-module`, `performance-module`, `performance-tuning-module`,
@@ -30,8 +30,8 @@ snapshot; group indexes live in each `variables/<group>/README.md`). The
      `progress-module`.
    - **Phase 2 (only when `MAIN_MODULE_CORE_AUTO_START=true`):** `vault-module`,
      `network-module`, `clients-module`.
-3. Secret env vars are **not** parsed by builders — they are read as `char[]`
-   by the env secret loaders during `DataLoadControllerModule` execution and
+3. Secret variables are **not** parsed by builders — they are read as `char[]`
+   by the var secret loaders during `DataLoadControllerModule` execution and
    stored in `LxSecretStoreInt` (`SecretManagerModule`). They have no defaults.
 4. A single unparsable or invalid value fails the whole module build (`null`
    POJO → `ProcessingResult.error`), which fails the bootstrap phase that
@@ -42,8 +42,12 @@ snapshot; group indexes live in each `variables/<group>/README.md`). The
    **every variable is optional unless its group notes a conditional
    requirement**.
 
-Runtime editing: `$ env` / `$ env-var` inspect, `$ env-edit` updates the runtime
-environment, `$ rb-modules` rebuilds the L0 modules so edits take effect. See
+Runtime editing: `$ var` / `$ var-get` inspect, `$ var-set` edits the
+runtime register (RAM only — never a file or the OS environment),
+`$ var-sync` persists runtime-edited keys back to the file layers
+(spec-claimed keys → the owning spec's overlay; unclaimed →
+`configs/runtime.conf`), and `$ rb-modules` rebuilds the L0 modules so
+edits take effect. See
 [variables/README.md](variables/README.md) for the full
 runtime-editing contract.
 
@@ -52,11 +56,11 @@ runtime-editing contract.
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `MAIN_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `MAIN_MODULE_*` variable consumed by `MainModuleBuilder` and builds `MainModule` with pure defaults. | [page](variables/main/MAIN_MODULE_IS_CUSTOM.md) |
-| `MAIN_MODULE_CORE_AUTO_START` | boolean | `false` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading). `false` keeps core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
+| `MAIN_MODULE_CORE_AUTO_START` | boolean | `true` | Runs Phase-2 bootstrap (additional modules, HTTP clients, secret loading) by default; `false` is the explicit opt-out keeping core booted with basic modules only. | [page](variables/main/MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | boolean | `false` | Initial business-activity flag gating consumer domain loops; toggled at runtime by `$ start` / `$ stop`. | [page](variables/main/MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | string | `"not-set"` | Application identity in logs, status commands, and the `Request-Maker-Id` header; derives the file-log session directory slug. Immutable after bootstrap. | [page](variables/main/MAIN_MODULE_APP_NAME.md) |
-| `MAIN_MODULE_FAILSAFE_MODE` | boolean | `false` | On core bootstrap failure, engages the non-daemon terminal keep-alive and keeps a workable operator terminal while the lifecycle stays `FAILED`; also suppresses `status != 0` shutdowns while the bootstrap window is open. Re-read from the environment at failure and shutdown-call time. | [page](variables/main/MAIN_MODULE_FAILSAFE_MODE.md) |
-| `MAIN_MODULE_NEVER_TERMINATE_MODE` | boolean | `false` | Suppresses every `ShutdownControllerModule.shutdown(status != 0)` for the app lifetime — no teardown, no `System.exit`; `status == 0` termination is never suppressed. Read from the environment at shutdown-call time. | [page](variables/main/MAIN_MODULE_NEVER_TERMINATE_MODE.md) |
+| `MAIN_MODULE_FAILSAFE_MODE` | boolean | `false` | On core bootstrap failure, engages the non-daemon terminal keep-alive and keeps a workable operator terminal while the lifecycle stays `FAILED`; also suppresses `status != 0` shutdowns while the bootstrap window is open. Re-read from the variables at failure and shutdown-call time. | [page](variables/main/MAIN_MODULE_FAILSAFE_MODE.md) |
+| `MAIN_MODULE_NEVER_TERMINATE_MODE` | boolean | `false` | Suppresses every `ShutdownControllerModule.shutdown(status != 0)` for the app lifetime — no teardown, no `System.exit`; `status == 0` termination is never suppressed. Read from the variables at shutdown-call time. | [page](variables/main/MAIN_MODULE_NEVER_TERMINATE_MODE.md) |
 
 ## Module build configuration — `ModuleBuilderControllerModule` (Phase 1 and Phase 2)
 
@@ -65,8 +69,8 @@ Cross-module build controls parsed once per `buildBasicModules` /
 
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
-| `CORE_DEFAULT_PRESET_FALLBACK` | boolean | `false` | On a failed module build in the core groups, falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged, original ERROR kept); no module exclusions — a `MAIN_MODULE` fallback yields `CORE_AUTO_START=false` degraded bootstrap. | [page](variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
-| `MODULE_BUILDING_IS_CUSTOM` | boolean | `true` | Module-level switch for `ModuleBuildingModule` (the module carrying the preset-fallback flag): `false` rebuilds it against an empty environment — pure defaults, i.e. `CORE_DEFAULT_PRESET_FALLBACK=false`. | [page](variables/modules/MODULE_BUILDING_IS_CUSTOM.md) |
+| `CORE_DEFAULT_PRESET_FALLBACK` | boolean | `false` | On a failed module build in the core groups, falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged, original ERROR kept); no module exclusions — a `MAIN_MODULE` fallback yields `CORE_AUTO_START=true` full bootstrap on factory defaults. | [page](variables/modules/CORE_DEFAULT_PRESET_FALLBACK.md) |
+| `MODULE_BUILDING_IS_CUSTOM` | boolean | `true` | Module-level switch for `ModuleBuildingModule` (the module carrying the preset-fallback flag): `false` rebuilds it against an empty variables — pure defaults, i.e. `CORE_DEFAULT_PRESET_FALLBACK=false`. | [page](variables/modules/MODULE_BUILDING_IS_CUSTOM.md) |
 
 ## Debugging module — `DebuggingModuleBuilder` (Phase 1)
 
@@ -115,6 +119,11 @@ implicit path). `FILE_LOGGING_MODE` must be `ALL_IN_ONE`, `PER_TYPE`, or
 | `FILE_LOGGING_TERMINAL_SESSION_FILE_NAME` | string | `terminal-session.log` | File name of the terminal session mirror; must differ from `FILE_LOGGING_ALL_IN_ONE_FILE_NAME`. | [page](variables/file-logging/FILE_LOGGING_TERMINAL_SESSION_FILE_NAME.md) |
 | `FILE_LOGGING_TASK_LOGS_ENABLED` | boolean | `true` | Master switch for per-task log files under the tasks directory (requires file logging enabled). | [page](variables/file-logging/FILE_LOGGING_TASK_LOGS_ENABLED.md) |
 | `FILE_LOGGING_TASKS_DIRECTORY_NAME` | string | `tasks` | Directory name inside each date-session folder holding per-task log files. | [page](variables/file-logging/FILE_LOGGING_TASKS_DIRECTORY_NAME.md) |
+| `FILE_LOGGING_RETENTION_ENABLED` | boolean | `false` | Master switch for automatic pruning of old app-session directories; `false` deletes nothing (default). | [page](variables/file-logging/FILE_LOGGING_RETENTION_ENABLED.md) |
+| `FILE_LOGGING_RETENTION_KEEP_RUNS` | integer | `0` | Retention count floor: the newest N app-session directories always survive; `0` disables the count bound. | [page](variables/file-logging/FILE_LOGGING_RETENTION_KEEP_RUNS.md) |
+| `FILE_LOGGING_RETENTION_KEEP_DAYS` | long | `0` | Retention age bound in days: sessions older than N days become deletion candidates; `0` disables the age bound. | [page](variables/file-logging/FILE_LOGGING_RETENTION_KEEP_DAYS.md) |
+| `FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS` | integer | `1000` | Hard cap on deletions per retention pass (`>= 1`); overflow is deferred to the next pass. | [page](variables/file-logging/FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS.md) |
+| `FILE_LOGGING_RETENTION_SCAN_LIMIT` | integer | `10000` | Hard cap on level-1 entries scanned per retention pass (`>= 1`); truncation is reported honestly. | [page](variables/file-logging/FILE_LOGGING_RETENTION_SCAN_LIMIT.md) |
 
 ## Root protection — `RootProtectionModuleBuilder` (Phase 1)
 
@@ -244,7 +253,7 @@ execution guide.
 |----------|------|---------|--------|---------|
 | `EXECUTION_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `EXECUTION_MODULE_*` variable and builds `ExecutionModule` with pure defaults. | [page](variables/execution/EXECUTION_MODULE_IS_CUSTOM.md) |
 | `EXECUTION_MODULE_ENABLED` | boolean | `true` | Master switch for the execution engine; `false` keeps core booted without accepting workload runs. | [page](variables/execution/EXECUTION_MODULE_ENABLED.md) |
-| `EXECUTION_MODULE_MAX_WORKLOADS` | int | `8` | Maximum simultaneously RUNNING workload runs; enforced atomically at admission (`runWorkload`/`runWorkloadSync` fail past the ceiling). `<= 0` means unlimited, on both the env and programmatic paths. | [page](variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
+| `EXECUTION_MODULE_MAX_WORKLOADS` | int | `8` | Maximum simultaneously RUNNING workload runs; enforced atomically at admission (`runWorkload`/`runWorkloadSync` fail past the ceiling). `<= 0` means unlimited, on both the var and programmatic paths. | [page](variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md) |
 | `EXECUTION_MODULE_MAX_CONCURRENCY` | int | `availableProcessors()` | Global ceiling on concurrently granted execution permits; one input of the composed concurrency clamp. Must be ≥ `1`. | [page](variables/execution/EXECUTION_MODULE_MAX_CONCURRENCY.md) |
 | `EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD` | int | `4` | Per-workload fan-out ceiling on parallel task runs. | [page](variables/execution/EXECUTION_MODULE_MAX_PARALLEL_TASKS_PER_WORKLOAD.md) |
 | `EXECUTION_MODULE_QUEUE_CAPACITY` | int | `1024` | Bound of the worker pool's work queue; `submit` on a full queue returns an error. Must be ≥ `1`. | [page](variables/execution/EXECUTION_MODULE_QUEUE_CAPACITY.md) |
@@ -276,7 +285,7 @@ Two `EXECUTION_MODULE_*` variables are `ExecutionModule` fields like every
 sibling: `ExecutionModuleBuilder` parses them once at module build (an
 invalid value fails the build) and `BatchDistributionStrategyModule`
 resolves the latched module per run via `ModuleManager.getExecutionModule()`
-— an `$ env-edit` takes effect only after a `$ rb-modules` rebuild; an absent
+— an `$ var-set` takes effect only after a `$ rb-modules` rebuild; an absent
 module falls back to the documented defaults. Overflow policy:
 block-with-timeout, then fail-fast `offerBatch`.
 
@@ -328,16 +337,18 @@ Process-wide tuning for the interactive terminal line editor and the
 command-line engine (`TerminalConfigurationsModule`): history and completion
 bounds, escape-sequence grace, chain/parser caps, approval attempts, the
 per-segment completion timeout, the bounded command-tracker map, the
-process-wide dispatch concurrency cap, and the opt-in width-watch pair gating
-the `TerminalWidthWatcherModule` resize daemon. All
+process-wide dispatch concurrency cap, the opt-in width-watch pair gating
+the `TerminalWidthWatcherModule` resize daemon, and the layer-output style
+triple (`TERMINAL_OUTPUT_*`) configuring `LayerOutput`'s per-layer `===`
+title styling. All
 variables are optional and parsed all-or-nothing; an absent
 `TerminalConfigurationsModule` reproduces the documented defaults exactly.
 Consumers (`TerminalInputStreamModule`, `TerminalCompletionProviderModule`,
 `TerminalCommandLineParserModule`, `TerminalApprovalControllerModule`,
 `TerminalChainExecutorModule`, `TerminalCommandControllerModule`,
-`TerminalConcurrencyGateModule`, `TerminalModule`) resolve the
+`TerminalConcurrencyGateModule`, `TerminalModule`, `LayerOutput`) resolve the
 latched module lazily at every use — the gate additionally re-reads
-`TERMINAL_MAX_CONCURRENT_COMMANDS` live per dispatch so an `$ env-edit`
+`TERMINAL_MAX_CONCURRENT_COMMANDS` live per dispatch so an `$ var-set`
 applies without a rebuild; `$ term-stats` prints every effective
 `TERMINAL_*` value and `$ rb-modules` rebuilds the module at runtime.
 
@@ -352,9 +363,12 @@ applies without a rebuild; `$ term-stats` prints every effective
 | `TERMINAL_APPROVAL_MAX_ATTEMPTS` | int | `3` | Max malformed/unrecognized approval answers before the invocation is declined. Must be `>= 1`. | [page](variables/terminal/TERMINAL_APPROVAL_MAX_ATTEMPTS.md) |
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | int | `300000` | Per-segment `awaitCommandCompletion` timeout (ms); a timed-out segment fails `&&` gating. Must be `>= 1`. | [page](variables/terminal/TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS.md) |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | int | `64` | Bound on the invocationId→command-thread tracking maps. Must be `>= 1`. | [page](variables/terminal/TERMINAL_COMMAND_TRACKER_MAX_ENTRIES.md) |
-| `TERMINAL_MAX_CONCURRENT_COMMANDS` | int | `32` | Process-wide cap on in-flight command + `&&`-chain threads (`TerminalConcurrencyGateModule` permit gate, fail-fast on saturation). Tenth `TerminalConfigurationsModule` knob (`>= 1`, all-or-nothing); the gate also live-resolves the same env name per dispatch so `$ env-edit` applies without rebuild — invalid values degrade to `32` + WARNING on that path only. | [page](variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
+| `TERMINAL_MAX_CONCURRENT_COMMANDS` | int | `32` | Process-wide cap on in-flight command + `&&`-chain threads (`TerminalConcurrencyGateModule` permit gate, fail-fast on saturation). Tenth `TerminalConfigurationsModule` knob (`>= 1`, all-or-nothing); the gate also live-resolves the same var name per dispatch so `$ var-set` applies without rebuild — invalid values degrade to `32` + WARNING on that path only. | [page](variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
 | `TERMINAL_WIDTH_WATCH_ENABLED` | bool | `false` | Opt-in built-in terminal resize watcher (`TerminalWidthWatcherModule` daemon probing `stty size` and calling `refreshTerminalWidth()` on change); engages only with a real console controller, read once per `TerminalModule.start()`. Eleventh `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_WIDTH_WATCH_ENABLED.md) |
 | `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS` | int | `2000` | Watcher probe cadence (ms); every tick spawns an `stty size` probe so the floor is `>= 100`, stricter than the `>= 1` sibling knobs. Twelfth `TerminalConfigurationsModule` knob (`>= 100`, all-or-nothing). | [page](variables/terminal/TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md) |
+| `TERMINAL_OUTPUT_STYLING_ENABLED` | bool | `true` | Master toggle for `LayerOutput` per-layer terminal styling of `===` section/table titles (`Output` layer overloads + `formatSectionHeader`); `false` renders plain text. Status colors are unaffected. Thirteenth `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_OUTPUT_STYLING_ENABLED.md) |
+| `TERMINAL_OUTPUT_LAYER_STYLES` | string | `core=cyan` | Comma-separated `layer=style` rules styling `===` titles per resolved layer id; canonicalized lowercase, first CSV hit wins. Fourteenth `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_OUTPUT_LAYER_STYLES.md) |
+| `TERMINAL_OUTPUT_UNCLAIMED_STYLE` | string | `gray` | Single style applied to `===` titles whose layer id no CSV rule, descriptor hint, `core` default or auto-palette claims. Fifteenth `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_OUTPUT_UNCLAIMED_STYLE.md) |
 
 ## Runtime resilience configuration — `RuntimeResilienceConfigurationsModuleBuilder` (Phase 1)
 
@@ -368,7 +382,7 @@ secret-redaction knob. All variables are
 optional and parsed all-or-nothing; an absent module reproduces the documented defaults
 exactly. Consumers resolve the latched module lazily via
 `ModuleManager.getRuntimeResilienceConfigurations()`; the probe re-resolves
-the supplier every tick, so `$ env-edit` + `$ rb-modules` applies without a
+the supplier every tick, so `$ var-set` + `$ rb-modules` applies without a
 restart — EXCEPT `RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES`, which is committed
 once at bootstrap by `MemoryReserveModule.initialize()` and requires a restart.
 `$ res-stats` prints every effective value plus the live degraded
@@ -430,7 +444,7 @@ into `VAULT_ADDR` consumed by `VaultServerAdapterModule`.
 | Variable | Type | Default | Effect | Details |
 |----------|------|---------|--------|---------|
 | `VAULT_MODULE_IS_CUSTOM` | boolean | `true` | Module-level switch: `false` ignores every custom `VAULT_MODULE_*` variable and builds `VaultModule` with pure defaults (`VAULT_MODULE_USE=false`). | [page](variables/vault/VAULT_MODULE_IS_CUSTOM.md) |
-| `VAULT_MODULE_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of env secret vars. | [page](variables/vault/VAULT_MODULE_USE.md) |
+| `VAULT_MODULE_USE` | boolean | `false` | Fetch network secrets from HashiCorp Vault instead of var secret vars. | [page](variables/vault/VAULT_MODULE_USE.md) |
 | `VAULT_MODULE_PROTOCOL` | string | `https` | Vault address protocol; `http` or `https` only. | [page](variables/vault/VAULT_MODULE_PROTOCOL.md) |
 | `VAULT_MODULE_HOST` | string | none — required when `VAULT_MODULE_USE=true` | Vault server host. | [page](variables/vault/VAULT_MODULE_HOST.md) |
 | `VAULT_MODULE_PORT` | port | `8200` | Vault server port. | [page](variables/vault/VAULT_MODULE_PORT.md) |
@@ -468,7 +482,7 @@ when that client is enabled.
 | `DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the default client; must be `> 0`. | [page](variables/clients/DEFAULT_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `DEFAULT_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | Enabled-protocols value for the default client's `SSLParameters`; HTTPS endpoint identification is always set. | [page](variables/clients/DEFAULT_HTTP_CLIENT_TLS_VERSION.md) |
 | `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` | boolean | `false` | Builds the trust-everything client (accepts any certificate); insecure — trusted networks only. Requires `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` as a second opt-in. | [page](variables/clients/BUILD_TRUST_EVERY_ONE_HTTP_CLIENT.md) |
-| `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | boolean | `false` | Second explicit opt-in required for the insecure trust-everything client build; refused in every environment without it (added by SEC-001). | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md) |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | boolean | `false` | Second explicit opt-in required for the insecure trust-everything client build; refused in every variables without it (added by SEC-001). | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE.md) |
 | `TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS` | long | `5000` | Connect timeout of the trust-everything client; must be `> 0`. | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_CONNECTION_TIME_OUT_MS.md) |
 | `TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION` | string | `TLSv1.3` | **Consumed**: parameterizes the `SSLContext` and enabled protocols of the trust-everything client. | [page](variables/clients/TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION.md) |
 | `HTTP_REQUESTS_TIME_OUT_MS` | long | `30000` | Default request timeout for `NetworkRequestSenderModule` sends without an explicit timeout; must be `> 0`. | [page](variables/clients/HTTP_REQUESTS_TIME_OUT_MS.md) |
@@ -501,12 +515,12 @@ when that client is enabled.
 | `HTTP_CLIENT_REDIRECT_POLICY` | string | `NEVER` | `NEVER`/`NORMAL`/`ALWAYS` redirect handling; `ALWAYS` also follows HTTPS→HTTP downgrades (insecure). | [page](variables/clients/HTTP_CLIENT_REDIRECT_POLICY.md) |
 | `HTTP_CLIENT_REQUEST_MAX_BODY_BYTES` | long | `1073741824` (1 GiB) | Cap on the request-body drain buffer (the adapter buffers `BodyPublisher`s; the JDK client streamed them — BC note: oversized bodies now fail). Must be `> 0` and `<= 2147483647`. | [page](variables/clients/HTTP_CLIENT_REQUEST_MAX_BODY_BYTES.md) |
 
-Retry **attempt count is not env-configurable** — it is the
+Retry **attempt count is not var-configurable** — it is the
 `NetworkRequestSenderModule` constructor `maxAttempts` argument (default `5`),
-and non-negative constructor retry arguments take precedence over the env
+and non-negative constructor retry arguments take precedence over the var
 values above.
 
-## Secrets — env secret loaders (Phase 2, `DataLoadControllerModule`)
+## Secrets — var secret loaders (Phase 2, `DataLoadControllerModule`)
 
 Secret variables never have defaults and are parsed as `char[]` into
 `SecretManagerModule`. Conditional requirements:
@@ -525,59 +539,59 @@ Secret variables never have defaults and are parsed as `char[]` into
 | `VAULT_MODULE_SECRET_PATH` | secret (`char[]`) | none | Vault path of the network secrets (e.g. `secret/data/apps/my-app`). | [page](variables/secrets/VAULT_MODULE_SECRET_PATH.md) |
 | `VAULT_MODULE_SECRET_TOKEN` | secret (`char[]`) | none | Vault token sent as `X-Vault-Token`; removed from the secret store after a successful load. | [page](variables/secrets/VAULT_MODULE_SECRET_TOKEN.md) |
 
-## Non-environment configuration surface
+## Non-variables configuration surface
 
-Not every knob is an env var. Verified against source:
+Not every knob is a variable. Verified against source:
 
 - **Programmatic module config.** `modules/*Module.java` POJOs are
   `LxConfigurableInt` data holders; the full constructor sets `ARE_SET=true`
-  and can be registered directly, bypassing env parsing entirely.
-- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` = unlimited.** Both the env builder
+  and can be registered directly, bypassing var parsing entirely.
+- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` = unlimited.** Both the var builder
   and a programmatically built `ExecutionModule` accept `<= 0`;
   `ExecutionManagerModule` treats `> 0` as a hard atomic ceiling and
-  `<= 0` as unlimited (D20 semantics, fix-01; env parity landed in 2.0.1).
-- **Runtime environment overrides.** `ModuleManager.setEnvironmentVariable(key,
+  `<= 0` as unlimited (D20 semantics, fix-01; var parity landed in 2.0.1).
+- **Runtime variables overrides.** `ModuleManager.setVariable(key,
   value)`, `CoreBootstrapModule.Builder.property(key, value)`, and
-  `LxEnvironmentInt.with(...)` produce overridden environments without touching
-  the process env; `$ env-edit` + `$ rb-modules` is the operator path.
+  `LxVariablesInt.with(...)` produce overridden variables without touching
+  the process variables; `$ var-set` + `$ rb-modules` is the operator path.
 - **Constructor-level HTTP retry config.** `NetworkRequestSenderModule`
   constructor arguments (`maxAttempts` default `5`, `retryDelayMs`,
   `retryBackoffBaseMs`, `retryBackoffMaxMs`, `retryJitterMs`,
-  `retryableFailureStages`) override the `HTTP_REQUESTS_*` env values per
-  instance; values `>= 0` win, `-1`/null defers to env.
-- **No `APP_VERSION` env var.** The application version is set in code —
+  `retryableFailureStages`) override the `HTTP_REQUESTS_*` var values per
+  instance; values `>= 0` win, `-1`/null defers to var.
+- **No `APP_VERSION` variable.** The application version is set in code —
   `new CoreStarterModule("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")`;
   core's own version comes from the Maven-filtered
   `core-version.properties` resource.
 - **Runtime (non-config) flags.** `ModuleManager.OUT_OF_MEMORY_DETECTED`
   (ki-10) is a volatile runtime flag flipped by `RuntimeDegradedModeModule` on
   the first `OutOfMemoryError` — observable via `CoreRuntimeStatus` and
-  `$ rtm-stats`, not an env var.
+  `$ rtm-stats`, not a variable.
 
 ## Behavior notes
 
 - `Parse.to*` distinguishes "unset" (default applies) from "set but
   unparseable" (`ERROR` result) — typos surface at bootstrap, not first use.
-- `LxEnvironmentInt` is immutable: `with`/`withAll` return new instances, so a
+- `LxVariablesInt` is immutable: `with`/`withAll` return new instances, so a
   builder holding an old snapshot keeps it; rebuild modules (`$ rb-modules`)
-  after env edits.
+  after var edits.
 - `ProcessingResult` contract for builders: `null` POJO → `ERROR` ("Failed to
   build the ... module."), exception → `EXCEPTION`; a single bad variable
   fails the entire module build.
 - Secret variables are read as `char[]` via `readSecretCharArray` (declared
-  secret keys are excluded from the environment snapshot and probed live —
+  secret keys are excluded from the variables snapshot and probed live —
   secret-zero s4) — see
   [core/secrets-management.md](../../core/secrets-management.md).
 
 ## Related
 
-- [core/environment-and-module-builders.md](../../core/environment-and-module-builders.md) — builder pattern and orchestration
+- [core/variables-and-module-builders.md](../../core/variables-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (165 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (208 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
-- Source: `core/src/main/java/io/github/dp3510/core/builders/env/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/env/secrets/`
+- Source: `core/src/main/java/io/github/dp3510/core/builders/variables/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/variables/secrets/`
 
 ---
 
-**Last verified:** 2.0.1 — 2026-12-23
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

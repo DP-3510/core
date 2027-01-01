@@ -13,8 +13,8 @@ It is distinct from two neighbours that are easy to confuse:
 
 | Name | Role |
 |------|------|
-| `PerformanceTuningModule` (`modules/PerformanceTuningModule.java`) | App-level perf **configuration** POJO — all `PERF_*` env vars, immutable, `ARE_SET` flag. Built by `PerformanceTuningModuleBuilder`. |
-| `PerformanceModule` (`modules/PerformanceModule.java`, REN-01 mapping of the old `PerformanceConfigurations`) | Display-layer stats-log config only — `PERFORMANCE_MODULE_STATS_LOG_*` env vars; see [reference/configuration/variables/performance/](../../reference/configuration/variables/performance/). |
+| `PerformanceTuningModule` (`modules/PerformanceTuningModule.java`) | App-level perf **configuration** POJO — all `PERF_*` variables, immutable, `ARE_SET` flag. Built by `PerformanceTuningModuleBuilder`. |
+| `PerformanceModule` (`modules/PerformanceModule.java`, REN-01 mapping of the old `PerformanceConfigurations`) | Display-layer stats-log config only — `PERFORMANCE_MODULE_STATS_LOG_*` variables; see [reference/configuration/variables/performance/](../../reference/configuration/variables/performance/). |
 | `PerformanceMonitorModule` (`tools/performance/`) | Interactive footer renderer — the **display** layer; reads snapshots, never collects policy. See [PerformanceMonitorModule.md](PerformanceMonitorModule.md). |
 
 ## Module layout
@@ -108,17 +108,17 @@ unconditionally.
 
 | Page | Covers |
 |------|--------|
-| [configuration.md](configuration.md) | Every `PERF_*` env var: type, default, valid range, validation, per-var doc links |
+| [configuration.md](configuration.md) | Every `PERF_*` variable: type, default, valid range, validation, per-var doc links |
 | [memory-management.md](memory-management.md) | MXBean capture, pressure state machine, scope + temp-resource registries, cleanup points |
 | [gc-control.md](gc-control.md) | GC monitoring, notifications, stats snapshot, explicit-GC request policy, `$ gc` |
 | [adaptive-policy.md](adaptive-policy.md) | Hysteresis band, stabilization, cooldown, directives, oscillation freeze |
 | [metrics-and-persistence.md](metrics-and-persistence.md) | Headless collector, workload series, file/session persistence, display integration |
 | [workload-profiles.md](workload-profiles.md) | `WorkloadPerformanceProfile` fields, resolution order, per-workload runtime config |
-| [examples/](examples/) | Copy-paste environment and workload-profile examples |
+| [examples/](examples/) | Copy-paste variables and workload-profile examples |
 
 Per-variable reference pages live under
 [reference/configuration/variables/perf-module/](../../reference/configuration/variables/perf-module/) (indexed from
 [reference/configuration/variables/README.md](../../reference/configuration/variables/README.md)); this section explains how
 the variables interact, it does not repeat the per-var tables.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

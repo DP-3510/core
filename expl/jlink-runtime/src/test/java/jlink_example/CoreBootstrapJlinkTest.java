@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 // core
 import io.github.dp3510.core.core.CoreBootstrapModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 // sdk
 // own
@@ -14,10 +14,10 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 public class CoreBootstrapJlinkTest {
 
     @Test
-    public void testZeroEnvironmentBootstrapSucceeds() {
+    public void testZeroVariablesBootstrapSucceeds() {
         ProcessingResult<Boolean> bootstrapResult = CoreBootstrapModule.builder()
             .appVersion("jlink-runtime-example-test")
-            .environment(EnvironmentModule.of(Collections.emptyMap()))
+            .variables(VariablesModule.of(Collections.emptyMap()))
             .startTerminal(false)
             .build()
             .start();

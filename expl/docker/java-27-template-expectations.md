@@ -6,8 +6,8 @@ JAR using core as a library.
 
 ## Template shape
 
-The repository tracks `.example` environment templates only, plus one
-`*.filled.env.example` sibling per `core-env/*.env.example` template. A filled file
+The repository tracks `.example` variables templates only, plus one
+`*.filled.env.example` sibling per `core-var/*.env.example` template. A filled file
 carries the same variables with concrete custom values and every `*_IS_CUSTOM` flag
 set to `true`; it is a reference for operators, not a template to copy blindly —
 the copy loop above also matches it and produces a harmless `*.filled.env` copy.
@@ -16,10 +16,10 @@ the copy loop above also matches it and produces a harmless `*.filled.env` copy.
 docker/java-27/
 ├── .env.example
 ├── docker-compose.yml
-├── add-env/
+├── add-var/
 │   ├── add.env.example
 │   └── infr.env.example
-└── core-env/
+└── core-var/
     ├── clients.env.example
     ├── clients.filled.env.example
     ├── debugging.env.example
@@ -54,17 +54,17 @@ real local files with:
 
 ```bash
 cp .env.example .env
-cp add-env/add.env.example add-env/add.env
-cp add-env/infr.env.example add-env/infr.env
-for file in core-env/*.env.example; do
+cp add-var/add.env.example add-var/add.env
+cp add-var/infr.env.example add-var/infr.env
+for file in core-var/*.env.example; do
     cp "$file" "${file%.example}"
 done
 ```
 
-This creates `.env`, `add-env/add.env`, `add-env/infr.env`, and the real `core-env/*.env` files used by
-the compose template — the glob covers every `core-env/*.env.example`, including `execution.env.example`
+This creates `.env`, `add-var/add.env`, `add-var/infr.env`, and the real `core-var/*.env` files used by
+the compose template — the glob covers every `core-var/*.env.example`, including `execution.env.example`
 and `performance.env.example`. Edit the copies, not the tracked `.example` templates. If the optional commented
-shared env-file entry is enabled, create that local file deliberately as well.
+shared var-file entry is enabled, create that local file deliberately as well.
 
 Never commit operator-created `.env` or `*.env` files, real passwords, Vault tokens, private keys,
 keystores, truststores, or host-specific deployment paths. Placeholders such as `<boolean>`,
@@ -78,7 +78,7 @@ before use.
 2. `JAR_NAME` names the executable application JAR copied into the application data directory. It is
    not a core JAR server, because core is only a library dependency.
 3. `APP_ROOT_PATH` is operator-controlled host storage, while `APP_DATA_PATH` and `APP_TLS_PATH` are
-   container paths. Keep them environment-driven; do not hardcode private host paths into the template.
+   container paths. Keep them variables-driven; do not hardcode private host paths into the template.
 4. The compose template expects an external Docker network named `docker_subnet` unless the operator
    changes the network configuration. Create that network intentionally or adapt the template to standard
    Docker networking.

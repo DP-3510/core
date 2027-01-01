@@ -9,6 +9,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -31,7 +32,7 @@ public class ClientsStatusCommand implements LxCommandInt {
             if (clientsModule == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("CLIENTS_MODULE", Output.OutputStatus.MISSING);
-                Output.printSection("Clients modules", missingRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Clients modules", missingRows);
                 return fetchPrintedResult();
             }
 
@@ -115,7 +116,7 @@ public class ClientsStatusCommand implements LxCommandInt {
             outputRows.put("OkHttp transport", okhttpTransportRows);
             outputRows.put("OkHttp admission (live)", liveAdmissionRows);
 
-            Output.printSection("Clients modules", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Clients modules", outputRows);
 
             return fetchPrintedResult();
         }
@@ -136,7 +137,7 @@ public class ClientsStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs clients modules.",
-            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags, request timeouts, the shared HTTP_CLIENT_* OkHttp transport knobs, and a live OkHttp admission snapshot (in-flight vs cap, rejections, async pool readings) per registered client.",
+            "Prints the \"Clients modules\" section: custom/default/trust-every-one HTTP client configuration and build flags, request timeouts, the shared HTTP_CLIENT_* OkHttp transport knobs, and a live OkHttp admission snapshot (in-flight vs cap, rejections, async pool readings) per registered client. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

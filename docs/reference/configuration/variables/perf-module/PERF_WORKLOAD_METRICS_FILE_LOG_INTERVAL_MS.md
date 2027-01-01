@@ -10,7 +10,7 @@
 
 ## Category
 
-Performance tuning configuration (`PerformanceTuningModule`, env prefix `PERF_`).
+Performance tuning configuration (`PerformanceTuningModule`, var prefix `PERF_`).
 
 ## Required when
 
@@ -34,7 +34,7 @@ export PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS=60000
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 
 ## Stored in
 
@@ -48,4 +48,4 @@ export PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS=60000
 - [PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED.md](PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED.md)
 - [PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS.md](PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

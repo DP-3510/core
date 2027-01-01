@@ -43,7 +43,7 @@ export PERFORMANCE_MODULE_STATS_LOG_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `PerformanceModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `PerformanceModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `PerformanceMonitorModule` | `writeStatsFileEntry()` — skips the file entry when disabled |
 
 ## Stored in

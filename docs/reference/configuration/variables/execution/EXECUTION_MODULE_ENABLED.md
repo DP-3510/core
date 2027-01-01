@@ -37,7 +37,7 @@ export EXECUTION_MODULE_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ExecutionManagerModule` | `runWorkload`/`runWorkloadSync` — rejects runs when `false` |
 
 ## Stored in
@@ -49,4 +49,4 @@ export EXECUTION_MODULE_ENABLED=false
 - [EXECUTION_MODULE_MAX_CONCURRENCY.md](EXECUTION_MODULE_MAX_CONCURRENCY.md) — worker ceiling
 - [core/execution/configuration.md](../../../../core/execution/configuration.md) — full configuration model
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

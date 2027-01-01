@@ -22,7 +22,7 @@ Optional.
 
 ## Purpose
 
-Controls whether `VaultModuleBuilder` parses the module's custom environment
+Controls whether `VaultModuleBuilder` parses the module's custom variables
 variables (`VAULT_MODULE_USE`, `VAULT_MODULE_PROTOCOL`, `VAULT_MODULE_HOST`, `VAULT_MODULE_PORT`). When
 set to `false`, every custom variable is ignored and the module is built
 with pure defaults — Vault disabled (`VAULT_MODULE_USE=false`), exactly as if none
@@ -38,7 +38,7 @@ export VAULT_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `VaultModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `VaultModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -50,4 +50,4 @@ Not stored — consumed only at build time; the built `VaultModule` carries the 
 - [README.md](README.md) — vault variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

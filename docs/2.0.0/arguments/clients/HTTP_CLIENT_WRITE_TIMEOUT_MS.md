@@ -30,7 +30,7 @@ bounded buffer before the call is enqueued (see
 `HTTP_CLIENT_REQUEST_MAX_BODY_BYTES`), so this timeout bounds the actual socket
 write phase only. `0` disables it.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-edit` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -44,7 +44,7 @@ export HTTP_CLIENT_WRITE_TIMEOUT_MS=30000
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects negatives and `> Integer.MAX_VALUE` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects negatives and `> Integer.MAX_VALUE` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.writeTimeoutMillis()` |
 | `OkHttpHttpClientImpl` | constructor — `OkHttpClient.Builder.writeTimeout(...)` |
 

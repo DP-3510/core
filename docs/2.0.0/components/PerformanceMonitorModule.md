@@ -76,7 +76,7 @@ Each successful tick also offers the freshly built metrics line to
   file logging being enabled plus `FILE_LOGGING_INFO_OUT_PUT`; with both disabled the write is a
   no-op.
 
-The cadence comes from `PerformanceModule` — built from the environment by
+The cadence comes from `PerformanceModule` — built from the variables by
 `PerformanceModuleBuilder`, held as the typed `ModuleManager` module
 `PERFORMANCE_MODULE`, and falling back to safe defaults when the module is absent:
 

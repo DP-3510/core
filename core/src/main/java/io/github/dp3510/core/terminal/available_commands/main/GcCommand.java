@@ -7,6 +7,7 @@ import java.util.Locale;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -54,7 +55,7 @@ public class GcCommand implements LxCommandInt {
             outputRows.put("Heap", heapRows);
             outputRows.put("Garbage collection", garbageCollectionRows);
 
-            Output.printSection("Garbage collection", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Garbage collection", outputRows);
 
             return ProcessingResult.success(LogStatus.MESSAGE,
                 "Garbage collection invoked, freed heap [" + freedHeapText + "].", true);
@@ -79,7 +80,7 @@ public class GcCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Main",
             "invokes the garbage collector and reports freed heap.",
-            "Runs System.gc(), waits briefly for the collection to settle, then prints a \"Garbage collection\" section with heap usage before/after, freed bytes and GC counters.",
+            "Runs System.gc(), waits briefly for the collection to settle, then prints a \"Garbage collection\" section with heap usage before/after, freed bytes and GC counters. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

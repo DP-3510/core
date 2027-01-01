@@ -16,14 +16,30 @@ related modes:
 | `format(name, value, maxDepth, maxItems, maxTextLength)` | Format with custom safety limits |
 | `formatSection(sectionName, value)` | Format a strict titled terminal section |
 | `formatSection(sectionName, value, maxDepth, maxItems, maxTextLength)` | Format a strict section with custom safety limits |
+| `formatSection(layerId, sectionName, value[, maxDepth, maxItems, maxTextLength])` | Layer-aware variant — styles the `===` title via `LayerOutput`; null/blank `layerId` opts out (plain title) |
+| `formatSectionHeader(layerId, sectionName)` | Format only the decorated `=== name ===` + ruler header block shared by `formatSection`/`formatTable` |
 | `print(value)` / `print(name, value)` | Print a formatted value through the synchronized console boundary |
 | `printSection(sectionName, value)` | Print a strict terminal section through the synchronized console boundary |
+| `printSection(layerId, sectionName, value)` | Layer-aware section print — same null/blank opt-out contract |
 | `formatTable(title, headers, rows)` | Format a strict bordered table with aligned fixed-width columns |
 | `formatTable(title, headers, rows, redactSensitiveCells)` | Format a strict table with caller-controlled cell redaction |
+| `formatTable(layerId, title, headers, rows[, redactSensitiveCells])` | Layer-aware table format — only the `===` title is decorated |
 | `printTable(title, headers, rows)` / `printTable(title, headers, rows, redactSensitiveCells)` | Print a strict table through the synchronized console boundary |
+| `printTable(layerId, title, headers, rows[, redactSensitiveCells])` | Layer-aware table print — same null/blank opt-out contract |
 
 `format(...)` returns the tree without a trailing newline. `formatSection(...)` returns a leading
 newline, a fixed-width `=== section ===` topic line, the formatted content, and a trailing newline.
+
+### Layer-colored titles
+
+Every section/table header renders through `formatSectionHeader(layerId, name)`: the title text is
+normalized first (raw escapes flattened), then styled by `LayerOutput.applyStyle(layerId, …)` when a
+non-blank `layerId` is supplied — SGR color/attributes from the `TERMINAL_OUTPUT_*` knobs
+(`TERMINAL_OUTPUT_STYLING_ENABLED`, `TERMINAL_OUTPUT_LAYER_STYLES`,
+`TERMINAL_OUTPUT_UNCLAIMED_STYLE`; see
+[layer-colored-output](../../guides/layer-colored-output.md)). The `=` ruler width is measured on the
+VISIBLE title width, so styling never breaks alignment. The no-layerId overloads pass `null` and stay
+byte-identical plain output — the opt-out for callers that cannot honestly attribute a layer.
 
 ## Strict section blocks
 
@@ -39,7 +55,7 @@ a named block and noisy container metadata such as `[Map size=4]` is not printed
 
 [Core]
   CORE_VERSION      : 2.0.1
-  MAIN_MODULE_CORE_AUTO_START   : false
+  MAIN_MODULE_CORE_AUTO_START   : true
   CORE_STATE        : BASIC_STARTED
   CORE_STATE_MESSAGE: Core basic bootstrap completed.
 
@@ -61,11 +77,17 @@ and block structure centralized in core.
 Since 1.5.1, `formatTable(...)`/`printTable(...)` render a titled `=== title ===` block containing a
 bordered table — a header row, a `-` separator row, and the data rows — where every rendered row
 has an identical visible width. Each column is as wide as its longest cell (capped at 60
-characters), and longer cells are truncated with a trailing `~`. `printTable` writes through the
+characters), and longer cells are truncated with a trailing `~`. When
+`ConsoleControllerModule.fetchTerminalWidth()` returns a latched console width — refreshed only
+while `TERMINAL_WIDTH_WATCH_ENABLED` runs or an on-demand refresh fires — a table whose rows
+would exceed that width has its widest columns shrunk, never below the larger of 4 columns or
+the header's visible width, and every cell is re-truncated to its final column width, so the
+identical-visible-width invariant always survives; headless contexts without a probe keep the
+historical uncapped layout. `printTable` writes through the
 same synchronized console boundary as `printSection`, so a table is emitted atomically. By default
 cells that look secret-like are redacted; pass `redactSensitiveCells = false` when a column
-legitimately holds sensitive-looking names — for example the `NAME` column of the `$ env`
-environment table — and redact values per-variable instead. `$ help`, `$ env`, `$ env-var`, and
+legitimately holds sensitive-looking names — for example the `NAME` column of the `$ var`
+variables table — and redact values per-variable instead. `$ help`, `$ var`, `$ var-get`, and
 `$ log-audit` render their output through these methods.
 
 ## Module status summaries
@@ -159,4 +181,4 @@ by later operational logs.
 
 Since the strict-output refinement, `Output` uses tab characters for indentation in detailed trees and strict sections. Column positions are calculated with deterministic fixed-width padding, because raw tab stops vary between terminals and cannot guarantee that a table remains aligned. This applies to key/value rows, nested containers, help output, and `[MODULE] => [STATUS]` summaries. Consumers receive stable visual columns regardless of terminal tab-width configuration.
 
-**Last verified:** 2.0.1 — 2026-12-23
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

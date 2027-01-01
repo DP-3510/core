@@ -55,7 +55,7 @@ export ROOT_PROTECTION_MODE=DYNAMIC_ACCESS
 
 | Class | Method |
 |-------|--------|
-| `RootProtectionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseString()`, validates via `RootProtectionMode.valueOf` |
+| `RootProtectionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseString()`, validates via `RootProtectionMode.valueOf` |
 | `RootProtectionModule` | `ROOT_PROTECTION_MODE` field |
 | `RegistryBootstrapModule` | `resolveProtectionMode()` — latch at `completeBootstrap()` |
 | `RegistryManagerModule` | `selectProtectionMode()` / `isRootTokenIssuancePermitted()` |
@@ -69,4 +69,4 @@ the latched runtime value is readable via `LxRegistryManagerInt.getProtectionMod
 
 - [ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md](ROOT_PROTECTION_MAX_ACTIVE_TOKENS.md) — active-token cap under both modes
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

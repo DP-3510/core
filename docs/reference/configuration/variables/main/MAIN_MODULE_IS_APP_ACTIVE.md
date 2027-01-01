@@ -36,7 +36,7 @@ export MAIN_MODULE_IS_APP_ACTIVE=true
 
 | Class | Method |
 |-------|--------|
-| `MainModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `MainModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ProcessingControllerModule` | `waitForActivation()` / `runServiceLoop()` |
 | `StartCommand` / `StopCommand` | `processing()` — set to `true` / `false` |
 
@@ -48,4 +48,4 @@ export MAIN_MODULE_IS_APP_ACTIVE=true
 
 - [MAIN_MODULE_CORE_AUTO_START.md](MAIN_MODULE_CORE_AUTO_START.md) — bootstrap flag, independent of this one
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

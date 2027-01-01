@@ -39,13 +39,13 @@ public class BatchDistributionStrategyModule implements ExecutionStrategyInt {
     // (EXECUTION_MODULE_BATCH_QUEUE_CAPACITY default 1024 queued batches,
     // EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS default 30000 ms; <= 0
     // blocks until space frees, still memory-bounded) and parsed once at
-    // bootstrap by ExecutionModuleBuilder from the env names below —
+    // bootstrap by ExecutionModuleBuilder from the var names below —
     // the distributor resolves the latched module lazily per run with
-    // absent-module defaults, never a live env read. Overflow policy:
+    // absent-module defaults, never a live var read. Overflow policy:
     // block-with-timeout — a full queue makes the producer wait for a
     // worker instead of failing the run or dropping data; on timeout
     // offerBatch fails fast so the producer can abort/retry explicitly.
-    // The env-name constants stay public for consumers that document or
+    // The var-name constants stay public for consumers that document or
     // preset the variables; the DEFAULT_* constants mirror the
     // ExecutionModule no-arg defaults.
     public static final String ENV_BATCH_QUEUE_CAPACITY = "EXECUTION_MODULE_BATCH_QUEUE_CAPACITY";

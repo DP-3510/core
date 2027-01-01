@@ -1,6 +1,6 @@
 # Security variables (`SECURITY_*`)
 
-One file per environment variable consumed by `SecurityModuleBuilder` —
+One file per variable consumed by `SecurityModuleBuilder` —
 process-wide settings for the core token infrastructure: the manager-default
 token secret length and the token-id collision-retry budget. All variables are
 optional; an absent `SecurityModule` (bare/test bootstrap) reproduces the

@@ -80,7 +80,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  * <p><b>Concurrency cap (conc-M5 / S1):</b> every dispatch —
  * interactive or not — must hold a
  * {@link TerminalConcurrencyGateModule} permit
- * ({@code TERMINAL_MAX_CONCURRENT_COMMANDS}, default 32, live env
+ * ({@code TERMINAL_MAX_CONCURRENT_COMMANDS}, default 32, live var
  * read) for the command thread's whole lifetime; saturation rejects
  * the dispatch fail-fast with a clear error. Permits are released in
  * {@link #executeCommand}'s {@code finally} and on every pre-start

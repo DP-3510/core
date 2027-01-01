@@ -32,11 +32,11 @@ queue to O(dataset); the distributor's residency stays O(batch × in-flight).
 This knob **is** an `ExecutionModule`
 field: `ExecutionModuleBuilder` parses it once at module build and the value
 is latched on the module POJO — like every sibling `EXECUTION_MODULE_*`
-knob, an `$ env-edit` takes effect only after a `$ rb-modules` rebuild (or a
+knob, an `$ var-edit` takes effect only after a `$ rb-modules` rebuild (or a
 fresh bootstrap). `BatchDistributionStrategyModule.createBatchDistributor()`
 then resolves the latched module per run through
 `ModuleManager.getExecutionModule()` (absent module → documented defaults),
-never a live env read.
+never a live var read.
 
 ## Overflow policy
 
@@ -56,7 +56,7 @@ export EXECUTION_MODULE_BATCH_QUEUE_CAPACITY=4096
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()`; rejects values `< 1` (fails the module build) |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()`; rejects values `< 1` (fails the module build) |
 | `BatchDistributionStrategyModule` | `createBatchDistributor()` — resolves the latched `ExecutionModule` via `ModuleManager.getExecutionModule()` (absent module → default `1024`) |
 | `WorkloadBatchDistributor` (inner class) | bounded `LinkedBlockingQueue` construction (`Math.max(1, capacity)`) |
 

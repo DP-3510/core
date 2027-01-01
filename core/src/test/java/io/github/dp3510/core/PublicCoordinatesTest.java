@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.setters.SslSetterModule;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class PublicCoordinatesTest {
@@ -31,7 +31,7 @@ public class PublicCoordinatesTest {
     public void testRepresentativePublicClassesUseNewPackageRoot() {
         assertPublicCorePackage(CoreBootstrapModule.class);
         assertPublicCorePackage(ModuleManager.class);
-        assertPublicCorePackage(LxEnvironmentInt.class);
+        assertPublicCorePackage(LxVariablesInt.class);
         assertPublicCorePackage(ProcessingResult.class);
         assertPublicCorePackage(SslSetterModule.class);
     }

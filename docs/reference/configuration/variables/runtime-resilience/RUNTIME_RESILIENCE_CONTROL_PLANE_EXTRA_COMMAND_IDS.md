@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -31,7 +31,7 @@ stay reachable during an outage. Read-only `*-status` ids are deliberately NOT
 control-plane by default; list them here explicitly if they must survive EMERGENCY.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-set` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -44,7 +44,7 @@ export RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS=my-ops-command,my-heal
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `ControlPlaneCommandIds` | `isControlPlaneCommand()` — extra ids extend the static allowlist |
 | `TerminalCommandControllerModule` | command admission classification under EMERGENCY |
 
@@ -57,4 +57,4 @@ export RUNTIME_RESILIENCE_CONTROL_PLANE_EXTRA_COMMAND_IDS=my-ops-command,my-heal
 - [RUNTIME_RESILIENCE_ADMISSION_ENABLED.md](RUNTIME_RESILIENCE_ADMISSION_ENABLED.md)
 - [RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md](RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS.md)
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

@@ -37,7 +37,7 @@ where the JDK client previously streamed them — this is an intentional
 tightening, not a transport bug. Raise the limit for legitimately large
 uploads; lower it under memory pressure.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-edit` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -51,7 +51,7 @@ export HTTP_CLIENT_REQUEST_MAX_BODY_BYTES=268435456
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects non-positive values and `> Integer.MAX_VALUE` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects non-positive values and `> Integer.MAX_VALUE` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.maxRequestBodyBytes()` |
 | `OkHttpHttpClientImpl` | `drainBodyPublisher()` — fail-fast on declared `contentLength` over the cap plus a running-total check chunk by chunk |
 

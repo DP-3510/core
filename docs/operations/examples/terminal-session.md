@@ -21,7 +21,7 @@ message texts match the command implementations.
 ```text
 $ help
 
-=== CORE commands ===
+=== Commands ===
 
 Main
   [$ help]        outputs all available commands.
@@ -32,30 +32,28 @@ Main
   [$ interrupt]   interrupts active terminal command processing.
   [$ terminate]   stops application.
 
+Statistics            (every *-stats command from every layer, one table)
+  | Command         | Description                              | Layer |
+  | [$ all-stats]   | outputs stats for all modules            | core  |
+  | [$ main-stats]  | outputs main module stats                | core  |
+  | [$ gpu-stats]   | outputs gpu-sdk runtime stats             | gpu-sdk |   <- when gpu-sdk is started
+  | [$ ui-stats]    | outputs ui-sdk stats                      | ui-sdk |   <- when ui-sdk is started
+  | [$ lab-stats]   | outputs lab stats                         | ui-component-lab | <- app-registered
+  ... every other *-stats command lands here too, with its own Layer
+
 Status
-  [$ all-stats]   outputs all modules.
-  [$ main-stats]  outputs main modules.
-  [$ rtm-stats]   outputs live core runtime status.
-  [$ dbg-stats]   outputs debugging modules.
-  [$ ntw-stats]   outputs network modules.
-  [$ vlt-stats]   outputs vault modules.
-  [$ cli-stats]   outputs clients modules.
-  [$ sec-stats]   outputs secrets status.
-  [$ prf-stats]   toggles the live performance metrics row.
-  [$ mod-stats]   shows all keys in the additional modules map.
-  [$ exe-stats]   outputs execution metrics stats.
-  [$ exe-status]  outputs live execution workload states.
-  [$ term-stats]  outputs every effective TERMINAL_* configuration value.
-  [$ log-sessions]  lists auditable root log-session directories.
-  [$ log-audit]     interactively picks a log session and audits its log files.
+  [$ exe-status]     outputs live execution workload states.
+  [$ log-sessions]   lists auditable root log-session directories.
+  [$ log-audit]      interactively picks a log session and audits its log files.
 
 Modules & secrets management
-  [$ env]        lists environment variables visible to core.
-  [$ env-var]    inspects one environment variable in detail.
-  [$ env-edit]   edits a runtime environment variable value.
+  [$ var]        lists variables visible to core.
+  [$ var-get]    inspects one variable in detail.
+  [$ var-set]   sets a variable value in the runtime register, creating it when missing.
+  [$ var-sync]  persists runtime-edited variables back to the file layers.
   [$ rb-tools]   rebuilds tools used by core and the application.
-  [$ rb-modules] rebuilds core modules from environment.
-  [$ ld-ntw-sec] loads network secrets from environment or Vault.
+  [$ rb-modules] rebuilds core modules from variables.
+  [$ ld-ntw-sec] loads network secrets from variables or Vault.
   [$ rm-sec]     removes secrets from the secret manager.
 ```
 
@@ -149,27 +147,27 @@ Log audit — my-app-2026.12.16-093000/2026.12.16-01
 
 Typing `quit` (or EOF) at any picker aborts with `Log audit aborted by the user.`
 
-## 5. Environment inspection and rebuilds
+## 5. Variables inspection and rebuilds
 
 ```text
-$ env
-<all environment variables visible to core>
+$ var
+<all variables visible to core>
 
-$ env-var
-Environment variable inspector. Type [quit] to cancel.
-Enter the environment variable name:
+$ var-get
+Variable inspector. Type [quit] to cancel.
+Enter the variable name:
 MAIN_MODULE_APP_NAME
 ...
 
-$ env-edit
-Environment variable editor. Type [quit] to cancel.
-Enter the environment variable name:
+$ var-set
+Variable editor. Type [quit] to cancel.
+Enter the variable name:
 DEBUGGING_MODULE_INFO_OUT_PUT
 Current value:
 DEBUGGING_MODULE_INFO_OUT_PUT = false
-Enter the new environment variable value:
+Enter the new variable value:
 true
-Environment variable [DEBUGGING_MODULE_INFO_OUT_PUT] was updated. Use [$ rb-modules] to rebuild modules.
+Variable [DEBUGGING_MODULE_INFO_OUT_PUT] was updated. Use [$ rb-modules] to rebuild modules.
 
 $ rb-modules
 Modules rebuild
@@ -180,7 +178,11 @@ Core tools rebuild
   <tool rebuild rows>
 ```
 
-`$ env-edit` only changes the runtime value; `$ rb-modules` rebuilds the config
+`$ var-set` changes the runtime register only (RAM — it never writes a
+file or the OS environment); `$ var-sync` is the explicit gesture that
+persists runtime-edited keys into the app's file layers (spec-claimed
+keys → the owning spec's overlay, unclaimed → `configs/runtime.conf`).
+`$ rb-modules` rebuilds the config
 modules that consume it (the `ModuleBuilderControllerModule` add-or-refresh
 path). `$ ld-ntw-sec` and `$ rm-sec` manage the secret store — see
 [secrets management](../../core/secrets-management.md).
@@ -216,4 +218,4 @@ path). `$ ld-ntw-sec` and `$ rm-sec` manage the secret store — see
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-31

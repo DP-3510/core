@@ -35,7 +35,7 @@ export TRUST_EVERY_ONE_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `TrustEveryOneHttpClientBuilder` | `build()` — `SSLContext.getInstance(...)`, `sslParameters.setProtocols(...)` |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 

@@ -56,7 +56,7 @@ export DEBUGGING_MODULE_CORE_EVENT_OUT_PUT=false
 
 | Class | Method |
 |-------|--------|
-| `DebuggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `DebuggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `DebuggingModule` | `CORE_EVENT_OUT_PUT` field |
 | `LogEventRouterModule` | `isCoreEventConsoleOutputEnabled()` — console route gate |
 
@@ -70,4 +70,4 @@ export DEBUGGING_MODULE_CORE_EVENT_OUT_PUT=false
 - [FILE_LOGGING_CORE_EVENT_OUT_PUT.md](../file-logging/FILE_LOGGING_CORE_EVENT_OUT_PUT.md) — file-side category toggle
 - [FILE_LOGGING_CORE_EVENT_FILE_NAME.md](../file-logging/FILE_LOGGING_CORE_EVENT_FILE_NAME.md) — dedicated audit file name
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

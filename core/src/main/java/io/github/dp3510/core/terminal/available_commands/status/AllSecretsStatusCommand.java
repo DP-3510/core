@@ -6,9 +6,10 @@ import java.util.Set;
 // own
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -28,7 +29,7 @@ public class AllSecretsStatusCommand implements LxCommandInt {
             if (secretManager == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("SECRET_MANAGER", Output.OutputStatus.MISSING);
-                Output.printSection("Loaded secrets", missingRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Loaded secrets", missingRows);
                 return fetchPrintedResult();
             }
 
@@ -38,7 +39,7 @@ public class AllSecretsStatusCommand implements LxCommandInt {
             outputRows.put("TOTAL_ELEMENTS", keys.size());
             outputRows.put("SECRET_KEYS", keys);
 
-            Output.printSection("Loaded secrets", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Loaded secrets", outputRows);
 
             return fetchPrintedResult();
         }
@@ -59,7 +60,7 @@ public class AllSecretsStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs secrets status.",
-            "Prints the \"Loaded secrets\" section: the secret-manager key count and key names only — secret values are never rendered.",
+            "Prints the \"Loaded secrets\" section: the secret-manager key count and key names only — secret values are never rendered. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

@@ -7,7 +7,7 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // global execution constraints config POJO (section 06 §6.2) — process-wide
 // safety ceilings and behavior toggles built once at bootstrap from the
-// EXECUTION_MODULE_* env vars. Per-workload/task configuration wishes are
+// EXECUTION_MODULE_* variables. Per-workload/task configuration wishes are
 // clamped against these values by the configuration resolver and can never
 // override them upward. Ceiling semantics: MAX_*/QUEUE_CAPACITY/
 // SHUTDOWN_DRAIN_MS are hard clamps; ENABLED=false and

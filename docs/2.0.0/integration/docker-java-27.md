@@ -15,10 +15,10 @@ files shown in the copy instructions below.
 docker/java-27/
 ├── .env.example                # template for container, paths, network, JVM, and JAR values
 ├── docker-compose.yml          # Java 27 container definition
-├── add-env/
+├── add-var/
 │   ├── add.env.example         # template for application-specific additional configuration
 │   └── infr.env.example        # template for infrastructure integration configuration
-└── core-env/
+└── core-var/
     ├── main.env.example        # template for core main configuration
     ├── debugging.env.example   # template for core logging configuration
     ├── network.env.example     # template for application network/SSL configuration
@@ -35,22 +35,22 @@ docker/java-27/
 ## Copy the templates before editing
 
 Copy `docker/java-27/` into the application deployment workspace or keep it in the application
-repository. From the directory containing `docker-compose.yml`, create the real environment files
+repository. From the directory containing `docker-compose.yml`, create the real .env files
 with these exact commands:
 
 ```bash
 cp .env.example .env
-cp add-env/add.env.example add-env/add.env
-cp add-env/infr.env.example add-env/infr.env
-for file in core-env/*.env.example; do
+cp add-var/add.env.example add-var/add.env
+cp add-var/infr.env.example add-var/infr.env
+for file in core-var/*.env.example; do
     cp "$file" "${file%.example}"
 done
 ```
 
-The commands create `.env`, `add-env/add.env`, `add-env/infr.env`, and one real `core-env/*.env`
-file beside each `core-env/*.env.example` template. These real files are local operator files. They
+The commands create `.env`, `add-var/add.env`, `add-var/infr.env`, and one real `core-var/*.env`
+file beside each `core-var/*.env.example` template. These real files are local operator files. They
 are intentionally not committed templates, and real values must never be committed. If the optional
-`add-env/shared.env` line in `docker-compose.yml` is enabled, create that file locally as well.
+`add-var/shared.env` line in `docker-compose.yml` is enabled, create that file locally as well.
 
 ## How to use it
 
@@ -61,19 +61,19 @@ are intentionally not committed templates, and real values must never be committ
    - `APP_IPV4` and `APP_NET_PORT` — external network values;
    - `CONTAINER_PORT` and `CONTAINER_NAME` — container values;
    - `JAR_NAME` — executable application JAR copied into the data directory.
-2. Edit every operator-created file in `core-env/` according to the core environment contracts
+2. Edit every operator-created file in `core-var/` according to the core variables contracts
    documented in [arguments/](../arguments/).
-3. Edit the operator-created files in `add-env/` for application-specific and infrastructure
+3. Edit the operator-created files in `add-var/` for application-specific and infrastructure
    integration values when those files are used.
 4. Replace template placeholders such as `<boolean>`, `<application-name>`, and
    `<application-jar-name>` with one concrete value. The template is not meant to be used without
    editing.
-5. Put real secrets only into a protected deployment environment. Never commit real passwords,
+5. Put real secrets only into a protected deployment variables. Never commit real passwords,
    Vault tokens, keystores, truststores, or operator-created `.env`/`*.env` files.
 6. Start the application with Docker Compose from the directory containing `docker-compose.yml`:
 
 ```bash
-docker compose --env-file .env up -d
+docker compose --var-file .env up -d
 ```
 
 The compose file uses `eclipse-temurin:27-jdk`, enables `tty` and `stdin_open` for the interactive
@@ -97,14 +97,14 @@ operating terminal commands.
 
 ## Secrets and TLS
 
-`core-env/secrets.env.example` contains placeholders only. The operator-created
-`core-env/secrets.env` is the local file used at runtime. Prefer Vault or protected deployment
+`core-var/secrets.env.example` contains placeholders only. The operator-created
+`core-var/secrets.env` is the local file used at runtime. Prefer Vault or protected deployment
 secrets for real values. The TLS directory is mounted read-only inside the container. Do not place
-private keys or secret env files in a public repository.
+private keys or secret .env files in a public repository.
 
 ## Core version notes
 
-The environment variable names follow the core module naming model (`MAIN_MODULE_*`,
+The variable names follow the core module naming model (`MAIN_MODULE_*`,
 `DEBUGGING_MODULE_*`, `PERFORMANCE_MODULE_*`, plus the already-prefixed domain variables). Package
 names do not affect Docker configuration. The application JAR must be built against the desired core
 version.

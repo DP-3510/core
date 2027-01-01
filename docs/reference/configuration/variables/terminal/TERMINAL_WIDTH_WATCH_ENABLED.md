@@ -40,7 +40,7 @@ failure is logged and never fails the terminal start.
 This is the **eleventh `TerminalConfigurationsModule` knob**:
 `TerminalConfigurationsModuleBuilder` parses it once at module build and the
 value latches on the module POJO like every sibling `TERMINAL_*` knob — an
-`$ env-edit` reaches it through `$ rb-modules` and applies to the NEXT
+`$ var-set` reaches it through `$ rb-modules` and applies to the NEXT
 `TerminalModule.start()` (a running watcher is not reconfigured live).
 
 ## Overflow policy
@@ -61,7 +61,7 @@ export TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS=2000
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `build()` — parses through `LxEnvironmentInt.parseBoolean()`; rejects non-boolean values (fails the module build, all-or-nothing) |
+| `TerminalConfigurationsModuleBuilder` | `build()` — parses through `LxVariablesInt.parseBoolean()`; rejects non-boolean values (fails the module build, all-or-nothing) |
 | `TerminalModule` | `maybeStartTerminalWidthWatcher()` — resolves the latched module at `start()`; absent module reproduces the disabled default |
 | `TerminalWidthWatcherModule` | `start()` / `stop()` — the daemon lifecycle |
 | `TerminalStatsCommand` | `$ term-stats` prints the effective value in the "Terminal configuration" section |
@@ -71,4 +71,4 @@ export TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS=2000
 `TerminalConfigurationsModule.TERMINAL_WIDTH_WATCH_ENABLED` (build-time
 latch); consumed once per `TerminalModule.start()`.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

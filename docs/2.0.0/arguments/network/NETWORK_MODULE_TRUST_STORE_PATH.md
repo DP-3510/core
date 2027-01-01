@@ -35,7 +35,7 @@ export NETWORK_MODULE_TRUST_STORE_PATH=/certs/truststore.p12
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `SslSetterModule` | `customize()` — `ssl.setTrustStore()` |
 | `CustomHttpClientBuilder` | `build()` — `trustStore.load(...)` |
 

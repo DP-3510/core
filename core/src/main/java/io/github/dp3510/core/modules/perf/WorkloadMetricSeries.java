@@ -46,6 +46,22 @@ public class WorkloadMetricSeries {
     private static final double EWMA_ALPHA = 0.25;
     private static final String UNSPECIFIED_LABEL = "unspecified";
 
+    // quiet-path record results share constant messages: the interpolated
+    // per-scope text was never rendered (successWithoutOutput suppresses
+    // emission) and no consumer reads getMessage() on these hot-path
+    // results, so the per-call string concatenation was dead allocation
+    private static final String RECORD_LIFECYCLE_MESSAGE = "The workload lifecycle event was recorded.";
+    private static final String RECORD_ELEMENTS_MESSAGE = "The workload elements delta was recorded.";
+    private static final String RECORD_WORKER_ALLOCATION_MESSAGE = "The workload worker allocation was recorded.";
+    private static final String RECORD_COUNTER_MESSAGE = "The workload metric counter was recorded.";
+    private static final String RECORD_TIMER_MESSAGE = "The workload metric timer was recorded.";
+    private static final String RECORD_GAUGE_MESSAGE = "The workload metric gauge was set.";
+    private static final String UPDATE_PROFILE_MESSAGE = "The workload profile was updated.";
+    private static final String CLOSE_MESSAGE = "The workload metric series was closed.";
+    private static final String ROLL_SKIPPED_MESSAGE = "The workload metric window roll was skipped because no time elapsed.";
+    private static final String ROLL_MESSAGE = "The workload metric window was rolled.";
+    private static final String GC_CORRELATION_MESSAGE = "The workload GC correlation was recorded.";
+
     // canonical named-metric keys — the PERF-10 facade records through
     // these names; METRIC_BYTES_PROCESSED additionally feeds the
     // windowed bytes/sec rate (surfaced as MB/s on the snapshot)
@@ -221,7 +237,7 @@ public class WorkloadMetricSeries {
                 }
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload lifecycle event was recorded for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, RECORD_LIFECYCLE_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording the workload lifecycle event for scope [" + this.SCOPE_KEY + "].", e);
@@ -238,7 +254,7 @@ public class WorkloadMetricSeries {
                 this.LAST_ELEMENTS_DELTA = count;
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload elements delta was recorded for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, RECORD_ELEMENTS_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording the workload elements for scope [" + this.SCOPE_KEY + "].", e);
@@ -259,7 +275,7 @@ public class WorkloadMetricSeries {
                     this.PEAK_ACTIVE_WORKERS = activeWorkers;
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload worker allocation was recorded for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, RECORD_WORKER_ALLOCATION_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording the workload worker allocation for scope [" + this.SCOPE_KEY + "].", e);
@@ -286,7 +302,7 @@ public class WorkloadMetricSeries {
                 this.NAMED_COUNTERS.put(metricName.trim(), Long.valueOf((current == null ? 0L : current.longValue()) + delta));
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload metric counter was recorded for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, RECORD_COUNTER_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording the workload metric counter for scope [" + this.SCOPE_KEY + "].", e);
@@ -318,7 +334,7 @@ public class WorkloadMetricSeries {
                 timerStats.record(durationNanos);
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload metric timer was recorded for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, RECORD_TIMER_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording the workload metric timer for scope [" + this.SCOPE_KEY + "].", e);
@@ -338,7 +354,7 @@ public class WorkloadMetricSeries {
                 this.NAMED_GAUGES.put(metricName.trim(), Long.valueOf(value));
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload metric gauge was set for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, RECORD_GAUGE_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while setting the workload metric gauge for scope [" + this.SCOPE_KEY + "].", e);
@@ -359,7 +375,7 @@ public class WorkloadMetricSeries {
                 this.EXPECTED_ELEMENTS_PER_CYCLE = expectedElementsPerCycle;
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload profile was updated for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, UPDATE_PROFILE_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while updating the workload profile for scope [" + this.SCOPE_KEY + "].", e);
@@ -372,7 +388,7 @@ public class WorkloadMetricSeries {
                 this.CLOSED = true;
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload metric series was closed for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, CLOSE_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while closing the workload metric series for scope [" + this.SCOPE_KEY + "].", e);
@@ -431,9 +447,9 @@ public class WorkloadMetricSeries {
             }
 
             if (!windowRolled)
-                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload metric window roll was skipped for scope [" + this.SCOPE_KEY + "] because no time elapsed.", true);
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, ROLL_SKIPPED_MESSAGE, true);
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload metric window was rolled for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, ROLL_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while rolling the workload metric window for scope [" + this.SCOPE_KEY + "].", e);
@@ -453,7 +469,7 @@ public class WorkloadMetricSeries {
                 this.GC_CORRELATED_PAUSE_COUNT += pauseCount;
             }
 
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The workload GC correlation was recorded for scope [" + this.SCOPE_KEY + "].", true);
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, GC_CORRELATION_MESSAGE, true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while recording the workload GC correlation for scope [" + this.SCOPE_KEY + "].", e);

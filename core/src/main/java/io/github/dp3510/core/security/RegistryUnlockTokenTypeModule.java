@@ -28,7 +28,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // limits: the active-token cap is resolved lazily from the latched
 // RootProtectionModule.ROOT_PROTECTION_MAX_ACTIVE_TOKENS (section 03
 // mode config, open question Q-3) with DEFAULT_MAX_ACTIVE_TOKENS as the
-// fail-safe when the module is absent — the same 8 the env builder
+// fail-safe when the module is absent — the same 8 the var builder
 // defaults to. No TTL (null) and the manager-default secret length,
 // matching the unlimited-lifetime capability the retired token had;
 // revocation through LxTokenManagerInt is the kill switch. Tokens of

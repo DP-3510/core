@@ -1,6 +1,6 @@
 # Parse
 
-`io.github.dp3510.core.tools.Parse` — environment string to typed value, always returning `ProcessingResult`.
+`io.github.dp3510.core.tools.Parse` — variables string to typed value, always returning `ProcessingResult`.
 Each parser has a strict overload and a default-value overload:
 
 | Method | Validation |
@@ -26,13 +26,13 @@ if (!portResult.getSuccess())
     return ProcessingResult.error(LogStatus.ERROR, "Failed to build the network module.");
 ```
 
-For environment-backed configuration, prefer the typed methods on [EnvironmentModule](../../core/bootstrap/EnvironmentModule.md).
+For variables-backed configuration, prefer the typed methods on [VariablesModule](../../core/bootstrap/VariablesModule.md).
 They call these parsers while removing repeated `System.getenv` plumbing:
 
 ```java
-ProcessingResult<Integer> portResult = environment.parsePort("MAIN_MODULE_APP_PORT", 8080);
+ProcessingResult<Integer> portResult = variables.parsePort("MAIN_MODULE_APP_PORT", 8080);
 ```
 
-Use `Parse` directly when the input string does not come from an `LxEnvironmentInt` instance.
+Use `Parse` directly when the input string does not come from an `LxVariablesInt` instance.
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

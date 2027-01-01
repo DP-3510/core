@@ -31,7 +31,7 @@ For the dedicated logging section — the two-level tree overview, configuration
 logs, and the audit command pair — see [core/logging/](../core/logging/). File logging is disabled by default. When enabled, `FILE_LOGGING_BASE_DIRECTORY` is mandatory. `ALL_IN_ONE` writes enabled statuses into one file; `PER_TYPE` writes one file per enabled status; `MIXED` writes each enabled status both to its per-type file and to the combined file. Console and file toggles are independent.
 
 The tree is two levels deep: every run gets one app-session directory
-`<app-slug>-<yyyy.MM.dd-HHmmss>` below the base directory — the slug comes from `MAIN_MODULE_APP_NAME`
+`<app-slug>-<yyyy.MM.dd>-<runIndex>` below the base directory — the slug comes from `MAIN_MODULE_APP_NAME`
 (fallback `app`) — and inside it the date-session folders below. When
 `FILE_LOGGING_TASK_LOGS_ENABLED=true` (default) a `tasks/` directory (name from
 `FILE_LOGGING_TASKS_DIRECTORY_NAME`) is created inside the date-session folder for per-task logs.
@@ -46,6 +46,20 @@ Run lifecycle inside the app-session directory:
 
 `current-run` is a plain directory name — no quoting needed (`cd current-run`). Normal and abnormal folders of one date share the `NN` sequence. Runs written by earlier builds in the flat
 `<base>/current-run` layout are not recovered by this version; their folders are left in place.
+
+### Automatic cleanup (opt-in)
+
+Old app-session directories can be pruned automatically — retention is **off by default** and
+deletes nothing unless explicitly enabled. Set `FILE_LOGGING_RETENTION_ENABLED=true` plus
+`FILE_LOGGING_RETENTION_KEEP_RUNS` (newest-N floor) and/or `FILE_LOGGING_RETENTION_KEEP_DAYS`
+(max age in days); `FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS` and
+`FILE_LOGGING_RETENTION_SCAN_LIMIT` bound each pass. A pass runs at file-logging start, again
+when the knobs change through `$ rb-modules` (retention is lifecycle-neutral — no restart), and
+on demand via `$ log-retention` (`$ log-retention dry-run` prints the would-delete plan without
+deleting). Only positively matched app-session directories are candidates; sessions containing
+an active run are always protected. See
+[core/logging/FileLogging.md](../core/logging/FileLogging.md#log-retention) for the full
+deletion contract.
 
 ### Per-task logs
 
@@ -81,16 +95,16 @@ recovery scan leaves in place, as described under
 ```text
 === Log sessions ===
 
-NAME                                       STARTED            SESSIONS  ACTIVE  FILES  SIZE
-market-data-collector-2026.12.15-143052    2026.12.15-143052  2         yes     14     412.5 KB
-app-2026.12.14-091530                      2026.12.14-091530  1         no      8      96.2 KB
+NAME                                  STARTED            SESSIONS  ACTIVE  FILES  SIZE
+market-data-collector-2026.12.15-0    2026.12.15-143052  2         yes     14     412.5 KB
+app-2026.12.14-0                      2026.12.14-091530  1         no      8      96.2 KB
 ```
 
 Column meanings:
 
-- `NAME` — the app-session directory name (`<app-slug>-<yyyy.MM.dd-HHmmss>`);
-- `STARTED` — the session start timestamp parsed back out of the directory name
-  (`-` when the name carries no parseable timestamp);
+- `NAME` — the app-session directory name (`<app-slug>-<yyyy.MM.dd>-<runIndex>`);
+- `STARTED` — the session instant: parsed from legacy timestamp names,
+  directory mtime for index-named sessions (`-` when neither applies);
 - `SESSIONS` — the number of finalized (`yyyy.MM.dd-NN` / `!yyyy.MM.dd-NN`)
   date-session directories inside the app-session;
 - `ACTIVE` — `yes` when an in-progress `current-run[-N]` date-session is present;
@@ -165,4 +179,4 @@ sequences, so file output always contains the plain-text bar.
 ## Output toggles
 
 Console toggles use `DEBUGGING_MODULE_CORE_OUT_PUT`, `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT`, `DEBUGGING_MODULE_INFO_OUT_PUT`, `DEBUGGING_MODULE_MESSAGE_OUT_PUT`, `DEBUGGING_MODULE_SECURITY_OUT_PUT`, `DEBUGGING_MODULE_WARNING_OUT_PUT`, `DEBUGGING_MODULE_ERROR_OUT_PUT`, and `DEBUGGING_MODULE_EXCEPTION_OUT_PUT`. File toggles use the same status names with the `FILE_LOGGING_` prefix, plus the dedicated core-events channel `FILE_LOGGING_CORE_EVENT_OUT_PUT`. A `LogEventCategory.CORE` console line requires BOTH `DEBUGGING_MODULE_CORE_EVENT_OUT_PUT` and the per-status `*_OUT_PUT` toggle for its `LogStatus`; on the file side CORE-category events are gated only by `FILE_LOGGING_CORE_EVENT_OUT_PUT`.
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30

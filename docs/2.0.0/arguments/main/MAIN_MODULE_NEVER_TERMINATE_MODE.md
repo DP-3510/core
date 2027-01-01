@@ -33,8 +33,8 @@ unchanged. Intentional termination (`status == 0`) is **never** suppressed.
 
 How suppression works:
 
-- The flag is read from the environment **at call time** through
-  `ModuleManager.getEnvironment()` (null-guarded); an unset or unparsable value falls
+- The flag is read from the variables **at call time** through
+  `ModuleManager.getVariables()` (null-guarded); an unset or unparsable value falls
   back to the default (off). There is no `MainModule` field for it.
 - Every suppressed call re-invokes the shared terminal keep-alive
   (`TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()`) and suppresses **only**
@@ -71,11 +71,11 @@ export MAIN_MODULE_NEVER_TERMINATE_MODE=true
 
 ## Stored in
 
-Not stored — read directly from the environment at shutdown-call time.
+Not stored — read directly from the variables at shutdown-call time.
 
 ## Related variables
 
 - [MAIN_MODULE_FAILSAFE_MODE.md](MAIN_MODULE_FAILSAFE_MODE.md) — bootstrap-window-scoped suppression of failure-status shutdowns
 - [MAIN_MODULE_CORE_AUTO_START.md](MAIN_MODULE_CORE_AUTO_START.md) — full-bootstrap gate
 - [MAIN_MODULE_IS_CUSTOM.md](MAIN_MODULE_IS_CUSTOM.md) — module-level switch
-- [../README.md](../README.md) — environment variables index
+- [../README.md](../README.md) — variables index

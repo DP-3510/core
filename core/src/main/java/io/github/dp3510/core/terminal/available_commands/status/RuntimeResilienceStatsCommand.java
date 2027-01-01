@@ -14,6 +14,7 @@ import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.logging.LogSaturationSnapshot;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.MemoryReserveModule;
@@ -24,7 +25,7 @@ import io.github.dp3510.core.tools.debugging.RuntimeDegradedModeControllerModule
 // "$ res-stats" — prints EVERY effective RUNTIME_RESILIENCE_* value
 // (lifecycle-hardening c-01): the knob module resolved through
 // ModuleManager with the absent-module-defaults fallback (the section
-// reports INACTIVE so the operator can tell env-resolved values from
+// reports INACTIVE so the operator can tell var-resolved values from
 // hardcoded defaults), plus the LIVE degraded-state model — current
 // state, epoch, recovery streak and probe counters when the default
 // controller is registered. Sibling steps (c-03/c-04/c-05/c-06) append
@@ -73,7 +74,7 @@ public class RuntimeResilienceStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective RUNTIME_RESILIENCE_* configuration value plus the live degraded state.",
-            "Prints the \"Runtime resilience\" and \"Degraded state\" sections: every effective RUNTIME_RESILIENCE_* env knob from RuntimeResilienceConfigurationsModule with module registration state and ARE_SET flag, plus the live degraded-state model (state, epoch, recovery streak, probe counters) from the LxDegradedModeInt controller and the emergency memory reserve held/released state.",
+            "Prints the \"Runtime resilience\" and \"Degraded state\" sections: every effective RUNTIME_RESILIENCE_* var knob from RuntimeResilienceConfigurationsModule with module registration state and ARE_SET flag, plus the live degraded-state model (state, epoch, recovery streak, probe counters) from the LxDegradedModeInt controller and the emergency memory reserve held/released state. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -112,7 +113,7 @@ public class RuntimeResilienceStatsCommand implements LxCommandInt {
             rows.put("RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED", configurationsModule.RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED);
             rows.put("RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH", configurationsModule.RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH);
 
-            Output.printSection("Runtime resilience", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Runtime resilience", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the runtime resilience stats section.", e);
@@ -160,7 +161,7 @@ public class RuntimeResilienceStatsCommand implements LxCommandInt {
             rows.put("MEMORY_RESERVE_ALLOCATION_FAILED", MemoryReserveModule.isReserveAllocationFailed());
             rows.put("MEMORY_RESERVE_EFFECTIVE", "committed at bootstrap — restart required to change");
 
-            Output.printSection("Degraded state", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Degraded state", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the degraded state stats section.", e);
@@ -198,7 +199,7 @@ public class RuntimeResilienceStatsCommand implements LxCommandInt {
                 rows.put("ADMISSION_REJECT_INTERRUPTED", defaultPolicy.getRejectionCount(AdmissionDecision.RejectionKind.INTERRUPTED));
             }
 
-            Output.printSection("Admission control", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Admission control", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the admission control stats section.", e);
@@ -232,7 +233,7 @@ public class RuntimeResilienceStatsCommand implements LxCommandInt {
             rows.put("LOG_SATURATION_DELTA_DROPS", delta.DROPPED_CORE_TIMEOUT + delta.DROPPED_ROUTINE_EVICTED
                 + delta.DROPPED_ROUTINE_TIMEOUT + delta.ROUTE_SINK_TIMEBOXED_DROPS + delta.CONSOLE_DROPS);
 
-            Output.printSection("Log saturation", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Log saturation", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the log saturation stats section.", e);

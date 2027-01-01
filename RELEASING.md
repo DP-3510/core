@@ -65,6 +65,10 @@ GPG private-key material and passphrases are not repository content. Prefer the 
 GPG keyring/agent or an approved secret store rather than placing plaintext passphrases in project
 files.
 
+Signing assumes an interactive GPG agent/pinentry. For headless signing, use `--pinentry-mode loopback`
+with `gpg.passphrase` supplied through the maintainer's private settings or environment — never commit
+the passphrase.
+
 ## Release-time version decision
 
 The release version decision has been made: `2.0.0` (non-SNAPSHOT), tagged `v2.0.0`. Maven Central
@@ -97,16 +101,41 @@ Central. With `gpg.skip=true`, it validates compilation/tests plus source and Ja
 production without requiring GPG credentials. It does **not** validate real signatures, Central Portal
 authentication, namespace ownership, upload behavior, or portal validation.
 
-For the current snapshot shape, expected local artifacts include:
+For the current snapshot shape, expected local artifacts include (version follows `core/pom.xml` —
+`2.1.0` at the time of this release):
 
 ```bash
-test -f core/target/core-2.0.2.jar
-test -f core/target/core-2.0.2-sources.jar
-test -f core/target/core-2.0.2-javadoc.jar
+test -f core/target/core-2.1.0.jar
+test -f core/target/core-2.1.0-sources.jar
+test -f core/target/core-2.1.0-javadoc.jar
 ```
 
 Those artifact checks are a dry-run shape check only. Unsigned artifacts are not publishable release
 artifacts.
+
+### japicmp gate and the approved-2.1.0 override
+
+The `release` profile arms the japicmp gate: `breakBuildOnBinaryIncompatibleModifications` and
+`breakBuildOnSourceIncompatibleModifications` default to `false` on dev branches but are set to `true`
+by `-Prelease`, so `mvn -Prelease verify` fails on any binary- or source-incompatible API drift versus
+the baseline (the newest `v*` release tag via `japicmp-baseline.sh`).
+
+The `2.1.0` release is the documented exception: its env→var API removals are explicitly approved
+breaking changes recorded in `CHANGELOG.md`. For that release only, the maintainer override disables
+the two break flags (plain `-D` properties — the command line wins over both the pom defaults and the
+release-profile values):
+
+```bash
+mvn -B -ntp -f core/pom.xml -Prelease \
+    -Djapicmp.breakBuildOnBinaryIncompatibleModifications=false \
+    -Djapicmp.breakBuildOnSourceIncompatibleModifications=false \
+    -Dgpg.skip=true clean verify
+```
+
+This override is legitimate ONLY for a release whose breaking changes are explicitly approved and
+recorded in the changelog. It is not a way to silence an unplanned API break — japicmp still produces
+its report either way. After `2.1.0` ships, the gate must stay armed: drop the overrides so any future
+binary/source-incompatible drift fails the release profile again.
 
 ## Mandatory pre-release verification gate
 
@@ -139,6 +168,49 @@ Every real publication MUST pass this gate on the exact release commit before de
    quick check, a smoke pass with reduced iterations is acceptable:
    `-Djcstress.iters=1 -Djcstress.time=50`.
 
+## Cutting 2.1.0
+
+The `2.1.0` release carries explicitly approved breaking changes (env→var API removals — see
+`CHANGELOG.md`). Checklist, in order:
+
+1. Bump `core/pom.xml` `<version>` from `2.1.0-SNAPSHOT` to `2.1.0`.
+2. Run the pre-release gates on the release commit:
+
+   ```bash
+   mvn -B -ntp -f core/pom.xml test
+   mvn -B -ntp -f core/pom.xml -Pall-tests clean verify
+   bash tools/docs/check-docs.sh
+   ```
+
+   then the unsigned release-shape validation WITH the japicmp override (the approved breaks would
+   otherwise fail the gate — see "japicmp gate and the approved-2.1.0 override" above):
+
+   ```bash
+   mvn -B -ntp -f core/pom.xml -Prelease -Dgpg.skip=true \
+       -Djapicmp.breakBuildOnBinaryIncompatibleModifications=false \
+       -Djapicmp.breakBuildOnSourceIncompatibleModifications=false \
+       clean verify
+   ```
+
+3. Commit the version bump (and any release-note finalization) on `main-dev`, open/merge per the
+   normal review flow, then tag the release commit `v2.1.0` and push the tag.
+4. Run the signed deploy:
+
+   ```bash
+   mvn -B -ntp -f core/pom.xml -Prelease clean deploy
+   ```
+
+   For `2.1.0` specifically, append the same two japicmp override properties — the release profile
+   arms the break flags and the approved env→var removals would fail the build. (`-Dgpg.skip=true` is
+   NOT used here: the real deploy must produce signatures.)
+5. Review the uploaded deployment in the Central Portal and publish manually after portal validation
+   (`autoPublish` is not configured).
+6. Bump `core/pom.xml` `<version>` to the next `-SNAPSHOT` (e.g. `2.1.1-SNAPSHOT` or `2.2.0-SNAPSHOT`
+   per the next-line decision) and commit on `main-dev`.
+7. Re-arm the japicmp gate: with `2.1.0` published, future `-Prelease` runs keep
+   `breakBuildOn*IncompatibleModifications=true` and no override — any new incompatible drift fails
+   the release profile again.
+
 ## Real future publication outline — outside this initiative
 
 Only after explicit maintainer approval and completion of all prerequisites:
@@ -152,6 +224,10 @@ Only after explicit maintainer approval and completion of all prerequisites:
    ```bash
    mvn -B -ntp -f core/pom.xml -Prelease clean deploy
    ```
+
+   Releases with explicitly approved breaking changes (the `2.1.0` env→var removals) additionally pass
+   the two `-Djapicmp.breakBuildOn*IncompatibleModifications=false` overrides described above; all
+   other releases run the armed gate.
 
 5. Because `autoPublish` is not configured in the current POM, review the uploaded deployment in the
    Central Portal and publish manually only after portal validation and maintainer review.

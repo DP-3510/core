@@ -10,7 +10,7 @@
 
 ## Category
 
-Performance tuning configuration (`PerformanceTuningModule`, env prefix `PERF_`).
+Performance tuning configuration (`PerformanceTuningModule`, var prefix `PERF_`).
 
 ## Required when
 
@@ -34,7 +34,7 @@ export PERF_HEAP_WARNING_PERCENT=75
 
 | Class | Method |
 |-------|--------|
-| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `PerformanceTuningModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 
 ## Stored in
 
@@ -47,4 +47,4 @@ export PERF_HEAP_WARNING_PERCENT=75
 - [PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md](PERF_MEMORY_PRESSURE_CHECK_INTERVAL_MS.md)
 - [PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md](PERF_ALLOCATION_RATE_WARNING_BYTES_PER_SEC.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

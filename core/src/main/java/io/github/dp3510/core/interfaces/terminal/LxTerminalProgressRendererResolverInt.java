@@ -8,7 +8,7 @@ import io.github.dp3510.core.tools.progress.TerminalProgressDisplayControllerMod
 /**
  * Terminal progress renderer resolver contract: picks the
  * {@link LxTerminalProgressRendererInt} implementation appropriate for
- * the current terminal/display environment.
+ * the current terminal/display variables.
  *
  * <p>Implemented by {@code TerminalProgressRendererResolverModule}.
  *

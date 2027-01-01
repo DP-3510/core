@@ -627,6 +627,50 @@ public class TerminalInputStreamModuleTest {
     }
 
     @Test
+    public void testInjectKeyBytesBehavesAsGenuineTyping() throws Exception {
+        // the raw-key lane (UI terminal keystrokes) appends to the
+        // SAME inner ring stdin bytes feed: the editor must process
+        // injected bytes as typing — the '> ' prompt redraw, BUFFER
+        // editing and the submitted line are identical to piped input
+        EditorHarness harness = new EditorHarness();
+
+        try {
+            harness.awaitPrompt();
+
+            byte[] typed = "gate-echo".getBytes(StandardCharsets.UTF_8);
+            ProcessingResult<Boolean> injected = harness.fetchInputStream()
+                .injectKeyBytes(typed, 0, typed.length);
+            assertNotNull(injected);
+            assertTrue(injected.getSuccess(),
+                () -> "key-byte injection must succeed: "
+                    + (injected.getMessage() != null ? injected.getMessage() : ""));
+
+            // ENTER as the terminal byte 0x0D — the editor's own
+            // submit path, never a bypass
+            byte[] enter = { 0x0D };
+            ProcessingResult<Boolean> enterInjected =
+                harness.fetchInputStream().injectKeyBytes(enter, 0, 1);
+            assertNotNull(enterInjected);
+            assertTrue(enterInjected.getSuccess());
+
+            assertTrue(harness.awaitSubmittedCount(1, 3000));
+            assertEquals("gate-echo", harness.fetchSubmittedLines().get(0));
+            assertTrue(harness.awaitOutputContains("> gate-echo", 3000),
+                "the editor must echo the injected line at the prompt");
+
+            // validation parity with injectInputBytes — a null payload
+            // is an honest error, never a throw
+            ProcessingResult<Boolean> rejected =
+                harness.fetchInputStream().injectKeyBytes(null, 0, 0);
+            assertNotNull(rejected);
+            assertFalse(rejected.getSuccess());
+        }
+        finally {
+            harness.close();
+        }
+    }
+
+    @Test
     public void testTabCompletionCommonPrefixAmbiguousExactFlow() throws Exception {
         EditorHarness harness = new EditorHarness();
         StubCompletionProvider provider = new StubCompletionProvider();
@@ -1057,7 +1101,7 @@ public class TerminalInputStreamModuleTest {
 
         try {
             harness.awaitPrompt();
-            harness.type("gc\n$ gc\nenv-var FOO && env\n");
+            harness.type("gc\n$ gc\nvar-get FOO && var\n");
             assertTrue(harness.awaitSubmittedCount(3, 3000));
 
             // bare, $-prefixed and chained lines are all stored AS TYPED;
@@ -1074,7 +1118,7 @@ public class TerminalInputStreamModuleTest {
             // and the chained line is stored as ONE entry
             harness.type("\u001B[A\u001B[A\u001B[A\n");
             assertTrue(harness.awaitSubmittedCount(6, 3000));
-            assertEquals("env-var FOO && env", harness.fetchSubmittedLines().get(5));
+            assertEquals("var-get FOO && var", harness.fetchSubmittedLines().get(5));
         }
         finally {
             harness.close();
@@ -1126,7 +1170,7 @@ public class TerminalInputStreamModuleTest {
     }
 
     @Test
-    public void testHistoryEnvCapEvictsOldestEntries() throws Exception {
+    public void testHistoryVarCapEvictsOldestEntries() throws Exception {
         EditorHarness harness = new EditorHarness();
 
         installTerminalConfigurations(2, 8);

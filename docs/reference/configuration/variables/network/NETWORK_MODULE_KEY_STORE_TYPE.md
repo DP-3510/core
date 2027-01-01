@@ -35,7 +35,7 @@ export NETWORK_MODULE_KEY_STORE_TYPE=PKCS12
 
 | Class | Method |
 |-------|--------|
-| `NetworkModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `NetworkModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `SslSetterModule` | `customize()` — `ssl.setKeyStoreType()` |
 | `CustomHttpClientBuilder` | `build()` — `KeyStore.getInstance(...)` |
 
@@ -43,4 +43,4 @@ export NETWORK_MODULE_KEY_STORE_TYPE=PKCS12
 
 `NetworkModule.NETWORK_MODULE_KEY_STORE_TYPE`
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

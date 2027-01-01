@@ -36,7 +36,7 @@ HTTP_CLIENT_REQUEST_MAX_BODY_BYTES))` worst case, plus admitted-call terms).
 Raise it for higher async concurrency; lower it under memory pressure. Sync
 `send` does not use this pool.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-edit` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -50,7 +50,7 @@ export HTTP_CLIENT_ASYNC_POOL_SIZE=32
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects non-positive values and `> 1024` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects non-positive values and `> 1024` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.asyncPoolSize()` |
 | `OkHttpHttpClientImpl` | constructor — `new ThreadPoolExecutor(asyncPoolSize, asyncPoolSize, ..., ArrayBlockingQueue(maxRequests), AbortPolicy)` |
 

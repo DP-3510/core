@@ -9,7 +9,7 @@ a status can be muted on the console and still written to files, and vice versa.
 
 Every file-logging variable has its own contract page under
 [arguments/file-logging/](../arguments/file-logging/), indexed from the
-[environment variables index](../arguments/README.md#file-logging-configuration):
+[variables index](../arguments/README.md#file-logging-configuration):
 
 | Group | Variables |
 |-------|-----------|

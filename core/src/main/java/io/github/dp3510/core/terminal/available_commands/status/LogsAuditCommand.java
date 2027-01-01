@@ -20,6 +20,7 @@ import io.github.dp3510.core.interfaces.progress.LxProgressControllerInt;
 import io.github.dp3510.core.interfaces.progress.LxProgressSessionInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.LogSessionDirectoryNaming;
@@ -90,7 +91,7 @@ public class LogsAuditCommand implements LxCommandInt {
 
             List<LogAuditSessionInfo> sessions = sessionsResult.getData();
             if (sessions == null || sessions.isEmpty()) {
-                Output.printSection("Log sessions", "No auditable log sessions found in [" + baseDirectory + "].");
+                Output.printSection(LayerOutput.resolveCommand(this), "Log sessions", "No auditable log sessions found in [" + baseDirectory + "].");
                 return ProcessingResult.success(LogStatus.INFO, "Log audit skipped, no auditable log sessions found.", true);
             }
 
@@ -108,7 +109,7 @@ public class LogsAuditCommand implements LxCommandInt {
                 return ProcessingResult.success(LogStatus.WARNING, "Log audit aborted by the user.", false);
             }
 
-            Output.printSection("Log audit", "Auditing session [" + session.getDisplayName() + "].");
+            Output.printSection(LayerOutput.resolveCommand(this), "Log audit", "Auditing session [" + session.getDisplayName() + "].");
 
             ProcessingResult<Path> dateSessionResult = selectDateSession(session.getAppSessionDir(), fileLoggingController, targetResolver, scanner);
             if (!dateSessionResult.getSuccess()) {
@@ -127,7 +128,7 @@ public class LogsAuditCommand implements LxCommandInt {
 
             List<Path> logFiles = logFilesResult.getData();
             if (logFiles == null || logFiles.isEmpty()) {
-                Output.printSection("Log audit — " + session.getDisplayName() + "/" + dateSessionDir.getFileName().toString(), "No log files to audit in [" + dateSessionDir + "] for mode [" + module.FILE_LOGGING_MODE + "].");
+                Output.printSection(LayerOutput.resolveCommand(this), "Log audit — " + session.getDisplayName() + "/" + dateSessionDir.getFileName().toString(), "No log files to audit in [" + dateSessionDir + "] for mode [" + module.FILE_LOGGING_MODE + "].");
                 return ProcessingResult.success(LogStatus.INFO, "Log audit skipped, no log files selected.", true);
             }
 
@@ -156,9 +157,9 @@ public class LogsAuditCommand implements LxCommandInt {
     @Override
     public TerminalCommandDocs fetchCommandDocs() {
         return TerminalCommandDocs.of(
-            "Status",
+            "Logging",
             "interactively picks a log session and audits its log files.",
-            "Interactively lists the auditable log sessions under the file logging base directory, lets the operator pick one (a single candidate is auto-selected), resolves the date-session inside it (live run wins, in-progress date-session preferred), then audits every selected log file and prints per-file and aggregate statistics. Declares no arguments; the interactive pickers are the interface.",
+            "Interactively lists the auditable log sessions under the file logging base directory, lets the operator pick one (a single candidate is auto-selected), resolves the date-session inside it (live run wins, in-progress date-session preferred), then audits every selected log file and prints per-file and aggregate statistics. Declares no arguments; the interactive pickers are the interface. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -186,7 +187,7 @@ public class LogsAuditCommand implements LxCommandInt {
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed, terminal input is not available for the log session selection.");
             }
 
-            Output.printTable("Log sessions", LogSessionsCommand.buildSessionHeaders(true), LogSessionsCommand.buildSessionRows(sessions, true));
+            Output.printTable(LayerOutput.resolveCommand(this), "Log sessions", LogSessionsCommand.buildSessionHeaders(true), LogSessionsCommand.buildSessionRows(sessions, true));
 
             ProcessingResult<Integer> selectionResult = promptSelection("log session", sessions.size(), scanner);
             if (!selectionResult.getSuccess())
@@ -270,7 +271,7 @@ public class LogsAuditCommand implements LxCommandInt {
                 rows.add(row);
             }
 
-            Output.printTable("Log date-sessions", headers, rows);
+            Output.printTable(LayerOutput.resolveCommand(this), "Log date-sessions", headers, rows);
 
             ProcessingResult<Integer> selectionResult = promptSelection("log date-session", archivedDateSessions.size(), scanner);
             if (!selectionResult.getSuccess())
@@ -349,7 +350,7 @@ public class LogsAuditCommand implements LxCommandInt {
 
         try {
             String dateSessionName = dateSessionDir.getFileName().toString();
-            Output.printSection("Log audit — " + appSessionName + "/" + dateSessionName, "Auditing [" + logFiles.size() + "] log file(s) in [" + dateSessionDir + "].");
+            Output.printSection(LayerOutput.resolveCommand(this), "Log audit — " + appSessionName + "/" + dateSessionName, "Auditing [" + logFiles.size() + "] log file(s) in [" + dateSessionDir + "].");
 
             // every parsed entry feeds both the per-file statistics (Files table)
             // and the shared statistics (all aggregate sections)
@@ -398,7 +399,7 @@ public class LogsAuditCommand implements LxCommandInt {
             }
 
             if (auditInterrupted) {
-                Output.printSection("Log audit — " + appSessionName + "/" + dateSessionName, "Audit was interrupted after [" + fileRows.size() + "] of [" + logFiles.size() + "] file(s).");
+                Output.printSection(LayerOutput.resolveCommand(this), "Log audit — " + appSessionName + "/" + dateSessionName, "Audit was interrupted after [" + fileRows.size() + "] of [" + logFiles.size() + "] file(s).");
                 return ProcessingResult.success(LogStatus.WARNING, "Log audit for session [" + appSessionName + "]/[" + dateSessionName + "] was interrupted.", totalStatistics.getTotalRecords());
             }
 
@@ -551,7 +552,7 @@ public class LogsAuditCommand implements LxCommandInt {
             headers.add("RECORDS");
             headers.add("UNPARSABLE");
 
-            Output.printTable("Files", headers, fileRows);
+            Output.printTable(LayerOutput.resolveCommand(this), "Files", headers, fileRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the files section.", e);
@@ -567,7 +568,7 @@ public class LogsAuditCommand implements LxCommandInt {
             headers.add("COUNT");
             headers.add("SHARE");
 
-            Output.printTable("Levels", headers, buildLevelsRows(statistics));
+            Output.printTable(LayerOutput.resolveCommand(this), "Levels", headers, buildLevelsRows(statistics));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the levels section.", e);
@@ -587,7 +588,7 @@ public class LogsAuditCommand implements LxCommandInt {
             headers.add("LONGEST_QUIET");
             headers.add("LONGEST_BURST");
 
-            Output.printTable("Error intervals", headers, buildErrorIntervalRows(statistics));
+            Output.printTable(LayerOutput.resolveCommand(this), "Error intervals", headers, buildErrorIntervalRows(statistics));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the error intervals section.", e);
@@ -603,7 +604,7 @@ public class LogsAuditCommand implements LxCommandInt {
             headers.add("COUNT");
             headers.add("BAR");
 
-            Output.printTable("Timeline", headers, buildTimelineRows(statistics));
+            Output.printTable(LayerOutput.resolveCommand(this), "Timeline", headers, buildTimelineRows(statistics));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the timeline section.", e);
@@ -620,7 +621,7 @@ public class LogsAuditCommand implements LxCommandInt {
 
             // cell redaction is disabled because MESSAGE legitimately holds
             // arbitrary log text which may contain sensitive-looking words
-            Output.printTable("Top messages", headers, buildTopMessageRows(statistics), false);
+            Output.printTable(LayerOutput.resolveCommand(this), "Top messages", headers, buildTopMessageRows(statistics), false);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the top messages section.", e);

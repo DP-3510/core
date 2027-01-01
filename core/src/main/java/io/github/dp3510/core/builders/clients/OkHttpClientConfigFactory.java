@@ -69,7 +69,7 @@ final class OkHttpClientConfigFactory {
         builder.redirectPolicy(Redirect.valueOf(redirectPolicy));
 
         // body caps: response caps reuse the EXISTING HTTP_RESPONSE_*
-        // ClientsModule fields (no new env vars); the request-body cap is
+        // ClientsModule fields (no new variables); the request-body cap is
         // the HTTP_CLIENT_REQUEST_MAX_BODY_BYTES knob. Values <= 0 are
         // normalized to the defaults inside OkHttpHttpClientConfig.build()
         builder.maxResponseBodyBytes(clientsModule.HTTP_RESPONSE_MAX_BODY_BYTES);

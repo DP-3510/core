@@ -12,15 +12,15 @@ docker/
 └── java-27/                        # Java 27 base-image template
     ├── .env.example                # container, paths, network, JVM, JAR values
     ├── docker-compose.yml          # eclipse-temurin:27-jdk service definition
-    ├── add-env/                    # application-side env templates
+    ├── add-var/                    # application-side var templates
     │   ├── add.env.example         #   application-specific additional config
     │   └── infr.env.example        #   infrastructure integration config
-    └── core-env/                   # core module env templates
+    └── core-var/                   # core module var templates
         ├── <module>.env.example    #   one per core module family
         └── <module>.filled.env.example  # filled custom-value examples
 ```
 
-`core-env/` carries one `*.env.example` per core configuration family
+`core-var/` carries one `*.env.example` per core configuration family
 (`main`, `debugging`, `network`, `clients`, `vault`, `execution`,
 `performance`, `progress`, `root-protection`, `secrets`, `security`), each
 with a `*.filled.env.example` sibling that sets concrete custom values.
@@ -28,8 +28,8 @@ with a `*.filled.env.example` sibling that sets concrete custom values.
 real secret values.
 
 `docker-compose.yml` references the operator-created real files
-(`core-env/*.env`, `add-env/*.env`, `.env`) via `env_file`; only the
-`.example` templates are tracked. The optional `add-env/shared.env` and the
+(`core-var/*.env`, `add-var/*.env`, `.env`) via `env_file`; only the
+`.example` templates are tracked. The optional `add-var/shared.env` and the
 commented `network_mode` / static-`ipv4_address` blocks are opt-in.
 
 ## Usage
@@ -37,11 +37,11 @@ commented `network_mode` / static-`ipv4_address` blocks are opt-in.
 Copy `docker/java-27/` into the application deployment workspace, create the
 real `.env` files from the `.example` templates, and run
 `docker compose up`. The full copy/edit/run walkthrough — including every
-env family — is in
+var family — is in
 [../docs/guides/integration/docker-java-27.md](../docs/guides/integration/docker-java-27.md);
 the template's expectations are mirrored under
 [../expl/docker/java-27-template-expectations.md](../expl/docker/java-27-template-expectations.md)
-and the env knobs under `expl/environment/`.
+and the var knobs under `expl/variables/`.
 
 Unlike L2 apps there are no `development/` or `production-*/` preset
 directories here: core has no runtime profile of its own — preset profiles

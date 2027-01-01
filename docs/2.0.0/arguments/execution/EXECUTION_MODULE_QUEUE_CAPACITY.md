@@ -36,7 +36,7 @@ export EXECUTION_MODULE_QUEUE_CAPACITY=4096
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()` |
 | `ExecutionWorkerPoolModule` | bounded `PriorityAwareWorkerQueue` construction (shared capacity across all priority lanes) |
 
 ## Stored in

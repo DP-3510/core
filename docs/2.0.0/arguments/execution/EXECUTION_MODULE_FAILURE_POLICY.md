@@ -41,7 +41,7 @@ export EXECUTION_MODULE_FAILURE_POLICY=CONTINUE_INDEPENDENT
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseString()`, resolved via `ExecutionFailurePolicy.valueOf` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseString()`, resolved via `ExecutionFailurePolicy.valueOf` |
 | `ExecutionManagerModule` / `ExecutionTaskProcessorAdapter` | failure-policy matrix and bounded retry |
 
 ## Stored in

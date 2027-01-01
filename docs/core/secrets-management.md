@@ -1,7 +1,7 @@
 # Secrets management
 
-**Source:** `io.github.dp3510.core.secrets`, `io.github.dp3510.core.loaders.{env,remote}.secrets`, `io.github.dp3510.core.tools.adapters`, `io.github.dp3510.core.setters` — `SecretManagerModule`, `DataLoadControllerModule`, `NetworkSecretsEnvLoaderModule`, `VaultSecretsEnvLoaderModule`, `NetworkSecretsLoaderModule`, `VaultServerAdapterModule`, `SslSetterModule`
-**API surface:** `LxSecretStoreInt` (`io.github.dp3510.core.interfaces.environment`), `LxRemoteSecretsSourceInt` (`io.github.dp3510.core.interfaces.environment`), `LxDataLoadControllerInt` (`io.github.dp3510.core.interfaces.environment`)
+**Source:** `io.github.dp3510.core.secrets`, `io.github.dp3510.core.loaders.{var,remote}.secrets`, `io.github.dp3510.core.tools.adapters`, `io.github.dp3510.core.setters` — `SecretManagerModule`, `DataLoadControllerModule`, `NetworkSecretsVarLoaderModule`, `VaultSecretsVarLoaderModule`, `NetworkSecretsLoaderModule`, `VaultServerAdapterModule`, `SslSetterModule`
+**API surface:** `LxSecretStoreInt` (`io.github.dp3510.core.interfaces.variables`), `LxRemoteSecretsSourceInt` (`io.github.dp3510.core.interfaces.variables`), `LxDataLoadControllerInt` (`io.github.dp3510.core.interfaces.variables`)
 **Audience:** consumers, operators, contributors
 
 ## Purpose
@@ -10,8 +10,8 @@ Core keeps every secret — keystore/truststore passwords, Vault coordinates —
 single process-scoped store behind `LxSecretStoreInt`, seeded as
 `SecretManagerModule` under the typed key `LxSecretStoreInt.class` in the module
 registry. At bootstrap, `DataLoadControllerModule` fills the store in a fixed
-order: environment variables first, then (when Vault is enabled) the Vault
-server coordinates, then the remote secrets themselves. Consumers never read env
+order: variables first, then (when Vault is enabled) the Vault
+server coordinates, then the remote secrets themselves. Consumers never read var
 vars for secrets directly — they fetch `char[]` copies through the store or use
 the `use`/`useAndClear` scoped-access helpers. This page is the consolidated
 feature doc; per-class mechanics live in
@@ -40,7 +40,7 @@ Prefer `use()`/`useAndClear()` over `get()` — they keep `char[]` handling
 centralized and are no-ops for missing keys. Known hygiene boundary: immutable
 `String` escapes remain downstream, narrowed by the secret-zero initiative to
 the request-build URI/token header inside the `HttpRequest` (until GC), the
-JVM env floor, the legacy `JsonNode` fetch contract for external callers, and
+JVM var floor, the legacy `JsonNode` fetch contract for external callers, and
 TLS/JVM internals — see
 [operations/known-issues.md](../operations/known-issues.md) "Secret material in immutable
 strings" and [secret-lifecycle.md](secret-lifecycle.md).
@@ -73,9 +73,9 @@ cause messages as untrusted log content.
 
 1. **Guard:** if `NETWORK_MODULE.SSL_ENABLED` and no `LxSecretStoreInt` is
    registered, bootstrap fails (`FAILED`) before any secret path runs.
-2. `loadEnvSecrets()` → `NetworkSecretsEnvLoaderModule` (gates evaluated in
+2. `loadVarSecrets()` → `NetworkSecretsVarLoaderModule` (gates evaluated in
    this order — `execute()` checks `VAULT_MODULE_USE` first, then `tryToLoad()`):
-   - Skipped (`INFO` success) when `VAULT_MODULE.USE` is true — env
+   - Skipped (`INFO` success) when `VAULT_MODULE.USE` is true — var
      secrets are the non-Vault path.
    - Fails (`ERROR`) when `NETWORK_MODULE` is missing — checked before the
      SSL gate inside `tryToLoad`.
@@ -83,16 +83,16 @@ cause messages as untrusted log content.
    - Fails (`ERROR`) when no `LxSecretStoreInt` is seeded — reachable only on
      the SSL-enabled path (the bootstrap SSL guard normally fails earlier).
    - Loads `NETWORK_MODULE_KEY_STORE_PWD` and `NETWORK_MODULE_TRUST_STORE_PWD` via
-     `environment.readSecretCharArray` **only when the key is not already in the
+     `variables.readSecretCharArray` **only when the key is not already in the
      store**; a missing/unparseable var fails the step (`ERROR`). Declared
-     secret keys resolve live through `SecretEnvProbe` (secret-zero s4).
+     secret keys resolve live through `SecretVarProbe` (secret-zero s4).
 3. HTTP clients are built (`DEFAULT`, `TRUST_EVERY_ONE`, then `CUSTOM` — the
    custom client may be built early here when its secrets are already
    available, so Vault can be reached through it).
 4. `loadRemoteSecrets()`:
-   - `VaultSecretsEnvLoaderModule` — requires `VAULT_MODULE_USE` **and**
+   - `VaultSecretsVarLoaderModule` — requires `VAULT_MODULE_USE` **and**
      `NETWORK_MODULE_SSL_ENABLED`; reads `VAULT_MODULE_SECRET_PATH` and `VAULT_MODULE_SECRET_TOKEN`
-     from env as `char[]` via `readSecretCharArray` and stores them under the `NTW_VAULT_SECRET_*`
+     from var as `char[]` via `readSecretCharArray` and stores them under the `NTW_VAULT_SECRET_*`
      coordinate keys (the Vault *coordinates*, not the secrets).
    - `NetworkSecretsLoaderModule` — requires `NETWORK_MODULE_SSL_ENABLED`, `VAULT_MODULE_USE`, and
      both coordinate keys present; fetches the `KEY_STORE_PWD`/`TRUST_STORE_PWD` fields
@@ -127,32 +127,32 @@ are de-duplicated. If the insecure client is the one that succeeds, a
 
 ## Configuration
 
-Vault connection (parsed by `builders/env/modules/VaultModuleBuilder.java` into
+Vault connection (parsed by `builders/variables/modules/VaultModuleBuilder.java` into
 `modules/VaultModule.java`; per-var pages under
 [reference/configuration/variables/vault/](../reference/configuration/variables/vault/) and
 [reference/configuration/variables/secrets/](../reference/configuration/variables/secrets/)):
 
 | Variable | Default | Since | Notes |
 |----------|---------|-------|-------|
-| `VAULT_MODULE_USE` | `false` | 2.0 | Enables the Vault path; disables env-secret loading. |
+| `VAULT_MODULE_USE` | `false` | 2.0 | Enables the Vault path; disables var-secret loading. |
 | `VAULT_MODULE_PROTOCOL` | `https` | 2.0 | Only `http`/`https` accepted (case-insensitive, stored lowercase). |
 | `VAULT_MODULE_PORT` | `8200` | 2.0 | Parsed via `parsePort`. |
 | `VAULT_MODULE_HOST` | required when `VAULT_MODULE_USE=true` | 2.0 | `VAULT_ADDR` = `protocol://host:port`. |
 
-Secret env vars (no defaults — required on their respective paths):
+Secret variables (no defaults — required on their respective paths):
 
 | Variable | Loaded by | Since | Notes |
 |----------|-----------|-------|-------|
-| `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | mTLS client key when `NETWORK_MODULE_MTLS_ENABLED`. |
-| `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsEnvLoaderModule` or Vault | 2.0 | Always required for `CUSTOM_HTTP_CLIENT` and Tomcat SSL. |
-| `VAULT_MODULE_SECRET_PATH` | `VaultSecretsEnvLoaderModule` | 2.0 | Vault KV path; embedded in request URI. |
-| `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsEnvLoaderModule` | 2.0 | Sent as `X-Vault-Token`. |
+| `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsVarLoaderModule` or Vault | 2.0 | mTLS client key when `NETWORK_MODULE_MTLS_ENABLED`. |
+| `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsVarLoaderModule` or Vault | 2.0 | Always required for `CUSTOM_HTTP_CLIENT` and Tomcat SSL. |
+| `VAULT_MODULE_SECRET_PATH` | `VaultSecretsVarLoaderModule` | 2.0 | Vault KV path; embedded in request URI. |
+| `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsVarLoaderModule` | 2.0 | Sent as `X-Vault-Token`. |
 
 ## Usage
 
 ```java
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 
 LxSecretStoreInt secrets = ModuleManager.getSecretManager();
 
@@ -195,20 +195,20 @@ secrets, and `$ rm-sec` removes secrets — all registered in
 Core trusts its secret inputs at face value — there is no content validation
 anywhere in the pipeline:
 
-- **Environment variables are trusted wholesale.** The env loaders
-  (`NetworkSecretsEnvLoaderModule`, `VaultSecretsEnvLoaderModule`) store
-  `environment.readSecretCharArray(...)` output verbatim — any non-empty env
+- **Variables are trusted wholesale.** The var loaders
+  (`NetworkSecretsVarLoaderModule`, `VaultSecretsVarLoaderModule`) store
+  `variables.readSecretCharArray(...)` output verbatim — any non-empty var
   value becomes the secret; there are no format, length, or entropy checks.
-  Whoever controls the process environment controls the stored secrets. The
-  four declared secret keys are excluded from the `EnvironmentModule.system()`
-  snapshot (secret-zero s4) and read live through `SecretEnvProbe`, so core
+  Whoever controls the process variables controls the stored secrets. The
+  four declared secret keys are excluded from the `VariablesModule.system()`
+  snapshot (secret-zero s4) and read live through `SecretVarProbe`, so core
   retains no second `String` copy of them.
-  Operator-facing surfaces (`$ env`, `$ env-var`, and the `*-stats` sections)
+  Operator-facing surfaces (`$ var`, `$ var-get`, and the `*-stats` sections)
   redact values whose names look secret-like via `Output.isSensitiveName`
   (password/pwd/token/secret/credential/private-key/api-key/access-key), and
   declared secret keys are masked unconditionally — live-only ones render as
-  `VALUE=<hidden>`/`STATE=secret-env` in `$ env`. When
-  introducing a consumer secret env var, **name it with a sensitive keyword**
+  `VALUE=<hidden>`/`STATE=secret-var` in `$ var`. When
+  introducing a consumer secret variable, **name it with a sensitive keyword**
   so the heuristic redaction applies — a secret under a non-matching name
   prints in full (see
   [operations/known-issues.md](../operations/known-issues.md) "Output redaction
@@ -251,21 +251,21 @@ anywhere in the pipeline:
 ## Diagrams
 
 Bootstrap secret-load order (`CoreStarterModule.processing` →
-`DataLoadControllerModule`; verified against `loadEnvSecrets` /
-`loadRemoteSecrets` and the two env loaders):
+`DataLoadControllerModule`; verified against `loadVarSecrets` /
+`loadRemoteSecrets` and the two var loaders):
 
 ```mermaid
 flowchart TD
-    A["SSL guard: NETWORK_MODULE.SSL_ENABLED requires LxSecretStoreInt registered"] --> B["loadEnvSecrets: NetworkSecretsEnvLoaderModule"]
+    A["SSL guard: NETWORK_MODULE.SSL_ENABLED requires LxSecretStoreInt registered"] --> B["loadVarSecrets: NetworkSecretsVarLoaderModule"]
     B --> C{"skipped?"}
-    C -- "VAULT_MODULE_USE=true" --> D["env path skipped — Vault coordinates come next"]
+    C -- "VAULT_MODULE_USE=true" --> D["var path skipped — Vault coordinates come next"]
     C -- "NETWORK_MODULE_SSL_ENABLED=false" --> D
     C -- "otherwise" --> C2{"NETWORK_MODULE present + LxSecretStoreInt seeded?"}
     C2 -- "no" --> CE["ERROR: NETWORK_MODULE not built / secret store missing — fails bootstrap"]
-    C2 -- "yes" --> E["store KEY_STORE_PWD + TRUST_STORE_PWD from env via readSecretCharArray (only when key absent; failure fails bootstrap)"]
+    C2 -- "yes" --> E["store KEY_STORE_PWD + TRUST_STORE_PWD from var via readSecretCharArray (only when key absent; failure fails bootstrap)"]
     E --> F
     D --> F["build DEFAULT_HTTP_CLIENT, then TRUST_EVERY_ONE when enabled; early CUSTOM attempt when secrets already suffice"]
-    F --> G["loadRemoteSecrets step 1: VaultSecretsEnvLoaderModule stores NTW_VAULT_SECRET_PATH + NTW_VAULT_SECRET_TOKEN coordinates — skipped unless VAULT_MODULE_USE + NETWORK_MODULE_SSL_ENABLED"]
+    F --> G["loadRemoteSecrets step 1: VaultSecretsVarLoaderModule stores NTW_VAULT_SECRET_PATH + NTW_VAULT_SECRET_TOKEN coordinates — skipped unless VAULT_MODULE_USE + NETWORK_MODULE_SSL_ENABLED"]
     G --> H{"NetworkSecretsLoaderModule gates"}
     H -- "NETWORK_MODULE_SSL_ENABLED=false or VAULT_MODULE_USE=false" --> Z["remote load skipped (success)"]
     H -- "VAULT_MODULE_USE + NETWORK_MODULE_SSL_ENABLED" --> I{"coordinate keys present?"}
@@ -283,7 +283,7 @@ Any loader failure fails bootstrap — core never starts with half-loaded secret
 ## Related
 
 - [secrets-management.example.md](secrets-management.example.md) — runnable
-  env-vs-Vault loading walkthrough
+  var-vs-Vault loading walkthrough
 - [secret-lifecycle.md](secret-lifecycle.md) — central JVM-erasure-limits doc
   (per-area representation, wipe guarantees, residuals)
 - [SecretManagerModule.md](SecretManagerModule.md),
@@ -298,4 +298,4 @@ Any loader failure fails bootstrap — core never starts with half-loaded secret
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

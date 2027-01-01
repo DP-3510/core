@@ -119,6 +119,7 @@ public class CommandSetterModule implements LxExecutableInt {
 
         // modules
         terminal.placeCommand("$ mod-stats", new AdditionalModulesStatsCommand());
+        terminal.placeCommand("$ mod-list", new ModuleListCommand());
 
         // logs audit
         terminal.placeCommand("$ log-sessions", new LogSessionsCommand());
@@ -131,19 +132,25 @@ public class CommandSetterModule implements LxExecutableInt {
         // terminal configuration (config-01)
         terminal.placeCommand("$ term-stats", new TerminalStatsCommand());
 
+        // variables/.conf machinery configuration (variables-config
+        // standardization) — the var family's stats command
+        terminal.placeCommand("$ var-stats", new VariablesStatsCommand());
+
         // module configuration stats (audit B6b)
         terminal.placeCommand("$ tok-stats", new SecurityStatsCommand());
         terminal.placeCommand("$ root-stats", new RootProtectionStatsCommand());
         terminal.placeCommand("$ filelog-stats", new FileLoggingStatsCommand());
+        terminal.placeCommand("$ log-retention", new LogRetentionCommand());
 
         // runtime resilience (lifecycle-hardening c-01)
         terminal.placeCommand("$ res-stats", new RuntimeResilienceStatsCommand());
     }
 
     private void setModulesAndSecretsManagementCommands(LxTerminalInt terminal) {
-        terminal.placeCommand("$ env", new EnvListCommand());
-        terminal.placeCommand("$ env-var", new EnvVarInspectCommand());
-        terminal.placeCommand("$ env-edit", new EditEnvironmentVariableCommand());
+        terminal.placeCommand("$ var", new VarListCommand());
+        terminal.placeCommand("$ var-get", new VarGetCommand());
+        terminal.placeCommand("$ var-set", new SetVariableCommand());
+        terminal.placeCommand("$ var-sync", new VarSyncCommand());
         terminal.placeCommand("$ rb-tools", new RebuildToolsCommand());
         terminal.placeCommand("$ rb-modules", new BuildModulesCommand());
         terminal.placeCommand("$ ld-ntw-sec", new LoadNetworkSecretsCommand());

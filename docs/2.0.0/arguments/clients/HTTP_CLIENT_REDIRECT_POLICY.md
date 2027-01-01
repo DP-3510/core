@@ -34,7 +34,7 @@ mapped onto OkHttp's `followRedirects`/`followSslRedirects`:
 
 `HttpClient.followRedirects()` reports the configured policy.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-edit` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 

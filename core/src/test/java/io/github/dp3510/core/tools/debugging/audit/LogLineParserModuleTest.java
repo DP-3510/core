@@ -32,6 +32,23 @@ public class LogLineParserModuleTest {
     }
 
     @Test
+    public void testSpacePaddedHeaderParsesIntoEntry() {
+        // the CURRENT emitter format — LogLineLayout fixed columns
+        // (32/48) instead of the retired '\t' separators; the parser
+        // must read both so historical tabbed logs keep working
+        ProcessingResult<LogEntry> result = this.parser.processing(
+            "[2026-01-15] [10:20:30.123]     [INFO]          Some message.");
+
+        assertTrue(result.getSuccess());
+        LogEntry entry = result.getData();
+        assertNotNull(entry);
+        assertEquals("2026-01-15", entry.getDate());
+        assertEquals("10:20:30.123", entry.getTime());
+        assertEquals(LogStatus.INFO, entry.getLevel());
+        assertEquals("Some message.", entry.getMessage());
+    }
+
+    @Test
     public void testTimestampMatchesPrintedWallTime() {
         ProcessingResult<LogEntry> result = this.parser.processing("[2026-01-15] [10:20:30.123]\t[ERROR]    \tFailure.");
 

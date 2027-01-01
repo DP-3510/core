@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 // mvn
 // own
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.terminal.tools.TerminalSessionTapModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 
@@ -418,6 +419,34 @@ public class TerminalSessionCaptureControllerModule implements LxStoppableInt {
         }
     }
 
+    // P1 tap composition (file-logging bootstrap order: the capture wrapper
+    // is installed FIRST, the session output tap wraps it at terminal
+    // start, and the console controller then captures the tap stream as its
+    // ORIGINAL_* target): a direct write aimed at the tap stream flows
+    // through the tap into THIS capture stream, so the hook must skip or
+    // the session file records the bytes twice — once via the stream
+    // forward and once via the direct append. A deactivated tap is still a
+    // forwarding pass-through, so the active flag is deliberately ignored
+    // and stacked tap wrappers are unwrapped down to the first non-tap
+    // stream. Other wrappers between the tap and the capture stream are a
+    // documented coverage gap
+    private static boolean isTapCoveredCaptureStream(
+        PrintStream targetStream
+    ) {
+        try {
+            PrintStream currentStream = targetStream;
+
+            // bounded walk: the chain is built by wrapping and cannot cycle
+            while (currentStream instanceof TerminalSessionTapModule.TerminalTapPrintStream)
+                currentStream = ((TerminalSessionTapModule.TerminalTapPrintStream) currentStream).fetchDownstreamStream();
+
+            return currentStream != targetStream && isActiveCaptureStream(currentStream);
+        }
+        catch (Exception e) {
+            return false;
+        }
+    }
+
     public static ProcessingResult<Boolean> captureDirectWrite(
         PrintStream targetStream,
         String text,
@@ -436,6 +465,9 @@ public class TerminalSessionCaptureControllerModule implements LxStoppableInt {
 
             if (isActiveCaptureStream(targetStream))
                 return ProcessingResult.success(LogStatus.INFO, "Target stream is the active terminal session capture stream, the write is already captured.", false);
+
+            if (isTapCoveredCaptureStream(targetStream))
+                return ProcessingResult.success(LogStatus.INFO, "Target stream is the terminal session tap whose downstream is the active capture stream, the write is already captured.", false);
 
             return activeController.appendDirectSessionText(text);
         }
@@ -464,6 +496,9 @@ public class TerminalSessionCaptureControllerModule implements LxStoppableInt {
                 return false;
 
             if (isActiveCaptureStream(targetStream))
+                return false;
+
+            if (isTapCoveredCaptureStream(targetStream))
                 return false;
 
             Boolean writeOutcome = activeController.appendDirectSessionTextInternal(text);

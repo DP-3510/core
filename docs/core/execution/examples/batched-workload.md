@@ -3,7 +3,7 @@
 A workload whose tasks run a bounded cycle loop, pull batches through
 `LxBatchGeneratorInt`, run on a `COPY_PER_TASK` data strategy, and execute with
 `maxParallelTasks > 1` (→ `BATCH_DISTRIBUTION`). Configuration is attached
-programmatically — env vars cannot express per-workload wishes.
+programmatically — variables cannot express per-workload wishes.
 
 > Note: `LxDataHandleInt` reaches consumer code **only through
 > `LxExecutionCycleInt.getData()`**, so data strategies engage for cycle tasks
@@ -339,4 +339,4 @@ dispatch across workers); `maxCycles=3` bounds the loop. Resolved values are
 visible read-only via `context.getProfile()` inside `processCycle` — see
 [contracts.md](../contracts.md#lxexecutionprofileint--resolved-per-task-profile).
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

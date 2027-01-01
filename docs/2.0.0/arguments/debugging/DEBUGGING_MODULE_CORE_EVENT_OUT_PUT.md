@@ -56,7 +56,7 @@ export DEBUGGING_MODULE_CORE_EVENT_OUT_PUT=false
 
 | Class | Method |
 |-------|--------|
-| `DebuggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `DebuggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `DebuggingModule` | `CORE_EVENT_OUT_PUT` field |
 | `LogEventRouterModule` | `isCoreEventConsoleOutputEnabled()` — console route gate |
 

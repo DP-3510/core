@@ -1,6 +1,6 @@
 # HTTP clients (DEFAULT / CUSTOM / TRUST_EVERY_ONE)
 
-**Source:** `io.github.dp3510.core.builders.clients`, `io.github.dp3510.core.modules`, `io.github.dp3510.core.builders.env.modules` — `DefaultHttpClientBuilder`, `CustomHttpClientBuilder`, `TrustEveryOneHttpClientBuilder`, `ClientsModule`, `ClientsModuleBuilder`
+**Source:** `io.github.dp3510.core.builders.clients`, `io.github.dp3510.core.modules`, `io.github.dp3510.core.builders.variables.modules` — `DefaultHttpClientBuilder`, `CustomHttpClientBuilder`, `TrustEveryOneHttpClientBuilder`, `ClientsModule`, `ClientsModuleBuilder`
 **API surface:** internal — clients are shared `java.net.http.HttpClient` instances held by `ModuleManagerModule.HttpClientModules`; consumers fetch them via `ModuleManager.get{Custom,Default,TrustEveryOne,Preferred}HttpClient()`
 **Audience:** consumers, operators, contributors
 
@@ -56,8 +56,8 @@ For ordinary outbound calls prefer `ModuleManager.getNetworkClient()`
 
 ## Configuration
 
-All knobs parsed by `builders/env/modules/ClientsModuleBuilder.java` into
-`modules/ClientsModule.java`. Per-client columns share the same three env
+All knobs parsed by `builders/variables/modules/ClientsModuleBuilder.java` into
+`modules/ClientsModule.java`. Per-client columns share the same three var
 families (`CUSTOM_HTTP_CLIENT_*`, `DEFAULT_HTTP_CLIENT_*`,
 `TRUST_EVERY_ONE_HTTP_CLIENT_*`):
 
@@ -66,7 +66,7 @@ families (`CUSTOM_HTTP_CLIENT_*`, `DEFAULT_HTTP_CLIENT_*`,
 | `*_CONNECTION_TIME_OUT_MS` | `5000` | 2.0 | `HttpClient.connectTimeout`. |
 | `*_TLS_VERSION` | `TLSv1.3` | 2.0 | Pinned via the OkHttp `ConnectionSpec` on all three clients (`sslParameters()` also reports it). |
 | `BUILD_*_HTTP_CLIENT` | custom `false`, default `true`, trust-every-one `false` | 2.0 | Gates whether the client is built at all. |
-| `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | `false` | 2.0 | Second explicit opt-in (SEC-001): the trust-every-one build is refused unless **both** `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` and this flag are `true`, in every environment. |
+| `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE` | `false` | 2.0 | Second explicit opt-in (SEC-001): the trust-every-one build is refused unless **both** `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT` and this flag are `true`, in every variables. |
 | `*_HTTP_CLIENT_FALLBACK_ENABLED` | custom `true`, default `true`, trust-every-one `false` | 2.0 | Consumed by `NetworkSecretsLoaderModule`'s Vault fetch chain, not by the builders. |
 
 Shared request knobs (same builder):
@@ -81,7 +81,7 @@ Shared request knobs (same builder):
 
 Shared OkHttp transport knobs (same builder; apply to **all three** clients —
 parsed into `ClientsModule.HTTP_CLIENT_*` fields, printed by `$ cli-stats` under
-"OkHttp transport", and reloadable via `$ env-edit` → `$ rb-modules` →
+"OkHttp transport", and reloadable via `$ var-set` → `$ rb-modules` →
 `$ rb-tools`, which rebuilds and re-places the clients):
 
 | Variable | Default | Since | Notes |
@@ -123,7 +123,7 @@ HttpClient custom    = ModuleManager.getCustomHttpClient();   // null unless bui
 ## Bootstrap ordering
 
 `CoreStarterModule` builds `DEFAULT` and `TRUST_EVERY_ONE` right after
-`loadEnvSecrets`, may build `CUSTOM` **early** when `BUILD_CUSTOM_HTTP_CLIENT`
+`loadVarSecrets`, may build `CUSTOM` **early** when `BUILD_CUSTOM_HTTP_CLIENT`
 + SSL + `NETWORK_MODULE_TRUST_STORE_PWD` (+ `NETWORK_MODULE_KEY_STORE_PWD` under mTLS) are already in the
 store — so Vault itself can be fetched through the custom client — then runs
 `loadRemoteSecrets` (which consumes the client fallback chain), and finally
@@ -257,9 +257,9 @@ flowchart TD
   [reference/configuration/variables/network/](../reference/configuration/variables/network/) (SSL/mTLS vars)
 - [network-request-sender.md](network-request-sender.md),
   [secrets-management.md](secrets-management.md),
-  [environment-and-module-builders.md](environment-and-module-builders.md)
+  [variables-and-module-builders.md](variables-and-module-builders.md)
 - [`expl/` consumer examples](../../expl/) for mTLS client setups
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

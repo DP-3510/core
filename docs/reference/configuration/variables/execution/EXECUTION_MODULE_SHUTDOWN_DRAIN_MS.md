@@ -38,7 +38,7 @@ export EXECUTION_MODULE_SHUTDOWN_DRAIN_MS=10000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ShutdownControllerModule` | `shutdown(int)` — drain-first step budget |
 | `ExecutionProfileResolverModule` | clamps resolved `shutdownTimeoutMillis` |
 
@@ -50,4 +50,4 @@ export EXECUTION_MODULE_SHUTDOWN_DRAIN_MS=10000
 
 - [core/execution/multi-task-and-cancellation.md](../../../../core/execution/multi-task-and-cancellation.md#drain-and-shutdown-behavior) — drain semantics
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

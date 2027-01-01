@@ -5,7 +5,7 @@ package io.github.dp3510.core.modules;
 import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // security config module — process-wide settings for the core token
-// infrastructure, built once at bootstrap from the SECURITY_* env vars.
+// infrastructure, built once at bootstrap from the SECURITY_* variables.
 // SECURITY_TOKEN_SECRET_LENGTH_CHARS is the manager-default secret length
 // (chars) used when a registered LxTokenTypeInt reports a non-positive
 // getSecretLengthChars(); SECURITY_TOKEN_ID_GENERATION_ATTEMPTS is the

@@ -62,7 +62,7 @@ export HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES="connect,timeout"
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()`; validates every tag against `NetworkRequestStage` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseString()`; validates every tag against `NetworkRequestStage` |
 | `NetworkRequestSenderModule` | `resolveRetryPolicy()` / `isRetryableStage()` — consulted by the retry loop and by failure classification |
 
 ## Stored in

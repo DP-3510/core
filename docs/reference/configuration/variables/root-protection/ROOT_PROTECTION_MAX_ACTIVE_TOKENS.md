@@ -48,7 +48,7 @@ export ROOT_PROTECTION_MAX_ACTIVE_TOKENS=4
 
 | Class | Method |
 |-------|--------|
-| `RootProtectionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseInt()` |
+| `RootProtectionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseInt()` |
 | `RootProtectionModule` | `ROOT_PROTECTION_MAX_ACTIVE_TOKENS` field |
 | `RegistryUnlockTokenTypeModule` | `getMaxActiveTokens()` — lazy resolution |
 | `TokenManagerModule` | `issueTokenLocked()` — atomic active-count check |
@@ -62,4 +62,4 @@ export ROOT_PROTECTION_MAX_ACTIVE_TOKENS=4
 
 - [ROOT_PROTECTION_MODE.md](ROOT_PROTECTION_MODE.md) — protection mode the cap applies under
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

@@ -750,6 +750,13 @@ public class ConsoleControllerModule {
         // ProcessingResult: this runs under the console controller lock and
         // result construction would re-enter OUTPUT_LOCK (ABBA deadlock)
         TerminalSessionCaptureControllerModule.captureDirectWriteQuietly(ORIGINAL_OUT, rawString, false);
+
+        // same quiet discipline for the session output tap: when the tap was
+        // installed before this controller, ORIGINAL_OUT IS the tap stream
+        // and the hook self-skips (the bytes already flowed through the
+        // wrapper); when the tap wraps the console from outside, this raw
+        // write bypasses System.out and the hook is the only coverage
+        TerminalSessionTapModule.emitDirectWriteQuietly(ORIGINAL_OUT, rawString, false);
     }
 
     // TOOLS
@@ -940,6 +947,25 @@ public class ConsoleControllerModule {
         }
 
         return ProcessingResult.success(LogStatus.INFO, "The terminal width was refreshed.", refreshedWidth);
+    }
+
+    // EMBEDDED-SURFACE WIDTH — an in-process UI terminal (ui-sdk's
+    // UiCoreTerminal) renders core output on its own cell grid while
+    // the stty probe keeps measuring the LAUNCHING terminal, so
+    // width-sensitive output (tables, progress bars, footer
+    // validation) would size to a surface the operator never sees.
+    // The embedder reports its visible column count here — latest
+    // report wins and values < 1 are ignored honestly. NOTE: with
+    // TERMINAL_WIDTH_WATCH_ENABLED the watcher keeps polling real
+    // stdout and may override this; embedders leave the watcher off
+    // (the default). There is no "unreport" — an embedder that goes
+    // away simply stops reporting and the last width stays latched,
+    // same as a real terminal that never resizes again.
+    public void noteExternalTerminalWidth(
+        int width
+    ) {
+        if (width > 0)
+            this.terminalWidth = width;
     }
 
     private void removeConsoleRestoreHook() {

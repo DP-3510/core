@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 // mvn
 // own
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxExecutableInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
@@ -488,7 +488,7 @@ public final class BootstrapTransactionModule {
     // absent from the snapshot; a pre-existing key OVERWRITTEN during
     // bootstrap is NOT restored (documented bound — values are char[]
     // secret material that must not be duplicated into a rollback
-    // structure; env/remote loaders only add coordinates in practice)
+    // structure; var/remote loaders only add coordinates in practice)
     private ProcessingResult<Boolean> restoreSecretKeys() {
         try {
             LxSecretStoreInt secretManager = ModuleManager.getSecretManager();

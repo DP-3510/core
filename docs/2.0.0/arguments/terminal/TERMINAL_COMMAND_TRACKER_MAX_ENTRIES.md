@@ -47,7 +47,7 @@ export TERMINAL_COMMAND_TRACKER_MAX_ENTRIES=128
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` field |
 | `TerminalCommandControllerModule` | `resolveTrackerMaxEntries()` — lazy resolution; tracker-map bound |
 

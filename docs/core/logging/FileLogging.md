@@ -31,7 +31,7 @@ neutral relative example; production installations normally choose an explicit a
 location.
 
 Every variable has its own contract page in the file-logging section of the
-[environment variables index](../../reference/configuration/variables/README.md). Missing or empty values fall back to the
+[variables index](../../reference/configuration/variables/README.md). Missing or empty values fall back to the
 documented defaults; an invalid non-empty value — an unparsable boolean, an unsupported mode, an
 invalid file or directory name, or a missing base directory while file logging is enabled — fails the
 file-logging configuration build instead of silently falling back.
@@ -90,7 +90,7 @@ date-session directories:
 
 ```text
 <FILE_LOGGING_BASE_DIRECTORY>/
-    market-data-collector-2026.12.15-143052/    # level 1 — app-session, created once, never renamed
+    market-data-collector-2026.12.15-0/       # level 1 — app-session, created once, never renamed
         current-run/                            # level 2 — in-progress date-session
         2026.12.15-01/                           # level 2 — finalized date-session(s)
         !2026.12.15-01/                          # level 2 — interrupted/recovered date-session
@@ -112,15 +112,19 @@ date-session directory (`current-run` while running), never directly in the app-
 ### Level 1 — the app-session directory
 
 At startup core creates exactly one app-session directory named
-`<app-slug>-<yyyy.MM.dd-HHmmss>`:
+`<app-slug>-<yyyy.MM.dd>-<runIndex>`:
 
 - `app-slug` is derived from `MAIN_MODULE_APP_NAME`: lowercased to `[a-z0-9._-]`, every other
   character becomes `-`, separator runs collapse into one `-`, and edge separators are trimmed.
   A missing, empty, `not-set`, or fully-invalid name falls back to the slug `app`. Set
   `MAIN_MODULE_APP_NAME` so the directory is self-describing.
-- The timestamp uses the `yyyy.MM.dd-HHmmss` format at session start.
-- If the complete candidate name already exists, core appends `-2`, `-3`, and so on until the
-  path is free — the same collision rule as the level-2 names.
+- `runIndex` is a per-date run counter starting at `0`: core scans the base directory for
+  existing `<app-slug>-<yyyy.MM.dd>-<index>` names and takes the next free index, so runs on
+  the same date number `0`, `1`, `2`, … Legacy `<app-slug>-<yyyy.MM.dd-HHmmss>` timestamp
+  names from earlier builds stay recognizable but are never produced anymore and do not
+  consume index values.
+- If the complete candidate name already exists (a same-instant race), core appends `-2`,
+  `-3`, and so on until the path is free — the same collision rule as the level-2 names.
 - The app-session directory is created once and is **never renamed**; all level-2 lifecycle
   happens inside it.
 
@@ -229,6 +233,48 @@ without affecting the session log files. Both variables are lifecycle settings: 
 through `$ rb-modules` stops and restarts file logging with a fresh app-session and date-session
 tree, exactly like the other lifecycle fields described below.
 
+## Log retention
+
+Since `2.0.3` core can prune old app-session directories automatically. Retention is
+**disabled by default** — with `FILE_LOGGING_RETENTION_ENABLED=false` (the default) no
+directory is ever deleted, and even when enabled both bounds at `0` keep everything.
+
+The five `FILE_LOGGING_RETENTION_*` knobs — contract pages under
+[reference/configuration/variables/file-logging/](../../reference/configuration/variables/file-logging/):
+
+- `FILE_LOGGING_RETENTION_ENABLED` — master switch;
+- `FILE_LOGGING_RETENTION_KEEP_RUNS` — count floor: the newest N app-session directories
+  always survive (`0` = no count bound);
+- `FILE_LOGGING_RETENTION_KEEP_DAYS` — age bound in days: sessions strictly older than N
+  days become candidates (`0` = no age bound);
+- `FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS` — hard cap on deletions per pass
+  (`>= 1`, default `1000`); overflow is reported as deferred and picked up by the next
+  pass;
+- `FILE_LOGGING_RETENTION_SCAN_LIMIT` — hard cap on level-1 entries scanned per pass
+  (`>= 1`, default `10000`); a truncated scan is reported and can only under-delete.
+
+A session survives when EITHER bound spares it (union semantics): the newest `KEEP_RUNS`
+sessions and sessions younger than `KEEP_DAYS` days are kept; every other recognized
+session is deleted oldest-first. Both bounds at `0` is an explicit keep-everything no-op.
+
+Deletion candidates are POSITIVELY matched only: a level-1 directory must end in a
+parseable `-yyyy.MM.dd-HHmmss` timestamp (legacy names), carry a
+`-<yyyy.MM.dd>-<runIndex>` index-name suffix, or contain at least one
+date-session child.
+Foreign directories, regular files, symlinks, and the `orphaned-flat-layout` quarantine
+are never candidates. A session containing an active run (`current-run*` or a legacy run
+name) is protected — reported `skippedActive` — and still consumes a keepRuns slot.
+Deletion is recursive; per-item failures degrade to warnings and the pass never fails
+file-logging start or a module update.
+
+The pass runs automatically at file-logging `start()` (inside the lifecycle lock, bounded
+by `MAX_DELETE_PER_PASS`) and on demand via `$ log-retention` — `$ log-retention dry-run`
+prints the identical would-delete plan with zero deletes. Retention knobs are
+lifecycle-neutral: a `$ rb-modules` rebuild that changes only `FILE_LOGGING_RETENTION_*`
+values takes the in-place update path — same controller, same run folder — and re-applies
+the pass immediately when the effective policy changed (an unchanged policy does not
+re-run). Every effective value is printed by `$ filelog-stats`.
+
 ## Auditing log sessions
 
 The audit surface matches the two-level tree and is split into two terminal commands:
@@ -310,7 +356,7 @@ command-approval prompt answer (masked the same way). Per-keystroke editing is n
 submitted line is the recorded unit.
 
 **Security note:** submitted input is captured verbatim, including secrets typed into interactive
-commands such as secret loaders and environment-variable editors. The session file lives in the
+commands such as secret loaders and variables-variable editors. The session file lives in the
 same date-session directory and trust domain as the other log files, but operators who must not persist
 terminal input should set `FILE_LOGGING_TERMINAL_CAPTURE=false`.
 
@@ -326,7 +372,7 @@ folder, exactly like the other lifecycle fields described below.
 ## Rebuild behavior (`$ rb-modules`)
 
 The `$ rb-modules` terminal command (`BuildModulesCommand`) rebuilds all
-modules from the runtime environment. The exact ordering is:
+modules from the runtime variables. The exact ordering is:
 
 1. The command snapshots the previous file-logging configuration module.
 2. It invokes both the basic configuration builder (debugging, file-logging, main) and the
@@ -362,7 +408,10 @@ does the command choose among the remaining branches:
   `FILE_LOGGING_TASK_LOGS_ENABLED`, `FILE_LOGGING_TASKS_DIRECTORY_NAME`) are
   unchanged, and file logging remains enabled, the new configuration is pushed into the live sink
   and the same run folder keeps serving output. Output-toggle-only changes therefore take effect
-  immediately without a restart.
+  immediately without a restart. A `FILE_LOGGING_RETENTION_*` delta also satisfies this branch —
+  retention knobs are lifecycle-neutral — and additionally re-runs the log-retention pass
+  immediately when the effective policy changed (see [Log retention](#log-retention)); an
+  unchanged policy does not re-run it.
 - **Lifecycle restart** — every remaining changed-settings case: any lifecycle change, first-time
   enablement, or a changed-settings rebuild whose in-place conditions are not met, including a
   missing or non-running controller. The command stops the active controller first, gracefully
@@ -397,11 +446,15 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 ## Module structure
 
 - `FileLoggingModule` — immutable configuration state and safe defaults;
-- `FileLoggingModuleBuilder` — environment parsing and validation;
+- `FileLoggingModuleBuilder` — variables parsing and validation;
 - `FileLoggingControllerModule` — app-session/date-session creation, recovery, shutdown rename,
   and lifecycle;
 - `LogSessionDirectoryNaming` — shared naming rules for the app-session and date-session directory
   names, used by the controller and by the log-audit target resolver;
+- `LogRetentionPolicy` / `LogRetentionReport` / `LogRetentionHousekeeper` — the immutable
+  retention policy, its honest pass report, and the stateless-per-call pruning engine over
+  level-1 app-session directories (see [Log retention](#log-retention));
+- `LogRetentionCommand` — the `$ log-retention [dry-run]` terminal command;
 - `FileLogSinkModule` — status filtering, lazy writers, all-in-one/per-type/mixed file selection;
 - `AsyncFileLogSinkModule` — ordered bounded-queue async wrapper installed by the controller so
   file I/O stays off the `OUTPUT_LOCK` producers;
@@ -412,4 +465,4 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 - `ConsoleLogSinkModule` — existing console output as an explicit sink module;
 - `LogOutputModule` — synchronized fan-out boundary.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30

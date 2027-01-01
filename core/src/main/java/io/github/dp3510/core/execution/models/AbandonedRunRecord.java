@@ -42,7 +42,7 @@ public final class AbandonedRunRecord {
     // CONSTANTS
     // fixed forensic sample bound per run — same discipline as
     // ExecutionMetricsRegistryModule.MAX_TRACKED_SCOPES: a safety bound,
-    // deliberately NOT an env knob (the uncapped lateArrivalCount
+    // deliberately NOT a var knob (the uncapped lateArrivalCount
     // carries the truth; this list is only a bounded sample)
     public static final int MAX_LATE_OUTCOMES_PER_RUN = 16;
 

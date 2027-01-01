@@ -1,11 +1,11 @@
 # Execution engine variables (`EXECUTION_MODULE_*`)
 
-One file per environment variable consumed by `ExecutionModuleBuilder` — the global
+One file per variable consumed by `ExecutionModuleBuilder` — the global
 constraint surface of the execution engine (`io.github.dp3510.core.modules.ExecutionModule`).
 All 20 module variables are optional; missing or empty values fall back to the documented
 defaults. Two additional `EXECUTION_MODULE_BATCH_*` variables bound the per-run batch
 hand-off queue; like every sibling they are `ExecutionModule` fields parsed once at
-module build (a `$ rb-modules` rebuild is required for an env edit) and are documented
+module build (a `$ rb-modules` rebuild is required for a var edit) and are documented
 under "Batch distributor hand-off" below.
 
 The canonical index with types, defaults, and validation gates is the
@@ -52,7 +52,7 @@ Two `EXECUTION_MODULE_*` variables are `ExecutionModule` fields like every sibli
 unparseable value fails the module build) and
 `BatchDistributionStrategyModule.createBatchDistributor()` resolves the latched module
 per run via `ModuleManager.getExecutionModule()` — absent module → the documented
-defaults. An `$ env-edit` takes effect only after a `$ rb-modules` rebuild.
+defaults. An `$ var-set` takes effect only after a `$ rb-modules` rebuild.
 
 | Variable | File |
 |----------|------|
@@ -66,4 +66,4 @@ defaults. An `$ env-edit` takes effect only after a `$ rb-modules` rebuild.
 - [perf-module/README.md](../perf-module/README.md) — the `PERF_*` tuning surface the engine
   reads live ceilings from.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

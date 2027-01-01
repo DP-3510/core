@@ -42,11 +42,11 @@ populated copy or a not-found error — never a partially cleared array.
 
 The `char[]` discipline above covers every secret core controls, but immutable
 `String` escapes remain unavoidable downstream — narrowed by the secret-zero
-initiative to: the JVM env floor (`ProcessEnvironment`; declared secret keys
-are excluded from the `EnvironmentModule.system()` snapshot and probed live as
+initiative to: the JVM var floor (`ProcessEnvironment`; declared secret keys
+are excluded from the `VariablesModule.system()` snapshot and probed live as
 `char[]`), the `HttpRequest` URI/`X-Vault-Token` header held until GC, the
 legacy `LxRemoteSecretsSourceInt.fetchSecrets → JsonNode` contract for
-external callers, TLS/JVM internals, runtime env overrides of declared secret
+external callers, TLS/JVM internals, runtime var overrides of declared secret
 keys, and the terminal late-flag micro-window. Log
 output is sanitized separately — `NetworkRequestSenderModule` redacts the URI
 path of requests carrying `X-Vault-Token`, and `NetworkSecretsLoaderModule`
@@ -55,4 +55,4 @@ keeps the fetched Vault entries method-local (`List<RemoteSecretEntry>`, every
 [known issues — Secret material in immutable strings](../operations/known-issues.md#secret-material-in-immutable-strings)
 for the full enumeration.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

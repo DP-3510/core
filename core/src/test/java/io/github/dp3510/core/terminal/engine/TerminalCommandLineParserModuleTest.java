@@ -301,8 +301,8 @@ public class TerminalCommandLineParserModuleTest {
     private EngineTestFixtures.FakeTerminal deployTerminal() {
         TerminalCommandArgSpec name = EngineTestFixtures.argSpec(
             "name", Arrays.asList("-n"), false, false, false);
-        TerminalCommandArgSpec env = EngineTestFixtures.argSpec(
-            "env", Arrays.asList("-e"), false, true, false);
+        TerminalCommandArgSpec var = EngineTestFixtures.argSpec(
+            "var", Arrays.asList("-e"), false, true, false);
         TerminalCommandArgSpec target = EngineTestFixtures.argSpec(
             "target", null, false, true, false);
         TerminalCommandArgSpec secret = EngineTestFixtures.argSpec(
@@ -311,7 +311,7 @@ public class TerminalCommandLineParserModuleTest {
         return new EngineTestFixtures.FakeTerminal()
             .command("deploy", new EngineTestFixtures.FakeCommand(
                 EngineTestFixtures.docs("Deploy command.",
-                    specs(name, env, target, secret))));
+                    specs(name, var, target, secret))));
     }
 
     @Test
@@ -320,7 +320,7 @@ public class TerminalCommandLineParserModuleTest {
             parserWithCommands(deployTerminal(), null, null);
 
         ProcessingResult<TerminalCommandChain> result = parser.parse(
-            "deploy --name web --env=prod -v s3cr3t -n alt");
+            "deploy --name web --var=prod -v s3cr3t -n alt");
 
         assertTrue(result.getSuccess());
         TerminalCommandInvocation invocation = result.getData()
@@ -329,7 +329,7 @@ public class TerminalCommandLineParserModuleTest {
         // last-wins on duplicate flags; every alias form binds the
         // canonical declared name
         assertEquals("alt", invocation.fetchArguments().get("name"));
-        assertEquals("prod", invocation.fetchArguments().get("env"));
+        assertEquals("prod", invocation.fetchArguments().get("var"));
         assertEquals("s3cr3t", invocation.fetchArguments().get("value"));
         assertFalse(invocation.fetchArguments().containsKey("-n"));
         assertFalse(invocation.fetchArguments().containsKey("--name"));
@@ -346,7 +346,7 @@ public class TerminalCommandLineParserModuleTest {
         assertTrue(result.getSuccess());
         TerminalCommandInvocation invocation = result.getData()
             .fetchSegments().get(0).fetchInvocation();
-        assertEquals("first-pos", invocation.fetchArguments().get("env"));
+        assertEquals("first-pos", invocation.fetchArguments().get("var"));
         assertEquals("second-pos", invocation.fetchArguments().get("target"));
     }
 
@@ -518,13 +518,13 @@ public class TerminalCommandLineParserModuleTest {
             deployTerminal(), metaFlagsWithCoreFlags(), null);
 
         ProcessingResult<TerminalCommandChain> result = parser.parse(
-            "deploy --name web --change-args --name patched --env=stage -v sec1");
+            "deploy --name web --change-args --name patched --var=stage -v sec1");
 
         assertTrue(result.getSuccess());
         TerminalCommandInvocation invocation = result.getData()
             .fetchSegments().get(0).fetchInvocation();
         assertEquals("patched", invocation.fetchArguments().get("name"));
-        assertEquals("stage", invocation.fetchArguments().get("env"));
+        assertEquals("stage", invocation.fetchArguments().get("var"));
         assertEquals("sec1", invocation.fetchArguments().get("value"));
         // --change-args NEVER self-approves (spec §4)
         assertFalse(invocation.fetchApproved());

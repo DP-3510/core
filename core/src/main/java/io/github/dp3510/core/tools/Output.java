@@ -19,7 +19,10 @@ import java.util.UUID;
 import io.github.dp3510.core.tools.security.Sensitive;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -91,8 +94,27 @@ public class Output {
         String sectionName,
         Object value
     ) {
+        printSection(null, sectionName, value);
+    }
+
+    /**
+     * Layer-aware variant of {@link #printSection(String, Object)}: a
+     * {@code null}/blank {@code layerId} opts out of title styling (plain
+     * output, byte-identical to the non-layer overload); a resolved id
+     * styles the {@code === title ===} via {@link LayerOutput} — see
+     * {@link #formatSection(String, String, Object)} for the contract.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section title
+     * @param value the section payload
+     */
+    public static void printSection(
+        String layerId,
+        String sectionName,
+        Object value
+    ) {
         try {
-            LogOutputModule.getInstance().printCommandOutput(formatSection(sectionName, value));
+            LogOutputModule.getInstance().printCommandOutput(formatSection(layerId, sectionName, value));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing section output.", e);
@@ -104,7 +126,27 @@ public class Output {
         ArrayList<String> headers,
         ArrayList<ArrayList<String>> rows
     ) {
-        printTable(title, headers, rows, true);
+        printTable(null, title, headers, rows);
+    }
+
+    /**
+     * Layer-aware variant of {@link #printTable(String, ArrayList, ArrayList)}:
+     * same {@code null}/blank opt-out contract as
+     * {@link #printSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     */
+    public static void printTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows
+    ) {
+        printTable(layerId, title, headers, rows, true);
     }
 
     public static void printTable(
@@ -113,8 +155,31 @@ public class Output {
         ArrayList<ArrayList<String>> rows,
         boolean redactSensitiveCells
     ) {
+        printTable(null, title, headers, rows, redactSensitiveCells);
+    }
+
+    /**
+     * Layer-aware variant of
+     * {@link #printTable(String, ArrayList, ArrayList, boolean)}: same
+     * {@code null}/blank opt-out contract as
+     * {@link #printSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     * @param redactSensitiveCells whether cell redaction applies
+     */
+    public static void printTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows,
+        boolean redactSensitiveCells
+    ) {
         try {
-            LogOutputModule.getInstance().printCommandOutput(formatTable(title, headers, rows, redactSensitiveCells));
+            LogOutputModule.getInstance().printCommandOutput(formatTable(layerId, title, headers, rows, redactSensitiveCells));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing table output.", e);
@@ -163,10 +228,59 @@ public class Output {
         String sectionName,
         Object value
     ) {
-        return formatSection(sectionName, value, DEFAULT_MAX_DEPTH, DEFAULT_MAX_ITEMS, DEFAULT_MAX_TEXT_LENGTH);
+        return formatSection(null, sectionName, value);
+    }
+
+    /**
+     * Layer-aware variant of {@link #formatSection(String, Object)}:
+     * {@code layerId} {@code null}/blank opts out of title styling
+     * (byte-identical plain output); a resolved id decorates ONLY the
+     * {@code === title ===} through the shared
+     * {@link #formatSectionHeader(String, String)} path —
+     * resolved-but-unconfigured ids take {@link LayerOutput}'s
+     * unclaimed/auto-palette style, and
+     * {@code TERMINAL_OUTPUT_STYLING_ENABLED=false} renders plain.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section title
+     * @param value the section payload
+     * @return the formatted section text
+     */
+    public static String formatSection(
+        String layerId,
+        String sectionName,
+        Object value
+    ) {
+        return formatSection(layerId, sectionName, value, DEFAULT_MAX_DEPTH, DEFAULT_MAX_ITEMS, DEFAULT_MAX_TEXT_LENGTH);
     }
 
     public static String formatSection(
+        String sectionName,
+        Object value,
+        int maxDepth,
+        int maxItems,
+        int maxTextLength
+    ) {
+        return formatSection(null, sectionName, value, maxDepth, maxItems, maxTextLength);
+    }
+
+    /**
+     * Layer-aware variant of
+     * {@link #formatSection(String, Object, int, int, int)}: same
+     * {@code null}/blank opt-out contract as
+     * {@link #formatSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section title
+     * @param value the section payload
+     * @param maxDepth maximum container nesting depth
+     * @param maxItems maximum items per container
+     * @param maxTextLength maximum rendered text length
+     * @return the formatted section text
+     */
+    public static String formatSection(
+        String layerId,
         String sectionName,
         Object value,
         int maxDepth,
@@ -178,7 +292,7 @@ public class Output {
             String normalizedSectionName = normalizeSectionName(sectionName);
 
             StringBuilder sb = new StringBuilder();
-            sb.append("\n=== ").append(normalizedSectionName).append(" ").append(fetchSectionLine(normalizedSectionName)).append("\n\n");
+            sb.append(formatSectionHeader(layerId, sectionName));
 
             if (isSensitiveName(normalizedSectionName)) {
                 sb.append("<redacted>\n");
@@ -207,6 +321,44 @@ public class Output {
         }
     }
 
+    /**
+     * THE single decorated-title path (plan/layer-colored-output
+     * sections/renderer-changes.md): normalizes FIRST
+     * ({@code escapeText} flattens any raw ESC in caller input), THEN
+     * applies the layer style — styling before normalization would be
+     * destroyed by {@code escapeText}. {@code layerId} {@code null}/blank
+     * is the caller opt-out &rarr; plain title; a resolved id goes through
+     * {@link LayerOutput#applyStyle} (unclaimed/auto-palette per the style
+     * precedence; {@code TERMINAL_OUTPUT_STYLING_ENABLED=false} passes the
+     * normalized title through unchanged).
+     * {@link #formatSection(String, String, Object)} and the
+     * {@code formatTable} layer variants delegate their header block here;
+     * failure paths keep the PLAIN normalized title (no styling on error
+     * text). The {@code '='} ruler is measured by VISIBLE width so SGR
+     * sequences never shift the columns.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section/table title
+     * @return the decorated header block including surrounding newlines
+     */
+    public static String formatSectionHeader(
+        String layerId,
+        String sectionName
+    ) {
+        try {
+            String normalizedSectionName = normalizeSectionName(sectionName);
+            String styledSectionName = (layerId == null || layerId.isBlank())
+                ? normalizedSectionName
+                : LayerOutput.applyStyle(layerId, normalizedSectionName);
+
+            return "\n=== " + styledSectionName + " " + fetchSectionLine(styledSectionName) + "\n\n";
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while formatting the section header.", e);
+            return "\n=== " + normalizeSectionName(sectionName) + " ===\n\n";
+        }
+    }
+
     // strict bordered table: every rendered row has identical visible width,
     // column width is the max visible cell length capped by
     // TABLE_MAX_COLUMN_LENGTH, long cells are truncated with '~'
@@ -215,23 +367,66 @@ public class Output {
         ArrayList<String> headers,
         ArrayList<ArrayList<String>> rows
     ) {
-        return formatTable(title, headers, rows, true);
+        return formatTable(null, title, headers, rows);
+    }
+
+    /**
+     * Layer-aware variant of {@link #formatTable(String, ArrayList, ArrayList)}:
+     * same {@code null}/blank opt-out contract as
+     * {@link #formatSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     * @return the formatted table text
+     */
+    public static String formatTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows
+    ) {
+        return formatTable(layerId, title, headers, rows, true);
     }
 
     // redactSensitiveCells=false leaves cell redaction to the caller, which
     // is required when a column legitimately holds sensitive-looking names
-    // (for example the NAME column of the environment table)
+    // (for example the NAME column of the variables table)
     public static String formatTable(
         String title,
         ArrayList<String> headers,
         ArrayList<ArrayList<String>> rows,
         boolean redactSensitiveCells
     ) {
-        try {
-            String normalizedTitle = normalizeSectionName(title);
+        return formatTable(null, title, headers, rows, redactSensitiveCells);
+    }
 
+    /**
+     * Layer-aware variant of
+     * {@link #formatTable(String, ArrayList, ArrayList, boolean)}: same
+     * {@code null}/blank opt-out contract as
+     * {@link #formatSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     * @param redactSensitiveCells whether cell redaction applies
+     * @return the formatted table text
+     */
+    public static String formatTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows,
+        boolean redactSensitiveCells
+    ) {
+        try {
             StringBuilder sb = new StringBuilder();
-            sb.append("\n=== ").append(normalizedTitle).append(" ").append(fetchSectionLine(normalizedTitle)).append("\n\n");
+            sb.append(formatSectionHeader(layerId, title));
 
             if (headers == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [headers] is null.");
@@ -294,6 +489,25 @@ public class Output {
                 }
 
                 columnWidths[j] = columnWidth;
+            }
+
+            // WIDTH CAP — a table wider than the detected console
+            // wraps mid-row in real terminals and reads as broken
+            // columns; shrink the widest columns (never below their
+            // header/floor width) until the row fits, then re-truncate
+            // every cell to its final width so the strict invariant
+            // survives the shrink. No console probe (headless, tests,
+            // terminal not started) means no cap — the historical
+            // uncapped layout is preserved honestly
+            int widthCap = resolveConsoleWidthCap();
+
+            if (widthCap > 0) {
+                fitColumnWidthsToCap(columnWidths, formattedHeaders,
+                    widthCap);
+                refitCellsToWidths(formattedHeaders, columnWidths);
+
+                for (int i = 0; i < formattedRows.size(); i++)
+                    refitCellsToWidths(formattedRows.get(i), columnWidths);
             }
 
             // header, separator, rows
@@ -776,9 +990,13 @@ public class Output {
         return escapeText(variableName);
     }
 
-    // dedicated table cell formatter: keeps ANSI escape sequences intact so
-    // colored cells keep working, flattens line breaks into spaces, redacts
-    // sensitive-looking raw values and truncates to TABLE_MAX_COLUMN_LENGTH
+    // dedicated table cell formatter: keeps well-formed ANSI SGR
+    // sequences intact so colored cells keep working, flattens EVERY
+    // remaining control character (line breaks, tabs, stray escapes —
+    // anything that would break the fixed-width column math or the
+    // terminal's column accounting) into a plain space, redacts
+    // sensitive-looking raw values and truncates to
+    // TABLE_MAX_COLUMN_LENGTH
     private static String formatTableCell(
         String cell,
         boolean redactSensitiveCells
@@ -793,7 +1011,25 @@ public class Output {
         for (int i = 0; i < cell.length(); i++) {
             char currentChar = cell.charAt(i);
 
-            if (currentChar == '\n' || currentChar == '\r')
+            if (currentChar == 27) {
+                // ESC opens an ANSI sequence ONLY when it begins a
+                // well-formed SGR sequence (ESC '[' <params> 'm') —
+                // the same zero-width shape AnsiText measures. A
+                // stray ESC or a non-SGR sequence would corrupt both
+                // the width math and the terminal, so it flattens
+                // to a space like any other control character
+                int sequenceEnd = fetchSgrSequenceEnd(cell, i);
+                if (sequenceEnd > i) {
+                    cellBuilder.append(cell, i, sequenceEnd);
+                    i = sequenceEnd - 1;
+                    continue;
+                }
+
+                cellBuilder.append(' ');
+                continue;
+            }
+
+            if (Character.isISOControl(currentChar))
                 cellBuilder.append(' ');
             else
                 cellBuilder.append(currentChar);
@@ -803,10 +1039,52 @@ public class Output {
         if (flattenedCell.isEmpty())
             return " ";
 
-        if (AnsiText.fetchVisibleLength(flattenedCell) > TABLE_MAX_COLUMN_LENGTH)
-            return AnsiText.truncate(flattenedCell, TABLE_MAX_COLUMN_LENGTH, '~');
+        String formattedCell = flattenedCell;
+        if (AnsiText.fetchVisibleLength(formattedCell) > TABLE_MAX_COLUMN_LENGTH)
+            formattedCell = AnsiText.truncate(formattedCell, TABLE_MAX_COLUMN_LENGTH, '~');
 
-        return flattenedCell;
+        // a cell that still carries SGR state must close it inside the
+        // cell itself — a well-formed sequence is deliberately preserved
+        // (colored cells keep working), but env-var VALUES can arrive as
+        // raw SGR text (for example gnome-terminal's LESS_TERMCAP_*
+        // entries) with no reset, which would leave the terminal pen in
+        // bold+green for the padding spaces, the column separators and
+        // every following row. The reset is zero-width so the column
+        // math is unaffected; plain cells keep their exact bytes
+        if (formattedCell.indexOf(27) >= 0)
+            formattedCell += AnsiText.RESET;
+
+        return formattedCell;
+    }
+
+    // end index (exclusive) of the SGR sequence starting at escIndex
+    // — ESC '[' <param bytes> 'm' — or -1 when the escape does not
+    // form one. Param bytes are the CSI parameter/intermediate range
+    // (0x30-0x3F plus the 0x20-0x2F intermediates); the final byte
+    // MUST be 'm' so the preserved sequence is exactly the shape
+    // AnsiText.fetchVisibleLength/truncate treat as zero-width.
+    private static int fetchSgrSequenceEnd(
+        String cell,
+        int escIndex
+    ) {
+        int cursor = escIndex + 1;
+        if (cursor >= cell.length() || cell.charAt(cursor) != '[')
+            return -1;
+
+        cursor++;
+        while (cursor < cell.length()) {
+            char currentChar = cell.charAt(cursor);
+
+            if (currentChar == 'm')
+                return cursor + 1;
+
+            if (currentChar < 0x20 || currentChar > 0x3F)
+                return -1;
+
+            cursor++;
+        }
+
+        return -1;
     }
 
     private static void appendTableRow(
@@ -836,6 +1114,103 @@ public class Output {
         }
 
         sb.append('\n');
+    }
+
+    // resolved console width in columns, or 0 when no live probe
+    // exists (headless, terminal not started, probe failure) — the
+    // width cap is skipped honestly in that case
+    private static int resolveConsoleWidthCap() {
+        try {
+            TerminalModule terminal = ModuleManager.getTerminal();
+            if (terminal == null)
+                return 0;
+
+            ConsoleControllerModule consoleController =
+                terminal.fetchConsoleController();
+            if (consoleController == null)
+                return 0;
+
+            int width = consoleController.fetchTerminalWidth();
+            return width > 0 ? width : 0;
+        }
+        catch (Exception e) {
+            return 0;
+        }
+    }
+
+    // a column never shrinks below its header's visible length nor
+    // below this floor — data-only columns keep a readable minimum
+    private static int fetchColumnFloor(
+        int j,
+        ArrayList<String> headers
+    ) {
+        int floor = 4;
+
+        if (headers != null && j < headers.size()) {
+            int headerWidth = AnsiText.fetchVisibleLength(headers.get(j));
+            if (headerWidth > floor)
+                floor = headerWidth;
+        }
+
+        return floor;
+    }
+
+    // total visible width of one rendered row: '|' + per column
+    // (' ' + width + ' |')
+    private static int fetchTableRowWidth(int[] columnWidths) {
+        int width = 1;
+
+        for (int j = 0; j < columnWidths.length; j++)
+            width += columnWidths[j] + 3;
+
+        return width;
+    }
+
+    // shrink the widest columns one visible cell at a time until the
+    // row fits the cap; columns at their floor are skipped, and when
+    // every column sits at the floor the row honestly overflows
+    // rather than collapsing unreadably
+    private static void fitColumnWidthsToCap(
+        int[] columnWidths,
+        ArrayList<String> headers,
+        int widthCap
+    ) {
+        while (fetchTableRowWidth(columnWidths) > widthCap) {
+            int widestIndex = -1;
+            int widestWidth = 0;
+
+            for (int j = 0; j < columnWidths.length; j++) {
+                if (columnWidths[j] <= fetchColumnFloor(j, headers))
+                    continue;
+
+                if (columnWidths[j] > widestWidth) {
+                    widestWidth = columnWidths[j];
+                    widestIndex = j;
+                }
+            }
+
+            if (widestIndex < 0)
+                return;
+
+            columnWidths[widestIndex]--;
+        }
+    }
+
+    // re-truncate every cell whose visible length exceeds its final
+    // column width — padRight alone cannot shrink an over-long cell,
+    // so the strict row invariant would break without this pass
+    private static void refitCellsToWidths(
+        ArrayList<String> cells,
+        int[] columnWidths
+    ) {
+        if (cells == null)
+            return;
+
+        for (int j = 0; j < cells.size() && j < columnWidths.length; j++) {
+            String cell = cells.get(j);
+            if (AnsiText.fetchVisibleLength(cell) > columnWidths[j])
+                cells.set(j, AnsiText.truncate(cell, columnWidths[j], '~'));
+        }
     }
 
     private static String normalizeSectionName(
@@ -885,7 +1260,12 @@ public class Output {
         String sectionName
     ) {
         int targetLength = 72;
-        int currentLength = 5 + sectionName.length();
+        // VISIBLE length, not raw length: a styled title carries SGR
+        // sequences that occupy zero terminal columns — raw length()
+        // would under-pad the '=' ruler. Plain (normalized) titles can
+        // never contain ESC (escapeText flattens it), so this is
+        // byte-identical for every pre-existing caller.
+        int currentLength = 5 + AnsiText.fetchVisibleLength(sectionName);
         StringBuilder sb = new StringBuilder();
 
         int lineLength = targetLength - currentLength;

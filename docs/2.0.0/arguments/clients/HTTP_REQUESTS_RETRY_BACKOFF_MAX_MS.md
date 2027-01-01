@@ -40,7 +40,7 @@ export HTTP_REQUESTS_RETRY_BACKOFF_MAX_MS=2000
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `< 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects values `< 0` |
 | `NetworkRequestSenderModule` | `resolveRetryPolicy()` / `computeRetryDelayMs()` |
 
 ## Stored in

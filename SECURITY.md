@@ -47,7 +47,7 @@ needed for remediation.
 - `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` creates a client that disables certificate validation
   and allows Vault secret loading to use it as a final fallback after secure clients fail. The
   build is refused unless the second explicit opt-in `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` is
-  also set; both flags are required in every environment because core has no production indicator.
+  also set; both flags are required in every variables because core has no production indicator.
   It is intended only for controlled local development or tightly isolated networks and must not be
   used in production. Prefer adding a custom Vault CA/certificate to the truststore.
 - Core loads secrets into memory as `char[]` values and removes temporary Vault coordinates after

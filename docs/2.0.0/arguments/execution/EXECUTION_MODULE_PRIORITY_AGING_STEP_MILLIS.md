@@ -43,7 +43,7 @@ export EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS=250
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ExecutionWorkerPoolModule` | `PriorityAwareWorkerQueue` construction (ms → nanos latch) |
 
 ## Stored in

@@ -26,7 +26,8 @@ import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
-import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.interfaces.performance.LxWorkloadPerformanceProfileInt;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
@@ -39,7 +40,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // headless perf-metrics collector (sections/09 §1–2) — PERF-07 impl of
-// LxPerfMetricsInt; implements LxStartableInt/LxStoppableInt so
+// LxPerfMetricsInt; implements LxStartableInt/LxTeardownInt so
 // PerfCoordinatorModule manages its lifecycle (started only when
 // PERF_WORKLOAD_METRICS_ENABLED, default ON). The interval sampler daemon
 // "perf-metrics-registry" ticks every PERF_MONITOR_INTERVAL_MS (default
@@ -74,7 +75,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // sampler; the guarantee is "start() may not proceed while a stop
 // drain is outstanding" — an in-flight sampleTick (including a
 // PERSISTENCE.flushIfDue call) may still overlap the drain by design.
-public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableInt, LxStoppableInt {
+public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableInt, LxTeardownInt {
 
     // VARIABLES
     private static final long DEFAULT_SAMPLE_INTERVAL_MS = 1000L;
@@ -224,6 +225,15 @@ public class PerfMetricsRegistryModule implements LxPerfMetricsInt, LxStartableI
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the perf metrics registry module.", e);
         }
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: perf/monitoring
+    // infrastructure is CORE_INFRA; the declared CORE_INFRA/0 matches
+    // the walk's former undeclared default exactly, so shutdown order
+    // is unchanged — only the one-time migration WARNING goes away
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
     }
 
     public ProcessingResult<Boolean> stop() {

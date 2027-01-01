@@ -39,7 +39,7 @@ Current source imports use the `io.github.dp3510.core` package root. Typical imp
 ```java
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 ```
 
@@ -139,7 +139,7 @@ Never mix `DP-3510-frameworks:core` and `io.github.dp-3510:core` on one applicat
 treats them as different artifacts, and the JVM treats their packages as different binary types. Both
 copies can load at once, and each copy owns independent static `ModuleManager` state.
 
-A mixed classpath can split runtime environment values, modules, secrets, terminal
+A mixed classpath can split runtime variables values, modules, secrets, terminal
 ownership, typed modules, additional modules, lifecycle state, and Spring SSL/port customization. Remove
 the old coordinate from the complete dependency graph and inspect dependency trees for transitive copies
 before recompiling and testing a migrated consumer.
@@ -147,7 +147,7 @@ before recompiling and testing a migrated consumer.
 ## Canonical compilable consumer
 
 `expl/consumer-maven` is the only canonical compilable consumer example for this repository. It uses the
-coordinate above, Java 27, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-environment
+coordinate above, Java 27, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-variables
 in-memory bootstrap without terminal startup, secrets, Vault, MongoDB, Spring, or a host-specific path,
 then runs a copyable `TerminalProgressRunnerModule` step-progress demonstration.
 After installing core locally, verify it with:

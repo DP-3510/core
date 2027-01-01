@@ -1,6 +1,6 @@
 # Progress variables (`TERMINAL_PROGRESS_*`)
 
-One file per environment variable consumed by `ProgressModuleBuilder` —
+One file per variable consumed by `ProgressModuleBuilder` —
 process-wide presentation tuning for the `tools/progress` engine: terminal
 widths, column caps, blink period, and the visible-row cap. All variables are
 optional; an absent `ProgressModule` (bare/test bootstrap) reproduces the
@@ -42,4 +42,4 @@ Phase-1 bootstrap.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

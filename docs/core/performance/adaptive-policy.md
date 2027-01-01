@@ -205,9 +205,9 @@ for the other targets):
   (`getMemoryBudgetBytes`/`maxHeapPercent`/`maxDirectMemoryMb` are never
   consulted by the consult path).
 - **Reload semantics differ per knob**: `PERF_ADAPTIVE_*` values are
-  build-time latches — an env edit reaches the engine only after a
+  build-time latches — a var edit reaches the engine only after a
   `$ rb-modules` rebuild *and* perf-plane re-assembly (the engine latches
   its tuning module at assembly); see
   [configuration.md](configuration.md) for the per-variable gates.
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

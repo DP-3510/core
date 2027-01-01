@@ -55,7 +55,7 @@ export EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS=30000
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ExecutionManagerModule` | `ensureAbandonWatchdog` / `checkAbandonDeadline` — watchdog lifecycle and escalation |
 
 ## Stored in
@@ -68,4 +68,4 @@ export EXECUTION_MODULE_CANCELLATION_ABANDON_TIMEOUT_MS=30000
 - [EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md](EXECUTION_MODULE_SHUTDOWN_DRAIN_MS.md) — the separate bounded drain used by `requestGlobalShutdown`
 - [core/execution/multi-task-and-cancellation.md](../../../../core/execution/multi-task-and-cancellation.md#abandon-watchdog-opt-in) — abandon semantics and zombie-thread hazards
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

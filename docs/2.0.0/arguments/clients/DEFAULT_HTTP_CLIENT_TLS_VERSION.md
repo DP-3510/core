@@ -36,7 +36,7 @@ export DEFAULT_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 
 ## Stored in

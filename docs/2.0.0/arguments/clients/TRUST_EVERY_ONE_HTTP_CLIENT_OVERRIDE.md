@@ -16,8 +16,8 @@ Clients configuration
 
 Optional in Phase 2. Second explicit opt-in required on top of
 `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` before the trust-everything client may be
-built. Core has no production-environment indicator, so the build refuses in every
-environment unless **both** flags are `true`.
+built. Core has no production-variables indicator, so the build refuses in every
+variables unless **both** flags are `true`.
 
 ## Default
 
@@ -30,7 +30,7 @@ and hostname verification. Because a single flag is too easy to enable by accide
 the build is a double opt-in: `BUILD_TRUST_EVERY_ONE_HTTP_CLIENT=true` alone is not
 sufficient — `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` must also be set. When the
 override is missing, the builder returns a `SECURITY` error explaining that both
-environment variables are required.
+variables are required.
 
 Set it only for controlled local development or tightly isolated networks. It must
 never be enabled in production; prefer adding a custom Vault CA/certificate to the
@@ -47,7 +47,7 @@ export TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `TrustEveryOneHttpClientBuilder` | `build()` — refuses the insecure build unless this flag is `true` |
 
 ## Stored in

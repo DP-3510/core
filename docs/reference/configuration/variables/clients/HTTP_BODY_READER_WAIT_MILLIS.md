@@ -42,7 +42,7 @@ export HTTP_BODY_READER_WAIT_MILLIS=500
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseLong()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseLong()` |
 | `NetworkRequestSenderModule` | `readStreamBody()` — `Semaphore.tryAcquire()` timeout |
 
 ## Stored in
@@ -55,4 +55,4 @@ export HTTP_BODY_READER_WAIT_MILLIS=500
 - [HTTP_BODY_READER_QUEUE_CAPACITY.md](HTTP_BODY_READER_QUEUE_CAPACITY.md) — queue bound being waited on
 - [HTTP_BODY_READER_POOL_SIZE.md](HTTP_BODY_READER_POOL_SIZE.md) — reader pool size
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

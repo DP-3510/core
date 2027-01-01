@@ -1,6 +1,6 @@
 # Main module variables (`MAIN_MODULE_*`)
 
-One file per environment variable under the `MAIN_MODULE_` prefix — application identity, the `CORE_AUTO_START`/`IS_APP_ACTIVE` boot flags, and the survivable-mode switches (`MAIN_MODULE_FAILSAFE_MODE`, `MAIN_MODULE_NEVER_TERMINATE_MODE`). All variables are optional; missing values fall back to the documented defaults.
+One file per variable under the `MAIN_MODULE_` prefix — application identity, the `CORE_AUTO_START`/`IS_APP_ACTIVE` boot flags, and the survivable-mode switches (`MAIN_MODULE_FAILSAFE_MODE`, `MAIN_MODULE_NEVER_TERMINATE_MODE`). All variables are optional; missing values fall back to the documented defaults.
 
 The canonical index with types, defaults, and validation gates is the
 [consolidated configuration reference](../../README.md); the
@@ -11,7 +11,7 @@ Controls application identity and whether the full bootstrap runs.
 | Variable | Default | File |
 |----------|---------|------|
 | `MAIN_MODULE_IS_CUSTOM` | `true` | [MAIN_MODULE_IS_CUSTOM.md](MAIN_MODULE_IS_CUSTOM.md) |
-| `MAIN_MODULE_CORE_AUTO_START` | `false` | [MAIN_MODULE_CORE_AUTO_START.md](MAIN_MODULE_CORE_AUTO_START.md) |
+| `MAIN_MODULE_CORE_AUTO_START` | `true` | [MAIN_MODULE_CORE_AUTO_START.md](MAIN_MODULE_CORE_AUTO_START.md) |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | [MAIN_MODULE_IS_APP_ACTIVE.md](MAIN_MODULE_IS_APP_ACTIVE.md) |
 | `MAIN_MODULE_APP_NAME` | `not-set` | [MAIN_MODULE_APP_NAME.md](MAIN_MODULE_APP_NAME.md) |
 | `MAIN_MODULE_FAILSAFE_MODE` | `false` | [MAIN_MODULE_FAILSAFE_MODE.md](MAIN_MODULE_FAILSAFE_MODE.md) — on core bootstrap failure keeps a non-daemon terminal alive and suppresses failure-status shutdowns while the bootstrap window is open |
@@ -26,4 +26,4 @@ cross-module `CORE_DEFAULT_PRESET_FALLBACK` lives in the sibling
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-30

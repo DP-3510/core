@@ -44,7 +44,7 @@ export TERMINAL_PROGRESS_MIN_WIDTH=20
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_MIN_WIDTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveMinTerminalWidth()` — lazy resolution |
 

@@ -51,10 +51,10 @@ public class Main {
 }
 ```
 
-`CoreBootstrapModule.Builder` also accepts `.environment(LxEnvironmentInt)` for
-immutable injected configuration (`EnvironmentModule.of(values)` or
-`EnvironmentModule.system()`) and `.property(key, value)` for single overrides —
-see [Getting started §5](../getting-started.md#5-use-immutable-environment-injection-in-tests-or-embedded-hosts).
+`CoreBootstrapModule.Builder` also accepts `.variables(LxVariablesInt)` for
+immutable injected configuration (`VariablesModule.of(values)` or
+`VariablesModule.system()`) and `.property(key, value)` for single overrides —
+see [Getting started §5](../getting-started.md#5-use-immutable-variables-injection-in-tests-or-embedded-hosts).
 
 ## 2. The L2 starter — `LxAppStarterInt`
 
@@ -135,13 +135,13 @@ helper registries on the module registry:
   `requireFactory`.
 
 A consumer can register its own pair so the module is built from the live
-`LxEnvironmentInt` and re-creatable on demand:
+`LxVariablesInt` and re-creatable on demand:
 
 ```java
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.BuilderRegistry;
 import io.github.dp3510.core.core.ModuleFactoryRegistry;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleFactoryInt;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -151,19 +151,19 @@ public class FeedModuleBuilder implements LxBuildableInt<FeedModule> {
 
     private static final String KEY = "feed-module";
 
-    private final LxEnvironmentInt environment;
+    private final LxVariablesInt variables;
 
-    public FeedModuleBuilder(LxEnvironmentInt environment) {
-        this.environment = environment;
+    public FeedModuleBuilder(LxVariablesInt variables) {
+        this.variables = variables;
     }
 
     // add-or-refresh: an existing entry of a different class is preserved;
-    // only same-class entries are replaced with the current environment
-    public static void register(LxEnvironmentInt environment) {
+    // only same-class entries are replaced with the current variables
+    public static void register(LxVariablesInt variables) {
         BuilderRegistry builders = ModuleManager.getBuilderRegistry();
         ModuleFactoryRegistry factories = ModuleManager.getModuleFactoryRegistry();
 
-        FeedModuleBuilder builder = new FeedModuleBuilder(environment);
+        FeedModuleBuilder builder = new FeedModuleBuilder(variables);
 
         if (builders != null) {
             if (!builders.existBuilder(KEY))
@@ -185,7 +185,7 @@ public class FeedModuleBuilder implements LxBuildableInt<FeedModule> {
     @Override
     public ProcessingResult<FeedModule> build() {
         try {
-            ProcessingResult<String> endpointResult = this.environment.parseString("FEED_ENDPOINT");
+            ProcessingResult<String> endpointResult = this.variables.parseString("FEED_ENDPOINT");
 
             if (!endpointResult.getSuccess())
                 return ProcessingResult.error(LogStatus.ERROR, "Cannot build the feed module because [FEED_ENDPOINT] is not set.");
@@ -328,4 +328,4 @@ A typical operator session then starts with `$ help` — see the
 
 ---
 
-**Last verified:** 2.0.2 — 2026-12-24
+**Last verified:** 2.0.2 — 2026-12-30

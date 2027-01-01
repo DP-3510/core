@@ -18,8 +18,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 public class LogLineParserModule implements LxLogLineParserInt {
 
     // VARIABLES
+    // header grammar: "[date] [time]<sep>[STATUS]<sep>message" — the
+    // separator is the fixed-column space padding current emitters
+    // write (LogLineLayout) or the retired '\t' older files carry;
+    // [\t ]+ accepts both so historical logs keep parsing
     private static final Pattern HEADER_PATTERN = Pattern.compile(
-        "^\\[(\\d{4}-\\d{2}-\\d{2})\\] \\[(\\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\]\\t\\[([A-Z]+)\\]\\s*\\t(.*)"
+        "^\\[(\\d{4}-\\d{2}-\\d{2})\\] \\[(\\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\][\\t ]+\\[([A-Z]+)\\][\\t ]+(.*)"
     );
     private static final DateTimeFormatter LOG_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 

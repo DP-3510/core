@@ -15,7 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 // core
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.execution.models.AbandonedRunRecord;
 import io.github.dp3510.core.execution.models.WorkloadOutcome;
@@ -41,7 +41,7 @@ import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // own
@@ -136,7 +136,7 @@ public class ExecutionEngineSoakTest {
 
         ExecutionManagerModule manager = new ExecutionManagerModule(workerPool, scheduler, cycleController, resolver);
 
-        PerformanceTuningModule tuningModule = new PerformanceTuningModuleBuilder(EnvironmentModule.of(new HashMap<>())).build().getData();
+        PerformanceTuningModule tuningModule = new PerformanceTuningModuleBuilder(VariablesModule.of(new HashMap<>())).build().getData();
         PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule(tuningModule);
         ModuleManager.getModuleRegistry().storeModule(LxPerfMetricsInt.class, registry);
 

@@ -6,7 +6,7 @@ import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.lifecycle.JvmLivenessSentinelModule;
 import io.github.dp3510.core.lifecycle.TerminalKeepAliveModule;
 import io.github.dp3510.core.loaders.DataLoadControllerModule;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxAppActivityInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfModuleInt;
@@ -22,54 +22,62 @@ import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.modules.NetworkModule;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 
 public class CoreStarterModule {
 
+    // layer-colored-output s05a (api-contract §2): core self-seeds ONLY
+    // its own layer descriptor — the keyed "layer-output"
+    // LayerDescriptorRegistry is latched during bootstrap and carries
+    // {layerId:"core", displayName:"CORE", styleHint:"cyan"}; every
+    // other layer is declared by its own owner at ITS bootstrap
+    private static final LayerDescriptorRegistry.Descriptor CORE_LAYER_DESCRIPTOR =
+        new LayerDescriptorRegistry.Descriptor("core", "CORE", "cyan");
+
     private final String APP_VERSION;
-    private final LxEnvironmentInt environment;
+    private final LxVariablesInt variables;
 
     public CoreStarterModule() {
         this.APP_VERSION = null;
-        this.environment = ModuleManager.getEnvironment();
+        this.variables = ModuleManager.getVariables();
     }
 
     public CoreStarterModule(
         String appVersion
     ) {
-        this(appVersion, ModuleManager.getEnvironment());
+        this(appVersion, ModuleManager.getVariables());
     }
 
     public CoreStarterModule(
         String appVersion,
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
         this.APP_VERSION = appVersion;
-        this.environment = environment == null ? ModuleManager.getEnvironment() : environment;
+        this.variables = variables == null ? ModuleManager.getVariables() : variables;
 
         if (appVersion != null)
             ModuleManager.setAppVersion(appVersion);
     }
 
     public String getAppVersion() { return this.APP_VERSION; }
-    public LxEnvironmentInt getEnvironment() { return this.environment; }
+    public LxVariablesInt getVariables() { return this.variables; }
 
     // VALIDATORS
-    // the environment is the only seeded module the bootstrap cannot rebuild;
-    // an explicit environment argument re-registers it during processing, so
-    // a null effective environment means the seeded module is gone.
+    // the variables is the only seeded module the bootstrap cannot rebuild;
+    // an explicit variables argument re-registers it during processing, so
+    // a null effective variables means the seeded module is gone.
     // lifecycle-hardening a-03: failures return QUIET results — the
     // FAILED mark and the single emitted event are owned by
     // failBootstrap(), which runs the transaction rollback FIRST (the
     // a-02 mutation gate would deny the undo mutations under a latched
     // FAILED) and only then marks the lifecycle
     private ProcessingResult<Boolean> validateSeededModules(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
         try {
-            if (environment == null)
-                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Cannot start core bootstrap because the seeded module [LxEnvironmentInt] is not registered.");
+            if (variables == null)
+                return ProcessingResult.errorWithoutOutput(LogStatus.ERROR, "Cannot start core bootstrap because the seeded module [LxVariablesInt] is not registered.");
 
             return ProcessingResult.success(LogStatus.INFO, "The seeded modules required for core bootstrap are registered.", true);
         }
@@ -79,13 +87,13 @@ public class CoreStarterModule {
     }
 
     public ProcessingResult<Boolean> processingWithResult() {
-        return processing(this.environment);
+        return processing(this.variables);
     }
 
     public ProcessingResult<Boolean> processing(
-        LxEnvironmentInt environment
+        LxVariablesInt variables
     ) {
-        LxEnvironmentInt currentEnvironment = environment == null ? this.environment : environment;
+        LxVariablesInt currentVariables = variables == null ? this.variables : variables;
         CoreBootstrapProgressModule bootstrapProgressModule = null;
         BootstrapTransactionModule bootstrapTransaction = null;
 
@@ -117,7 +125,7 @@ public class CoreStarterModule {
 
             bootstrapTransaction = transactionResult.getData();
 
-            ProcessingResult<Boolean> seededModulesResult = validateSeededModules(currentEnvironment);
+            ProcessingResult<Boolean> seededModulesResult = validateSeededModules(currentVariables);
 
             if (!seededModulesResult.getSuccess())
                 return failBootstrap(bootstrapTransaction, bootstrapProgressModule, "seeded-modules", seededModulesResult, "Core bootstrap failed while validating seeded modules.", null);
@@ -126,7 +134,7 @@ public class CoreStarterModule {
             bootstrapProgressModule = new CoreBootstrapProgressModule();
             bootstrapProgressModule.start();
 
-            ModuleManager.setEnvironment(currentEnvironment);
+            ModuleManager.setVariables(currentVariables);
             bootstrapProgressModule.advance();
 
             // ur-03 (spec section 16): open the registry bootstrap window
@@ -145,7 +153,7 @@ public class CoreStarterModule {
 
             ModuleBuilderControllerModule moduleBuilderController = new ModuleBuilderControllerModule();
 
-            ProcessingResult<Boolean> basicModuleResult = moduleBuilderController.buildBasicModules(currentEnvironment);
+            ProcessingResult<Boolean> basicModuleResult = moduleBuilderController.buildBasicModules(currentVariables);
             bootstrapProgressModule.advance();
 
             ProcessingResult<Boolean> basicToolsResult = moduleBuilderController.buildBasicToolsWithResult();
@@ -181,6 +189,15 @@ public class CoreStarterModule {
                 MemoryReserveModule.releaseForEmergency();
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The emergency memory reserve was released during bootstrap rollback.", true);
             });
+
+            // layer-colored-output s05a: latch the keyed "layer-output"
+            // LayerDescriptorRegistry and seed ONLY core's own
+            // descriptor — placed before the CORE_AUTO_START branch so
+            // BOTH the basic-only and full bootstrap paths cover it.
+            // Deliberately non-fatal: an absent/failed registry degrades
+            // layer styling to the built-in core->cyan fallback, never
+            // to a failed bootstrap
+            seedLayerDescriptorRegistry();
 
             // app activity propagation over the IS_APP_ACTIVE flag; MainModule
             // already exists at this point, so the watchdog can start now
@@ -288,7 +305,7 @@ public class CoreStarterModule {
                 return ProcessingResult.success(LogStatus.CORE, "Core basic bootstrap completed. Full bootstrap is disabled.", true);
             }
 
-            ProcessingResult<Boolean> additionalModuleResult = moduleBuilderController.buildAdditionalModules(currentEnvironment);
+            ProcessingResult<Boolean> additionalModuleResult = moduleBuilderController.buildAdditionalModules(currentVariables);
             bootstrapProgressModule.advance();
 
             if (!additionalModuleResult.getSuccess())
@@ -305,12 +322,12 @@ public class CoreStarterModule {
             )
                 return failBootstrap(bootstrapTransaction, bootstrapProgressModule, "secret-store", null, "Core bootstrap failed because the seeded module [LxSecretStoreInt] is not registered while SSL is enabled. Core startup was stopped.", null);
 
-            DataLoadControllerModule dataLoadController = new DataLoadControllerModule(currentEnvironment);
-            ProcessingResult<Boolean> envSecretsResult = dataLoadController.loadEnvSecrets();
+            DataLoadControllerModule dataLoadController = new DataLoadControllerModule(currentVariables);
+            ProcessingResult<Boolean> varSecretsResult = dataLoadController.loadVarSecrets();
             bootstrapProgressModule.advance();
 
-            if (!envSecretsResult.getSuccess())
-                return failBootstrap(bootstrapTransaction, bootstrapProgressModule, "env-secrets", envSecretsResult, "Core bootstrap failed while loading environment secrets. Core startup was stopped.", null);
+            if (!varSecretsResult.getSuccess())
+                return failBootstrap(bootstrapTransaction, bootstrapProgressModule, "var-secrets", varSecretsResult, "Core bootstrap failed while loading variable secrets. Core startup was stopped.", null);
 
             ProcessingResult<Boolean> defaultHttpClientResult = moduleBuilderController.buildDefaultHttpClient();
             bootstrapProgressModule.advance();
@@ -410,6 +427,56 @@ public class CoreStarterModule {
             // registry window open and no FAILED mark (mat-09d finding)
             ProcessingResult<Boolean> exceptionResult = ProcessingResult.errorWithoutOutput(LogStatus.EXCEPTION, "Exception while starting core.", t);
             return failBootstrap(bootstrapTransaction, bootstrapProgressModule, "core-bootstrap", exceptionResult, "Exception while starting core.", t);
+        }
+    }
+
+    // LAYER DESCRIPTOR REGISTRY SEED (layer-colored-output s05a /
+    // api-contract §2/§9 — RESOLVE-FIRST, NEVER RE-LATCH): an
+    // already-latched registry (upper-layer pre-registration or a
+    // repeated bootstrap) is REUSED and the core descriptor upserted
+    // idempotently — addAdditionalModule silently returns false on a
+    // duplicate key, so re-latching would drop registrations. Only an
+    // absent registry is created, seeded and latched; a second
+    // invocation is a no-op by construction. Package-private so the
+    // hermetic seed test can invoke the bootstrap path directly.
+    static void seedLayerDescriptorRegistry() {
+        try {
+            LayerDescriptorRegistry registry = LayerDescriptorRegistry.resolve();
+
+            if (registry == null) {
+                LayerDescriptorRegistry seeded = new LayerDescriptorRegistry();
+
+                ProcessingResult<Boolean> seedResult = seeded.register(CORE_LAYER_DESCRIPTOR);
+
+                if (seedResult == null || !seedResult.getSuccess()) {
+                    ProcessingResult.error(LogStatus.WARNING,
+                        "Core bootstrap could not seed the core layer descriptor; layer styling falls back to built-in defaults."
+                            + (seedResult != null && seedResult.getMessage() != null ? " Cause: " + seedResult.getMessage() : ""));
+                    return;
+                }
+
+                if (!ModuleManager.addAdditionalModule(
+                    LayerDescriptorRegistry.ADDITIONAL_MODULE_KEY, seeded)) {
+                    ProcessingResult.error(LogStatus.WARNING,
+                        "Core bootstrap could not latch the [layer-output] LayerDescriptorRegistry; layer styling falls back to built-in defaults.");
+                    return;
+                }
+
+                return;
+            }
+
+            // existing registry: idempotent upsert of core's own
+            // descriptor (never a re-latch — see the contract note above)
+            ProcessingResult<Boolean> upsertResult = registry.register(CORE_LAYER_DESCRIPTOR);
+
+            if (upsertResult == null || !upsertResult.getSuccess())
+                ProcessingResult.error(LogStatus.WARNING,
+                    "Core bootstrap could not upsert the core layer descriptor into the existing [layer-output] registry."
+                        + (upsertResult != null && upsertResult.getMessage() != null ? " Cause: " + upsertResult.getMessage() : ""));
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while seeding the core layer descriptor.", e);
         }
     }
 

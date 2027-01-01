@@ -38,7 +38,7 @@ export HTTP_REQUESTS_TIME_OUT_MS=30000
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()` |
 | `NetworkRequestSenderModule` | `trySend(request, bodyHandler)` |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 

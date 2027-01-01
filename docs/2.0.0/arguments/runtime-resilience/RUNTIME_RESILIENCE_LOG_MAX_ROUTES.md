@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -37,7 +37,7 @@ export RUNTIME_RESILIENCE_LOG_MAX_ROUTES=32
 | Class | Method |
 |-------|--------|
 | `AsyncLogRouteDispatcher` | `registerRoute()` — enforces the cap before installing a route record |
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 
 ## Stored in
 

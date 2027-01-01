@@ -218,7 +218,7 @@ integration point.
    The production `ProcessingResult<T>` return-type rule does not apply to test methods.
 4. Test files still keep the ordered import-section comments.
 5. Use dummy or placeholder values for credential-shaped inputs. Never use real secrets, tokens,
-   passwords, private keys, local machine paths, or environment-specific files in tests.
+   passwords, private keys, local machine paths, or variables-specific files in tests.
 6. Tests must be deterministic and must not require private infrastructure.
 
 Run the canonical verification command from the repository root before submitting changes:

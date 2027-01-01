@@ -8,6 +8,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -18,7 +19,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // module is resolved lazily through ModuleManager; an absent module falls
 // back to its no-arg defaults (the absent-module-defaults pattern) and the
 // section reports the module as INACTIVE so the operator can tell
-// env-resolved values from hardcoded defaults. This command never reads
+// var-resolved values from hardcoded defaults. This command never reads
 // interactive input.
 public class FileLoggingStatsCommand implements LxCommandInt {
 
@@ -48,7 +49,7 @@ public class FileLoggingStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective FILE_LOGGING_* configuration value.",
-            "Prints the \"File logging\" section: every effective FILE_LOGGING_* env knob owned by FileLoggingModule (enable flag, base directory, mode, file names, terminal capture, task logs and every per-status output toggle) with module registration state and ARE_SET flag.",
+            "Prints the \"File logging\" section: every effective FILE_LOGGING_* var knob owned by FileLoggingModule (enable flag, base directory, mode, file names, terminal capture, task logs, every per-status output toggle and every FILE_LOGGING_RETENTION_* knob) with module registration state and ARE_SET flag. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -85,8 +86,13 @@ public class FileLoggingStatsCommand implements LxCommandInt {
             rows.put("FILE_LOGGING_WARNING_OUT_PUT", fileLoggingModule.FILE_LOGGING_WARNING_OUT_PUT);
             rows.put("FILE_LOGGING_ERROR_OUT_PUT", fileLoggingModule.FILE_LOGGING_ERROR_OUT_PUT);
             rows.put("FILE_LOGGING_EXCEPTION_OUT_PUT", fileLoggingModule.FILE_LOGGING_EXCEPTION_OUT_PUT);
+            rows.put("FILE_LOGGING_RETENTION_ENABLED", fileLoggingModule.FILE_LOGGING_RETENTION_ENABLED);
+            rows.put("FILE_LOGGING_RETENTION_KEEP_RUNS", fileLoggingModule.FILE_LOGGING_RETENTION_KEEP_RUNS);
+            rows.put("FILE_LOGGING_RETENTION_KEEP_DAYS", fileLoggingModule.FILE_LOGGING_RETENTION_KEEP_DAYS);
+            rows.put("FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS", fileLoggingModule.FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS);
+            rows.put("FILE_LOGGING_RETENTION_SCAN_LIMIT", fileLoggingModule.FILE_LOGGING_RETENTION_SCAN_LIMIT);
 
-            Output.printSection("File logging", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "File logging", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the file logging stats section.", e);

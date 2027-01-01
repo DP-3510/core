@@ -32,7 +32,7 @@ ModuleManager.getModuleFactoryRegistry()   // keyed LxModuleFactoryInt registry
   stored under their concrete class, not under `LxConfigurableInt`.
 - **Keyed registry** — `ConcurrentHashMap<String, Object>`; the kebab-case keys
   consumers use via `addAdditionalModule`/`getAdditionalModules` (see
-  [environment-and-module-builders.md](environment-and-module-builders.md) for
+  [variables-and-module-builders.md](variables-and-module-builders.md) for
   the builder keys).
 - Both maps are concurrent; mutation methods return `boolean`/`ProcessingResult`
   and log their own failures — callers check the result, they do not catch.
@@ -86,8 +86,8 @@ test-only `resetForTests()`):
 
 | Typed key | Seed value |
 |-----------|------------|
-| `LxEnvironmentInt` | `EnvironmentModule.system()` (live `System.getenv()` snapshot) |
-| `MainModule`, `DebuggingModule`, `FileLoggingModule`, `PerformanceModule`, `ExecutionModule` | no-arg defaults (`ARE_SET=false`) — later replaced by configured instances from the env builders |
+| `LxVariablesInt` | `VariablesModule.system()` (live `System.getenv()` snapshot) |
+| `MainModule`, `DebuggingModule`, `FileLoggingModule`, `PerformanceModule`, `ExecutionModule` | no-arg defaults (`ARE_SET=false`) — later replaced by configured instances from the var builders |
 | `CoreLifecycleStatus` | `NOT_STARTED` snapshot |
 | `LxSecretStoreInt` | `SecretManagerModule` |
 | `LxTokenManagerInt` | `TokenManagerModule` |
@@ -110,16 +110,16 @@ post-seed state and clears facade statics; production code must never call it.
 
 Registration is **add-or-refresh**: an existing builder/factory of a different
 class is preserved (foreign registrations win); only same-class entries are
-replaced with the current environment. `placeBuiltModule` stores each built
+replaced with the current variables. `placeBuiltModule` stores each built
 config under its concrete class via `storeModule`, which is why
 `ModuleManager.getMainModule()` etc. resolve the configured instance.
 
 ## Configuration
 
 N/A — no configuration surface. The registry is populated programmatically at
-bootstrap and by consumers; it reads no env vars and exposes no knobs. Module
-*contents* are configured via the env builders — see
-[environment-and-module-builders.md](environment-and-module-builders.md).
+bootstrap and by consumers; it reads no variables and exposes no knobs. Module
+*contents* are configured via the var builders — see
+[variables-and-module-builders.md](variables-and-module-builders.md).
 
 ## Usage
 
@@ -250,7 +250,7 @@ Notes:
   [modules/Modules.md](modules/Modules.md),
   [modules/ModuleBuilderControllerModule.md](modules/ModuleBuilderControllerModule.md)
 - [bootstrap-and-lifecycle.md](bootstrap-and-lifecycle.md),
-  [environment-and-module-builders.md](environment-and-module-builders.md),
+  [variables-and-module-builders.md](variables-and-module-builders.md),
   [network-request-sender.md](network-request-sender.md) (fixed-root sender),
   [module-dependency-graphs.md](module-dependency-graphs.md) (who wires whom —
   mermaid edge maps verified against source)
@@ -258,4 +258,4 @@ Notes:
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

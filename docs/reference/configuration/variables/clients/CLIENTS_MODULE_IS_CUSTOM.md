@@ -23,7 +23,7 @@ Optional.
 ## Purpose
 
 Controls whether `ClientsModuleBuilder` parses the module's custom
-environment variables (every `BUILD_*_HTTP_CLIENT`, per-client TLS/timeout/
+variables (every `BUILD_*_HTTP_CLIENT`, per-client TLS/timeout/
 fallback knob, `HTTP_REQUESTS_*` timeout and retry knob,
 `HTTP_RESPONSE_*_MAX_BODY_BYTES` budget, and `HTTP_BODY_READER_*` pool knob).
 When set to `false`, every custom variable is ignored and the module is
@@ -40,7 +40,7 @@ export CLIENTS_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `ClientsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -52,4 +52,4 @@ Not stored — consumed only at build time; the built `ClientsModule` carries th
 - [README.md](README.md) — clients variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

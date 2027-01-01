@@ -47,7 +47,7 @@ export HTTP_BODY_READER_SHUTDOWN_DRAIN_MS=10000
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseLong()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseLong()` |
 | `NetworkRequestSenderModule` | `stop()` — `resolveBodyReaderShutdownDrainMillis()` → `awaitTermination()` |
 
 ## Stored in
@@ -61,4 +61,4 @@ export HTTP_BODY_READER_SHUTDOWN_DRAIN_MS=10000
 - [HTTP_BODY_READER_WAIT_ENABLED.md](HTTP_BODY_READER_WAIT_ENABLED.md) — opt-in backpressure switch
 - [HTTP_BODY_READER_WAIT_MILLIS.md](HTTP_BODY_READER_WAIT_MILLIS.md) — backpressure wait budget
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

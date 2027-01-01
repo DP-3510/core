@@ -18,7 +18,7 @@ public class TerminalProgressLineBuilderModule {
     // width-budget defaults are tripled (80 -> 240, 120 -> 360) per
     // plan/terminal-rework A-prog-1 so progress bars render ~3x longer on
     // wide terminals; MIN_LINE_WIDTH stays the degenerate-layout floor and
-    // every value remains env-overridable via the ProgressModule knobs
+    // every value remains var-overridable via the ProgressModule knobs
     public static final int DEFAULT_TERMINAL_WIDTH = 240;
     public static final int PROGRESS_NAME_MAX_LENGTH = 24;
     public static final int PROGRESS_DESCRIPTION_MAX_LENGTH = 48;
@@ -32,7 +32,7 @@ public class TerminalProgressLineBuilderModule {
     public static final int WRAP_SAFETY_MARGIN = 1;
     public static final int MIN_TERMINAL_WIDTH = 13;
 
-    // progress-module env wiring: the public constants above stay the
+    // progress-module var wiring: the public constants above stay the
     // fail-safe defaults AND the public API; every layout read below
     // resolves the latched ProgressModule lazily so consumers honor
     // TERMINAL_PROGRESS_* even when they were constructed before the
@@ -64,6 +64,14 @@ public class TerminalProgressLineBuilderModule {
         }
 
         return MIN_TERMINAL_WIDTH;
+    }
+
+    // effective line width shared by processing() and the session's
+    // pre-build render signature so both always agree on the budget
+    static int resolveEffectiveWidth(
+        int terminalWidth
+    ) {
+        return Math.min(Math.max(terminalWidth - WRAP_SAFETY_MARGIN, resolveMinLineWidth()), resolveMaxLineWidth());
     }
 
     static int resolveMinLineWidth() {
@@ -270,7 +278,7 @@ public class TerminalProgressLineBuilderModule {
             if (!validateInputArgs(state, terminalWidth))
                 return ProcessingResult.error(LogStatus.ERROR, "Wrong input args.");
 
-            int effectiveWidth = Math.min(Math.max(terminalWidth - WRAP_SAFETY_MARGIN, resolveMinLineWidth()), resolveMaxLineWidth());
+            int effectiveWidth = resolveEffectiveWidth(terminalWidth);
             BigDecimal percentValue = resolvePercentValue(state);
             int descriptionWidth = resolveDescriptionWidth(effectiveWidth);
             int barWidth = effectiveWidth - FIXED_COLUMNS_OVERHEAD - descriptionWidth;
@@ -429,17 +437,40 @@ public class TerminalProgressLineBuilderModule {
         BigDecimal percentValue
     ) {
         try {
-            if (state.getStatus() != TerminalProgressStatus.RUNNING)
+            long remainingSeconds = resolveEtaRemainingSeconds(state, percentValue);
+
+            if (remainingSeconds < 0)
                 return "~--:--:--";
+
+            return "~" + formatEtaDuration(remainingSeconds);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress ETA field.", e);
+            return "~--:--:--";
+        }
+    }
+
+    // ETA hot-path helper: returns the remaining-seconds value that
+    // buildEtaField would format, or -1 when the field renders the
+    // "~--:--:--" placeholder; the session's pre-build render signature
+    // uses it to detect ETA-second drift without paying the full line
+    // build (the formatted text is a pure function of this value)
+    static long resolveEtaRemainingSeconds(
+        TerminalProgressState state,
+        BigDecimal percentValue
+    ) {
+        try {
+            if (state.getStatus() != TerminalProgressStatus.RUNNING)
+                return -1L;
 
             if (state.getInterrupted())
-                return "~--:--:--";
+                return -1L;
 
             if (percentValue.compareTo(BigDecimal.ZERO) <= 0)
-                return "~--:--:--";
+                return -1L;
 
             if (percentValue.compareTo(BigDecimal.valueOf(100)) >= 0)
-                return "~--:--:--";
+                return -1L;
 
             double percentNow = percentValue.doubleValue();
             double velocityRemainingNanos = -1;
@@ -466,17 +497,17 @@ public class TerminalProgressLineBuilderModule {
             // ETA must never be smaller than the since-start average projection
             double remainingNanos = Math.max(velocityRemainingNanos, averageRemainingNanos);
             if (remainingNanos < 0)
-                return "~--:--:--";
+                return -1L;
 
             long remainingSeconds = (long) (remainingNanos / 1000000000.0);
             if (remainingSeconds < 1)
-                return "~--:--:--";
+                return -1L;
 
-            return "~" + formatEtaDuration(remainingSeconds);
+            return remainingSeconds;
         }
         catch (Exception e) {
-            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while building terminal progress ETA field.", e);
-            return "~--:--:--";
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while resolving the terminal progress ETA remaining seconds.", e);
+            return -1L;
         }
     }
 

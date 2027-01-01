@@ -42,6 +42,17 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
     private TaskLogSessionControllerModule taskLogSessionController;
     private boolean running;
 
+    // core-log-retention S4: non-final + package-private setter so tests
+    // can inject a spy/failing housekeeper; the engine itself is
+    // stateless-per-call and holds no locks
+    private LogRetentionHousekeeper logRetentionHousekeeper = new LogRetentionHousekeeper();
+
+    void setLogRetentionHousekeeper(
+        LogRetentionHousekeeper logRetentionHousekeeper
+    ) {
+        this.logRetentionHousekeeper = logRetentionHousekeeper;
+    }
+
     public FileLoggingControllerModule(
         FileLoggingModule module
     ) {
@@ -96,6 +107,15 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
         if (module == null)
             return;
 
+        // core-log-retention S4: capture the effective retention policy
+        // BEFORE the swap so a knob delta can be detected afterwards;
+        // retention fields are lifecycle-neutral so updateModule never
+        // restarts the controller — the prune pass re-applies instead.
+        // fetchRetentionPolicySafely keeps a hand-built module with
+        // out-of-range knobs (bypassing the builder's validation) from
+        // throwing IllegalArgumentException out of this public method
+        LogRetentionPolicy retentionPolicyBefore = fetchRetentionPolicySafely(this.module);
+
         this.module = module;
 
         AsyncFileLogSinkModule currentFileLogSink = fileLogSink;
@@ -104,6 +124,20 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
 
         if (taskLogSessionController != null)
             taskLogSessionController.setModule(module);
+
+        // a policy DELTA re-applies immediately (KEEP_RUNS 5->2 deletes
+        // the excess now, not at next boot); an unchanged policy must
+        // NOT re-run the pass. updateModule is deliberately NOT under
+        // LIFECYCLE_LOCK — the pass is idempotent-tolerant like
+        // quarantineOrphanedFlatLayoutRuns (per-item try/catch inside
+        // the housekeeper; a racing double-delete degrades to an
+        // honest WARNING, never corruption). A null policy means the
+        // resolution already logged a WARNING — the delta is
+        // unprovable, so the re-apply is skipped honestly
+        LogRetentionPolicy retentionPolicyAfter = fetchRetentionPolicySafely(module);
+        if (retentionPolicyBefore != null && retentionPolicyAfter != null
+            && !retentionPolicyBefore.equals(retentionPolicyAfter))
+            applyRetentionPolicy(fetchRetentionBaseDirectory(module), module);
     }
 
     public ProcessingResult<Boolean> start() {
@@ -136,17 +170,23 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
                 quarantineOrphanedFlatLayoutRuns(baseDirectory);
 
                 // level 1: one app-session directory per application run,
-                // named <app-slug>-<yyyy.MM.dd-HHmmss> and never renamed
+                // named <app-slug>-<yyyy.MM.dd>-<runIndex> with a per-date
+                // 0-based run counter and never renamed
+                String appName = fetchAppName();
+                ZonedDateTime now = ZonedDateTime.now();
+                String runDate = LogSessionDirectoryNaming.DATE_SESSION_DATE_FORMATTER.format(now);
+                String appSessionSlug = LogSessionDirectoryNaming.sanitizeAppSessionSlug(appName);
+                int appSessionRunIndex = fetchNextAppSessionRunIndex(baseDirectory, appSessionSlug, runDate);
                 Path appSessionDirectory = fetchUniquePath(
                     baseDirectory,
-                    LogSessionDirectoryNaming.formatAppSessionDirectoryName(fetchAppName(), ZonedDateTime.now())
+                    LogSessionDirectoryNaming.formatAppSessionDirectoryName(appName, now, appSessionRunIndex)
                 );
                 Files.createDirectories(appSessionDirectory);
 
                 // level 2: the in-progress date-session keeps the current-run
                 // name and lifecycle; FileLogSink and the terminal session
                 // capture only ever see this directory
-                runStartDate = LogSessionDirectoryNaming.DATE_SESSION_DATE_FORMATTER.format(ZonedDateTime.now());
+                runStartDate = runDate;
                 runDirectory = fetchUniquePath(appSessionDirectory, LogSessionDirectoryNaming.ACTIVE_RUN_FOLDER_NAME);
                 Files.createDirectories(runDirectory);
 
@@ -176,6 +216,14 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
                     if (!captureStartResult.getSuccess())
                         ProcessingResult.error(LogStatus.ERROR, "Cannot start terminal session capture, file logging continues without session capture.");
                 }
+
+                // core-log-retention S4: one bounded prune pass over the
+                // base directory's app-session history, inside
+                // LIFECYCLE_LOCK so two controllers can never race
+                // deletes; bounded hold time via maxDeletePerPass.
+                // Best-effort like the quarantine pass — a retention
+                // failure must never fail file logging itself
+                applyRetentionPolicy(baseDirectory, module);
 
                 return ProcessingResult.success(LogStatus.MESSAGE, "File logging was started in directory [" + runDirectory.toString() + "].", true);
             }
@@ -328,6 +376,73 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
         ProcessingResult.error(LogStatus.WARNING, "Quarantined [" + movedCount + "] orphaned flat-layout log folder(s) into [" + (quarantineDirectory != null ? quarantineDirectory.toString() : ORPHANED_FLAT_LAYOUT_DIRECTORY_NAME) + "]" + (failedCount > 0 ? "; [" + failedCount + "] could not be moved and were left in place." : "."));
     }
 
+    // core-log-retention S4: LogRetentionPolicy.fromModule validates
+    // every knob and throws IllegalArgumentException on out-of-range
+    // values — reachable only through a FileLoggingModule built without
+    // the builder's validation. The retention path is strictly
+    // best-effort like the rest of housekeeping: the failure is logged
+    // as a WARNING and reported as null so updateModule can skip the
+    // re-apply instead of propagating into a public API
+    private LogRetentionPolicy fetchRetentionPolicySafely(
+        FileLoggingModule module
+    ) {
+        try {
+            return LogRetentionPolicy.fromModule(module);
+        }
+        catch (RuntimeException e) {
+            ProcessingResult.error(LogStatus.WARNING, "Cannot resolve the log retention policy during a file-logging module update; the retention re-apply is skipped.", e);
+            return null;
+        }
+    }
+
+    // core-log-retention S4: resolves the retention base directory for
+    // the updateModule re-apply path; returns null for the same
+    // unconfigured values start() refuses (null/empty/"not-set") so the
+    // pass degrades to a safe no-op instead of throwing on Paths.get
+    private Path fetchRetentionBaseDirectory(
+        FileLoggingModule module
+    ) {
+        try {
+            String baseDirectoryName = module.FILE_LOGGING_BASE_DIRECTORY;
+            if (baseDirectoryName == null ||
+                baseDirectoryName.isEmpty() ||
+                "not-set".equals(baseDirectoryName))
+                return null;
+
+            return Paths.get(baseDirectoryName);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.WARNING, "Cannot resolve the file-logging base directory for the log retention pass; it is skipped.", e);
+            return null;
+        }
+    }
+
+    // core-log-retention S4: runs one retention pass and reports the
+    // outcome; NEVER throws — start() and updateModule() must survive
+    // any housekeeper failure. A disabled policy resolves to the
+    // housekeeper's honest SKIPPED_DISABLED no-op; a null base
+    // directory (unconfigured module on the updateModule path) or a
+    // null housekeeper is a silent no-op
+    private void applyRetentionPolicy(
+        Path baseDirectory,
+        FileLoggingModule module
+    ) {
+        try {
+            LogRetentionPolicy policy = LogRetentionPolicy.fromModule(module);
+            if (baseDirectory == null || this.logRetentionHousekeeper == null)
+                return;
+
+            ProcessingResult<LogRetentionReport> retentionResult = this.logRetentionHousekeeper.apply(baseDirectory, policy, false);
+            if (retentionResult.getSuccess())
+                ProcessingResult.success(LogStatus.INFO, "Log retention pass finished: " + retentionResult.getMessage());
+            else
+                ProcessingResult.error(LogStatus.WARNING, "Log retention pass failed; file logging continues unaffected. " + retentionResult.getMessage());
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.WARNING, "Exception while applying the log retention policy; file logging continues unaffected.", e);
+        }
+    }
+
     private boolean isActiveRunDirectoryName(
         String directoryName
     ) {
@@ -427,6 +542,28 @@ public class FileLoggingControllerModule implements LxStartableInt, LxStoppableI
             return 0;
 
         return LogSessionDirectoryNaming.parseCanonicalArchivedIndex(indexString);
+    }
+
+    // scans the base directory for the next free per-date app-session run
+    // index; a listing failure degrades to index 0 and fetchUniquePath
+    // still guarantees a unique directory name
+    private int fetchNextAppSessionRunIndex(
+        Path baseDirectory,
+        String appSessionSlug,
+        String runDate
+    ) {
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(baseDirectory)) {
+            List<String> directoryNames = new ArrayList<>();
+            for (Path entry : stream)
+                directoryNames.add(entry.getFileName().toString());
+
+            return LogSessionDirectoryNaming.nextAppSessionRunIndex(directoryNames, appSessionSlug, runDate);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.WARNING,
+                "Cannot scan [" + baseDirectory + "] for existing app-session run indexes; starting at 0.", e);
+            return 0;
+        }
     }
 
     private Path fetchUniquePath(

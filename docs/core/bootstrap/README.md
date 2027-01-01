@@ -17,13 +17,13 @@ diagrams in [architecture/README.md](../../architecture/README.md).
 | [ShutdownControllerModule.md](ShutdownControllerModule.md) | `io.github.dp3510.core.lifecycle.ShutdownControllerModule` — replaceable, re-entry-safe process-shutdown boundary with survivable-mode suppression |
 | [TerminalKeepAliveModule.md](TerminalKeepAliveModule.md) | `io.github.dp3510.core.lifecycle.TerminalKeepAliveModule` — single-flight non-daemon terminal keep-alive shared by failsafe, never-terminate bootstrap, and shutdown suppression |
 | [JvmLivenessSentinelModule.md](JvmLivenessSentinelModule.md) | `io.github.dp3510.core.lifecycle.JvmLivenessSentinelModule` — single-flight non-daemon JVM liveness pin engaged at bootstrap by the survivable-mode flags |
-| [EnvironmentModule.md](EnvironmentModule.md) | `io.github.dp3510.core.tools.EnvironmentModule` — immutable injectable configuration source and typed environment parser |
-| [DataLoadControllerModule.md](DataLoadControllerModule.md) | `io.github.dp3510.core.loaders.DataLoadControllerModule` — orchestrates env (Phase 1.5) and secret (Phase 2) data loading during bootstrap |
+| [VariablesModule.md](VariablesModule.md) | `io.github.dp3510.core.tools.VariablesModule` — immutable injectable configuration source and typed variables parser |
+| [DataLoadControllerModule.md](DataLoadControllerModule.md) | `io.github.dp3510.core.loaders.DataLoadControllerModule` — orchestrates var (Phase 1.5) and secret (Phase 2) data loading during bootstrap |
 
-`EnvironmentModule` and the builder orchestration are also covered by
-[environment-and-module-builders.md](../environment-and-module-builders.md);
+`VariablesModule` and the builder orchestration are also covered by
+[variables-and-module-builders.md](../variables-and-module-builders.md);
 secret loading by [secrets-management.md](../secrets-management.md).
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-30

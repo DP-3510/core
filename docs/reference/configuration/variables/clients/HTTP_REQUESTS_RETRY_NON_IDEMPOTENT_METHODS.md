@@ -43,7 +43,7 @@ export HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `NetworkRequestSenderModule` | `resolveEffectiveMaxAttempts()` / `isRetryPermittedForMethod()` |
 
 ## Stored in
@@ -55,4 +55,4 @@ export HTTP_REQUESTS_RETRY_NON_IDEMPOTENT_METHODS=true
 - [HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md](HTTP_REQUESTS_RETRYABLE_FAILURE_STAGES.md) — stage allowlist applied on top of the method gate
 - [HTTP_REQUESTS_TIME_OUT_MS.md](HTTP_REQUESTS_TIME_OUT_MS.md) — per-attempt request timeout
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

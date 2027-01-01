@@ -30,7 +30,7 @@ export VAULT_MODULE_SECRET_TOKEN=hvs.xxxxxxxxxxxx
 
 | Class | Method |
 |-------|--------|
-| `VaultSecretsEnvLoaderModule` | `execute()` — via `LxEnvironmentInt.readSecretCharArray()` |
+| `VaultSecretsVarLoaderModule` | `execute()` — via `LxVariablesInt.readSecretCharArray()` |
 | `VaultServerAdapterModule` | `fetchSecretEntries(...)` — `X-Vault-Token` header (request-build String residual) |
 
 ## Stored in

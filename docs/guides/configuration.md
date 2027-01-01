@@ -1,10 +1,10 @@
 # Configuration usage
 
-## Runtime Environment
+## Runtime Variables
 
-`io.github.dp3510.core.tools.EnvironmentModule` is the immutable configuration source. `EnvironmentModule.system()` reads process environment variables; `EnvironmentModule.of(map)` creates an explicit source; `with(key, value)` returns a new overlaid instance.
+`io.github.dp3510.core.tools.VariablesModule` is the immutable configuration source. `VariablesModule.system()` reads process variables; `VariablesModule.of(map)` creates an explicit source; `with(key, value)` returns a new overlaid instance.
 
-Core bootstrap stores the selected instance in `ModuleManager`. Builders and loaders consume that runtime source, so terminal edits can be observed without mutating the JVM process environment.
+Core bootstrap stores the selected instance in `ModuleManager`. Builders and loaders consume that runtime source, so terminal edits can be observed without mutating the JVM process variables.
 
 ## Configuration objects and mutability
 
@@ -32,7 +32,7 @@ Invalid feature configuration fails the build clearly instead of silently fallin
 | `true` | `false` | `NETWORK_MODULE_TRUST_STORE_PWD` plus a readable truststore | one-way TLS client |
 | `true` | `true` | `NETWORK_MODULE_TRUST_STORE_PWD`, `NETWORK_MODULE_KEY_STORE_PWD`, a readable truststore, and a readable keystore | mTLS client |
 
-This is the client-builder boundary. Network configuration parsing still reads both store path values whenever SSL is enabled, the environment network-secret loader attempts to load both store passwords when SSL is enabled and Vault is disabled, and server-side `SslSetterModule` wiring uses both stores.
+This is the client-builder boundary. Network configuration parsing still reads both store path values whenever SSL is enabled, the variables network-secret loader attempts to load both store passwords when SSL is enabled and Vault is disabled, and server-side `SslSetterModule` wiring uses both stores.
 
 Minimal mode snippets are:
 
@@ -50,18 +50,18 @@ NETWORK_MODULE_SSL_ENABLED=true
 NETWORK_MODULE_MTLS_ENABLED=true
 ```
 
-The snippets show mode selection only; store paths, store types, secrets, and Vault/environment secret loading still use the exact requirements described above.
+The snippets show mode selection only; store paths, store types, secrets, and Vault/variables secret loading still use the exact requirements described above.
 
 ## Editing at runtime
 
 ```text
-$ env-edit
+$ var-set
 $ rb-modules
 ```
 
-`$ env-edit` updates the immutable runtime environment by replacing it with an overlaid instance. `$ rb-modules` rebuilds modules. File-logging output-toggle-only changes are applied without creating a new run folder; lifecycle changes restart file logging.
+`$ var-set` updates the immutable runtime variables by replacing it with an overlaid instance. `$ rb-modules` rebuilds modules. File-logging output-toggle-only changes are applied without creating a new run folder; lifecycle changes restart file logging.
 
 ## Secrets
 
-Secret values are loaded separately from ordinary configuration. Environment secrets are read first; remote Vault loading can then provide additional secret material. Output tooling redacts secret-like values, but applications must still avoid printing raw Vault responses or secret-bearing objects.
-**Last verified:** 2.0.0 — 2026-12-18
+Secret values are loaded separately from ordinary configuration. Variables secrets are read first; remote Vault loading can then provide additional secret material. Output tooling redacts secret-like values, but applications must still avoid printing raw Vault responses or secret-bearing objects.
+**Last verified:** 2.0.0 — 2026-12-30

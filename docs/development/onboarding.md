@@ -72,8 +72,8 @@ lifecycle, so plain `clean verify` never runs them:
 | Profile | What it runs | Notes |
 |---------|--------------|-------|
 | `-Pbenchmarks` | JMH micro-benchmarks (`src/jmh/java`, six benchmark classes) | `mvn -f core/pom.xml -Pbenchmarks verify`; manual/nightly only, no CI gating or thresholds (D26) |
-| `-Pmutation` | PIT mutation testing, default scope `io.github.dp3510.core.builders.env.modules.*` | `mvn -f core/pom.xml verify -Pmutation`; widen with `-Dpitest.targetClasses=`; report-only (D23) |
-| `-Psecurity-scan` | OWASP dependency-check, `failBuildOnCVSS=7` | `mvn -f core/pom.xml verify -Psecurity-scan`; requires the `NVD_API_KEY` environment variable (D27) |
+| `-Pmutation` | PIT mutation testing, default scope `io.github.dp3510.core.builders.variables.modules.*` | `mvn -f core/pom.xml verify -Pmutation`; widen with `-Dpitest.targetClasses=`; report-only (D23) |
+| `-Psecurity-scan` | OWASP dependency-check, `failBuildOnCVSS=7` | `mvn -f core/pom.xml verify -Psecurity-scan`; requires the `NVD_API_KEY` variable (D27) |
 
 ## 5. Run
 
@@ -92,22 +92,22 @@ Core is a library — there is no `core` server to start. To see it run, either:
 
 ## 6. Configure
 
-Runtime configuration is environment-variable driven: the `builders/env/*`
-parsers read process environment variables with defaults from
+Runtime configuration is variables-variable driven: the `builders/variables/*`
+parsers read process variables with defaults from
 `modules/*Module.java`. The complete knob list with real defaults is the
 [configuration reference](../reference/configuration/README.md) (196 variables);
-the Docker env-file workflow is:
+the Docker var-file workflow is:
 
 ```bash
 cd docker/java-27
-for file in core-env/*.env.example; do
+for file in core-var/*.env.example; do
     cp "$file" "${file%.example}"
 done
 ```
 
 Edit the copies — never the tracked `.example` files, and never commit real
 `.env` files, secrets, tokens, or host-specific paths. `docker-compose.yml`
-loads `core-env/{main,debugging,network,clients,vault,secrets,execution,performance}.env`.
+loads `core-var/{main,debugging,network,clients,vault,secrets,execution,performance}.env`.
 
 ## 7. Documentation checks
 
@@ -157,11 +157,11 @@ subsystem pages, [templates/subsystem-page.md](../templates/subsystem-page.md)
 
 - [versioning.md](versioning.md) — how this documentation tree is versioned
 - [README.md](../README.md) — documentation index and reading order
-- [reference/configuration/README.md](../reference/configuration/README.md) — all 196 env knobs with real defaults
-- [core/environment-and-module-builders.md](../core/environment-and-module-builders.md) — the builder pattern behind §6
+- [reference/configuration/README.md](../reference/configuration/README.md) — all 196 var knobs with real defaults
+- [core/variables-and-module-builders.md](../core/variables-and-module-builders.md) — the builder pattern behind §6
 - [guides/getting-started.md](../guides/getting-started.md) — consumer quickstart
 - [RELEASING.md](../../RELEASING.md) — maintainer-only release process (not part of contributing)
 
 ---
 
-**Last verified:** 2.0.1 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-30

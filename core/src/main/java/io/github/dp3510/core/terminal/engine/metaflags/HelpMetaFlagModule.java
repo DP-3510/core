@@ -107,7 +107,7 @@ public class HelpMetaFlagModule implements LxTerminalMetaFlagInt {
             TerminalCommandDocs docs = command.fetchCommandDocs();
             String helpText = DOCS_FORMATTER.formatCommandDocs(commandName, docs);
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Meta flag [--help] rendered docs for command [" + commandName + "].",
                 TerminalMetaFlagOutcome.showHelp(helpText));
         }

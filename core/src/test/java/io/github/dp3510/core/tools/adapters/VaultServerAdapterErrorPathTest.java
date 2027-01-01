@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.fault.http.ScriptedHttpClient;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.modules.ClientsModule;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;

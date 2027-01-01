@@ -36,7 +36,7 @@ export MAIN_MODULE_IS_APP_ACTIVE=true
 
 | Class | Method |
 |-------|--------|
-| `MainModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `MainModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ProcessingControllerModule` | `waitForActivation()` / `runServiceLoop()` |
 | `StartCommand` / `StopCommand` | `processing()` — set to `true` / `false` |
 

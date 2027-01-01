@@ -25,7 +25,7 @@ Optional in Phase 1.
 Human-readable name of the application. Used for identification in logs, status commands and as
 the `Request-Maker-Id` header by consuming layers. Immutable after bootstrap (`final String`).
 
-> The application **version** is no longer an environment variable since `1.3.0` — set it in
+> The application **version** is no longer a variable since `1.3.0` — set it in
 > code with `new CoreStarterModule("x.y.z")` or `ModuleManager.setAppVersion("x.y.z")`.
 
 ## Example
@@ -38,7 +38,7 @@ export MAIN_MODULE_APP_NAME=example-application
 
 | Class | Method |
 |-------|--------|
-| `MainModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseString()` |
+| `MainModuleBuilder` | `build()` — reads through `LxVariablesInt.parseString()` |
 | `MainStatusCommand` | displays in `$ main-stats` |
 
 ## Stored in

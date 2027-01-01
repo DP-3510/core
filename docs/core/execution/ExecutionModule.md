@@ -2,7 +2,7 @@
 
 `io.github.dp3510.core.modules.ExecutionModule` — immutable configuration POJO for the execution
 engine (`LxConfigurableInt`). Holds the seventeen `EXECUTION_MODULE_*` fields as `public final`
-constants plus `ARE_SET`; built by `ExecutionModuleBuilder` from the environment and stored via
+constants plus `ARE_SET`; built by `ExecutionModuleBuilder` from the variables and stored via
 `ModuleManager.getExecutionModule()` / `setExecutionModule(...)`.
 
 | Field group | Fields |
@@ -15,4 +15,4 @@ Per-variable contracts live in [reference/configuration/variables/execution/](..
 semantics (task > workload > `ExecutionDefaults` > global clamps) in
 [configuration.md](configuration.md).
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

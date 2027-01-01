@@ -115,9 +115,9 @@ Command names are normalized to bare lowercase kebab keys `[a-z0-9][a-z0-9-]*`; 
 
 ```java
 public interface LxDataLoadControllerInt {
-    public ProcessingResult<Boolean> loadEnvData();
+    public ProcessingResult<Boolean> loadVarData();
     public ProcessingResult<Boolean> loadRemoteData();
-    public ProcessingResult<Boolean> loadEnvSecrets();
+    public ProcessingResult<Boolean> loadVarSecrets();
     public ProcessingResult<Boolean> loadRemoteSecrets();
 }
 ```
@@ -128,9 +128,9 @@ layer shape rather than acting as a universal implementation constraint.
 
 Use it when an upper layer needs the same separation:
 
-- environment data;
+- variables data;
 - remote data;
-- environment secrets;
+- variable secrets;
 - remote secrets.
 
 ## `LxModuleBuilderControllerInt`
@@ -157,12 +157,12 @@ ProcessingResult<MarketDataAdapter> adapterResult =
     ModuleManager.requireModule(MarketDataAdapter.class);
 ```
 
-Configuration builders in upper layers can use `LxEnvironmentInt` typed parsing (implemented by
-`EnvironmentModule`) instead of repeating raw `System.getenv` calls:
+Configuration builders in upper layers can use `LxVariablesInt` typed parsing (implemented by
+`VariablesModule`) instead of repeating raw `System.getenv` calls:
 
 ```java
 ProcessingResult<Boolean> enabledResult =
-    environment.parseBoolean("MARKET_DATA_ENABLED", false);
+    variables.parseBoolean("MARKET_DATA_ENABLED", false);
 ```
 
 ## `Processing`

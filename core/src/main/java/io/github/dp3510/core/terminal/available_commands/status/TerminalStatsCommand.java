@@ -10,6 +10,7 @@ import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.engine.TerminalConcurrencyGateModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -22,7 +23,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // resolved lazily through ModuleManager; an absent module falls back
 // to its no-arg defaults (the absent-module-defaults pattern) and the
 // section reports the module as INACTIVE so the operator can tell
-// env-resolved values from hardcoded defaults. This command never
+// var-resolved values from hardcoded defaults. This command never
 // reads interactive input, so it explicitly overrides
 // fetchInteractiveInput() to false (explicit for clarity — the
 // LxCommandInt default is false since 2.0.0).
@@ -63,7 +64,7 @@ public class TerminalStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective TERMINAL_* configuration value.",
-            "Prints the \"Terminal configuration\" and \"Terminal progress\" sections: every effective TERMINAL_* env knob (terminal editor/engine/width-watch knobs from TerminalConfigurationsModule plus TERMINAL_PROGRESS_* knobs from ProgressModule) with module registration state and ARE_SET flags.",
+            "Prints the \"Terminal configuration\" and \"Terminal progress\" sections: every effective TERMINAL_* var knob (terminal editor/engine/width-watch/output-styling knobs from TerminalConfigurationsModule plus TERMINAL_PROGRESS_* knobs from ProgressModule) with module registration state and ARE_SET flags. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -94,7 +95,7 @@ public class TerminalStatsCommand implements LxCommandInt {
             rows.put("TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS", terminalConfigurationsModule.TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS);
             rows.put("TERMINAL_COMMAND_TRACKER_MAX_ENTRIES", terminalConfigurationsModule.TERMINAL_COMMAND_TRACKER_MAX_ENTRIES);
             // conc-M5/S1: the concurrency cap is resolved live from the
-            // environment (terminal-local gate pending formal
+            // variables (terminal-local gate pending formal
             // TerminalConfigurationsModule wiring) — print the EFFECTIVE
             // value plus the live in-flight count
             rows.put("TERMINAL_MAX_CONCURRENT_COMMANDS",
@@ -106,8 +107,13 @@ public class TerminalStatsCommand implements LxCommandInt {
             // module already fell back to the no-arg defaults above)
             rows.put("TERMINAL_WIDTH_WATCH_ENABLED", terminalConfigurationsModule.TERMINAL_WIDTH_WATCH_ENABLED);
             rows.put("TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS", terminalConfigurationsModule.TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS);
+            // layer-colored-output s02: the three TERMINAL_OUTPUT_* style
+            // knobs — canonical values straight from the latched module
+            rows.put("TERMINAL_OUTPUT_STYLING_ENABLED", terminalConfigurationsModule.TERMINAL_OUTPUT_STYLING_ENABLED);
+            rows.put("TERMINAL_OUTPUT_LAYER_STYLES", terminalConfigurationsModule.TERMINAL_OUTPUT_LAYER_STYLES);
+            rows.put("TERMINAL_OUTPUT_UNCLAIMED_STYLE", terminalConfigurationsModule.TERMINAL_OUTPUT_UNCLAIMED_STYLE);
 
-            Output.printSection("Terminal configuration", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Terminal configuration", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the terminal configuration stats section.", e);
@@ -136,7 +142,7 @@ public class TerminalStatsCommand implements LxCommandInt {
             rows.put("TERMINAL_PROGRESS_BLINK_PERIOD_MS", progressModule.TERMINAL_PROGRESS_BLINK_PERIOD_MS);
             rows.put("TERMINAL_PROGRESS_MAX_VISIBLE_ROWS", progressModule.TERMINAL_PROGRESS_MAX_VISIBLE_ROWS);
 
-            Output.printSection("Terminal progress", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Terminal progress", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the terminal progress stats section.", e);

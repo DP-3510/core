@@ -39,7 +39,7 @@ this JVM) and emits a rate-limited `WARNING` log (first rejection plus every
 gated by the semaphore. The bounded executor queue capacity equals this value
 too, so queued-but-not-running async calls are bounded by the same number.
 
-Reload: `$ env-edit` updates the runtime value; `$ rb-modules` rebuilds
+Reload: `$ var-edit` updates the runtime value; `$ rb-modules` rebuilds
 `ClientsModule`; `$ rb-tools` rebuilds and re-places the HTTP clients, so the
 new transport config takes effect without a restart.
 
@@ -53,7 +53,7 @@ export HTTP_CLIENT_MAX_REQUESTS=128
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects non-positive values and `> Integer.MAX_VALUE` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects non-positive values and `> Integer.MAX_VALUE` |
 | `OkHttpClientConfigFactory` | `baseTransport()` — feeds `OkHttpHttpClientConfig.Builder.maxRequests()` |
 | `OkHttpHttpClientImpl` | constructor — `dispatcher.setMaxRequests(...)`, `new Semaphore(maxRequests)`, `ArrayBlockingQueue(maxRequests)` |
 

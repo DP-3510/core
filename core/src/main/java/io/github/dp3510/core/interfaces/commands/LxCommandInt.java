@@ -56,6 +56,35 @@ public interface LxCommandInt extends LxExecutableInt {
     }
 
     /**
+     * Declared layer id for layer-aware terminal output and {@code $ help}
+     * grouping (plan/layer-colored-output api-contract §1/§6). When
+     * non-blank it WINS over generic package inference —
+     * {@code LayerOutput.resolveCommand} returns it verbatim — so a
+     * command whose package namespace mislabels it (delegating
+     * wrappers, foreign namespaces, relocated/shaded packages) declares
+     * the id its owner actually belongs to. It is also the alignment
+     * seam for the designed per-provenance divergence: a command may
+     * declare the same kebab-case id its {@code .conf} manifest dir
+     * uses (e.g. aligning a package-inferred id to a different
+     * manifest-dir convention) so styling and grouping see ONE id.
+     *
+     * <p>Declare ONLY when generic resolution mislabels — the default
+     * {@code null}/blank keeps the honest package-inference path and is
+     * the correct choice for every conforming in-namespace command.
+     * The id MUST be kebab-case ({@code [a-z0-9][a-z0-9-]*}) matching
+     * the manifest-dir convention; it is NOT validated here — an
+     * invalid declaration simply becomes the resolved id verbatim.
+     *
+     * @return the declared kebab-case layer id, or {@code null}/blank
+     *         to fall back to generic package resolution; default
+     *         {@code null}
+     * @since 2.1.0
+     */
+    public default String fetchCommandLayer() {
+        return null;
+    }
+
+    /**
      * Executes the command with the approved, immutable invocation.
      * Implementations wrap the body in try/catch per DP-3510 convention
      * and report the outcome via the returned {@link ProcessingResult}.
@@ -113,7 +142,7 @@ public interface LxCommandInt extends LxExecutableInt {
     /**
      * Secret-input lane marker (lifecycle-hardening c-05): return
      * {@code true} while the command's NEXT awaited input line is
-     * secret material (e.g. an env-edit-style value prompt). The
+     * secret material (e.g. a var-set-style value prompt). The
      * terminal input loop polls this before each line read — when it
      * holds, the answer is collected through the masked
      * {@code LxSecretInputInt} lane and delivered via

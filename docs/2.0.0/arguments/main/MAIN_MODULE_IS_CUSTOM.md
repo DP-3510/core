@@ -22,13 +22,13 @@ Optional.
 
 ## Purpose
 
-Controls whether `MainModuleBuilder` parses the module's custom environment
+Controls whether `MainModuleBuilder` parses the module's custom variables
 variables (`MAIN_MODULE_CORE_AUTO_START`, `MAIN_MODULE_IS_APP_ACTIVE`,
 `MAIN_MODULE_APP_NAME`, `MAIN_MODULE_FAILSAFE_MODE`). When set to `false`,
 every custom variable is ignored and the module is built with pure defaults —
 the same result as bootstrapping with none of them set. An invalid non-empty
 value fails the module build. Note: `MAIN_MODULE_FAILSAFE_MODE` is also
-re-read from the environment at bootstrap-failure time by
+re-read from the variables at bootstrap-failure time by
 `CoreBootstrapModule` and at shutdown-call time by `ShutdownControllerModule`,
 so the failsafe keep-alive and shutdown suppression still honor a set value
 even when this switch builds `MainModule` with defaults — see
@@ -44,7 +44,7 @@ export MAIN_MODULE_IS_CUSTOM=false
 
 | Class | Method |
 |-------|--------|
-| `MainModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseBoolean()`; `false` rebuilds against an empty environment so every module variable falls back to its default |
+| `MainModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseBoolean()`; `false` rebuilds against an empty variables so every module variable falls back to its default |
 
 ## Stored in
 
@@ -53,4 +53,4 @@ Not stored — consumed only at build time; the built `MainModule` carries the r
 ## Related variables
 
 - [MAIN_MODULE_CORE_AUTO_START.md](MAIN_MODULE_CORE_AUTO_START.md) — full-bootstrap gate
-- [../README.md](../README.md) — environment variables index
+- [../README.md](../README.md) — variables index

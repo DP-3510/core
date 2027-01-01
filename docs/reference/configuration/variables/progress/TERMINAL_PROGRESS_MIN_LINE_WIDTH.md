@@ -46,7 +46,7 @@ export TERMINAL_PROGRESS_MIN_LINE_WIDTH=80
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()`, validates against the layout floor |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()`, validates against the layout floor |
 | `ProgressModule` | `TERMINAL_PROGRESS_MIN_LINE_WIDTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveMinLineWidth()` — lazy resolution; lower bound of the line-width clamp |
 
@@ -60,4 +60,4 @@ export TERMINAL_PROGRESS_MIN_LINE_WIDTH=80
 - [TERMINAL_PROGRESS_MAX_LINE_WIDTH.md](TERMINAL_PROGRESS_MAX_LINE_WIDTH.md) — widest rendered progress line (must be `>=` this value)
 - [TERMINAL_PROGRESS_DEFAULT_WIDTH.md](TERMINAL_PROGRESS_DEFAULT_WIDTH.md) — fallback terminal width
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

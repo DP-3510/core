@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 // own
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.tools.AnsiText;
 
 /**
  * Universal operation-result contract of the codebase: carries a
@@ -38,16 +39,6 @@ import io.github.dp3510.core.core.ModuleManager;
  * @since 1.5.0
  */
 public class ProcessingResult<T> {
-
-    private static final String RESET  = "\u001B[0m";
-    
-    private static final String GREEN  = "\u001B[32m";          // INFO
-    private static final String CYAN = "\u001B[36m";            // MESSAGE
-    private static final String YELLOW = "\u001B[33m";          // WARNING
-    private static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
-    private static final String RED    = "\u001B[31m";          // ERROR
-    private static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
-    private static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
@@ -117,7 +108,10 @@ public class ProcessingResult<T> {
     ) {
         this.success = success;
         this.logStatus = logStatus != null ? logStatus : (success ? LogStatus.INFO : LogStatus.ERROR);
-        this.createdAt = ZonedDateTime.now();
+        // quiet (*WithoutOutput) results never reach emitLogEvent(), so the
+        // ZonedDateTime.now() snapshot is dead allocation on the hot path;
+        // createdAt stays null and getCreatedAt()/getLog() resolve it lazily
+        this.createdAt = outputSuppressed ? null : ZonedDateTime.now();
         this.message = message != null ? message : "-";
         this.stackTrace = stackTrace;
         this.data = data;
@@ -133,7 +127,12 @@ public class ProcessingResult<T> {
     // GETTERS
     public Boolean getSuccess() { return this.success; }
     public LogStatus getLogStatus() { return this.logStatus; }
-    public ZonedDateTime getCreatedAt() { return this.createdAt; } 
+    public ZonedDateTime getCreatedAt() {
+        // suppressed results carry no construction timestamp; resolve it
+        // on demand so the getter contract (non-null) still holds
+        ZonedDateTime createdAtStamp = this.createdAt;
+        return createdAtStamp != null ? createdAtStamp : ZonedDateTime.now();
+    }
     public String getMessage() { return this.message; }
     public String getLog() {
         if (this.log == null)
@@ -273,22 +272,30 @@ public class ProcessingResult<T> {
 
     private String getColoredPrefix(LogStatus status) {
         switch (status) {    
-            case CORE:      return BOLD_CYAN + "[CORE]     " + RESET;
-            case MESSAGE:   return CYAN     + "[MESSAGE]  " + RESET;
-            case SECURITY:  return ORANGE   + "[SECURITY] " + RESET;
-            case WARNING:   return YELLOW   + "[WARNING]  " + RESET;
-            case ERROR:     return RED      + "[ERROR]    " + RESET;
-            case EXCEPTION: return BOLD_RED + "[EXCEPTION]" + RESET;
-            default:        return GREEN    + "[INFO]     " + RESET;
+            case CORE:      return AnsiText.BOLD_CYAN + "[CORE]     " + AnsiText.RESET;
+            case MESSAGE:   return AnsiText.CYAN     + "[MESSAGE]  " + AnsiText.RESET;
+            case SECURITY:  return AnsiText.ORANGE   + "[SECURITY] " + AnsiText.RESET;
+            case WARNING:   return AnsiText.YELLOW   + "[WARNING]  " + AnsiText.RESET;
+            case ERROR:     return AnsiText.RED      + "[ERROR]    " + AnsiText.RESET;
+            case EXCEPTION: return AnsiText.BOLD_RED + "[EXCEPTION]" + AnsiText.RESET;
+            default:        return AnsiText.GREEN    + "[INFO]     " + AnsiText.RESET;
         }
     }
 
     private String logBuilder() {
         DebuggingModule debuggingModule = fetchDebuggingModule();
-        String date = createdAt.minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(DATE_FORMATTER);
-        String time = createdAt.minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
+        // quiet results have no stored timestamp; getCreatedAt() resolves
+        // one lazily — a single snapshot keeps date and time consistent
+        ZonedDateTime createdAtStamp = getCreatedAt().minusHours(debuggingModule.TOGGLE_TIME_HOURS);
+        String date = createdAtStamp.format(DATE_FORMATTER);
+        String time = createdAtStamp.format(TIME_FORMATTER);
 
-        return String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(logStatus), message);
+        // expandTabs keeps getLog() byte-identical to the routed
+        // console line (LogEventRouterModule.formatEvent applies the
+        // same expansion to the same header+message prefix)
+        return LogLineLayout.expandTabs(
+            LogLineLayout.header(date, time, getColoredPrefix(logStatus)) + message
+        );
     }
 
     private DebuggingModule fetchDebuggingModule() {

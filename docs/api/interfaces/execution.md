@@ -18,6 +18,7 @@ public interface LxWorkloadInt {
     public ProcessingResult<List<LxTaskInt>> fetchTasks(); // called ONCE PER run — fresh list each run
     public LxWorkloadConfigurationInt getConfiguration();  // may return null
     public ProcessingResult<Boolean> validate();           // consumer-side validation, called before run
+    public default boolean isProgressReportingEnabled();   // default true — false suppresses workload AND task progress bars for the run
 }
 ```
 

@@ -48,7 +48,7 @@ export SECURITY_TOKEN_ID_GENERATION_ATTEMPTS=32
 
 | Class | Method |
 |-------|--------|
-| `SecurityModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()`, validates `>= 1` |
+| `SecurityModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()`, validates `>= 1` |
 | `SecurityModule` | `SECURITY_TOKEN_ID_GENERATION_ATTEMPTS` field |
 | `TokenManagerModule` | `resolveTokenIdGenerationAttempts()` — lazy resolution; `IssuancePlan.ID_GENERATION_ATTEMPTS` → `generateUniqueTokenIdLocked()` retry budget |
 

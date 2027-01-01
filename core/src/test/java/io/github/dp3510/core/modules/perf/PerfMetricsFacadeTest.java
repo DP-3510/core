@@ -219,7 +219,7 @@ public class PerfMetricsFacadeTest {
         assertFalse(facade.isActive());
 
         Map<String, String> labels = new HashMap<>();
-        labels.put("env", "test");
+        labels.put("var", "test");
         WorkloadPerformanceProfile profile = new WorkloadPerformanceProfile(
             "wl", "task-1", null, 0, 0, 0, 0L, 1024L, labels
         );
@@ -245,7 +245,7 @@ public class PerfMetricsFacadeTest {
         assertTrue(snapshotResult.getSuccess());
 
         WorkloadMetricSnapshot snapshot = snapshotResult.getData();
-        assertEquals("test", snapshot.getMetricLabels().get("env"));
+        assertEquals("test", snapshot.getMetricLabels().get("var"));
         assertEquals(500L, snapshot.getElementsProcessed());
         assertEquals(0L, snapshot.getInFlightTasks());
         assertEquals(1L, snapshot.getTaskDurationCount());

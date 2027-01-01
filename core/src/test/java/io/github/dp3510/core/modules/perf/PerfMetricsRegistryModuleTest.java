@@ -21,7 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
 import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
@@ -40,7 +40,7 @@ import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
 import io.github.dp3510.core.modules.perf.models.PerfSample;
 import io.github.dp3510.core.modules.perf.models.WorkloadMetricSnapshot;
 import io.github.dp3510.core.modules.perf.models.WorkloadPerformanceProfile;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -124,7 +124,7 @@ public class PerfMetricsRegistryModuleTest {
     private PerformanceTuningModule buildTuningModule(
         Map<String, String> overrides
     ) {
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(overrides)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(overrides)).build().getData();
     }
 
     private void removeSiblingEngines() {
@@ -302,7 +302,7 @@ public class PerfMetricsRegistryModuleTest {
         PerfMetricsRegistryModule registry = new PerfMetricsRegistryModule();
 
         Map<String, String> labels = new HashMap<>();
-        labels.put("env", "test");
+        labels.put("var", "test");
         WorkloadPerformanceProfile profile = new WorkloadPerformanceProfile(
             "wl", "task-1", null, 0, 0, 0, 0L, 1024L, labels
         );
@@ -317,7 +317,7 @@ public class PerfMetricsRegistryModuleTest {
         assertEquals(2, allResult.getData().size());
 
         WorkloadMetricSnapshot taskSnapshot = registry.fetchSeriesSnapshot("wl/task-1").getData();
-        assertEquals("test", taskSnapshot.getMetricLabels().get("env"));
+        assertEquals("test", taskSnapshot.getMetricLabels().get("var"));
         assertEquals(1024L, taskSnapshot.getExpectedElementsPerCycle());
 
         assertFalse(registry.unregisterWorkloadProfile("missing-wl").getSuccess());

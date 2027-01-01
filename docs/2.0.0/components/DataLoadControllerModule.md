@@ -5,10 +5,10 @@ It implements `LxDataLoadControllerInt`; every method returns `ProcessingResult<
 
 | Method | Loaders run |
 |--------|-------------|
-| `loadEnvData()` | environment (non-secret) data loaders |
+| `loadVarData()` | variables (non-secret) data loaders |
 | `loadRemoteData()` | remote (non-secret) data loaders |
-| `loadEnvSecrets()` | `NetworkSecretsEnvLoaderModule` — `NETWORK_MODULE_KEY_STORE_PWD` / `NETWORK_MODULE_TRUST_STORE_PWD` from the environment when SSL is enabled and Vault is disabled |
-| `loadRemoteSecrets()` | `VaultSecretsEnvLoaderModule` (`VAULT_MODULE_SECRET_PATH` / `VAULT_MODULE_SECRET_TOKEN` when SSL and Vault are enabled) then `NetworkSecretsLoaderModule`, which fetches both passwords from Vault |
+| `loadVarSecrets()` | `NetworkSecretsVarLoaderModule` — `NETWORK_MODULE_KEY_STORE_PWD` / `NETWORK_MODULE_TRUST_STORE_PWD` from the variables when SSL is enabled and Vault is disabled |
+| `loadRemoteSecrets()` | `VaultSecretsVarLoaderModule` (`VAULT_MODULE_SECRET_PATH` / `VAULT_MODULE_SECRET_TOKEN` when SSL and Vault are enabled) then `NetworkSecretsLoaderModule`, which fetches both passwords from Vault |
 
 Disabled paths are successful no-ops; enabled but incomplete or failing paths return errors. Core
 startup checks these results and stops on failure.

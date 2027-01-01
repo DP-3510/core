@@ -8,7 +8,7 @@
 
 **Integer** — must be `>= 1`; as a `TerminalConfigurationsModule` knob an
 invalid or smaller non-empty value fails the module build (all-or-nothing
-parse). The dispatch gate's own live env read degrades an invalid value to
+parse). The dispatch gate's own live var read degrades an invalid value to
 the default with a `WARNING` instead of failing anything.
 
 ## Category
@@ -37,11 +37,11 @@ segment with an error, never hang.
 This is the **tenth `TerminalConfigurationsModule` knob**:
 `TerminalConfigurationsModuleBuilder` parses it once at module build and the
 value latches on the module POJO like every sibling `TERMINAL_*` knob — an
-`$ env-edit` reaches it only after `$ rb-modules`. The live consumer,
+`$ var-set` reaches it only after `$ rb-modules`. The live consumer,
 `TerminalConcurrencyGateModule.resolveMaxConcurrentCommands()`, additionally
-reads the **same env name** directly on every dispatch acquire, so an
-`$ env-edit` applies to the gate immediately without a rebuild; both paths
-share the env name, the default (`32`), and the `>= 1` rule, so the effective
+reads the **same var name** directly on every dispatch acquire, so an
+`$ var-set` applies to the gate immediately without a rebuild; both paths
+share the var name, the default (`32`), and the `>= 1` rule, so the effective
 value is identical for any valid setting.
 
 ## Overflow policy
@@ -61,13 +61,13 @@ export TERMINAL_MAX_CONCURRENT_COMMANDS=64
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `build()` — parses through `LxEnvironmentInt.parseInt()`; rejects values `< 1` (fails the module build, all-or-nothing) |
-| `TerminalConcurrencyGateModule` | `tryAcquireCommandPermit()` / `releaseCommandPermit()` / `resolveMaxConcurrentCommands()` — live env read of the same variable per dispatch acquire |
+| `TerminalConfigurationsModuleBuilder` | `build()` — parses through `LxVariablesInt.parseInt()`; rejects values `< 1` (fails the module build, all-or-nothing) |
+| `TerminalConcurrencyGateModule` | `tryAcquireCommandPermit()` / `releaseCommandPermit()` / `resolveMaxConcurrentCommands()` — live var read of the same variable per dispatch acquire |
 | `TerminalStatsCommand` | `$ term-stats` prints the effective cap and the live in-flight count (`TERMINAL_CONCURRENT_COMMANDS_IN_FLIGHT`) |
 
 ## Stored in
 
 `TerminalConfigurationsModule.TERMINAL_MAX_CONCURRENT_COMMANDS` (build-time
-latch); the gate re-reads the same env var live per dispatch.
+latch); the gate re-reads the same variable live per dispatch.
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

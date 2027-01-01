@@ -41,7 +41,7 @@ export HTTP_BODY_READER_POOL_SIZE=8
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseLong()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseLong()` |
 | `NetworkRequestSenderModule` | `readStreamBody()` — lazy shared `ThreadPoolExecutor` |
 
 ## Stored in
@@ -53,4 +53,4 @@ export HTTP_BODY_READER_POOL_SIZE=8
 - [HTTP_RESPONSE_MAX_BODY_BYTES.md](HTTP_RESPONSE_MAX_BODY_BYTES.md) — per-response body budget
 - [HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md](HTTP_RESPONSE_AGGREGATE_MAX_BODY_BYTES.md) — aggregate body budget
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

@@ -61,8 +61,8 @@ stays workable after `main()` returns. Three cooperating mechanisms share the fl
 
 How suppression works:
 
-- The flag is read from the environment **at call time** through
-  `ModuleManager.getEnvironment()` (null-guarded); an unset or unparsable value
+- The flag is read from the variables **at call time** through
+  `ModuleManager.getVariables()` (null-guarded); an unset or unparsable value
   falls back to the default (off). There is no `MainModule` field for it.
 - Every suppressed call re-invokes the shared terminal keep-alive
   (`TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()`) as belt-and-braces —
@@ -120,7 +120,7 @@ export MAIN_MODULE_NEVER_TERMINATE_MODE=true
 
 ## Stored in
 
-Not stored — read directly from the environment at bootstrap and shutdown-call
+Not stored — read directly from the variables at bootstrap and shutdown-call
 time.
 
 ## Related variables
@@ -131,4 +131,4 @@ time.
 - [README.md](README.md) — main module variable index
 - [../README.md](../README.md) — consolidated configuration reference
 
-**Last verified:** 2.0.0 — 2026-12-19
+**Last verified:** 2.0.0 — 2026-12-30

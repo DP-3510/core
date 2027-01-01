@@ -42,7 +42,7 @@ export TERMINAL_PROGRESS_MAX_VISIBLE_ROWS=12
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_MAX_VISIBLE_ROWS` field |
 | `TerminalProgressDisplayControllerModule` | `resolveMaxVisibleRows()` — lazy resolution; footer-block row cap |
 

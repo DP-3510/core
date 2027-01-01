@@ -44,7 +44,7 @@ export HTTP_REQUESTS_RETRY_DELAY_MS=500
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `< 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects values `< 0` |
 | `NetworkRequestSenderModule` | `resolveRetryPolicy()` / `computeRetryDelayMs()` / `sleepBeforeRetry()` |
 
 ## Stored in

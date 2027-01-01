@@ -24,7 +24,7 @@ loose in the app-session directory:
 
 ```text
 ./logs/                                          # FILE_LOGGING_BASE_DIRECTORY
-└── market-data-collector-2026.12.15-143052/     # level 1 — app-session, created once, never renamed
+└── market-data-collector-2026.12.15-0/     # level 1 — app-session, created once, never renamed
     ├── current-run/                             # level 2 — in-progress date-session (running now)
     │   ├── core.log                             # ALL_IN_ONE / MIXED all-in-one file; PER_TYPE CORE file
     │   ├── info.log                             # per-type files (PER_TYPE / MIXED)
@@ -59,8 +59,12 @@ and the `!`-prefixed recovery of interrupted `current-run` folders are specified
 - **Day-to-day usage** — enabling file logging, output toggles, `$ rb-modules` rebuild behavior,
   and the full audit interaction flow are in
   [guides/logging-and-diagnostics.md](../../guides/logging-and-diagnostics.md).
+- **Automatic cleanup** — opt-in pruning of old app-session directories via the
+  `FILE_LOGGING_RETENTION_*` knobs and `$ log-retention [dry-run]`; covered in
+  [FileLogging.md](FileLogging.md#log-retention) (default off — nothing is ever deleted
+  unless retention is explicitly enabled).
 - **Reviewing past sessions** — [audit.md](audit.md) walks through `$ log-sessions` and
   `$ log-audit`; the command tables are in
   [terminal/README.md](../terminal/README.md#built-in-commands).
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30

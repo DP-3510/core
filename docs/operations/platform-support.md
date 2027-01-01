@@ -11,7 +11,7 @@ what is merely possible, and what is not claimed for the current development art
 | Linux, `ubuntu-latest`, Temurin Java 27 | Verified in repository CI | The CI workflow compiles and tests the library on Ubuntu with Java 27. |
 | macOS and other Unix-like systems | Unverified; not claimed as supported | They may provide compatible `sh`/`stty`/`/dev/tty` facilities, but this repository does not CI-verify them. |
 | Windows | Not claimed for platform-sensitive features | Basic library use may work when the enhanced terminal is not started, but Windows is not CI-verified and enhanced terminal raw mode is not supported by the current implementation. |
-| Linux container | Same constraints as the host/runtime environment | Docker does not remove TTY, shell, filename, or filesystem requirements. |
+| Linux container | Same constraints as the host/runtime variables | Docker does not remove TTY, shell, filename, or filesystem requirements. |
 
 “Verified” here means the repository's current automated build/test evidence. It is not a claim that
 every Linux distribution, terminal emulator, shell, filesystem, container runtime, or security policy
@@ -56,7 +56,7 @@ Simple mode is a degraded interaction mode:
 macOS and other Unix-like systems may implement the same `sh`/`stty`/`/dev/tty` mechanism, but this
 repository does not verify them. Treat them as unverified rather than supported platforms.
 
-Terminal progress rendering follows the same environment split: the interactive footer renderer
+Terminal progress rendering follows the same variables split: the interactive footer renderer
 requires the installed enhanced console, the pre-terminal renderer produces best-effort transient
 frames only when a real console is attached, and simple/non-TTY output emits only the final progress
 `ProcessingResult` line. See [components/TerminalProgress.md](../core/terminal/TerminalProgress.md).
@@ -72,7 +72,7 @@ uses `sh`, `stty`, and `/dev/tty`. No Windows terminal parity claim is made.
 File logging is optional and disabled by default. The exact current run-folder behavior is part of
 the platform contract because it uses literal filenames rather than platform-neutral placeholders:
 
-- the base directory holds one app-session directory per run, named `<app-slug>-<yyyy.MM.dd-HHmmss>`
+- the base directory holds one app-session directory per run, named `<app-slug>-<yyyy.MM.dd>-<runIndex>`
   (the slug derives from `MAIN_MODULE_APP_NAME`, falling back to `app`);
 - inside each app-session directory the active date-session is literally named `current-run`; if
   `current-run` already exists as a file or directory, the implementation probes `current-run-2`,
@@ -177,4 +177,4 @@ This initiative does not add Windows or macOS CI and does not redesign filenames
 handling, path separators, permissions, signal behavior, or filesystem semantics. Do not infer
 feature parity from the fact that core is a JVM library. Future platform support must be verified and
 documented separately.
-**Last verified:** 2.0.1 — 2026-12-23
+**Last verified:** 2.0.1 — 2026-12-30

@@ -21,17 +21,17 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleFactoryRegistry;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.interfaces.modules.LxBuildableInt;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.modules.LxModuleFactoryInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
-import io.github.dp3510.core.builders.env.modules.NetworkModuleBuilder;
+import io.github.dp3510.core.tools.VariablesModule;
+import io.github.dp3510.core.builders.variables.modules.NetworkModuleBuilder;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class ModuleBuilderControllerModuleTest {
 
-    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
+    private final LxVariablesInt originalVariables = ModuleManager.getVariables();
     private final MainModule originalMainModule = ModuleManager.getMainModule();
     private final DebuggingModule originalDebuggingModule = ModuleManager.getDebuggingModule();
     private final FileLoggingModule originalFileLoggingModule = ModuleManager.getFileLoggingModule();
@@ -46,7 +46,7 @@ public class ModuleBuilderControllerModuleTest {
         LogOutputModule.getInstance().resetSink();
         LogOutputModule.getInstance().setFileSink(null);
 
-        ModuleManager.setEnvironment(this.originalEnvironment);
+        ModuleManager.setVariables(this.originalVariables);
         ModuleManager.setMainModule(this.originalMainModule);
         ModuleManager.setDebuggingModule(this.originalDebuggingModule);
         ModuleManager.setFileLoggingModule(this.originalFileLoggingModule);
@@ -63,15 +63,15 @@ public class ModuleBuilderControllerModuleTest {
     }
 
     // SUPPORT
-    private LxEnvironmentInt fetchEmptyEnvironment() {
-        return EnvironmentModule.of(new HashMap<String, String>());
+    private LxVariablesInt fetchEmptyVariables() {
+        return VariablesModule.of(new HashMap<String, String>());
     }
 
-    private LxEnvironmentInt fetchDefaultPresetFallbackEnvironment() {
+    private LxVariablesInt fetchDefaultPresetFallbackVariables() {
         HashMap<String, String> values = new HashMap<>();
         values.put("CORE_DEFAULT_PRESET_FALLBACK", "true");
 
-        return EnvironmentModule.of(values);
+        return VariablesModule.of(values);
     }
 
     private RecordingSink attachRecordingSink() {
@@ -114,9 +114,9 @@ public class ModuleBuilderControllerModuleTest {
     // TESTS
     @Test
     public void testBasicModulesBuildRegistersBuildersAndFactories() {
-        LxEnvironmentInt environment = fetchEmptyEnvironment();
+        LxVariablesInt variables = fetchEmptyVariables();
 
-        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(environment);
+        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(variables);
 
         assertTrue(buildResult.getSuccess());
         assertModuleBuilderRegistered(ModuleBuilderControllerModule.DEBUGGING_MODULE_KEY, DebuggingModule.class);
@@ -128,9 +128,9 @@ public class ModuleBuilderControllerModuleTest {
 
     @Test
     public void testAdditionalModulesBuildRegistersBuildersAndFactories() {
-        LxEnvironmentInt environment = fetchEmptyEnvironment();
+        LxVariablesInt variables = fetchEmptyVariables();
 
-        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildAdditionalModules(environment);
+        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildAdditionalModules(variables);
 
         assertTrue(buildResult.getSuccess());
         assertModuleBuilderRegistered(ModuleBuilderControllerModule.VAULT_MODULE_KEY, VaultModule.class);
@@ -140,10 +140,10 @@ public class ModuleBuilderControllerModuleTest {
 
     @Test
     public void testRebuildUsesBuilderFromRegistry() {
-        LxEnvironmentInt environment = fetchEmptyEnvironment();
+        LxVariablesInt variables = fetchEmptyVariables();
         BuilderRegistry builderRegistry = ModuleManager.getBuilderRegistry();
 
-        ProcessingResult<Boolean> registrationResult = new ModuleBuilderControllerModule().buildBasicModules(environment);
+        ProcessingResult<Boolean> registrationResult = new ModuleBuilderControllerModule().buildBasicModules(variables);
         assertTrue(registrationResult.getSuccess());
 
         PerformanceModule markerModule = new PerformanceModule();
@@ -151,7 +151,7 @@ public class ModuleBuilderControllerModuleTest {
 
         assertTrue(builderRegistry.replaceBuilder(ModuleBuilderControllerModule.PERFORMANCE_MODULE_KEY, fakeBuilder));
 
-        ProcessingResult<Boolean> rebuildResult = new ModuleBuilderControllerModule().buildBasicModules(environment);
+        ProcessingResult<Boolean> rebuildResult = new ModuleBuilderControllerModule().buildBasicModules(variables);
 
         assertTrue(rebuildResult.getSuccess());
         assertSame(markerModule, ModuleManager.getPerformanceModule());
@@ -182,7 +182,7 @@ public class ModuleBuilderControllerModuleTest {
     // DEFAULT PRESET FALLBACK (CORE_DEFAULT_PRESET_FALLBACK)
     @Test
     public void testDefaultPresetFallbackPlacesModuleAndWarns() {
-        LxEnvironmentInt environment = fetchDefaultPresetFallbackEnvironment();
+        LxVariablesInt variables = fetchDefaultPresetFallbackVariables();
         BuilderRegistry builderRegistry = ModuleManager.getBuilderRegistry();
 
         PerformanceModule fallbackModule = new PerformanceModule();
@@ -192,7 +192,7 @@ public class ModuleBuilderControllerModuleTest {
 
         RecordingSink sink = attachRecordingSink();
 
-        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(environment);
+        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(variables);
 
         assertTrue(buildResult.getSuccess());
         assertSame(fallbackModule, ModuleManager.getPerformanceModule());
@@ -205,7 +205,7 @@ public class ModuleBuilderControllerModuleTest {
 
     @Test
     public void testDefaultPresetFallbackFailureKeepsGroupFailure() {
-        LxEnvironmentInt environment = fetchDefaultPresetFallbackEnvironment();
+        LxVariablesInt variables = fetchDefaultPresetFallbackVariables();
         BuilderRegistry builderRegistry = ModuleManager.getBuilderRegistry();
 
         FailingModuleBuilder failingBuilder = new FailingModuleBuilder(new PerformanceModule(), true);
@@ -214,7 +214,7 @@ public class ModuleBuilderControllerModuleTest {
 
         RecordingSink sink = attachRecordingSink();
 
-        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(environment);
+        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(variables);
 
         assertFalse(buildResult.getSuccess());
         assertEquals(1, sink.countMarkerLines("default preset is not available", "[WARNING]"));
@@ -222,7 +222,7 @@ public class ModuleBuilderControllerModuleTest {
 
     @Test
     public void testDefaultPresetFallbackDisabledKeepsOriginalFailure() {
-        LxEnvironmentInt environment = fetchEmptyEnvironment();
+        LxVariablesInt variables = fetchEmptyVariables();
         BuilderRegistry builderRegistry = ModuleManager.getBuilderRegistry();
 
         PerformanceModule fallbackModule = new PerformanceModule();
@@ -232,7 +232,7 @@ public class ModuleBuilderControllerModuleTest {
 
         RecordingSink sink = attachRecordingSink();
 
-        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(environment);
+        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildBasicModules(variables);
 
         assertFalse(buildResult.getSuccess());
         assertNotSame(fallbackModule, ModuleManager.getPerformanceModule());
@@ -241,7 +241,7 @@ public class ModuleBuilderControllerModuleTest {
 
     @Test
     public void testDefaultPresetFallbackAppliesToAdditionalModules() {
-        LxEnvironmentInt environment = fetchDefaultPresetFallbackEnvironment();
+        LxVariablesInt variables = fetchDefaultPresetFallbackVariables();
         BuilderRegistry builderRegistry = ModuleManager.getBuilderRegistry();
 
         // NETWORK_MODULE_KEY builder fails; its default preset must place a
@@ -251,7 +251,7 @@ public class ModuleBuilderControllerModuleTest {
         builderRegistry.removeBuilder(ModuleBuilderControllerModule.NETWORK_MODULE_KEY);
         assertTrue(builderRegistry.addBuilder(ModuleBuilderControllerModule.NETWORK_MODULE_KEY, failingBuilder));
 
-        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildAdditionalModules(environment);
+        ProcessingResult<Boolean> buildResult = new ModuleBuilderControllerModule().buildAdditionalModules(variables);
 
         assertTrue(buildResult.getSuccess());
         assertNotNull(ModuleManager.getNetworkModule());
@@ -307,7 +307,7 @@ public class ModuleBuilderControllerModuleTest {
         }
 
         public ProcessingResult<NetworkModule> buildDefaultPreset() {
-            return new NetworkModuleBuilder(EnvironmentModule.of(new HashMap<String, String>())).build();
+            return new NetworkModuleBuilder(VariablesModule.of(new HashMap<String, String>())).build();
         }
 
     }

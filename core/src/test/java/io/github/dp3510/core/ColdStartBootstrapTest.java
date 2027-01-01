@@ -14,8 +14,8 @@ import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.lifecycle.CoreLifecycleStatus;
-import io.github.dp3510.core.interfaces.environment.LxSecretStoreInt;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -104,7 +104,7 @@ public class ColdStartBootstrapTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("cold-start-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();
@@ -151,7 +151,7 @@ public class ColdStartBootstrapTest {
 
         ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
             .appVersion("cold-start-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();

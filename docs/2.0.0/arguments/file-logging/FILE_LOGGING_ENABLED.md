@@ -43,7 +43,7 @@ export FILE_LOGGING_ENABLED=true
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `FileLoggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `FileLoggingControllerModule` | `start()` — disabled modules start as a successful no-op |
 | `ProcessingResult` | `isFileOutPutEnabled()` — emission gate |
 | `FileLogSinkModule` | `write()` — sink gate |

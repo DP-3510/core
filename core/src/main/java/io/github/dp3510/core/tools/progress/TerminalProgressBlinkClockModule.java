@@ -143,9 +143,9 @@ final class TerminalProgressBlinkClockModule {
     }
 
     // TOOLS
-    // progress-module env wiring: the blink period is resolved lazily
+    // progress-module var wiring: the blink period is resolved lazily
     // from the latched ProgressModule (TERMINAL_PROGRESS_BLINK_PERIOD_MS)
-    // on every tick so env/module changes are honored without a restart;
+    // on every tick so var/module changes are honored without a restart;
     // an absent module reproduces the built-in default
     private static long resolveBlinkPeriodMillis() {
         try {

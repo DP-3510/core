@@ -44,7 +44,7 @@ export HTTP_BODY_READER_QUEUE_CAPACITY=512
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseLong()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseLong()` |
 | `NetworkRequestSenderModule` | `createBodyReaderExecutor()` — bounded `LinkedBlockingQueue` |
 
 ## Stored in

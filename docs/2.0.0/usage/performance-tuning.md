@@ -4,7 +4,7 @@ Core's perf-module (`io.github.dp3510.core.modules.perf`) tunes runtime performa
 beyond what the `tools/performance` monitor displays: memory-pressure tracking, GC
 policy gating, an adaptive engine that retunes workload concurrency, and headless
 workload-metrics persistence. Everything is configured through optional
-`PERF_*` environment variables; per-workload runtime overrides ride on
+`PERF_*` variables; per-workload runtime overrides ride on
 `WorkloadPerformanceProfile`.
 
 This page is the entry point — the full reference lives in the
@@ -13,7 +13,7 @@ This page is the entry point — the full reference lives in the
 ## Minimal setup
 
 No configuration is required: all `PERF_*` variables are optional and fall back to
-documented defaults. A typical tuned environment looks like:
+documented defaults. A typical tuned variables looks like:
 
 ```bash
 # CPU ceilings — cap worker fan-out to real cores minus reserved headroom
@@ -39,7 +39,7 @@ one-per-file under [../arguments/perf-module/](../arguments/perf-module/).
 
 ## Per-workload overrides
 
-App-level env vars set the ceilings; individual workloads can tighten them at runtime
+App-level variables set the ceilings; individual workloads can tighten them at runtime
 through `WorkloadPerformanceProfile` (task > workload > defaults > ceilings
 resolution). See
 [../performance/workload-profiles.md](../performance/workload-profiles.md) and the
@@ -61,5 +61,5 @@ resolution). See
 `tools/performance`'s `PerformanceMonitorModule` (live metrics row, `$ prf-stats` VM
 snapshot, `PERFORMANCE_MODULE_*` stats-log vars) is a separate, display-only
 surface. Its contract is [../components/PerformanceMonitorModule.md](../components/PerformanceMonitorModule.md);
-its two env vars live under [../arguments/performance/](../arguments/performance/).
+its two variables live under [../arguments/performance/](../arguments/performance/).
 The perf-module does not depend on it and vice versa.

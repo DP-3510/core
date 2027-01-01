@@ -26,6 +26,12 @@ replay_pid*
 
 # other
 .vscode/
+.idea/
+*.iml
+.DS_Store
+*.orig
+*.rej
+*.swp
 target/
 .m2/
 

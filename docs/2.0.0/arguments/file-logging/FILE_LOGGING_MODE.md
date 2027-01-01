@@ -51,7 +51,7 @@ export FILE_LOGGING_MODE=MIXED
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxEnvironmentInt.parseString()`, uppercases the value |
+| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxVariablesInt.parseString()`, uppercases the value |
 | `FileLogSinkModule` | `fetchFileNames()` — per-entry file routing |
 
 ## Stored in

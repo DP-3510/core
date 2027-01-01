@@ -15,7 +15,7 @@ the codebase.
 
 Java does not allow two methods that differ only by return type, so programmatic status is exposed
 exclusively through `ProcessingResult`-returning methods (`processingWithResult()`,
-`buildLxModules()`, `loadEnvData()`, and the `...WithResult` builder overloads). New code must use
+`buildLxModules()`, `loadVarData()`, and the `...WithResult` builder overloads). New code must use
 those forms.
 
 ## Process-wide runtime registry
@@ -137,7 +137,7 @@ trust-all; the `DEFAULT`/`CUSTOM` clients are unaffected — they run the same
 OkHttp transport with normal verification) —
 but only when the second explicit opt-in
 `TRUST_EVERY_ONE_HTTP_CLIENT_OVERRIDE=true` is also set (SEC-001 double opt-in; the
-build is refused in every environment without both flags), and
+build is refused in every variables without both flags), and
 `TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED=true` opts that client into the Vault
 secret fallback chain — **both are off by default**, so an unconfigured or
 secure-by-default deployment never uses it (see
@@ -154,8 +154,8 @@ Core stores secrets as `char[]` and clears every mutable copy it controls:
 
 - keystore/truststore passwords are zeroed with `Arrays.fill` in the
   `CustomHttpClientBuilder` `finally` block after the SSL context is built;
-- the env secret loaders (`NetworkSecretsEnvLoaderModule`,
-  `VaultSecretsEnvLoaderModule`) wipe every `readSecretCharArray` intermediate in
+- the var secret loaders (`NetworkSecretsVarLoaderModule`,
+  `VaultSecretsVarLoaderModule`) wipe every `readSecretCharArray` intermediate in
   `finally` on all paths since lifecycle-hardening c-07 — `put` stores a
   defensive copy, so the stored secret survives the source-array wipe;
 - the Vault coordinate `char[]`s (`NTW_VAULT_SECRET_PATH`, `NTW_VAULT_SECRET_TOKEN`)
@@ -191,7 +191,7 @@ Core stores secrets as `char[]` and clears every mutable copy it controls:
 Strings created by Vault JSON parsing, TLS APIs, or external systems cannot always
 be erased reliably on the JVM — immutable `String`s cannot be cleared. These
 escapes are unavoidable and documented, not bugs. The canonical per-area
-treatment (representation, wipe guarantee, residual for env loading, Vault,
+treatment (representation, wipe guarantee, residual for var loading, Vault,
 terminal input, token management, and network/SSL) lives in
 [core/secret-lifecycle.md](../core/secret-lifecycle.md):
 
@@ -211,12 +211,12 @@ terminal input, token management, and network/SSL) lives in
   tree;
 - `System.getenv` values are the JVM floor: `ProcessEnvironment` holds
   `String` copies for the process lifetime and cannot be erased. Since
-  secret-zero s4 the four declared secret env keys
+  secret-zero s4 the four declared secret var keys
   (`VAULT_MODULE_SECRET_PATH`, `VAULT_MODULE_SECRET_TOKEN`,
   `NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) are
-  excluded from the `EnvironmentModule.system()` snapshot — core retains no
+  excluded from the `VariablesModule.system()` snapshot — core retains no
   second `String` copy — and are read live through
-  `LxEnvironmentInt.readSecretCharArray`/`SecretEnvProbe` as `char[]`
+  `LxVariablesInt.readSecretCharArray`/`SecretVarProbe` as `char[]`
   (one-shot `/proc/self/environ` byte-parse, wiped in `finally`). Runtime
   overrides of declared keys via `with`/`withAll` remain `String`-typed by
   contract — an operator-initiated residual;
@@ -260,8 +260,8 @@ raw secret managers, Vault responses, or security configuration objects.
 writes bytes faithfully and bypasses both the `LogEvent` pipeline and its `SecretRedactionInterceptor`
 (lifecycle-hardening c-06). Secret safety on that channel is masking at source: `Output.isSensitiveName`,
 `@Sensitive`, `argSpec.sensitive`, or explicit `<redacted>` substitution before the value is printed.
-Audited 2026-12-23: in-tree commands mask correctly — `$ env` (sensitive-name redaction), `$ env-var` /
-`EnvironmentInspectorTool` (VALUE redacted for sensitive names), `$ env-edit` (value arg marked sensitive,
+Audited 2026-12-23: in-tree commands mask correctly — `$ var` (sensitive-name redaction), `$ var-get` /
+`VariableInspectorTool` (VALUE redacted for sensitive names), `$ var-set` (value arg marked sensitive,
 never echoed), `$ sec-stats` / `$ rm-sec` (key names only), `$ ld-ntw-sec` (banner only), `$ rb-modules` /
 `$ rb-tools` / `$ vlt-stats` / `$ gc` / `$ tok-stats` (status rows only), `$ logs-audit` "Top messages"
 (now `SecretScrubber`-scrubbed at display since it replays stored log text). Consumer/L2 commands are
@@ -316,7 +316,7 @@ items resolved in `2.0.1` are indexed in [Resolved findings](#resolved-findings)
   (`ExecutionSchedulerInt.fetch*`/`mark*`, separate `TaskRunState` enum, may lag, no production
   consumers). Consumers must still use `fetchWorkloadStates()`/listeners for lifecycle truth.
 - **`EXECUTION_MODULE_MAX_WORKLOADS` `<= 0` means unlimited on both paths.** Fixed in 2.0.1: the
-  env builder now accepts `0`/negative values as unlimited, matching the programmatic
+  var builder now accepts `0`/negative values as unlimited, matching the programmatic
   `ExecutionModule` semantics.
 - **Worker-pool shutdown is manager-owned.** `ExecutionWorkerPoolModule.shutdown(...)` is part of
   the public `WorkerPoolInt` SPI but its only intended caller is
@@ -396,11 +396,11 @@ items resolved in `2.0.1` are indexed in [Resolved findings](#resolved-findings)
 
 - **Seeded modules are removable — but bootstrap validates them.** `MainModule`,
   `DebuggingModule`, `FileLoggingModule`, `PerformanceModule`, `ExecutionModule`,
-  `CoreLifecycleStatus`, `LxSecretStoreInt`, `LxEnvironmentInt`, and
+  `CoreLifecycleStatus`, `LxSecretStoreInt`, `LxVariablesInt`, and
   `HttpClientModules` (the seeded holder for the three `HttpClient`s) are
   seeded but are **not** fixed roots — a consumer `removeModule`/`replaceModule` can remove them.
   `CoreStarterModule` no longer dies on a null dereference: it validates the seeded modules it
-  cannot rebuild (`LxEnvironmentInt` always; `LxSecretStoreInt` on SSL/Vault secret paths;
+  cannot rebuild (`LxVariablesInt` always; `LxSecretStoreInt` on SSL/Vault secret paths;
   `FileLoggingModule`/`MainModule` via post-build guards) and fails bootstrap with a named
   error. Other seeded modules are rebuilt by the builders, recreated by setters, or fixed-root
   protected. Treat removal as consumer misuse — it still breaks the affected phase.
@@ -497,10 +497,10 @@ items resolved in `2.0.1` are indexed in [Resolved findings](#resolved-findings)
   achievable leaks are fixed — the Vault `/data/data` JSON stays method-local (no retained
   field) and requests carrying `X-Vault-Token` get their URI path redacted in sanitized log
   targets — but `char[]` hygiene is still defeated downstream by unavoidable `String`
-  escapes narrowed by the secret-zero initiative to: the JVM env floor
+  escapes narrowed by the secret-zero initiative to: the JVM var floor
   (`ProcessEnvironment`), the `HttpRequest` URI/`X-Vault-Token` header held
   until GC, the legacy `JsonNode` fetch contract for external callers,
-  TLS/JVM internals, runtime env overrides of declared secret keys, and the
+  TLS/JVM internals, runtime var overrides of declared secret keys, and the
   terminal late-flag micro-window. Strings cannot be cleared on the JVM.
 - **`OUTPUT_LOCK` blocking queue operations removed (lifecycle-hardening c-04).** Every enqueue
   reachable under `OUTPUT_LOCK` is now a bounded-time offer resolved through the polymorphic
@@ -535,7 +535,7 @@ items resolved in `2.0.1` are indexed in [Resolved findings](#resolved-findings)
   CI sets `JAPICMP_BASELINE_REQUIRED=1`, and
   `japicmp-baseline.sh` now fails loudly when the baseline cannot be produced instead of
   diffing the current jar against itself.
-- **Committed example credentials.** An old docker env example (removed in the docs
+- **Committed example credentials.** An old docker var example (removed in the docs
   reorganization) contained two real Vault service tokens pasted as "practical examples";
   both were already revoked and GitHub secret-scanning alerts #1/#2 are resolved as
   `revoked`. Rule going forward: examples and docs use placeholders
@@ -563,7 +563,7 @@ items resolved in `2.0.1` are indexed in [Resolved findings](#resolved-findings)
   logging, additional modules, secret loading, HTTP clients and the perf daemons — and
   released exactly once on the first OOM (after the EMERGENCY latch, before any report
   allocation), on bootstrap rollback, and on controller teardown; the knob is NOT
-  reloadable (`$ env-edit` + `$ rb-modules` does not resize a live reserve — restart
+  reloadable (`$ var-set` + `$ rb-modules` does not resize a live reserve — restart
   required, `$ res-stats` prints held/released state), a size above 25% of max heap logs
   a one-time misconfiguration warning, and a failed allocation degrades to no-reserve
   rather than failing bootstrap. It is also backed by a real admission policy
@@ -660,8 +660,8 @@ the overflow behavior is intentional, not a defect:
   `32`, `>= 1`, parsed all-or-nothing like its siblings — it is the tenth
   `TerminalConfigurationsModule` knob) bounds process-wide in-flight command threads and
   `&&`/`&&*` chain threads through `TerminalConcurrencyGateModule`'s `AtomicInteger` permit
-  counter. The gate additionally live-resolves the same env name on every acquire, so an
-  `$ env-edit` applies immediately without `$ rb-modules`; an invalid value degrades to the
+  counter. The gate additionally live-resolves the same var name on every acquire, so an
+  `$ var-set` applies immediately without `$ rb-modules`; an invalid value degrades to the
   default with a `WARNING` on that live path only (the module build itself rejects it).
   Acquisition past the cap is **fail-fast**: the
   dispatch is rejected with a clear error `ProcessingResult` and no thread is created;
@@ -677,7 +677,7 @@ the overflow behavior is intentional, not a defect:
     plus `EXECUTION_MODULE_BATCH_OFFER_TIMEOUT_MS` (default `30000`; `<= 0` blocks until
     space frees) — **block-with-timeout, then fail-fast** `offerBatch`; both are
     `ExecutionModule` fields resolved per run by `BatchDistributionStrategyModule`
-    via `ModuleManager.getExecutionModule()` (env edits need a `$ rb-modules`
+    via `ModuleManager.getExecutionModule()` (var edits need a `$ rb-modules`
     rebuild — see
     [reference/configuration/variables/execution/](../reference/configuration/variables/execution/));
   - execution metric names: `MAX_METRIC_NAMES_PER_KIND = 512` per kind; names past the cap
@@ -701,9 +701,9 @@ the overflow behavior is intentional, not a defect:
   for the deleted `LxNonInteractiveCommandInt` marker and a deliberate BC break. Former
   non-interactive implementers need no change. See
   [migration](../guides/migration.md) §11.2.
-- **Env-var module-prefix rename.** Bare SSL/Vault/debugging/main/performance variable names
+- **Var-var module-prefix rename.** Bare SSL/Vault/debugging/main/performance variable names
   were renamed to `<MODULE>_MODULE_*`; secret-store keys (`KEY_STORE_PWD`,
-  `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_*`) deliberately kept their names — env names and
+  `TRUST_STORE_PWD`, `NTW_VAULT_SECRET_*`) deliberately kept their names — var names and
   store keys now diverge on purpose. Full old-to-new table:
   [migration](../guides/migration.md) §6.
 - **`FILE_LOGGING_BASE_DIRECTORY` "not-set" guard.** `FileLoggingControllerModule.start()`
@@ -769,7 +769,7 @@ defect in `2.0.x`:
 Items closed by the `2.0.1` known-issues wave — all landed; each keeps its behavioral
 documentation inline in the sections above:
 
-- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` means unlimited on both paths** — the env builder now
+- **`EXECUTION_MODULE_MAX_WORKLOADS <= 0` means unlimited on both paths** — the var builder now
   accepts `0`/negative values, matching the programmatic `ExecutionModule` semantics; see
   [reference/configuration/variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md](../reference/configuration/variables/execution/EXECUTION_MODULE_MAX_WORKLOADS.md).
 - **Live OkHttp admission counters** — `$ cli-stats` prints in-flight vs cap, cumulative
@@ -809,4 +809,4 @@ recorded version/commit provenance note. The build side is already release-ready
 sources/javadoc artifact set once maintainer credentials are configured; the mandatory
 pre-release verification gate (`-Pall-tests` plus the periodic `-Pjcstress` policy) is
 documented in [RELEASING.md](../../RELEASING.md).
-**Last verified:** 2.0.1 — 2026-12-24
+**Last verified:** 2.0.1 — 2026-12-30

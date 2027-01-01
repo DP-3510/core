@@ -109,7 +109,7 @@ public class OptMetaFlagModule implements LxTerminalMetaFlagInt {
             TerminalCommandDocs docs = command.fetchCommandDocs();
             String summaryText = DOCS_FORMATTER.formatArgsSummary(commandName, docs);
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Meta flag [--opt] rendered args summary for command [" + commandName + "].",
                 TerminalMetaFlagOutcome.showHelp(summaryText));
         }

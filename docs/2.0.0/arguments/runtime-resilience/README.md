@@ -1,6 +1,6 @@
 # Runtime resilience variables (`RUNTIME_RESILIENCE_*`)
 
-One file per environment variable consumed by `RuntimeResilienceConfigurationsModuleBuilder` —
+One file per variable consumed by `RuntimeResilienceConfigurationsModuleBuilder` —
 the shared runtime-resilience knob module (`RuntimeResilienceConfigurationsModule` in
 `io.github.dp3510.core.modules`, lifecycle-hardening c-01). All variables are optional; missing
 or empty values fall back to the documented defaults, and one invalid value fails the whole

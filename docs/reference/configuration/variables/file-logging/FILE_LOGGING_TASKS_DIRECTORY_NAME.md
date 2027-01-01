@@ -47,7 +47,7 @@ export FILE_LOGGING_TASKS_DIRECTORY_NAME=task-logs
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxEnvironmentInt.parseString()` |
+| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxVariablesInt.parseString()` |
 | `FileLoggingControllerModule` | `start()` / `createTasksDirectory()` — creates the directory inside the date-session folder |
 
 ## Stored in
@@ -60,4 +60,4 @@ export FILE_LOGGING_TASKS_DIRECTORY_NAME=task-logs
 - [FILE_LOGGING_ENABLED.md](FILE_LOGGING_ENABLED.md)
 - [FILE_LOGGING_BASE_DIRECTORY.md](FILE_LOGGING_BASE_DIRECTORY.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

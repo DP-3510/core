@@ -13,7 +13,7 @@ Core bootstrap is unchanged — the engine lazy-initializes on first use:
 LxExecutionManagerInt manager = ModuleManager.getExecutionManager();
 ```
 
-`EXECUTION_MODULE_*` env vars tune global ceilings and toggles; see
+`EXECUTION_MODULE_*` variables tune global ceilings and toggles; see
 [execution/configuration.md](../execution/configuration.md) and
 [arguments/execution/](../arguments/execution/). Defaults are safe: sequential
 tasks, one cycle, `SHARED_READ_ONLY` data, cancellation enabled.

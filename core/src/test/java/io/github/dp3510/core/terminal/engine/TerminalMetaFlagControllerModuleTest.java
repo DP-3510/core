@@ -184,7 +184,7 @@ public class TerminalMetaFlagControllerModuleTest {
         controller.placeMetaFlag(yes);
 
         ProcessingResult<Extraction> result = controller.extract(Arrays.asList(
-            "deploy", "--change-args", "--name", "a", "--env=b", "-y", "tail"));
+            "deploy", "--change-args", "--name", "a", "--var=b", "-y", "tail"));
 
         assertTrue(result.getSuccess());
         Extraction extraction = result.getData();
@@ -198,7 +198,7 @@ public class TerminalMetaFlagControllerModuleTest {
         FlagApplication changeArgsApplication =
             extraction.fetchApplications().get(0);
         assertSame(changeArgs, changeArgsApplication.fetchFlag());
-        assertEquals(Arrays.asList("--name", "a", "--env=b"),
+        assertEquals(Arrays.asList("--name", "a", "--var=b"),
             changeArgsApplication.fetchArguments());
 
         FlagApplication yesApplication =

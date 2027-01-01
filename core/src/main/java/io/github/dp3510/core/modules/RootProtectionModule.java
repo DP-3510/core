@@ -6,7 +6,7 @@ import io.github.dp3510.core.interfaces.configuration.LxConfigurableInt;
 
 // root protection config module (section 03 §2 D1) — process-wide settings for
 // the core-root protection domain, built once at bootstrap from the
-// ROOT_PROTECTION_* env vars and latched by the registry manager at
+// ROOT_PROTECTION_* variables and latched by the registry manager at
 // completeBootstrap(). ROOT_PROTECTION_MODE carries the validated
 // RootProtectionMode name (STRICT_PROTECTION is the fail-safe default);
 // ROOT_PROTECTION_MAX_ACTIVE_TOKENS is the centralized active-token limit

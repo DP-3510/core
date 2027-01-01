@@ -14,6 +14,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ProgressModule;
 import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class TerminalStatsCommandTest {
@@ -122,6 +123,14 @@ public class TerminalStatsCommandTest {
         assertTrue(output.contains("TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS"));
         assertTrue(output.contains("TERMINAL_COMMAND_TRACKER_MAX_ENTRIES"));
 
+        // the three TERMINAL_OUTPUT_* style knobs (layer-colored-output
+        // s02) print their effective values — absent-module defaults
+        assertTrue(output.contains("TERMINAL_OUTPUT_STYLING_ENABLED"));
+        assertTrue(output.contains("TERMINAL_OUTPUT_LAYER_STYLES"));
+        assertTrue(output.contains("TERMINAL_OUTPUT_UNCLAIMED_STYLE"));
+        assertTrue(output.contains("core=cyan"));
+        assertTrue(output.contains("gray"));
+
         // all 8 TERMINAL_PROGRESS_* knobs owned by ProgressModule
         assertTrue(output.contains("TERMINAL_PROGRESS_MODULE"));
         assertTrue(output.contains("TERMINAL_PROGRESS_ARE_SET"));
@@ -166,5 +175,97 @@ public class TerminalStatsCommandTest {
         assertTrue(output.contains("808080"));
         assertTrue(output.contains("909"));
         assertFalse(output.contains("300000"));
+    }
+
+    @Test
+    public void testProcessingPrintsConfiguredOutputStyleValues() {
+        ModuleManager.removeModule(ProgressModule.class);
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(101, 202, 303, 404, 505, 606, 707, 808080, 909,
+                10, false, 2000, false, "anylayer=green+bold", "yellow+dim"));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new TerminalStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+        assertEquals(Boolean.TRUE, result.getData());
+
+        // the latched module's configured style values win over the
+        // absent-module defaults ("core=cyan" / "gray" / enabled)
+        assertTrue(output.contains("TERMINAL_OUTPUT_STYLING_ENABLED"));
+        assertTrue(output.contains("false"));
+        assertTrue(output.contains("anylayer=green+bold"));
+        assertTrue(output.contains("yellow+dim"));
+        assertFalse(output.contains("core=cyan"));
+    }
+
+    // TESTS — layer-colored-output s12: both section titles go through
+    // the layer overload with LayerOutput.resolveCommand ("core" -> cyan
+    // under the default style map);
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain fallback
+    @Test
+    public void testSectionTitlesCarryCoreLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        ModuleManager.removeModule(ProgressModule.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new TerminalStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // the command lives in io.github.dp3510.core.* so the expected
+        // layer is "core"; applyStyle computes the effective SGR so the
+        // assertion stays honest under any TERMINAL_OUTPUT_* config
+        String commandLayer =
+            LayerOutput.resolveCommand(new TerminalStatsCommand());
+        assertEquals("core", commandLayer);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Terminal configuration")), output);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Terminal progress")), output);
+    }
+
+    @Test
+    public void testSectionTitlesPlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+        ModuleManager.removeModule(ProgressModule.class);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new TerminalStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // plain fallback intact: the titles render without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Terminal configuration"), output);
+        assertTrue(output.contains("=== Terminal progress"), output);
+        assertFalse(output.contains("\u001B[36mTerminal configuration"), output);
+        assertFalse(output.contains("\u001B[36mTerminal progress"), output);
     }
 }

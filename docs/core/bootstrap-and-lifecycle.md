@@ -7,7 +7,7 @@
 ## Purpose
 
 `CoreBootstrapModule` is the L0 entry point: its `Builder` collects an optional
-app version, an environment override, and whether to start the terminal, then
+app version, a variables override, and whether to start the terminal, then
 `start()` runs `CoreStarterModule.processing`, the ordered bootstrap sequence
 that builds every config module, loads secrets, builds the HTTP clients,
 assembles the perf module, and drives the core lifecycle state machine to
@@ -20,16 +20,16 @@ per JVM. Per-class pages:
 
 ## Boot sequence
 
-`CoreStarterModule.processing(environment)` executes these steps in order;
+`CoreStarterModule.processing(variables)` executes these steps in order;
 every step failure sets `CoreLifecycleStatus` to `FAILED` and returns an
 `ERROR`/`EXCEPTION` `ProcessingResult` — core never half-starts:
 
-1. `validateSeededModules` — the seeded `LxEnvironmentInt` must be registered
+1. `validateSeededModules` — the seeded `LxVariablesInt` must be registered
    (it is the one module bootstrap cannot rebuild).
 2. `initTerminalProgressController()` + `CoreBootstrapProgressModule.start()` —
    the 14-unit bootstrap progress bar (fixed root
    `terminal-progress-controller`).
-3. `ModuleManager.setEnvironment(...)` → `RegistryBootstrapModule.processing()`
+3. `ModuleManager.setVariables(...)` → `RegistryBootstrapModule.processing()`
    opens the registry bootstrap window (ur-03 — module-registry stores and
    fixed roots are still mutable) → `buildBasicModules` →
    `buildBasicToolsWithResult` (ObjectMapper, Scanner, progress controller).
@@ -48,12 +48,12 @@ every step failure sets `CoreLifecycleStatus` to `FAILED` and returns an
    terminal stays workable after `main()`-return (a keep-alive failure logs
    `WARNING` and never fails bootstrap; FAILSAFE gets no proactive
    engagement).
-7. `MAIN_MODULE.CORE_AUTO_START` gate — when `false` (the default), remaining
+7. `MAIN_MODULE.CORE_AUTO_START` gate — when `false` (explicit opt-out; the default is `true`), remaining
    units are skipped and bootstrap returns success with "Full bootstrap is
    disabled."
 8. `buildAdditionalModules` (`vault-module`, `network-module`, `clients-module`).
 9. SSL guard: `NETWORK_MODULE_SSL_ENABLED` requires a registered `LxSecretStoreInt`.
-10. `loadEnvSecrets()` → build `DEFAULT_HTTP_CLIENT` → build
+10. `loadVarSecrets()` → build `DEFAULT_HTTP_CLIENT` → build
     `TRUST_EVERY_ONE_HTTP_CLIENT` → conditional early `CUSTOM_HTTP_CLIENT`
     (when `BUILD_CUSTOM_HTTP_CLIENT`, SSL on, and store passwords already
     present) → `loadRemoteSecrets()` → `buildHttpClientsWithResult()` →
@@ -97,10 +97,10 @@ post-core terminal-start tail.
 ```java
 import io.github.dp3510.core.core.CoreBootstrapModule;
 
-// minimal — system environment, no terminal
+// minimal — system variables, no terminal
 CoreBootstrapModule.builder().start();
 
-// full — app version, env overrides, terminal
+// full — app version, var overrides, terminal
 CoreBootstrapModule.builder()
     .appVersion("1.4.0")
     .property("MAIN_MODULE_APP_NAME", "my-app")
@@ -109,9 +109,9 @@ CoreBootstrapModule.builder()
     .start();
 ```
 
-`Builder.property(key, value)` applies `environment.with(key, value)` — an
+`Builder.property(key, value)` applies `variables.with(key, value)` — an
 immutable override tracked by `isOverridden` (see
-[environment-and-module-builders.md](environment-and-module-builders.md)).
+[variables-and-module-builders.md](variables-and-module-builders.md)).
 Upper layers (`L1AppStarter`, `L2AppStarter`) call the same `start()` after
 registering their own modules — the `<=== Lx NAME STARTED ===>` banner
 convention brackets each layer.
@@ -171,10 +171,10 @@ verification entirely):
 
 | Variable / knob | Default | Since | Notes |
 |-----------------|---------|-------|-------|
-| `MAIN_MODULE_CORE_AUTO_START` | `false` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/env/modules/MainModuleBuilder.java`. |
+| `MAIN_MODULE_CORE_AUTO_START` | `true` | 2.0 | `false` stops bootstrap after `BASIC_STARTED` — full module/secret/client build is skipped. Parsed in `builders/variables/modules/MainModuleBuilder.java`. |
 | `MAIN_MODULE_APP_NAME` | `"not-set"` | 2.0 | Display name in status output. |
 | `MAIN_MODULE_IS_APP_ACTIVE` | `false` | 2.0 | Initial app-activity flag; the watchdog propagates later changes. |
-| `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, engages the non-daemon terminal keep-alive for operator access; also suppresses `status != 0` shutdowns while the bootstrap window is open (see Behavior notes); either survivable flag engages the `jvm-liveness-sentinel` JVM pin at bootstrap. Re-read from the environment at failure and shutdown-call time by `CoreBootstrapModule`/`ShutdownControllerModule`. |
+| `MAIN_MODULE_FAILSAFE_MODE` | `false` | 2.0 | On core bootstrap failure, engages the non-daemon terminal keep-alive for operator access; also suppresses `status != 0` shutdowns while the bootstrap window is open (see Behavior notes); either survivable flag engages the `jvm-liveness-sentinel` JVM pin at bootstrap. Re-read from the variables at failure and shutdown-call time by `CoreBootstrapModule`/`ShutdownControllerModule`. |
 | `MAIN_MODULE_NEVER_TERMINATE_MODE` | `false` | 2.0 | Suppresses every `ShutdownControllerModule.shutdown(status != 0)` for the app lifetime — no latch claim, no teardown, no `System.exit`; engages the `jvm-liveness-sentinel` pin **and** the non-daemon terminal keep-alive at bootstrap so the app stays alive and workable after `main()`-return; `terminate()`/`shutdown(0)` is never suppressed. Read at bootstrap and shutdown-call time. |
 | `CORE_DEFAULT_PRESET_FALLBACK` | `false` | 2.0 | On a failed module build in the core groups, `ModuleBuilderControllerModule` falls back to the builder's `LxBuildableInt.buildDefaultPreset()` factory default (WARNING-logged); no exclusions. |
 | `EXECUTION_MODULE_SHUTDOWN_DRAIN_MS` | `5000` | 2.0 | Shutdown drain budget (see [network-request-sender.md](network-request-sender.md) for the module table). |
@@ -193,7 +193,7 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
 - Bootstrap-failure failsafe (`MAIN_MODULE_FAILSAFE_MODE`, default `false`):
   on **any** core bootstrap failure — both the `CoreStarterModule` error-result
   path and the `CoreBootstrapModule` exception path — `start()` first calls
-  `tryFailsafeTerminalKeepAlive`, which re-reads the flag from the environment
+  `tryFailsafeTerminalKeepAlive`, which re-reads the flag from the variables
   at failure time (so it still applies when `MainModule` itself failed to
   build) and delegates to the shared
   `TerminalKeepAliveModule.ensureNonDaemonTerminalAlive()` helper (see
@@ -246,7 +246,7 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
   keep-alive is not engaged — once a normal session exists, failsafe
   suppression is permanently inert, while a survived keep-alive keeps failsafe
   suppression for the session (there is no bootstrap-retry path). Flags are
-  read at shutdown-call time through `ModuleManager.getEnvironment()`; every
+  read at shutdown-call time through `ModuleManager.getVariables()`; every
   suppressed call re-invokes the keep-alive ensure, and suppression requires
   its success **except** that an already-engaged keep-alive keeps
   NEVER_TERMINATE suppressing even when the fresh ensure fails (FAILSAFE still
@@ -256,11 +256,11 @@ fallback; `ModuleManager.getAppVersion()` is the *application* version set via
   both skip flag verification entirely and run the full sequence.
 - Default-preset fallback (`CORE_DEFAULT_PRESET_FALLBACK`, default `false`):
   inside `buildBasicModules`/`buildAdditionalModules`, a failed `builder.build()`
-  triggers `builder.buildDefaultPreset()` — all twelve env builders override it
-  with an empty-environment rebuild (`ARE_SET=true` factory defaults). The
+  triggers `builder.buildDefaultPreset()` — all twelve var builders override it
+  with an empty-variables rebuild (`ARE_SET=true` factory defaults). The
   original failure keeps its `ERROR` logs; the fallback logs a `WARNING` naming
   the module key, and there are **no exclusions** — a `main-module` fallback
-  produces `CORE_AUTO_START=false`, so bootstrap "succeeds" with Phase 2
+  produces `CORE_AUTO_START=false` (explicit opt-out), so bootstrap "succeeds" with Phase 2
   skipped. Preset-unavailable builders (e.g. the HTTP client builders, which
   inherit the interface default) keep the original failure. Scope: L0 core
   groups only — upper-layer (`L1`/`L2`) module builds bypass the controller.
@@ -373,10 +373,10 @@ flowchart TD
   [bootstrap/LifecycleControllerModule.md](bootstrap/LifecycleControllerModule.md)
   (note: that page covers the *execution* lifecycle controller)
 - [module-registry.md](module-registry.md), [secrets-management.md](secrets-management.md),
-  [http-clients.md](http-clients.md), [environment-and-module-builders.md](environment-and-module-builders.md)
+  [http-clients.md](http-clients.md), [variables-and-module-builders.md](variables-and-module-builders.md)
 - [architecture/README.md](../architecture/README.md) (boot phases),
   [guides/getting-started.md](../guides/getting-started.md)
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

@@ -49,7 +49,7 @@ export FILE_LOGGING_ALL_IN_ONE_FILE_NAME=application.log
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxEnvironmentInt.parseString()` |
+| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxVariablesInt.parseString()` |
 | `FileLogSinkModule` | `fetchFileNames()` — combined-file target and duplicate-write suppression |
 
 ## Stored in

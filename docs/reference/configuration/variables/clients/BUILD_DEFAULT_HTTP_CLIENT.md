@@ -34,11 +34,11 @@ export BUILD_DEFAULT_HTTP_CLIENT=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 
 ## Stored in
 
 `ClientsModule.BUILD_DEFAULT_HTTP_CLIENT`
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

@@ -22,7 +22,7 @@ import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.AsyncFileLogSinkModule;
 import io.github.dp3510.core.tools.debugging.FileLogSinkModule;
 import io.github.dp3510.core.tools.debugging.LogEvent;
@@ -88,7 +88,7 @@ public class LifecycleHardeningCrossCuttingTest {
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "c08-reserve-rollback",
-            EnvironmentModule.of(values)
+            VariablesModule.of(values)
         ).processingWithResult();
 
         assertNotNull(result);
@@ -113,7 +113,7 @@ public class LifecycleHardeningCrossCuttingTest {
 
         ProcessingResult<Boolean> result = new CoreStarterModule(
             "c08-reserve-degraded",
-            EnvironmentModule.of(values)
+            VariablesModule.of(values)
         ).processingWithResult();
 
         assertNotNull(result);

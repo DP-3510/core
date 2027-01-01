@@ -45,7 +45,7 @@ export TERMINAL_PROGRESS_MAX_LINE_WIDTH=400
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()`, validates `>= MIN_LINE_WIDTH` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()`, validates `>= MIN_LINE_WIDTH` |
 | `ProgressModule` | `TERMINAL_PROGRESS_MAX_LINE_WIDTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveMaxLineWidth()` — lazy resolution; upper bound of the line-width clamp |
 

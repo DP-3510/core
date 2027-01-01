@@ -12,7 +12,9 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.RootProtectionModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class RootProtectionStatsCommandTest {
@@ -20,11 +22,15 @@ public class RootProtectionStatsCommandTest {
     private final RootProtectionModule originalRootProtectionModule =
         ModuleManager.getModule(RootProtectionModule.class);
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     private ProcessingResult<Boolean> lastResult;
 
     @AfterEach
     public void restoreRuntimeState() {
         restoreModule(RootProtectionModule.class, this.originalRootProtectionModule);
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -38,6 +44,14 @@ public class RootProtectionStatsCommandTest {
 
         if (module != null)
             ModuleManager.addModule(type, module);
+    }
+
+    private <T> void installModule(
+        Class<T> type,
+        T module
+    ) {
+        ModuleManager.removeModule(type);
+        ModuleManager.addModule(type, module);
     }
 
     private void uninstallStatsModule() {
@@ -129,10 +143,63 @@ public class RootProtectionStatsCommandTest {
         assertEquals(Boolean.TRUE, result.getData());
 
         assertTrue(output.contains("[ACTIVE]"));
-        // env-resolved (ARE_SET) values print for non-sensitive knobs;
+        // var-resolved (ARE_SET) values print for non-sensitive knobs;
         // the token-named knob value stays redacted
         assertTrue(output.contains("PERMISSIVE"));
         assertTrue(output.contains("true"));
         assertTrue(output.contains("<redacted>"));
+    }
+
+    // ==================== layer-colored output (s11) ====================
+
+    @Test
+    public void testSectionTitleCarriesCommandLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+
+        RootProtectionStatsCommand command = new RootProtectionStatsCommand();
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = command.processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(this.lastResult.getSuccess());
+
+        // the title resolves through LayerOutput.resolveCommand(this) —
+        // the command lives in io.github.dp3510.core.* so the expected
+        // layer is "core"; applyStyle computes the effective SGR so the
+        // assertion stays honest under any TERMINAL_OUTPUT_* config
+        String commandLayer = LayerOutput.resolveCommand(command);
+        assertEquals("core", commandLayer);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Root protection")), output);
+    }
+
+    @Test
+    public void testSectionTitlePlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+
+        RootProtectionStatsCommand command = new RootProtectionStatsCommand();
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = command.processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(this.lastResult.getSuccess());
+
+        // plain fallback intact: the title renders without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Root protection"), output);
+        assertFalse(output.contains("\u001B[36mRoot protection"), output);
     }
 }

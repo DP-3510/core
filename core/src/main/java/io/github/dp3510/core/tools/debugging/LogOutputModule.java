@@ -462,6 +462,15 @@ public final class LogOutputModule implements LxLoggerInt, LxLogSinkInt {
     // resource (the reporter is daemon and self-terminates once the
     // queue drains), so nothing else needs releasing. Post-stop prints
     // degrade to the sinks' own closed-path warnings — never a hang.
+    // test seam — bounded wait until the async console channel has
+    // written every queued line (see BoundedConsoleLogSinkModule
+    // .awaitDrained). System.out/System.err-capturing tests call this
+    // before swapping streams so a line enqueued by an earlier test
+    // cannot flush into the capture window
+    public boolean awaitConsoleAsyncDrained() {
+        return this.ASYNC_CONSOLE_SINK.awaitDrained(2_000L);
+    }
+
     public ProcessingResult<Boolean> shutdownAsyncChannels() {
         synchronized (ASYNC_CHANNELS_STOP_LOCK) {
             if (this.asyncChannelsStopped)

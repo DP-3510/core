@@ -20,8 +20,8 @@ Class-by-class reference for core `2.0.0`.
 | [File logging](FileLogging.md) | `io.github.dp3510.core.tools.debugging` | Run-specific persistent file logging, recovery, and lifecycle (since 1.5.0) |
 | [Task logging](TaskLogging.md) | `io.github.dp3510.core.tools.debugging` | Per-task `<slug>.log` / `<slug>.perf.log` files under `tasks/` — markers, formats, engine emission (since 2.0.0-beta-01) |
 | [ExceptionDiagnostics](ExceptionDiagnostics.md) | `io.github.dp3510.core.tools.debugging` | Compact root-cause exception diagnostics (since 1.5.0) |
-| [Parse](Parse.md) | `io.github.dp3510.core.tools` | Env string -> typed value with validation |
-| [EnvironmentModule](EnvironmentModule.md) | `io.github.dp3510.core.tools` | Injectable immutable configuration source |
+| [Parse](Parse.md) | `io.github.dp3510.core.tools` | Var string -> typed value with validation |
+| [VariablesModule](VariablesModule.md) | `io.github.dp3510.core.tools` | Injectable immutable configuration source |
 | [Sensitive](Sensitive.md) | `io.github.dp3510.core.tools.security` | Output redaction marker for secret-bearing fields |
 | [ShutdownControllerModule](ShutdownControllerModule.md) | `io.github.dp3510.core.lifecycle` | Replaceable process-shutdown boundary with survivable-mode suppression |
 | [TerminalKeepAliveModule](TerminalKeepAliveModule.md) | `io.github.dp3510.core.lifecycle` | Single-flight non-daemon terminal keep-alive shared by failsafe and shutdown suppression |
@@ -53,7 +53,7 @@ Class-by-class reference for core `2.0.0`.
 ## How they fit together
 
 ```
-CoreStarterModule ──► ModuleBuilderControllerModule ──► *ModuleBuilder ──► EnvironmentModule/Parse
+CoreStarterModule ──► ModuleBuilderControllerModule ──► *ModuleBuilder ──► VariablesModule/Parse
                      │                              │
                      │                              └──► ModuleManager.set*Module()
                      └──► *HttpClientBuilder ──────► ModuleManager.set*HttpClient()

@@ -43,7 +43,7 @@ Each retry then sleeps 500–750 ms.
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseLong()`; rejects values `< 0` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseLong()`; rejects values `< 0` |
 | `NetworkRequestSenderModule` | `resolveRetryPolicy()` / `sleepBeforeRetry()` |
 
 ## Stored in

@@ -47,7 +47,7 @@ export TERMINAL_COMPLETION_MAX_ROWS=12
 
 | Class | Method |
 |-------|--------|
-| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `TerminalConfigurationsModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `TerminalConfigurationsModule` | `TERMINAL_COMPLETION_MAX_ROWS` field |
 | `TerminalInputStreamModule` | `resolveCompletionMaxRows()` — lazy resolution; completion-list row cap |
 
@@ -63,4 +63,4 @@ export TERMINAL_COMPLETION_MAX_ROWS=12
 - [TERMINAL_COMPLETION_MAX_CANDIDATES.md](TERMINAL_COMPLETION_MAX_CANDIDATES.md) — provider-side candidate bound
 - [TERMINAL_HISTORY_MAX_SIZE.md](TERMINAL_HISTORY_MAX_SIZE.md) — line-editor history cap
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

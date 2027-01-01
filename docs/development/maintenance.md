@@ -92,8 +92,8 @@ reviewed and gated like code changes.
   [STYLE_GUIDE.md](../../STYLE_GUIDE.md) (repo rules),
   [DOCUMENTATION_STANDARDS.md](../DOCUMENTATION_STANDARDS.md) (page
   rules), and this process page.
-- The reviewer spot-verifies factual claims against current source: env vars
-  vs `builders/env/*` literals, `$` commands vs command registrations, class
+- The reviewer spot-verifies factual claims against current source: variables
+  vs `builders/variables/*` literals, `$` commands vs command registrations, class
   names vs the post-rename tree, defaults vs `modules/*Module.java`.
 - `check-docs.sh` green is a precondition for merge, not a substitute for
   review — the lint cannot detect a wrong-but-well-formed claim.
@@ -183,4 +183,4 @@ owns the cut mechanics.
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

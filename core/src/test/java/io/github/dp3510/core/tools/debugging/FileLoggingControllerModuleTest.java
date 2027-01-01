@@ -107,12 +107,12 @@ public class FileLoggingControllerModuleTest {
         assertEquals("current-run", controller.getRunDirectory().getFileName().toString());
 
         // two-level tree: <base>/<app-session>/current-run with the
-        // sanitized APP_NAME slug
+        // sanitized APP_NAME slug and the first per-date run index 0
         Path appSessionDirectory = controller.getRunDirectory().getParent();
         assertNotNull(appSessionDirectory);
         assertEquals(tempDir, appSessionDirectory.getParent());
         assertTrue(appSessionDirectory.getFileName().toString()
-            .matches("test-app-\\d{4}\\.\\d{2}\\.\\d{2}-\\d{6}"),
+            .matches("test-app-\\d{4}\\.\\d{2}\\.\\d{2}-0"),
             "unexpected app-session name: " + appSessionDirectory.getFileName());
 
         // second start while running reports already-active

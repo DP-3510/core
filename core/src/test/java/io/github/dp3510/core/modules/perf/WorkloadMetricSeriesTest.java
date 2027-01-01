@@ -154,7 +154,7 @@ public class WorkloadMetricSeriesTest {
 
     @Test
     public void testProfileSuppliesLabelsAndExpectedElementsBaseline() {
-        Map<String, String> labels = Collections.singletonMap("env", "prod");
+        Map<String, String> labels = Collections.singletonMap("var", "prod");
         WorkloadPerformanceProfile profile = new WorkloadPerformanceProfile(
             "workload-i", "task-9", "Display", 0, 0, 0, 0L, 2048L, labels
         );
@@ -162,7 +162,7 @@ public class WorkloadMetricSeriesTest {
         WorkloadMetricSeries series = new WorkloadMetricSeries("workload-i/task-9", profile);
 
         WorkloadMetricSnapshot snapshot = series.captureSnapshot();
-        assertEquals("prod", snapshot.getMetricLabels().get("env"));
+        assertEquals("prod", snapshot.getMetricLabels().get("var"));
         assertEquals(2048L, snapshot.getExpectedElementsPerCycle());
 
         // re-registration replaces labels/baseline

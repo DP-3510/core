@@ -53,7 +53,7 @@ export FILE_LOGGING_TERMINAL_SESSION_FILE_NAME=terminal-session.log
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxEnvironmentInt.parseString()`, validates file-name rules and difference from `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` |
+| `FileLoggingModuleBuilder` | `build()` / `validateInputArgs()` — reads through `LxVariablesInt.parseString()`, validates file-name rules and difference from `FILE_LOGGING_ALL_IN_ONE_FILE_NAME` |
 | `FileLoggingControllerModule` | `start()` — passes the name to `TerminalSessionCaptureControllerModule.start()` |
 | `TerminalSessionCaptureControllerModule` | `start()` — opens the session writer inside the run directory |
 
@@ -67,4 +67,4 @@ export FILE_LOGGING_TERMINAL_SESSION_FILE_NAME=terminal-session.log
 - [FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md](FILE_LOGGING_ALL_IN_ONE_FILE_NAME.md)
 - [FILE_LOGGING_MODE.md](FILE_LOGGING_MODE.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

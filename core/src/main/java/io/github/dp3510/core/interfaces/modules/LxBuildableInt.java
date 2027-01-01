@@ -10,7 +10,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  * {@code T} through a single {@link #build()} call.
  *
  * <p>Implemented by the {@code *Builder} classes under
- * {@code builders/} (HTTP client builders, environment module builders,
+ * {@code builders/} (HTTP client builders, variables module builders,
  * etc.).
  *
  * @param <T> the type produced by {@link #build()}
@@ -28,7 +28,7 @@ public interface LxBuildableInt<T> {
 
     /**
      * Builds the instance from factory defaults, ignoring the configured
-     * environment. Used by the default-preset fallback
+     * variables. Used by the default-preset fallback
      * ({@code CORE_DEFAULT_PRESET_FALLBACK}) when {@link #build()} fails.
      *
      * <p>The default implementation reports that no default preset is

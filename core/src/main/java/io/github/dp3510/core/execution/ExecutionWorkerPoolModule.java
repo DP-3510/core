@@ -149,7 +149,7 @@ public class ExecutionWorkerPoolModule implements WorkerPoolInt, LxTeardownInt {
             TimeUnit.MILLISECONDS,
             new PriorityAwareWorkerQueue(
                 this.queueCapacity,
-                // s6 K1 — env knob latched at construction; the builder
+                // s6 K1 — var knob latched at construction; the builder
                 // validates > 0 and the Math.max floor keeps a
                 // hand-constructed module from killing the pool ctor
                 // (the queue itself rejects <= 0)

@@ -67,7 +67,7 @@ SDK, adapter, or remote infrastructure integration.
 | Starter | `L1AppStarter`, `L2AppStarter` | Starts lower dependencies and initializes the current layer |
 | Module builder | `L1ModuleBuilderControllerModule` | Builds SDK modules, clients, parsers, and tools |
 | Command setter | `L2CommandSetterModule` | Registers or replaces terminal commands |
-| Loader | `L1DataLoadControllerModule` | Loads environment or remote data/secrets when the SDK needs them |
+| Loader | `L1DataLoadControllerModule` | Loads variables or remote data/secrets when the SDK needs them |
 | Modules | `MarketDataModule` | SDK or application configuration state |
 | Client/adapter | `MarketDataClient`, `ExampleSdkAdapter` | Optional external system integration |
 | Parser/handler | `ResponseHandler`, `DataHandler` | Data transformation and processing support |

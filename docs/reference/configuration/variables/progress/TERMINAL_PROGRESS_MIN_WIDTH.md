@@ -44,7 +44,7 @@ export TERMINAL_PROGRESS_MIN_WIDTH=20
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_MIN_WIDTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveMinTerminalWidth()` — lazy resolution |
 
@@ -58,4 +58,4 @@ readable via `ModuleManager.getModule(ProgressModule.class)`.
 - [TERMINAL_PROGRESS_DEFAULT_WIDTH.md](TERMINAL_PROGRESS_DEFAULT_WIDTH.md) — fallback terminal width when no probe is available
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) — smallest rendered progress line
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

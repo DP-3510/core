@@ -19,11 +19,11 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.CoreBootstrapModule;
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.terminal.TerminalModule;
-import io.github.dp3510.core.builders.env.modules.MainModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.MainModuleBuilder;
 import io.github.dp3510.core.modules.MainModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // single-flight, thread daemon-mode, the test reset hook, the
 // lifecycle-state loop exit, the TerminalModule.start() normal-session
 // marker fix (daemon sessions pin nothing and must not close the failsafe
-// suppression window) and the CoreStarterModule env-flag gate through a
+// suppression window) and the CoreStarterModule var-flag gate through a
 // hermetic CoreBootstrapModule run. EVERY engagement test relies on
 // ModuleManager.resetForTests() stopping the sentinel — a leaked
 // non-daemon thread would pin the surefire JVM forever.
@@ -43,7 +43,7 @@ public class JvmLivenessSentinelModuleTest {
 
     private static final String SENTINEL_THREAD_NAME = "jvm-liveness-sentinel";
 
-    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
+    private final LxVariablesInt originalVariables = ModuleManager.getVariables();
 
     @BeforeEach
     public void resetStateBefore() {
@@ -60,8 +60,8 @@ public class JvmLivenessSentinelModuleTest {
 
         ShutdownControllerModule.resetToDefault();
 
-        if (this.originalEnvironment != null)
-            ModuleManager.setEnvironment(this.originalEnvironment);
+        if (this.originalVariables != null)
+            ModuleManager.setVariables(this.originalVariables);
 
         // stops the sentinel BEFORE the registry reset clears the
         // lifecycle status the loop polls
@@ -261,7 +261,7 @@ public class JvmLivenessSentinelModuleTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
 
             ModuleManager.initTerminal();
             TerminalModule terminal = ModuleManager.getTerminal();
@@ -682,21 +682,21 @@ public class JvmLivenessSentinelModuleTest {
         return values;
     }
 
-    private static void installEnvironment(
+    private static void installVariables(
         Map<String, String> values
     ) {
-        EnvironmentModule environment = EnvironmentModule.of(values);
-        ModuleManager.setEnvironment(environment);
+        VariablesModule variables = VariablesModule.of(values);
+        ModuleManager.setVariables(variables);
         // survivable-mode flags are build-time MainModule configuration
         // (audit B6a) — mirror the bootstrap path so shutdown-time reads
         // see the same values; an unparsable flag fails the build and
         // leaves the module absent, matching the "flag off" fallback
-        ProcessingResult<MainModule> built = new MainModuleBuilder(environment).build();
+        ProcessingResult<MainModule> built = new MainModuleBuilder(variables).build();
         if (built.getSuccess() && built.getData() != null)
             ModuleManager.setMainModule(built.getData());
     }
 
-    // minimal bootstrap env: CORE_AUTO_START=false returns right after
+    // minimal bootstrap var: CORE_AUTO_START=false returns right after
     // BASIC_STARTED — past the sentinel install point, before the
     // additional-modules build — so the gate is exercised without HTTP
     // clients, secrets loaders or file logging traffic
@@ -713,7 +713,7 @@ public class JvmLivenessSentinelModuleTest {
     ) {
         return CoreBootstrapModule.builder()
             .appVersion("jvm-liveness-sentinel-test")
-            .environment(EnvironmentModule.of(values))
+            .variables(VariablesModule.of(values))
             .startTerminal(false)
             .build()
             .start();

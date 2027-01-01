@@ -22,7 +22,7 @@ behaves so call sites can use it correctly. Per-class pages:
 
 N/A — no configuration surface of its own. Output gating reads
 `DebuggingModule.*_OUT_PUT` and `FileLoggingModule.FILE_LOGGING_*_OUT_PUT`
-(see [environment-and-module-builders.md](environment-and-module-builders.md));
+(see [variables-and-module-builders.md](variables-and-module-builders.md));
 progress rendering is selected internally by
 `TerminalProgressRendererResolverModule`.
 
@@ -162,8 +162,8 @@ session.complete();               // exactly once — see finalization below
 
 ## `Parse` and `Sensitive`
 
-- `Parse.to*` (`tools/Parse.java`) is the typed env parser behind
-  `EnvironmentModule.parse*`: `toString`, `toCharArray`, `toInt`, `toPort`,
+- `Parse.to*` (`tools/Parse.java`) is the typed var parser behind
+  `VariablesModule.parse*`: `toString`, `toCharArray`, `toInt`, `toPort`,
   `toLong`, `toBoolean`, plus `toSha256(String|char[])`. Default-value
   overloads distinguish unset from unparseable.
 - `@Sensitive` is a `RetentionPolicy.RUNTIME` field annotation — purely a
@@ -190,10 +190,10 @@ session.complete();               // exactly once — see finalization below
   [api/components/Sensitive.md](../api/components/Sensitive.md),
   [LogOutputModule.md](LogOutputModule.md)
 - [network-request-sender.md](network-request-sender.md) (sender's progress +
-  quiet-factory usage), [environment-and-module-builders.md](environment-and-module-builders.md)
+  quiet-factory usage), [variables-and-module-builders.md](variables-and-module-builders.md)
 - [reference/conventions/result-statuses.md](../reference/conventions/result-statuses.md),
   [logging/](logging/) (sink side)
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-22
+**Last verified:** 2.0.0 — 2026-12-30

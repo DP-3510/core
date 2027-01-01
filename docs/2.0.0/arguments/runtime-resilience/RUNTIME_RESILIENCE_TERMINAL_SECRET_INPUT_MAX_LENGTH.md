@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -22,10 +22,10 @@ Optional.
 
 ## Purpose
 
-Maximum buffer length in characters for the masked terminal secret-input lane (lifecycle-hardening c-05). Must be >= 1. Enforced DURING accumulation in `SecretInputModule.readSecret` and again at queue time in `CommandInputStreamModule.writeSecret` — over-length input is rejected, never truncated. The name contains `SECRET`, so `Output.isSensitiveName` redacts its value in `$ env`, `$ env-var`, and `*-stats` listings.
+Maximum buffer length in characters for the masked terminal secret-input lane (lifecycle-hardening c-05). Must be >= 1. Enforced DURING accumulation in `SecretInputModule.readSecret` and again at queue time in `CommandInputStreamModule.writeSecret` — over-length input is rejected, never truncated. The name contains `SECRET`, so `Output.isSensitiveName` redacts its value in `$ var`, `$ var-var`, and `*-stats` listings.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-edit` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -38,7 +38,7 @@ export RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH=1024
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `SecretInputModule` | `readSecret(char[], int)` — accumulation cap (via `TerminalModule.processPendingSecretInput`) |
 | `CommandInputStreamModule` | `writeSecret(char[])` — queue-time length gate |
 

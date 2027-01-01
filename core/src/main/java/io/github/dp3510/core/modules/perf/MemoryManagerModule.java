@@ -16,7 +16,8 @@ import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
 import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
-import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.CleanupPoint;
 import io.github.dp3510.core.modules.perf.models.GcRequestContext;
@@ -46,7 +47,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // sweep+report when PERF_EXPLICIT_GC_ENABLED=false or no GC controller
 // is registered. The metric CleanupReport event is PERF-07 scope; the
 // pipeline logs before/after heap in its result message meanwhile.
-// Implements LxStartableInt / LxStoppableInt so PerfCoordinatorModule
+// Implements LxStartableInt / LxTeardownInt so PerfCoordinatorModule
 // manages its lifecycle. Lifecycle (F36): stop() publishes STOPPING for
 // the whole bounded scheduler drain so a concurrent start() is rejected
 // with WARNING instead of building a second sampler; the guarantee is
@@ -56,7 +57,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // construction from RuntimeMXBean input arguments and shared with
 // GcControllerModule (PERF-05) through isExplicitGcDisabled(); non-flag
 // mechanisms (agents, diagnostic commands) are a documented limitation.
-public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableInt, LxStoppableInt {
+public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableInt, LxTeardownInt {
 
     // VARIABLES
     private static final long DEFAULT_SAMPLE_INTERVAL_MS = 5000L;
@@ -95,6 +96,15 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
     private volatile boolean ADAPTIVE_THRESHOLD_REPORT_WARNED;
     private volatile int LAST_ADAPTIVE_PRESSURE_THRESHOLD;
     private volatile boolean ADAPTIVE_THRESHOLD_REARMED;
+    // pressure-transition log discipline: the FIRST escalation into
+    // WARNING keeps the WARNING level (a real state change worth a
+    // console line); subsequent WARNING entries are routine flap
+    // telemetry — the machine already hysteresis-gates them, but a
+    // heap hovering near the band can still re-enter WARNING every
+    // recovery streak, so repeats downgrade to INFO (still in the
+    // log pipeline, console-suppressed by default). CRITICAL stays
+    // ERROR on every entry — it is a genuine problem signal
+    private volatile int WARNING_TRANSITION_COUNT;
     // F36 tri-state: true from the moment stop() detaches the scheduler
     // until the bounded drain completes; start() rejects while set
     private volatile boolean STOPPING;
@@ -190,6 +200,15 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the memory manager module.", e);
         }
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: perf/monitoring
+    // infrastructure is CORE_INFRA; the declared CORE_INFRA/0 matches
+    // the walk's former undeclared default exactly, so shutdown order
+    // is unchanged — only the one-time migration WARNING goes away
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
     }
 
     public ProcessingResult<Boolean> stop() {
@@ -497,8 +516,9 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
             this.LAST_SAMPLE = memorySample;
 
             // pressure machine (§1.4): every transition emits a
-            // ProcessingResult — WARNING for →WARNING, ERROR for
-            // →CRITICAL, INFO for recovery; the §09 metric event is
+            // ProcessingResult — ERROR for →CRITICAL, WARNING for the
+            // FIRST →WARNING escalation (repeats are INFO flap
+            // telemetry), INFO for recovery; the §09 metric event is
             // PERF-07 scope. Entering CRITICAL triggers the PRESSURE
             // cleanup evaluation once per escalation (§1.4/§1.6); the
             // cleanup gates and the GC-controller rate limits decide
@@ -540,8 +560,16 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
 
             if (nextState == MemoryPressureState.CRITICAL)
                 ProcessingResult.error(LogStatus.ERROR, transitionMessage);
-            else if (nextState == MemoryPressureState.WARNING)
-                ProcessingResult.error(LogStatus.WARNING, transitionMessage);
+            else if (nextState == MemoryPressureState.WARNING) {
+                // first WARNING escalation warns; repeated entries
+                // (NORMAL↔WARNING flap around the band) are INFO —
+                // the transition is still recorded, just not at a
+                // level that floods the console/warning log
+                if (this.WARNING_TRANSITION_COUNT++ == 0)
+                    ProcessingResult.error(LogStatus.WARNING, transitionMessage);
+                else
+                    ProcessingResult.success(LogStatus.INFO, transitionMessage, true);
+            }
             else
                 ProcessingResult.success(LogStatus.INFO, transitionMessage, true);
         }

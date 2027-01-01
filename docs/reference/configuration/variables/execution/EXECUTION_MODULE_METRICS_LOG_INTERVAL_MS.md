@@ -37,7 +37,7 @@ export EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS=0   # disable the periodic line
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ModuleManagerModule.initExecutionMetrics` | pushes the interval into the registry at init |
 
 ## Stored in
@@ -48,4 +48,4 @@ export EXECUTION_MODULE_METRICS_LOG_INTERVAL_MS=0   # disable the periodic line
 
 - [EXECUTION_MODULE_METRICS_ENABLED.md](EXECUTION_MODULE_METRICS_ENABLED.md) — registry switch
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

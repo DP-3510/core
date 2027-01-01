@@ -13,14 +13,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 // own
 import io.github.dp3510.core.TestSupport;
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
 import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -86,7 +86,7 @@ public class PerfMetricsPersistenceModuleTest {
     private PerformanceTuningModule buildTuningModule(
         Map<String, String> overrides
     ) {
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(overrides)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(overrides)).build().getData();
     }
 
     private PerformanceTuningModule buildPersistenceTuning(

@@ -18,7 +18,8 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // immutability/copy-on-construct, EMPTY sentinel, maskedSegment vs
 // rawSegment, maskedLine chain rendering, docs group/sensitive
 // semantics, meta-flag outcome/context DTOs, and the default
-// interrupt()/fetchInteractiveInput()/fetchCommandDocs()/execute()
+// interrupt()/fetchInteractiveInput()/fetchCommandDocs()/
+// fetchCommandLayer()/execute()
 // bridges. Hermetic: no TerminalModule, no ModuleManager state.
 public class TerminalCommandContractTest {
 
@@ -395,6 +396,18 @@ public class TerminalCommandContractTest {
         assertNotNull(docs.fetchArgs());
         assertTrue(docs.fetchArgs().isEmpty());
         assertEquals(TerminalCommandDocs.DEFAULT_GROUP, docs.fetchGroup());
+    }
+
+    @Test
+    public void testDefaultFetchCommandLayerIsNull() {
+        // layer-colored-output s05a: the declared-layer seam defaults
+        // to null so every existing command keeps the honest
+        // package-inference path in LayerOutput.resolveCommand —
+        // declaring is opt-in for commands generic resolution
+        // mislabels
+        LxCommandInt command = new DefaultContractProbeCommand();
+
+        assertNull(command.fetchCommandLayer());
     }
 
     @Test

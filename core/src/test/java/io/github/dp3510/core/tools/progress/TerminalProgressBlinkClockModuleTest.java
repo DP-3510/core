@@ -188,7 +188,7 @@ public class TerminalProgressBlinkClockModuleTest {
         try {
             // eight ticks at the configured 50 ms period must arrive in well
             // under two seconds; at the 500 ms built-in default the same
-            // count needs ~3.5 s, so this also proves the env period is honored
+            // count needs ~3.5 s, so this also proves the var period is honored
             assertTrue(awaitTickCountAtLeast(firstSubscriber, 8), "First blink clock subscriber did not receive 8 ticks.");
             assertTrue(awaitTickCountAtLeast(secondSubscriber, 8), "Second blink clock subscriber did not receive 8 ticks.");
             assertTrue(awaitTickCountAtLeast(thirdSubscriber, 8), "Third blink clock subscriber did not receive 8 ticks.");

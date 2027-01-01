@@ -36,7 +36,7 @@ export DEBUGGING_MODULE_TOGGLE_TIME_HOURS=2
 
 | Class | Method |
 |-------|--------|
-| `DebuggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseLong()` |
+| `DebuggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseLong()` |
 | `ProcessingResult` | `logBuilder()` — `createdAt.minusHours(...)` |
 
 ## Stored in

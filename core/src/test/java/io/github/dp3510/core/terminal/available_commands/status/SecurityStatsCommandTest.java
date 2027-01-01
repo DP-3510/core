@@ -12,7 +12,9 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.SecurityModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class SecurityStatsCommandTest {
@@ -20,11 +22,15 @@ public class SecurityStatsCommandTest {
     private final SecurityModule originalSecurityModule =
         ModuleManager.getModule(SecurityModule.class);
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     private ProcessingResult<Boolean> lastResult;
 
     @AfterEach
     public void restoreRuntimeState() {
         restoreModule(SecurityModule.class, this.originalSecurityModule);
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -34,6 +40,16 @@ public class SecurityStatsCommandTest {
     ) {
         // typed addModule is putIfAbsent and typed replaceModule is
         // update-only, so a faithful restore is remove-then-add
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    private <T> void installModule(
+        Class<T> type,
+        T module
+    ) {
         ModuleManager.removeModule(type);
 
         if (module != null)
@@ -128,11 +144,71 @@ public class SecurityStatsCommandTest {
         assertEquals(Boolean.TRUE, result.getData());
 
         assertTrue(output.contains("[ACTIVE]"));
-        // the env-resolved (ARE_SET) module reports true; the secret/token
+        // the var-resolved (ARE_SET) module reports true; the secret/token
         // knob values stay redacted even for an installed module
         assertTrue(output.contains("true"));
         assertTrue(output.contains("<redacted>"));
         assertFalse(output.contains("48"));
         assertFalse(output.contains("7"));
+    }
+
+    // TESTS — layer-colored-output s10: the "Security" section title
+    // goes through the layer overload with LayerOutput.resolveCommand
+    // ("core" -> cyan under the default style map);
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain fallback
+    @Test
+    public void testSectionTitleCarriesCoreLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        uninstallStatsModule();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new SecurityStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // the title carries the resolved command layer style — the
+        // command lives in io.github.dp3510.core.* so the expected
+        // layer is "core"; applyStyle computes the effective SGR so
+        // the assertion stays honest under any TERMINAL_OUTPUT_* config
+        String commandLayer =
+            LayerOutput.resolveCommand(new SecurityStatsCommand());
+        assertEquals("core", commandLayer);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Security")), output);
+    }
+
+    @Test
+    public void testSectionTitlePlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+        uninstallStatsModule();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new SecurityStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // plain fallback intact: the title renders without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Security"), output);
+        assertFalse(output.contains("\u001B[36mSecurity"), output);
     }
 }

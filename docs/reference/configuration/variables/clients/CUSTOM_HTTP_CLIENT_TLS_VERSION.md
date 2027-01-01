@@ -36,11 +36,11 @@ export CUSTOM_HTTP_CLIENT_TLS_VERSION=TLSv1.3
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `ClientsModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 
 ## Stored in
 
 `ClientsModule.CUSTOM_HTTP_CLIENT_TLS_VERSION`
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

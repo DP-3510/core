@@ -1,6 +1,6 @@
 # Performance tuning variables (`PERF_*`)
 
-One file per environment variable consumed by `PerformanceTuningModuleBuilder` — the
+One file per variable consumed by `PerformanceTuningModuleBuilder` — the
 app-level performance-tuning surface (`PerformanceTuningModule` in
 `io.github.dp3510.core.modules`, consumed by the `io.github.dp3510.core.modules.perf` engine).
 All 37
@@ -87,11 +87,11 @@ is the directory-level map of the same files.
 - [../../performance/README.md](../../performance/README.md) — the feature
   documentation set that consumes these values (policies, memory/GC, adaptive
   engine, metrics), including
-  [configuration.md](../../performance/configuration.md), the grouped env-var
+  [configuration.md](../../performance/configuration.md), the grouped var
   narrative with validation gates.
 - [../../performance/workload-profiles.md](../../performance/workload-profiles.md)
   documents the **per-workload runtime** configuration plane
-  (`WorkloadPerformanceProfile`), which is programmatic and does not use env vars.
+  (`WorkloadPerformanceProfile`), which is programmatic and does not use variables.
 - The sibling directory [../performance/](../performance/) holds the two
   `PERFORMANCE_MODULE_*` stats-log variables of the `tools/performance` monitor —
   a different module; see [../README.md](../README.md) "Performance configuration".

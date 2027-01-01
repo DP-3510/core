@@ -42,7 +42,7 @@ export CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `NetworkSecretsLoaderModule` | `fetchSecrets()` — gates the custom client entry in the fallback chain |
 
 ## Stored in
@@ -55,4 +55,4 @@ export CUSTOM_HTTP_CLIENT_FALLBACK_ENABLED=false
 - [DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED.md](DEFAULT_HTTP_CLIENT_FALLBACK_ENABLED.md)
 - [TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md](TRUST_EVERY_ONE_HTTP_CLIENT_FALLBACK_ENABLED.md)
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

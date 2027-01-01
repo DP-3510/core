@@ -457,7 +457,7 @@ public class NetworkRequestFailureClassificationTest {
         }
     }
 
-    // ki-04 (D11): the retryable-stage allowlist comes from CLIENTS_MODULE env
+    // ki-04 (D11): the retryable-stage allowlist comes from CLIENTS_MODULE var
     // config; a stage outside the allowlist fails fast instead of retrying
     @Test
     public void testNonAllowlistedFailureStageIsNotRetried() {
@@ -646,15 +646,15 @@ public class NetworkRequestFailureClassificationTest {
         ProcessingResult<HttpResponse<String>> sendResult = sender.trySend(request, HttpResponse.BodyHandlers.ofString(), 1000);
 
         assertFalse(sendResult.getSuccess());
-        assertEquals(1, client.sendCount(), "a non-idempotent POST must not retry without the env opt-in");
+        assertEquals(1, client.sendCount(), "a non-idempotent POST must not retry without the var opt-in");
         assertTrue(sendResult.getMessage().contains("[admission]"), sendResult.getMessage());
         assertTrue(sendResult.getMessage().contains("attempt [1/1]"), sendResult.getMessage());
     }
 
-    // ki-04 (D11): a non-default fixed delay from CLIENTS_MODULE env config is
+    // ki-04 (D11): a non-default fixed delay from CLIENTS_MODULE var config is
     // slept between attempts (two sleeps for three attempts)
     @Test
-    public void testEnvConfiguredRetryDelayIsAppliedBetweenAttempts() {
+    public void testVarConfiguredRetryDelayIsAppliedBetweenAttempts() {
         ModuleManager.setClientsModule(retryClientsModule(150, 0, 0, 0, null));
 
         HttpRequest request = HttpRequest.newBuilder(TEST_URI).GET().build();
@@ -673,7 +673,7 @@ public class NetworkRequestFailureClassificationTest {
     // ki-04 (D11): a configured backoff base replaces the fixed delay — the
     // per-attempt delays grow exponentially (base * 2^(attempt-1))
     @Test
-    public void testEnvConfiguredBackoffReplacesFixedDelay() {
+    public void testVarConfiguredBackoffReplacesFixedDelay() {
         // the huge fixed delay would take ~10 s if it were still applied;
         // backoff base 60 ms yields ~60 + ~120 ms of sleeps instead
         ModuleManager.setClientsModule(retryClientsModule(5000, 60, 0, 0, null));

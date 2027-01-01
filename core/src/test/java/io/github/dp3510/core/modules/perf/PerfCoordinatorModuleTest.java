@@ -17,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.builders.ModuleBuilderControllerModule;
-import io.github.dp3510.core.builders.env.modules.PerformanceTuningModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.PerformanceTuningModuleBuilder;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.performance.LxAdaptiveDirectiveConsumerInt;
 import io.github.dp3510.core.interfaces.performance.LxAdaptivePolicyInt;
@@ -37,7 +37,7 @@ import io.github.dp3510.core.modules.perf.models.GcRequestDecision;
 import io.github.dp3510.core.modules.perf.models.GcStatsSnapshot;
 import io.github.dp3510.core.modules.perf.models.MemoryPressureState;
 import io.github.dp3510.core.modules.perf.models.MemorySample;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class PerfCoordinatorModuleTest {
@@ -260,7 +260,7 @@ public class PerfCoordinatorModuleTest {
     private PerformanceTuningModule buildTuningModule(
         Map<String, String> overrides
     ) {
-        return new PerformanceTuningModuleBuilder(EnvironmentModule.of(overrides)).build().getData();
+        return new PerformanceTuningModuleBuilder(VariablesModule.of(overrides)).build().getData();
     }
 
     // storeModule (overwrite) instead of addModule (putIfAbsent): bootstrap

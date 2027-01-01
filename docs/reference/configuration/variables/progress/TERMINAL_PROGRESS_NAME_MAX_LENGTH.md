@@ -41,7 +41,7 @@ export TERMINAL_PROGRESS_NAME_MAX_LENGTH=32
 
 | Class | Method |
 |-------|--------|
-| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxEnvironmentInt.parseInt()` |
+| `ProgressModuleBuilder` | `tryToBuild()` — reads through `LxVariablesInt.parseInt()` |
 | `ProgressModule` | `TERMINAL_PROGRESS_NAME_MAX_LENGTH` field |
 | `TerminalProgressLineBuilderModule` | `resolveNameMaxLength()` — lazy resolution; name-column width cap |
 
@@ -55,4 +55,4 @@ export TERMINAL_PROGRESS_NAME_MAX_LENGTH=32
 - [TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md](TERMINAL_PROGRESS_DESCRIPTION_MAX_LENGTH.md) — description column cap
 - [TERMINAL_PROGRESS_MIN_LINE_WIDTH.md](TERMINAL_PROGRESS_MIN_LINE_WIDTH.md) — smallest rendered progress line
 
-**Last verified:** 2.0.0 — 2026-12-18
+**Last verified:** 2.0.0 — 2026-12-30

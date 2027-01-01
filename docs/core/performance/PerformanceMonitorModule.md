@@ -78,7 +78,7 @@ Each successful tick also offers the freshly built metrics line to
   file logging being enabled plus `FILE_LOGGING_INFO_OUT_PUT`; with both disabled the write is a
   no-op.
 
-The cadence comes from `PerformanceModule` — built from the environment by
+The cadence comes from `PerformanceModule` — built from the variables by
 `PerformanceModuleBuilder`, held as the typed `ModuleManager` module
 `PERFORMANCE_MODULE`, and falling back to safe defaults when the module is absent:
 
@@ -133,4 +133,4 @@ a progress session is running. See [ConsoleControllerModule](../terminal/Console
   be `-1.0` (`n/a`) on JVMs that do not provide them.
 - The refresh thread is a daemon; it never keeps the JVM alive and stops with the console.
 
-**Last verified:** 2.0.0 — 2026-12-16
+**Last verified:** 2.0.0 — 2026-12-30

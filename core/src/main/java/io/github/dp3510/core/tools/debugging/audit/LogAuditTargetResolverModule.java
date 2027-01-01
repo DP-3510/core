@@ -383,7 +383,7 @@ public class LogAuditTargetResolverModule implements LxLogAuditTargetResolverInt
             return new LogAuditSessionInfo(
                 appSessionDirectory,
                 directoryName,
-                parseAppSessionStartedAtMillis(directoryName),
+                parseAppSessionStartedAtMillis(directoryName, appSessionDirectory),
                 dateSessionCount,
                 activeRun,
                 (int) fileStats[0],
@@ -474,26 +474,38 @@ public class LogAuditTargetResolverModule implements LxLogAuditTargetResolverInt
         }
     }
 
-    // parses the trailing <yyyy.MM.dd-HHmmss> timestamp of an app-session
-    // directory name (<slug>-<timestamp>) into epoch millis; returns -1 when
-    // the name does not carry a parseable timestamp
+    // parses the trailing <yyyy.MM.dd-HHmmss> timestamp of a legacy
+    // app-session directory name (<slug>-<timestamp>) into epoch millis.
+    // Index-named sessions (<slug>-<yyyy.MM.dd>-<runIndex>) carry no
+    // time-of-day, so their instant falls back to the directory mtime —
+    // the same fallback the retention housekeeper uses for non-timestamp
+    // names. Returns -1 when neither applies (unparseable names keep
+    // sorting last, as before)
     private long parseAppSessionStartedAtMillis(
-        String directoryName
+        String directoryName,
+        Path appSessionDirectory
     ) {
         try {
             if (directoryName == null)
                 return -1;
 
             int timestampStart = directoryName.length() - APP_SESSION_TIMESTAMP_LENGTH;
-            if (timestampStart <= 0 || directoryName.charAt(timestampStart - 1) != '-')
-                return -1;
+            if (timestampStart > 0 && directoryName.charAt(timestampStart - 1) == '-') {
+                try {
+                    String timestamp = directoryName.substring(timestampStart);
+                    LocalDateTime startedAt = LocalDateTime.parse(timestamp, LogSessionDirectoryNaming.APP_SESSION_TIMESTAMP_FORMATTER);
 
-            String timestamp = directoryName.substring(timestampStart);
-            LocalDateTime startedAt = LocalDateTime.parse(timestamp, LogSessionDirectoryNaming.APP_SESSION_TIMESTAMP_FORMATTER);
+                    return startedAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+                }
+                catch (DateTimeException e) {
+                    // not a legacy timestamp name — the index-name
+                    // mtime fallback below still applies
+                }
+            }
 
-            return startedAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-        }
-        catch (DateTimeException e) {
+            if (LogSessionDirectoryNaming.hasAppSessionIndexSuffix(directoryName))
+                return Files.getLastModifiedTime(appSessionDirectory).toInstant().toEpochMilli();
+
             return -1;
         }
         catch (Exception e) {

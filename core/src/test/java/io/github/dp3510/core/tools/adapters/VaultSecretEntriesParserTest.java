@@ -3,7 +3,7 @@ package io.github.dp3510.core.tools.adapters;
 import static org.junit.jupiter.api.Assertions.*;
 
 import tools.jackson.databind.ObjectMapper;
-import io.github.dp3510.core.interfaces.environment.RemoteSecretEntry;
+import io.github.dp3510.core.interfaces.secrets.RemoteSecretEntry;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import java.nio.charset.StandardCharsets;
 import java.util.List;

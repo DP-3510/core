@@ -7,6 +7,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.logging.LxLogRouterInt;
 import io.github.dp3510.core.interfaces.logging.LxLogSinkInt;
 import io.github.dp3510.core.modules.DebuggingModule;
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -38,16 +39,6 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 public class LogEventRouterModule implements LxLogRouterInt {
 
     // VARIABLES
-    private static final String RESET  = "\u001B[0m";
-
-    private static final String GREEN  = "\u001B[32m";          // INFO
-    private static final String CYAN = "\u001B[36m";            // MESSAGE
-    private static final String YELLOW = "\u001B[33m";          // WARNING
-    private static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
-    private static final String RED    = "\u001B[31m";          // ERROR
-    private static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
-    private static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
-
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
 
@@ -128,8 +119,12 @@ public class LogEventRouterModule implements LxLogRouterInt {
 
     // TOOLS
     // byte-identical port of the pre-pipeline printOutput builder:
-    // "[date] [time]\t<colored status prefix>\t<message>" + optional raw
-    // stack trace + optional "\n\t"-indented Output.format data block
+    // "[date] [time]<pad><colored status prefix><pad><message>" —
+    // fixed-column space padding via LogLineLayout (the retired '\t'
+    // separators rendered as ~zero-width in non-emulator consumers,
+    // collapsing the columns; spaces are identical in every renderer)
+    // + optional raw stack trace + optional "\n\t"-indented
+    // Output.format data block
     private String formatEvent(
         LogEvent<?> event
     ) {
@@ -138,7 +133,8 @@ public class LogEventRouterModule implements LxLogRouterInt {
         String time = event.getCreatedAt().minusHours(debuggingModule.TOGGLE_TIME_HOURS).format(TIME_FORMATTER);
 
         StringBuilder outputBuilder = new StringBuilder();
-        outputBuilder.append(String.format("[%s] [%s]\t%s\t%s", date, time, getColoredPrefix(event.getLogStatus()), event.getMessage()));
+        outputBuilder.append(LogLineLayout.header(date, time, getColoredPrefix(event.getLogStatus())));
+        outputBuilder.append(event.getMessage());
 
         if (event.getStackTrace() != null)
             outputBuilder.append(event.getStackTrace());
@@ -148,7 +144,11 @@ public class LogEventRouterModule implements LxLogRouterInt {
             outputBuilder.append("\n\t").append(formattedData.replace("\n", "\n\t"));
         }
 
-        return outputBuilder.toString();
+        // expandTabs rewrites the data block's (and any message's)
+        // tabs to the 8-cell stops an emulator would produce — the
+        // scrollback text painter and file viewers render the same
+        // columns instead of collapsing the control character
+        return LogLineLayout.expandTabs(outputBuilder.toString());
     }
 
     // ANSI prefixes identical to ProcessingResult.getColoredPrefix; the
@@ -158,13 +158,13 @@ public class LogEventRouterModule implements LxLogRouterInt {
         LogStatus status
     ) {
         switch (status) {
-            case CORE:      return BOLD_CYAN + "[CORE]     " + RESET;
-            case MESSAGE:   return CYAN     + "[MESSAGE]  " + RESET;
-            case SECURITY:  return ORANGE   + "[SECURITY] " + RESET;
-            case WARNING:   return YELLOW   + "[WARNING]  " + RESET;
-            case ERROR:     return RED      + "[ERROR]    " + RESET;
-            case EXCEPTION: return BOLD_RED + "[EXCEPTION]" + RESET;
-            default:        return GREEN    + "[INFO]     " + RESET;
+            case CORE:      return AnsiText.BOLD_CYAN + "[CORE]     " + AnsiText.RESET;
+            case MESSAGE:   return AnsiText.CYAN     + "[MESSAGE]  " + AnsiText.RESET;
+            case SECURITY:  return AnsiText.ORANGE   + "[SECURITY] " + AnsiText.RESET;
+            case WARNING:   return AnsiText.YELLOW   + "[WARNING]  " + AnsiText.RESET;
+            case ERROR:     return AnsiText.RED      + "[ERROR]    " + AnsiText.RESET;
+            case EXCEPTION: return AnsiText.BOLD_RED + "[EXCEPTION]" + AnsiText.RESET;
+            default:        return AnsiText.GREEN    + "[INFO]     " + AnsiText.RESET;
         }
     }
 

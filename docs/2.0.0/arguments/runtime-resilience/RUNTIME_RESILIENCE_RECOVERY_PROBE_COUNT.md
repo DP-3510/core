@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -25,7 +25,7 @@ Optional.
 Number of consecutive qualifying recovery evaluations required before the degraded-state controller steps the state down one level. Any non-qualifying evaluation resets the streak; an epoch invalidation (a new `OutOfMemoryError` latch) discards a partial streak entirely. Must be >= 1.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-edit` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -38,7 +38,7 @@ export RUNTIME_RESILIENCE_RECOVERY_PROBE_COUNT=3
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `RuntimeDegradedModeControllerModule` recovery streak — resolved per probe tick | |
 
 ## Stored in

@@ -53,7 +53,7 @@ export FILE_LOGGING_CORE_EVENT_OUT_PUT=false
 
 | Class | Method |
 |-------|--------|
-| `FileLoggingModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `FileLoggingModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `FileLoggingModule` | `FILE_LOGGING_CORE_EVENT_OUT_PUT` field |
 | `FileLogSinkModule` | `writeCoreEvent()` — dedicated-channel gate |
 
@@ -68,4 +68,4 @@ export FILE_LOGGING_CORE_EVENT_OUT_PUT=false
 - [FILE_LOGGING_MODE.md](FILE_LOGGING_MODE.md) — distribution mode the dedicated channel ignores
 - [DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md](../debugging/DEBUGGING_MODULE_CORE_EVENT_OUT_PUT.md) — console-side category toggle
 
-**Last verified:** 2.0.0 — 2026-12-17
+**Last verified:** 2.0.0 — 2026-12-30

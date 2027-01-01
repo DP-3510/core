@@ -34,7 +34,7 @@ export BUILD_DEFAULT_HTTP_CLIENT=true
 
 | Class | Method |
 |-------|--------|
-| `ClientsModuleBuilder` | `build()` — via `LxEnvironmentInt.parseBoolean()` |
+| `ClientsModuleBuilder` | `build()` — via `LxVariablesInt.parseBoolean()` |
 | `ClientsStatusCommand` | displays in `$ cli-stats` |
 
 ## Stored in

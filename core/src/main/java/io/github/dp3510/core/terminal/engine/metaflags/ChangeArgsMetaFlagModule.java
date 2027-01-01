@@ -90,7 +90,7 @@ public class ChangeArgsMetaFlagModule implements LxTerminalMetaFlagInt {
                 : List.of();
 
             if (pairs.isEmpty())
-                return ProcessingResult.success(LogStatus.MESSAGE,
+                return ProcessingResult.success(LogStatus.INFO,
                     "Meta flag [--change-args] supplied no patch pairs; continuing unchanged.",
                     TerminalMetaFlagOutcome.continueOutcome(null));
 
@@ -167,7 +167,7 @@ public class ChangeArgsMetaFlagModule implements LxTerminalMetaFlagInt {
                     invocation.fetchMaskedSegment()
                 );
 
-            return ProcessingResult.success(LogStatus.MESSAGE,
+            return ProcessingResult.success(LogStatus.INFO,
                 "Meta flag [--change-args] patched " + patchedArguments.size()
                     + " argument(s) for invocation [" + invocation.fetchInvocationId() + "].",
                 TerminalMetaFlagOutcome.continueOutcome(patchedInvocation));

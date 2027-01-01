@@ -1,7 +1,7 @@
 # Secret lifecycle and JVM erasure limits
 
-**Source:** `io.github.dp3510.core.secrets`, `io.github.dp3510.core.security`, `io.github.dp3510.core.loaders.{env,remote}.secrets`, `io.github.dp3510.core.tools.adapters`, `io.github.dp3510.core.tools.security`, `io.github.dp3510.core.interfaces.{environment,security}`, `io.github.dp3510.core.terminal.tools`, `io.github.dp3510.core.builders.clients`
-**API surface:** `LxSecretStoreInt` (`interfaces/environment`), `LxSecretHandleInt` (`interfaces/security`), `LxTokenSecretInt` (`interfaces/security`), `LxEnvironmentInt.getSecretCharArray`/`readSecretCharArray`/`parseCharArray` (`interfaces/environment`), `LxRemoteSecretsEntriesInt`/`RemoteSecretEntry` (`interfaces/environment`, secret-zero s1), `LxSecretInputInt` (`interfaces/terminal`)
+**Source:** `io.github.dp3510.core.secrets`, `io.github.dp3510.core.security`, `io.github.dp3510.core.loaders.{var,remote}.secrets`, `io.github.dp3510.core.tools.adapters`, `io.github.dp3510.core.tools.security`, `io.github.dp3510.core.interfaces.{variables,security}`, `io.github.dp3510.core.terminal.tools`, `io.github.dp3510.core.builders.clients`
+**API surface:** `LxSecretStoreInt` (`interfaces/variables`), `LxSecretHandleInt` (`interfaces/security`), `LxTokenSecretInt` (`interfaces/security`), `LxVariablesInt.getSecretCharArray`/`readSecretCharArray`/`parseCharArray` (`interfaces/variables`), `LxRemoteSecretsEntriesInt`/`RemoteSecretEntry` (`interfaces/variables`, secret-zero s1), `LxSecretInputInt` (`interfaces/terminal`)
 **Audience:** consumers, operators, contributors
 
 File references below are relative to `core/src/main/java/io/github/dp3510/core/`.
@@ -18,7 +18,7 @@ section) into one per-area contract. Lifecycle-hardening c-07 closed the
 remaining loader/handle gaps; the secret-zero initiative then minimized the
 remaining `String` residuals — s1 (Vault fetch `byte[]` body + streaming
 `char[]` parse + entries contract), s2 (masked lane ungated for piped/non-TTY
-input), s4 (env snapshot exclusion + live `char[]` probe), s3 (late-flag
+input), s4 (var snapshot exclusion + live `char[]` probe), s3 (late-flag
 `char[]` routing) and s5 (Tomcat `KeyStore` hand-off, no `Ssl` bean) — with
 c-05 (terminal secret lane) and c-06 (log redaction pipeline)
 cross-referenced throughout.
@@ -42,7 +42,7 @@ the same way). Core's rules, applied uniformly:
    `SECRET_LOCK` so a stored array is never zeroed while a copy is being
    made. Replaced/removed arrays are wiped in place; `stop()` (teardown)
    wipes every stored array and every entry point then fails closed.
-2. **Wipe after last legitimate use.** Every `char[]` intermediate — env
+2. **Wipe after last legitimate use.** Every `char[]` intermediate — var
    loader parse results (c-07), Vault request buffers, HTTP-client builder
    passwords, terminal input buffers, token material — is zeroed with
    `Arrays.fill` in `finally` or an equivalent destroy path on EVERY exit,
@@ -65,7 +65,7 @@ the same way). Core's rules, applied uniformly:
 
 | Area | Representation | Wipe guarantee | JVM-inherent residual |
 |------|----------------|----------------|------------------------|
-| Env loading (`NetworkSecretsEnvLoaderModule`, `VaultSecretsEnvLoaderModule`) | `readSecretCharArray` → `char[]` → `put` (defensive copy stored); c-07 wipes every intermediate in `finally` on all paths | Full — verified by zero-array tests | Declared secret env keys are excluded from the `EnvironmentModule.system()` snapshot entirely (secret-zero s4) and read live through `SecretEnvProbe` as `char[]`; the JVM's own `ProcessEnvironment` `String` copies remain (process lifetime, JVM-owned) |
+| Var loading (`NetworkSecretsVarLoaderModule`, `VaultSecretsVarLoaderModule`) | `readSecretCharArray` → `char[]` → `put` (defensive copy stored); c-07 wipes every intermediate in `finally` on all paths | Full — verified by zero-array tests | Declared secret var keys are excluded from the `VariablesModule.system()` snapshot entirely (secret-zero s4) and read live through `SecretVarProbe` as `char[]`; the JVM's own `ProcessEnvironment` `String` copies remain (process lifetime, JVM-owned) |
 | Secret store (`SecretManagerModule`) | `char[]` in the `core-secret-registry` store | Full — defensive copies, zero-on-replace/remove/clear/stop under `SECRET_LOCK` | Live stored array reachable only via the credential-gated `getRegistryStore()` escape — the owner credential is package-private, so exposure is confined to the `secrets` package; foreign packages get `SECURITY` denials |
 | Vault fetch (`VaultServerAdapterModule`, `NetworkSecretsLoaderModule`) | Coordinates cross the boundary as `LxSecretHandleInt` (c-07); response body is `byte[]` (`BodyHandlers.ofByteArray()`); secret values are streaming-parsed by `VaultSecretEntriesParser` directly into caller-owned `char[]` entries (`LxRemoteSecretsEntriesInt`/`RemoteSecretEntry`, secret-zero s1) | Full for every `char[]`/`byte[]`/handle/entry — `finally` wipes buffers, bodies and entries on all paths | `HttpRequest` URI + `X-Vault-Token` header are immutable `String`s held only inside the request object until GC (built at the last moment, never stored); the legacy `LxRemoteSecretsSourceInt.fetchSecrets → JsonNode` contract still materializes `String`-valued trees for EXTERNAL callers only — core's internal path never builds one |
 | Terminal input (c-05 secret lane, secret-zero s2/s3) | `char[]` via `LxSecretInputInt.readSecret` → UTF-8 `byte[]` queue → `writeSecret` consume-and-destroy; the masked lane engages on a console AND on piped/non-TTY input alike (the default `SecretInputModule` lane-readiness supplier answers `true` unconditionally — s2); a pending flag is also pushed onto the editor's volatile snapshot each await cycle and the loop re-checks it live after the line read (s3) | Full for every buffer the lane controls (input buffer, queued `byte[]`s, committed secret line via `decodeSecretLineChars`, `clear()`/`close()` sweeps) | Two residuals remain: (a) a secret flag rising WHILE a line is being edited — the editor's snapshot is only refreshed per await cycle and its `read()` parks inside `readNewLine` for the whole edit, so the commit takes the normal `String` branch (`BUFFER.toString()` + concat) and the typed chars were echoed live; the loop's live check still delivers the committed bytes through the `char[]` lane, but the transient `String`s and on-screen echo already happened; (b) a flag rising between that live check and `processTerminalInput`'s interactive-guard `isSecretInputExpected()` — the `toCharArray()` fallback, a true micro-window |
@@ -77,14 +77,14 @@ the same way). Core's rules, applied uniformly:
 These are accepted and documented, not bugs. `char[]` discipline minimizes
 the wipeable surface; it cannot defeat what the platform forces:
 
-- **`System.getenv` / env snapshot.** Environment values arrive as `String`
-  from the JVM. Since secret-zero s4, `EnvironmentModule.system()` excludes
-  the declared secret keys (`tools.SecretEnvKeys` —
+- **`System.getenv` / var snapshot.** Variables values arrive as `String`
+  from the JVM. Since secret-zero s4, `VariablesModule.system()` excludes
+  the declared secret keys (`tools.SecretVarKeys` —
   `VAULT_MODULE_SECRET_PATH`, `VAULT_MODULE_SECRET_TOKEN`,
   `NETWORK_MODULE_KEY_STORE_PWD`, `NETWORK_MODULE_TRUST_STORE_PWD`) from its
   snapshot entirely, so core retains NO second `String` copy of them; secret
-  consumers read them live through `LxEnvironmentInt.readSecretCharArray`,
-  which `EnvironmentModule` resolves via `tools.SecretEnvProbe` — a one-shot
+  consumers read them live through `LxVariablesInt.readSecretCharArray`,
+  which `VariablesModule` resolves via `tools.SecretVarProbe` — a one-shot
   `/proc/self/environ` byte-parse (wiped in `finally`) that produces `char[]`
   with no `String` for the value, falling back to `System.getenv` only when
   `/proc` is unreadable. The remaining residuals are the JVM floor itself
@@ -169,4 +169,4 @@ the opaque `LogEvent.data` payload is producer responsibility, and
 
 ---
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

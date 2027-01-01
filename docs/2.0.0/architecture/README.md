@@ -15,8 +15,8 @@ io.github.dp3510.core.core             Composition root: CoreBootstrapModule, Co
                                        CoreVersion, CoreBootstrapProgressModule
 io.github.dp3510.core.modules          Configuration POJOs (XModule, LxConfigurableInt) + perf plane
 io.github.dp3510.core.modules.perf    Adaptive policy, memory/GC monitoring, metrics registry
-io.github.dp3510.core.builders         ModuleBuilderControllerModule + env/clients builders
-io.github.dp3510.core.loaders          DataLoadControllerModule + env/remote secret loaders
+io.github.dp3510.core.builders         ModuleBuilderControllerModule + var/clients builders
+io.github.dp3510.core.loaders          DataLoadControllerModule + var/remote secret loaders
 io.github.dp3510.core.secrets          SecretManagerModule (LxSecretStoreInt)
 io.github.dp3510.core.setters          CommandSetterModule, SslSetterModule
 io.github.dp3510.core.terminal         TerminalModule, TerminalCommandControllerModule,
@@ -25,11 +25,11 @@ io.github.dp3510.core.terminal.tools   ConsoleControllerModule, stream/probe hel
 io.github.dp3510.core.interfaces       Consumer-facing role contracts (Lx...Int, Processing),
                                        split into role subpackages: lifecycle, commands, terminal,
                                        progress, logging, execution, configuration, performance,
-                                       modules, environment, network
+                                       modules, variables, network
 io.github.dp3510.core.execution        Execution engine modules + models + spi (internal ...Int)
 io.github.dp3510.core.lifecycle        ShutdownControllerModule, ShutdownHandler, lifecycle state
 io.github.dp3510.core.processing       ProcessingControllerModule
-io.github.dp3510.core.tools            EnvironmentModule, Parse, Output, debugging/ (+audit/),
+io.github.dp3510.core.tools            VariablesModule, Parse, Output, debugging/ (+audit/),
                                        network/, performance/, progress/, security/, adapters/
 ```
 
@@ -50,7 +50,7 @@ The preferred upper-layer API is `CoreBootstrapModule`:
 ```java
 ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
     .appVersion("1.0.0")
-    .environment(EnvironmentModule.system())
+    .variables(VariablesModule.system())
     .startTerminal(false)
     .build()
     .start();
@@ -58,11 +58,11 @@ ProcessingResult<Boolean> result = CoreBootstrapModule.builder()
 
 `CoreBootstrapModule` delegates the core boot sequence to `CoreStarterModule` and returns a
 `ProcessingResult<Boolean>` instead of forcing upper layers to infer success from logs and nullable
-registry state. `Builder.property(key, value)` overlays a single environment value; `Builder.environment(...)`
-accepts any `LxEnvironmentInt` (e.g. `EnvironmentModule.of(map)` for tests).
+registry state. `Builder.property(key, value)` overlays a single variables value; `Builder.variables(...)`
+accepts any `LxVariablesInt` (e.g. `VariablesModule.of(map)` for tests).
 
-For lower-level control, call `new CoreStarterModule(appVersion, environment).processingWithResult()`
-directly, or `processing(environment)` to override the environment for one run.
+For lower-level control, call `new CoreStarterModule(appVersion, variables).processingWithResult()`
+directly, or `processing(variables)` to override the variables for one run.
 
 ## Boot phases
 
@@ -81,11 +81,11 @@ are `debugging-module`, `file-logging-module`, `main-module`, `performance-modul
 
 ### Phase 1 — always
 
-1. Start the `core-bootstrap` progress session and store the selected `LxEnvironmentInt`
+1. Start the `core-bootstrap` progress session and store the selected `LxVariablesInt`
    in `ModuleManager`.
 2. Build the basic modules (`DebuggingModule`, `FileLoggingModule`, `MainModule`,
    `PerformanceModule`, `PerformanceTuningModule`, `ExecutionModule`,
-   `RootProtectionModule`, `SecurityModule`, `ProgressModule`) from that environment.
+   `RootProtectionModule`, `SecurityModule`, `ProgressModule`) from that variables.
 3. Build basic tools (`ObjectMapper`, a console `Scanner` when absent, the
    `TerminalProgressControllerModule` fixed root).
 4. Stop immediately with an error result if any required step fails.
@@ -102,7 +102,7 @@ are `debugging-module`, `file-logging-module`, `main-module`, `performance-modul
 ### Phase 2 — only when `MAIN_MODULE_CORE_AUTO_START=true`
 
 1. Build the additional modules (`VaultModule`, `NetworkModule`, `ClientsModule`).
-2. Load environment-provided network secrets (`DataLoadControllerModule.loadEnvSecrets`).
+2. Load variables-provided network secrets (`DataLoadControllerModule.loadVarSecrets`).
 3. Build the default secure HTTP client, then the trust-all client only when explicitly enabled.
 4. Attempt an early custom-client build when it is configured, SSL is enabled, and its already
    available secrets are sufficient (`NETWORK_MODULE_TRUST_STORE_PWD`, plus `NETWORK_MODULE_KEY_STORE_PWD` when `NETWORK_MODULE_MTLS_ENABLED=true`).
@@ -155,19 +155,19 @@ Configuration objects (`XModule` classes under `modules/`) are immutable after c
 public final fields, and implement the `LxConfigurableInt` marker role. The named exceptions are
 `MainModule.CORE_AUTO_START` and `MainModule.IS_APP_ACTIVE`, which are mutable `volatile`
 runtime-control fields. Configuration rebuilds replace configuration objects rather than mutating
-their final fields. Builders (`LxBuildableInt<XModule>`) parse values through `EnvironmentModule`
-typed methods and read from an immutable `LxEnvironmentInt` abstraction:
+their final fields. Builders (`LxBuildableInt<XModule>`) parse values through `VariablesModule`
+typed methods and read from an immutable `LxVariablesInt` abstraction:
 
-- `EnvironmentModule.system()` reads process environment variables.
-- `ModuleManager.getEnvironment()` exposes the runtime source selected during bootstrap (an
-  `LxEnvironmentInt`) and editable through `$ env-edit`.
-- `EnvironmentModule.of(map)` creates isolated test/application configuration.
-- `environment.with(key, value)` and `withAll(map)` create overlaid copies that track overridden
+- `VariablesModule.system()` reads process variables.
+- `ModuleManager.getVariables()` exposes the runtime source selected during bootstrap (an
+  `LxVariablesInt`) and editable through `$ var-edit`.
+- `VariablesModule.of(map)` creates isolated test/application configuration.
+- `variables.with(key, value)` and `withAll(map)` create overlaid copies that track overridden
   keys (`isOverridden`, `fetchOverriddenKeys`, `asMap`).
-- `environment.parseBoolean/parseInt/parsePort/parseLong/parseBytes/parseString/parseCharArray` parse typed
+- `variables.parseBoolean/parseInt/parsePort/parseLong/parseBytes/parseString/parseCharArray` parse typed
   values through the same `ProcessingResult` validation model, with optional defaults.
 
-Core's own configuration builders use these typed environment methods, and upper layers can use the
+Core's own configuration builders use these typed variables methods, and upper layers can use the
 same API instead of repeating raw `System.getenv` and parse calls.
 
 ## Logging and output model

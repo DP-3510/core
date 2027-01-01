@@ -20,6 +20,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.ExecutionModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -32,7 +33,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // rows when the registry or the worker pool is absent, so it renders
 // correctly before the first workload ever ran. The "Execution
 // configuration" section prints the effective batch-distributor bounds
-// latched on the registered ExecutionModule (build-time knobs — an env
+// latched on the registered ExecutionModule (build-time knobs — a var
 // edit takes effect on the next $ rb-modules rebuild); an absent module
 // prints the same defaults the distributor itself would fall back to
 public class ExecutionStatsCommand implements LxCommandInt {
@@ -61,7 +62,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs execution metrics stats.",
-            "Prints a point-in-time snapshot of the execution metrics registry: engine-wide deduplicated totals, the effective EXECUTION_MODULE_BATCH_* / EXECUTION_MODULE_ABANDONED_RUNS_MAX configuration bounds, live worker-pool and abandoned-run audit gauges (leaked permit units, tracked abandoned runs, oldest abandon age, observed late outcomes), the requested/acknowledged/unacknowledged cancellation split, plus the per-scope metrics series table. Degrades to MISSING/NONE rows when the engine was never assembled.",
+            "Prints a point-in-time snapshot of the execution metrics registry: engine-wide deduplicated totals, the effective EXECUTION_MODULE_BATCH_* / EXECUTION_MODULE_ABANDONED_RUNS_MAX configuration bounds, live worker-pool and abandoned-run audit gauges (leaked permit units, tracked abandoned runs, oldest abandon age, observed late outcomes), the requested/acknowledged/unacknowledged cancellation split, plus the per-scope metrics series table. Degrades to MISSING/NONE rows when the engine was never assembled. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -92,7 +93,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
             executionRows.put("Cancellation", buildCancellationRows());
             executionRows.put("Totals", buildTotalsRows(snapshots));
 
-            Output.printSection("Execution", executionRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Execution", executionRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution stats section.", e);
@@ -122,7 +123,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
             // the PriorityAwareWorkerQueue at pool construction
             configurationRows.put("EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS", executionModule.EXECUTION_MODULE_PRIORITY_AGING_STEP_MILLIS);
 
-            Output.printSection("Execution configuration", configurationRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Execution configuration", configurationRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution configuration section.", e);
@@ -444,7 +445,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
             if (!(executionMetrics instanceof ExecutionMetricsRegistryModule) || snapshots.isEmpty()) {
                 LinkedHashMap<String, Object> unavailableRows = new LinkedHashMap<>();
                 unavailableRows.put("SERIES", "NONE");
-                Output.printSection("Metrics series", unavailableRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Metrics series", unavailableRows);
                 return;
             }
 
@@ -474,7 +475,7 @@ public class ExecutionStatsCommand implements LxCommandInt {
                 rows.add(truncatedRow);
             }
 
-            Output.printTable("Metrics series", headers, rows);
+            Output.printTable(LayerOutput.resolveCommand(this), "Metrics series", headers, rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution metrics series table.", e);

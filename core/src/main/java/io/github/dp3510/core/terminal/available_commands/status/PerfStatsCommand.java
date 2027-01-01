@@ -26,6 +26,7 @@ import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -91,7 +92,7 @@ public class PerfStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "toggles the live performance metrics row.",
-            "With an interactive console installed, toggles the live performance metrics row (starts or stops the performance monitor). Without one, prints the static performance stats sections (memory, GC, threads, runtime, system, perf-module engines, the effective PERF_* tuning configuration and the workload metrics table).",
+            "With an interactive console installed, toggles the live performance metrics row (starts or stops the performance monitor). Without one, prints the static performance stats sections (memory, GC, threads, runtime, system, perf-module engines, the effective PERF_* tuning configuration and the workload metrics table). Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -145,7 +146,7 @@ public class PerfStatsCommand implements LxCommandInt {
             outputRows.put("Runtime", runtimeRows);
             outputRows.put("System", systemRows);
 
-            Output.printSection("Performance", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Performance", outputRows);
 
             // PERF-09 — perf-module display: registry snapshot, sibling
             // engine readings and the per-workload metric table; every
@@ -174,7 +175,7 @@ public class PerfStatsCommand implements LxCommandInt {
             perfModuleRows.put("Gc monitoring", buildGcMonitoringRows());
             perfModuleRows.put("Adaptive policy", buildAdaptivePolicyRows());
 
-            Output.printSection("Perf module", perfModuleRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Perf module", perfModuleRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the perf module stats section.", e);
@@ -189,7 +190,7 @@ public class PerfStatsCommand implements LxCommandInt {
     // instance — the same absent-module-defaults contract the perf
     // engines' DEFAULT_TUNING_MODULE fallbacks use, so the printed
     // values always match what an unconfigured build would get. The
-    // values are build-time latches: an env edit reaches this output
+    // values are build-time latches: a var edit reaches this output
     // only after a $ rb-modules rebuild
     private void printPerformanceTuningSection() {
         try {
@@ -247,7 +248,7 @@ public class PerfStatsCommand implements LxCommandInt {
             tuningRows.put("PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED", tuningModule.PERF_WORKLOAD_METRICS_FILE_LOG_ENABLED);
             tuningRows.put("PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS", tuningModule.PERF_WORKLOAD_METRICS_FILE_LOG_INTERVAL_MS);
 
-            Output.printSection("Performance tuning (effective)", tuningRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Performance tuning (effective)", tuningRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the performance tuning section.", e);
@@ -447,7 +448,7 @@ public class PerfStatsCommand implements LxCommandInt {
             if (perfMetrics == null || !perfMetrics.isActive() || metricsRegistry == null) {
                 LinkedHashMap<String, Object> unavailableRows = new LinkedHashMap<>();
                 unavailableRows.put("SERIES", "UNAVAILABLE");
-                Output.printSection("Workload metrics", unavailableRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Workload metrics", unavailableRows);
                 return;
             }
 
@@ -459,7 +460,7 @@ public class PerfStatsCommand implements LxCommandInt {
             if (snapshots == null || snapshots.isEmpty()) {
                 LinkedHashMap<String, Object> emptyRows = new LinkedHashMap<>();
                 emptyRows.put("SERIES", "NONE");
-                Output.printSection("Workload metrics", emptyRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Workload metrics", emptyRows);
                 return;
             }
 
@@ -492,7 +493,7 @@ public class PerfStatsCommand implements LxCommandInt {
                 rows.add(truncatedRow);
             }
 
-            Output.printTable("Workload metrics", headers, rows);
+            Output.printTable(LayerOutput.resolveCommand(this), "Workload metrics", headers, rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the workload metrics table.", e);

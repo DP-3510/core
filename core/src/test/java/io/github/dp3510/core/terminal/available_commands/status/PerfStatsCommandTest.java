@@ -23,6 +23,7 @@ import io.github.dp3510.core.interfaces.performance.LxPerfMetricsInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.core.ModuleManagerModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.modules.perf.PerfMetricsRegistryModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirectiveTarget;
@@ -39,6 +40,7 @@ import io.github.dp3510.core.modules.perf.models.PerfSample;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -50,6 +52,8 @@ public class PerfStatsCommandTest {
     private final LxMemoryManagementInt originalMemoryManagement = ModuleManager.getModule(LxMemoryManagementInt.class);
     private final LxGcMonitoringInt originalGcMonitoring = ModuleManager.getModule(LxGcMonitoringInt.class);
     private final LxAdaptivePolicyInt originalAdaptivePolicy = ModuleManager.getModule(LxAdaptivePolicyInt.class);
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
 
     private PerfMetricsRegistryModule startedRegistry;
 
@@ -84,6 +88,40 @@ public class PerfStatsCommandTest {
         restoreTyped(LxMemoryManagementInt.class, this.originalMemoryManagement);
         restoreTyped(LxGcMonitoringInt.class, this.originalGcMonitoring);
         restoreTyped(LxAdaptivePolicyInt.class, this.originalAdaptivePolicy);
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
+    }
+
+    private <T> void restoreModule(
+        Class<T> type,
+        T module
+    ) {
+        // typed addModule is putIfAbsent and typed replaceModule is
+        // update-only, so a faithful restore is remove-then-add
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    private <T> void installModule(
+        Class<T> type,
+        T module
+    ) {
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    // the expected decorated header for a section/table title — the
+    // layer overload styles the title through LayerOutput.applyStyle,
+    // which stays honest under any TERMINAL_OUTPUT_* config (plain
+    // text when styling is disabled)
+    private String styledHeader(
+        String title
+    ) {
+        return "=== " + LayerOutput.applyStyle(
+            LayerOutput.resolveCommand(new PerfStatsCommand()), title);
     }
 
     private <T> void restoreTyped(
@@ -135,7 +173,7 @@ public class PerfStatsCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Performance"));
+        assertTrue(output.contains(styledHeader("Performance")));
         assertTrue(output.contains("HEAP_USED_BYTES"));
         assertTrue(output.contains("GC_COLLECTION_COUNT"));
         assertTrue(output.contains("THREAD_COUNT"));
@@ -144,7 +182,7 @@ public class PerfStatsCommandTest {
         assertTrue(output.contains("PROCESS_RSS_BYTES"));
 
         // s6 — the effective PERF_* tuning dump (absent module -> defaults)
-        assertTrue(output.contains("=== Performance tuning (effective)"));
+        assertTrue(output.contains(styledHeader("Performance tuning (effective)")));
         assertTrue(output.contains("PERF_MODULE_ARE_SET"));
         assertTrue(output.contains("PERF_ADAPTIVE_MAX_SCHEDULING_DELAY_MILLIS"));
         assertTrue(output.contains("PERF_HEAP_CRITICAL_PERCENT"));
@@ -164,7 +202,7 @@ public class PerfStatsCommandTest {
 
         // without an interactive console the command prints the one-shot
         // section and never starts the live monitor
-        assertTrue(output.contains("=== Performance"));
+        assertTrue(output.contains(styledHeader("Performance")));
 
         LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
         assertTrue(performanceMonitor == null || !performanceMonitor.isActive());
@@ -182,7 +220,7 @@ public class PerfStatsCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Performance"));
+        assertTrue(output.contains(styledHeader("Performance")));
 
         LxPerformanceMonitorInt performanceMonitor = ModuleManager.getPerformanceMonitor();
         assertTrue(performanceMonitor == null || !performanceMonitor.isActive());
@@ -380,7 +418,7 @@ public class PerfStatsCommandTest {
         });
 
         // the perf-module block still renders with graceful MISSING rows
-        assertTrue(output.contains("=== Performance"));
+        assertTrue(output.contains(styledHeader("Performance")));
         assertTrue(output.contains("Perf module"));
         assertTrue(output.contains("MISSING"));
         assertTrue(output.contains("Workload metrics"));
@@ -458,5 +496,57 @@ public class PerfStatsCommandTest {
         assertTrue(output.contains("Workload metrics"));
         assertTrue(output.contains("wl-alpha"));
         assertTrue(output.contains("2048"));
+    }
+
+    // TESTS — layer-colored-output s10: every section/table title goes
+    // through the layer overload with LayerOutput.resolveCommand
+    // ("core" -> cyan under the default style map);
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain fallback
+    @Test
+    public void testSectionAndTableTitlesCarryCoreLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new PerfStatsCommand().printStatsSection();
+            }
+        });
+
+        // the command lives in io.github.dp3510.core.* so the expected
+        // layer is "core"
+        assertEquals("core",
+            LayerOutput.resolveCommand(new PerfStatsCommand()));
+        assertTrue(output.contains(styledHeader("Performance")), output);
+        assertTrue(output.contains(styledHeader("Perf module")), output);
+        assertTrue(output.contains(styledHeader("Performance tuning (effective)")), output);
+        assertTrue(output.contains(styledHeader("Workload metrics")), output);
+    }
+
+    @Test
+    public void testSectionAndTableTitlesPlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new PerfStatsCommand().printStatsSection();
+            }
+        });
+
+        // plain fallback intact: the titles render without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Performance"), output);
+        assertTrue(output.contains("=== Perf module"), output);
+        assertTrue(output.contains("=== Performance tuning (effective)"), output);
+        assertTrue(output.contains("=== Workload metrics"), output);
+        assertFalse(output.contains("\u001B[36mPerformance"), output);
     }
 }

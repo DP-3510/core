@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -37,7 +37,7 @@ export RUNTIME_RESILIENCE_LOG_ROUTE_ASYNC_ENABLED=false
 | Class | Method |
 |-------|--------|
 | `AsyncLogRouteDispatcher` | `dispatchAll()` — selects async enqueue vs synchronous `sink.print` per event |
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 
 ## Stored in
 

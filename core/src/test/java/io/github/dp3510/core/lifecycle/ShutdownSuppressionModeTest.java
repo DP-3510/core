@@ -17,13 +17,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
-import io.github.dp3510.core.interfaces.environment.LxEnvironmentInt;
+import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceMonitorInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.TerminalFooterLine;
-import io.github.dp3510.core.builders.env.modules.MainModuleBuilder;
+import io.github.dp3510.core.builders.variables.modules.MainModuleBuilder;
 import io.github.dp3510.core.modules.MainModule;
-import io.github.dp3510.core.tools.EnvironmentModule;
+import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -41,7 +41,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // (TerminalKeepAliveModuleTest / CoreBootstrapFailsafeModeTest precedent).
 public class ShutdownSuppressionModeTest {
 
-    private final LxEnvironmentInt originalEnvironment = ModuleManager.getEnvironment();
+    private final LxVariablesInt originalVariables = ModuleManager.getVariables();
 
     @BeforeEach
     public void resetStateBefore() {
@@ -58,8 +58,8 @@ public class ShutdownSuppressionModeTest {
 
         ShutdownControllerModule.resetToDefault();
 
-        if (this.originalEnvironment != null)
-            ModuleManager.setEnvironment(this.originalEnvironment);
+        if (this.originalVariables != null)
+            ModuleManager.setVariables(this.originalVariables);
 
         ModuleManager.resetForTests();
     }
@@ -74,7 +74,7 @@ public class ShutdownSuppressionModeTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
 
             List<String> events = new ArrayList<String>();
             RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -127,7 +127,7 @@ public class ShutdownSuppressionModeTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
 
             List<String> events = new ArrayList<String>();
             RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -167,7 +167,7 @@ public class ShutdownSuppressionModeTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
 
             // a real app terminal start records the normal-session marker
             // because the keep-alive is not engaged — the session must be
@@ -206,7 +206,7 @@ public class ShutdownSuppressionModeTest {
     // exactly as before: the sequence runs and the handler gets status 1
     @Test
     public void testFailureShutdownRunsNormallyWhenFlagsAreOff() {
-        installEnvironment(new HashMap<String, String>());
+        installVariables(new HashMap<String, String>());
 
         List<String> events = new ArrayList<String>();
         RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -230,7 +230,7 @@ public class ShutdownSuppressionModeTest {
     // (off): the failure shutdown proceeds normally
     @Test
     public void testUnparsableFlagFallsBackToNormalShutdown() {
-        installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "not-a-boolean"));
+        installVariables(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "not-a-boolean"));
 
         List<String> events = new ArrayList<String>();
         RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -248,7 +248,7 @@ public class ShutdownSuppressionModeTest {
     // the failure shutdown falls through to the normal sequence
     @Test
     public void testKeepAliveFailureFallsThroughToNormalShutdown() {
-        installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
+        installVariables(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
 
         ModuleManager.setTerminal(new FailingStartTerminalModule());
 
@@ -277,7 +277,7 @@ public class ShutdownSuppressionModeTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
 
             List<String> events = new ArrayList<String>();
             RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -353,7 +353,7 @@ public class ShutdownSuppressionModeTest {
     public void testZeroStatusShutdownIsNeverSuppressed() {
         Map<String, String> values = flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true");
         values.put("MAIN_MODULE_FAILSAFE_MODE", "true");
-        installEnvironment(values);
+        installVariables(values);
 
         List<String> events = new ArrayList<String>();
         RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -383,7 +383,7 @@ public class ShutdownSuppressionModeTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
 
             BlockingPerformanceMonitor monitor = new BlockingPerformanceMonitor();
             ModuleManager.setPerformanceMonitor(monitor);
@@ -442,7 +442,7 @@ public class ShutdownSuppressionModeTest {
             streams.installAsSystemIn();
             Map<String, String> values = flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true");
             values.put("MAIN_MODULE_FAILSAFE_MODE", "true");
-            installEnvironment(values);
+            installVariables(values);
 
             List<String> events = new ArrayList<String>();
             RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -478,7 +478,7 @@ public class ShutdownSuppressionModeTest {
     // intentional-terminate bypass: NEVER_TERMINATE cannot suppress it
     @Test
     public void testStopBypassesSuppressionWithNeverTerminate() {
-        installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
+        installVariables(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
 
         List<String> events = new ArrayList<String>();
         RecordingShutdownHandler handler = new RecordingShutdownHandler(events);
@@ -507,7 +507,7 @@ public class ShutdownSuppressionModeTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_NEVER_TERMINATE_MODE", "true"));
 
             // engage the keep-alive exactly like the NEVER_TERMINATE
             // bootstrap does — the engaged marker latches for the session
@@ -551,7 +551,7 @@ public class ShutdownSuppressionModeTest {
 
         try {
             streams.installAsSystemIn();
-            installEnvironment(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
+            installVariables(flagValues("MAIN_MODULE_FAILSAFE_MODE", "true"));
 
             ProcessingResult<Boolean> keepAliveResult = TerminalKeepAliveModule.ensureNonDaemonTerminalAlive();
             assertTrue(keepAliveResult.getSuccess());
@@ -589,16 +589,16 @@ public class ShutdownSuppressionModeTest {
         return values;
     }
 
-    private static void installEnvironment(
+    private static void installVariables(
         Map<String, String> values
     ) {
-        EnvironmentModule environment = EnvironmentModule.of(values);
-        ModuleManager.setEnvironment(environment);
+        VariablesModule variables = VariablesModule.of(values);
+        ModuleManager.setVariables(variables);
         // survivable-mode flags are build-time MainModule configuration
         // (audit B6a) — mirror the bootstrap path so shutdown-time reads
         // see the same values; an unparsable flag fails the build and
         // leaves the module absent, matching the "flag off" fallback
-        ProcessingResult<MainModule> built = new MainModuleBuilder(environment).build();
+        ProcessingResult<MainModule> built = new MainModuleBuilder(variables).build();
         if (built.getSuccess() && built.getData() != null)
             ModuleManager.setMainModule(built.getData());
     }

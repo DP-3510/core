@@ -18,7 +18,7 @@ Required only when `VAULT_MODULE_USE=true`.
 
 ## Default
 
-No independent host default. When `VAULT_MODULE_USE=false`, the host is not parsed from the environment and
+No independent host default. When `VAULT_MODULE_USE=false`, the host is not parsed from the variables and
 the stored value is `not-set`; when `VAULT_MODULE_USE=true`, an explicit non-empty value is required.
 
 ## Purpose
@@ -35,7 +35,7 @@ export VAULT_MODULE_HOST=vault.example.invalid
 
 | Class | Method |
 |-------|--------|
-| `VaultModuleBuilder` | `build()` — through `LxEnvironmentInt.parseString()` |
+| `VaultModuleBuilder` | `build()` — through `LxVariablesInt.parseString()` |
 
 ## Stored in
 

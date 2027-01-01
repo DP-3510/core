@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManagerModule;
@@ -120,6 +121,7 @@ public class RegistryModule implements LxRegistryInt {
     private final LinkedHashMap<String, RegistryEntryModule> ENTRIES;
     private final LinkedHashMap<Class<?>, String> TYPED_INDEX;
     private final LinkedHashMap<String, String> KEYED_INDEX;
+    private final Map<Class<?>, String> TYPED_ENTRY_IDS = new ConcurrentHashMap<>();
     private int REMOVED_TOMBSTONE_COUNT;
 
     private final LxSecurityPolicyInt SECURITY_POLICY;
@@ -2186,10 +2188,15 @@ public class RegistryModule implements LxRegistryInt {
     }
 
     // TOOLS
+    // typed entry ids are pure functions of (registry id, type): every
+    // gated read resolves one, so the concatenated id is cached per
+    // Class — Class keys are bounded by the type universe, and the
+    // cache is consulted both inside and outside MUTATION_LOCK
     private String typedEntryId(
         Class<?> type
     ) {
-        return this.REGISTRY_ID + ":type:" + type.getName();
+        return this.TYPED_ENTRY_IDS.computeIfAbsent(type,
+            t -> this.REGISTRY_ID + ":type:" + t.getName());
     }
 
     private String keyedEntryId(

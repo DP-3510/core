@@ -10,7 +10,7 @@
 
 ## Category
 
-Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, env prefix `RUNTIME_RESILIENCE_`).
+Runtime resilience configuration (`RuntimeResilienceConfigurationsModule`, var prefix `RUNTIME_RESILIENCE_`).
 
 ## Required when
 
@@ -25,7 +25,7 @@ Optional.
 Defer budget in milliseconds for workload and task admission while the degraded state is PRESSURE; `0` rejects immediately instead of deferring. Must be >= 0. Consumed by the lifecycle-hardening c-03 admission policy (`DefaultAdmissionPolicyModule.evaluateWithDefer`): while PRESSURE the gate polls for recovery up to this budget, re-checking lifecycle state, interruption, and degraded state; expiry or EMERGENCY rejects.
 
 Consumers resolve the value lazily through `ModuleManager.getRuntimeResilienceConfigurations()`;
-an absent module reproduces the documented default exactly. An `$ env-edit` takes effect after
+an absent module reproduces the documented default exactly. An `$ var-set` takes effect after
 `$ rb-modules` rebuilds the module — no process restart is required.
 
 ## Example
@@ -38,7 +38,7 @@ export RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS=0
 
 | Class | Method |
 |-------|--------|
-| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parse*()` |
+| `RuntimeResilienceConfigurationsModuleBuilder` | `build()` — reads through `LxVariablesInt.parse*()` |
 | `DefaultAdmissionPolicyModule` | `evaluateWithDefer()` — PRESSURE defer budget, resolved live |
 
 ## Stored in
@@ -52,4 +52,4 @@ export RUNTIME_RESILIENCE_ADMISSION_DEFER_TIMEOUT_MS=0
 - [RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES.md](RUNTIME_RESILIENCE_OOM_MEMORY_RESERVE_BYTES.md)
 - [RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md](RUNTIME_RESILIENCE_LOG_ENQUEUE_TIMEOUT_MS.md)
 
-**Last verified:** 2.0.0 — 2026-12-23
+**Last verified:** 2.0.0 — 2026-12-30

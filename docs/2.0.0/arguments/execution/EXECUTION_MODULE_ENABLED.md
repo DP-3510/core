@@ -37,7 +37,7 @@ export EXECUTION_MODULE_ENABLED=false
 
 | Class | Method |
 |-------|--------|
-| `ExecutionModuleBuilder` | `build()` — reads through `LxEnvironmentInt.parseBoolean()` |
+| `ExecutionModuleBuilder` | `build()` — reads through `LxVariablesInt.parseBoolean()` |
 | `ExecutionManagerModule` | `runWorkload`/`runWorkloadSync` — rejects runs when `false` |
 
 ## Stored in
