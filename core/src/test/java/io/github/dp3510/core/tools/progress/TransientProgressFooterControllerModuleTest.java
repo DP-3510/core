@@ -315,6 +315,11 @@ public class TransientProgressFooterControllerModuleTest {
             }
         });
 
+        // quiesce the async console channel before swapping System.out —
+        // a line enqueued by an earlier test must not flush into the
+        // capture window (awaitConsoleAsyncDrained test seam)
+        LogOutputModule.getInstance().awaitConsoleAsyncDrained();
+
         System.setOut(consoleStream);
 
         TransientProgressFooterControllerModule controller = new TransientProgressFooterControllerModule(consoleStream);
@@ -375,6 +380,11 @@ public class TransientProgressFooterControllerModuleTest {
             }
         });
 
+        // quiesce the async console channel before swapping System.out —
+        // a line enqueued by an earlier test must not flush into the
+        // capture window (awaitConsoleAsyncDrained test seam)
+        LogOutputModule.getInstance().awaitConsoleAsyncDrained();
+
         System.setOut(consoleStream);
 
         TransientProgressFooterControllerModule controller = new TransientProgressFooterControllerModule(consoleStream);
@@ -422,6 +432,11 @@ public class TransientProgressFooterControllerModuleTest {
                 }
             }
         });
+
+        // quiesce the async console channel before swapping System.out —
+        // a line enqueued by an earlier test must not flush into the
+        // capture window (awaitConsoleAsyncDrained test seam)
+        LogOutputModule.getInstance().awaitConsoleAsyncDrained();
 
         System.setOut(consoleStream);
 

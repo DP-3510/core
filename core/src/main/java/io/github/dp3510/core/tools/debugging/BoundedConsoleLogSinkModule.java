@@ -3,6 +3,7 @@ package io.github.dp3510.core.tools.debugging;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 // mvn
 // own
 import io.github.dp3510.core.core.ModuleManager;
@@ -54,6 +55,7 @@ public class BoundedConsoleLogSinkModule implements LxLogSinkInt, LxTeardownInt,
     private volatile boolean closed;
     private volatile boolean writerStarted;
     private Thread writerThread;
+    private final AtomicInteger WRITES_IN_FLIGHT;
 
     // CONSTRUCTORS
     public BoundedConsoleLogSinkModule(
@@ -81,6 +83,7 @@ public class BoundedConsoleLogSinkModule implements LxLogSinkInt, LxTeardownInt,
         this.queue = new LinkedBlockingQueue<>(Math.max(1, queueCapacity));
         this.CLOSE_LOCK = new Object();
         this.WRITER_START_LOCK = new Object();
+        this.WRITES_IN_FLIGHT = new AtomicInteger(0);
         this.closed = false;
         this.writerStarted = false;
         // the daemon writer starts LAZILY on the first enqueue: with
@@ -220,6 +223,7 @@ public class BoundedConsoleLogSinkModule implements LxLogSinkInt, LxTeardownInt,
     private void writeEntry(
         ConsoleEntry entry
     ) {
+        this.WRITES_IN_FLIGHT.incrementAndGet();
         try {
             this.delegate.print(entry.getOutput(), entry.isErrorStream());
             this.metrics.incrementWritten();
@@ -230,6 +234,35 @@ public class BoundedConsoleLogSinkModule implements LxLogSinkInt, LxTeardownInt,
             this.metrics.incrementConsoleSinkFailure();
             LogOutputModule.getInstance().printStreamFailure("Console sink failed while writing the log line: " + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
+        finally {
+            this.WRITES_IN_FLIGHT.decrementAndGet();
+        }
+    }
+
+    // test seam: bounded wait until every queued line has been written —
+    // lets System.out/System.err-capturing tests quiesce the async
+    // console channel before swapping streams. Without it a line
+    // enqueued by an earlier test can flush into the capture window
+    // (the delegate resolves System.out/err at write time)
+    public boolean awaitDrained(
+        long timeoutMillis
+    ) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+
+        while (System.nanoTime() < deadline) {
+            if (this.queue.isEmpty() && this.WRITES_IN_FLIGHT.get() == 0)
+                return true;
+
+            try {
+                Thread.sleep(5L);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        return this.queue.isEmpty() && this.WRITES_IN_FLIGHT.get() == 0;
     }
 
     private void drainRemainingEntries() {
