@@ -160,6 +160,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # full history — the OWASP lane runs `mvn verify`, whose
+          # japicmp-baseline execution diffs against HEAD~1
+          fetch-depth: 0
 
       - name: Trivy filesystem vulnerability scan
         # D27 primary lane (mat-10b): Trivy needs no secrets — its
