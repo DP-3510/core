@@ -3,10 +3,11 @@
 `io.github.dp-3510:core` is a Java 27 library for JVM applications — the L0 layer under Spring
 apps and plain services. It ships as a library JAR, not a server or framework.
 
-Latest published artifact: `2.0.1` on [Maven Central](https://central.sonatype.com/artifact/io.github.dp-3510/core)
-(`2.0.0` is also published; `2.0.2` was tagged `v2.0.2` but never published to Central).
-Current development line: `2.1.0-SNAPSHOT` — it renames the environment-variable API to the universal
-**var** API; see [docs/guides/migration-2.1.0.md](docs/guides/migration-2.1.0.md).
+Latest published artifact: `2.1.0` on [Maven Central](https://central.sonatype.com/artifact/io.github.dp-3510/core)
+(`2.0.0`, `2.0.1`, and `2.0.2` are also published).
+Current development line: `2.1.1-SNAPSHOT` — the published `2.1.0` line renames the
+environment-variable API to the universal **var** API; see
+[docs/guides/migration-2.1.0.md](docs/guides/migration-2.1.0.md).
 
 **Requires Java 27+** (bytecode is class-file version 71; consumers without a local JDK 27 can
 run on the bundled jlink runtime image — see
@@ -86,7 +87,7 @@ mvn -B -ntp -f core/pom.xml clean install  # into local repo
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.1</version>
+    <version>2.1.0</version>
 </dependency>
 ```
 

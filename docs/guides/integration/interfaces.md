@@ -158,7 +158,7 @@ ProcessingResult<MarketDataAdapter> adapterResult =
 ```
 
 Configuration builders in upper layers can use `LxVariablesInt` typed parsing (implemented by
-`VariablesModule`; requires core `2.1.0` — on `2.0.x` the equivalent is
+`VariablesModule`; requires core `2.1.0`, published on Maven Central — on `2.0.x` the equivalent is
 `LxEnvironmentInt` / `EnvironmentModule`) instead of repeating raw `System.getenv` calls:
 
 ```java
@@ -204,4 +204,4 @@ The exact startup order can differ by application, but lower layers must be init
 commands, adapters, and modules that depend on them.
 
 See [Lx modules and shared module registration](modules.md) for examples showing that modules can be any class type, not only interfaces.
-**Last verified:** 2.0.1 — 2026-12-30
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

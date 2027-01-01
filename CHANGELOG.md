@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
+## [Unreleased]
+
+### Changed
+
+- Development line bumped to `2.1.1-SNAPSHOT` after the `2.1.0` release
+  (`v2.1.0` tagged at merge commit `4552286` on `main`, published to
+  Maven Central 2027-01-01).
+
+### Documentation
+
+- **Publication-status corrections** — `2.1.0` is now on Maven Central,
+  and `2.0.2` is confirmed published (2026-12-24); earlier docs claiming
+  `2.0.2` was "tagged but never published" were wrong. Consumer-facing
+  pages, migration guides, `RELEASING.md`, and the `expl/` consumer
+  examples now pin/reference the published `2.1.0` coordinate instead of
+  the `2.1.0-SNAPSHOT` local-install flow.
+
 ## [2.1.0] - 2027-01-01
 
 ### Breaking
@@ -487,12 +504,13 @@ and the project uses semantic versioning once published.
 
 ### Documentation
 
-- **Consumer-facing version corrections** — `2.0.2` was tagged but
-  never published to Maven Central (only `2.0.0` and `2.0.1` resolve);
-  consumer-facing dependency snippets now pin the published `2.0.1`
-  line and describe the development line as `2.1.0-SNAPSHOT`. The
-  `expl/` consumer example POMs were likewise pinned to
-  `2.1.0-SNAPSHOT` because they already use the 2.1.0 var API.
+- **Consumer-facing version corrections** — consumer-facing dependency
+  snippets pin the published release line and describe the development
+  line as a `-SNAPSHOT`. (Corrected post-release: an earlier revision of
+  this entry claimed `2.0.2` was "tagged but never published"; `2.0.2` was
+  in fact published to Maven Central on 2026-12-24 and resolves as a
+  dependency. The actual fix in this cycle was documentation drift — the
+  `2.0.x` published-line references and the `expl/` consumer POM pins.)
 - `RELEASING.md` now documents the Maven Central publication flow for
   the 2.1.0 release (version bump, gates, tag, signed deploy, portal
   publish, SNAPSHOT bump).

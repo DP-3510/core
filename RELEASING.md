@@ -6,19 +6,21 @@ not authorize adding release automation.
 
 ## Current status
 
-- The current development artifact is `io.github.dp-3510:core:2.1.0-SNAPSHOT` —
-  the `2.1.0` line carries the approved env→var API rename (see
-  [docs/guides/migration-2.1.0.md](docs/guides/migration-2.1.0.md)) and ships via
-  the "Cutting 2.1.0" procedure below. On the `2.0.x` line, `2.0.0` and `2.0.1`
-  are published on Maven Central (2026-12-23); `2.0.2` is tagged `v2.0.2` (source
-  release / GitHub release proceeds independently) but was **never published**
-  to Maven Central — it does not resolve as a dependency.
+- The current development artifact is `io.github.dp-3510:core:2.1.1-SNAPSHOT` —
+  the `2.1.0` line (env→var API rename, see
+  [docs/guides/migration-2.1.0.md](docs/guides/migration-2.1.0.md)) was released
+  on 2027-01-01: `v2.1.0` is tagged at merge commit `4552286` on `main` and the
+  artifact is published on Maven Central. On the `2.0.x` line, `2.0.0`, `2.0.1`,
+  and `2.0.2` are all published on Maven Central (`2.0.2` since 2026-12-24 — an
+  earlier revision of this document incorrectly claimed it was never published;
+  it resolves as a dependency).
 - Provenance note for the record: the `v2.0.0` tag points to merge commit `acfba92`,
   while the published `2.0.0` artifact was built from `c98b10c`; the delta is a
   javadoc-only pom change, so the published jar content is identical. `v2.0.1` is
   tagged at its true release commit (`b259a42`), closing that provenance gap.
-- Both `2.0.0` and `2.0.1` are Maven Central publications: Central upload remains a
-  manual maintainer process gated on the prerequisites below (all satisfied).
+- `2.0.0`, `2.0.1`, `2.0.2`, and `2.1.0` are Maven Central publications: Central
+  upload remains a manual maintainer process gated on the prerequisites below
+  (all satisfied).
 - This document does not publish anything, does not contain credentials, and does not authorize
   adding release automation.
 
@@ -136,8 +138,8 @@ mvn -B -ntp -f core/pom.xml -Prelease \
 
 This override is legitimate ONLY for a release whose breaking changes are explicitly approved and
 recorded in the changelog. It is not a way to silence an unplanned API break — japicmp still produces
-its report either way. After `2.1.0` ships, the gate must stay armed: drop the overrides so any future
-binary/source-incompatible drift fails the release profile again.
+its report either way. `2.1.0` has shipped (2027-01-01) and the overrides were dropped: the gate stays
+armed, so any future binary/source-incompatible drift fails the release profile again.
 
 ## Mandatory pre-release verification gate
 
@@ -170,12 +172,18 @@ Every real publication MUST pass this gate on the exact release commit before de
    quick check, a smoke pass with reduced iterations is acceptable:
    `-Djcstress.iters=1 -Djcstress.time=50`.
 
-## Cutting 2.1.0
+## Cutting a release — the 2.1.0 precedent (completed 2027-01-01)
 
-The `2.1.0` release carries explicitly approved breaking changes (env→var API removals — see
-`CHANGELOG.md`). Checklist, in order:
+The `2.1.0` release was cut with this checklist and is now published on Maven
+Central (`v2.1.0` tagged at merge commit `4552286` on `main`, portal-published
+2027-01-01). The same procedure applies to future releases; a release whose
+breaking changes are explicitly approved and recorded in `CHANGELOG.md` (like
+`2.1.0`'s env→var removals) additionally passes the two
+`-Djapicmp.breakBuildOn*IncompatibleModifications=false` overrides described in
+"japicmp gate and the approved-2.1.0 override" above. Checklist, in order:
 
-1. Bump `core/pom.xml` `<version>` from `2.1.0-SNAPSHOT` to `2.1.0`.
+1. Bump `core/pom.xml` `<version>` from the current `-SNAPSHOT` to the release
+   version (e.g. `2.1.1`).
 2. Run the pre-release gates on the release commit:
 
    ```bash
@@ -195,7 +203,7 @@ The `2.1.0` release carries explicitly approved breaking changes (env→var API 
    ```
 
 3. Commit the version bump (and any release-note finalization) on `main-dev`, open/merge per the
-   normal review flow, then tag the release commit `v2.1.0` and push the tag.
+   normal review flow, then tag the release commit `v<version>` and push the tag.
 4. Run the signed deploy:
 
    ```bash
@@ -207,18 +215,19 @@ The `2.1.0` release carries explicitly approved breaking changes (env→var API 
    NOT used here: the real deploy must produce signatures.)
 5. Review the uploaded deployment in the Central Portal and publish manually after portal validation
    (`autoPublish` is not configured).
-6. Bump `core/pom.xml` `<version>` to the next `-SNAPSHOT` (e.g. `2.1.1-SNAPSHOT` or `2.2.0-SNAPSHOT`
+6. Bump `core/pom.xml` `<version>` to the next `-SNAPSHOT` (e.g. `2.1.2-SNAPSHOT` or `2.2.0-SNAPSHOT`
    per the next-line decision) and commit on `main-dev`.
-7. Re-arm the japicmp gate: with `2.1.0` published, future `-Prelease` runs keep
+7. Re-arm the japicmp gate: with the release published, future `-Prelease` runs keep
    `breakBuildOn*IncompatibleModifications=true` and no override — any new incompatible drift fails
-   the release profile again.
+   the release profile again. (This was done after `2.1.0`: the overrides were dropped and the gate
+   stayed armed.)
 
 ## Real future publication outline — outside this initiative
 
 Only after explicit maintainer approval and completion of all prerequisites:
 
 1. Reconfirm the migration, relocation, semantic-versioning, namespace, and git-history publication
-   decisions for `2.0.0`.
+   decisions for the release line.
 2. Run the mandatory pre-release verification gate above on the release commit.
 3. Configure real maintainer-controlled GPG and Central Portal credentials outside the repository.
 4. Run a real signed build and deploy command such as:
@@ -227,9 +236,9 @@ Only after explicit maintainer approval and completion of all prerequisites:
    mvn -B -ntp -f core/pom.xml -Prelease clean deploy
    ```
 
-   Releases with explicitly approved breaking changes (the `2.1.0` env→var removals) additionally pass
-   the two `-Djapicmp.breakBuildOn*IncompatibleModifications=false` overrides described above; all
-   other releases run the armed gate.
+   Releases with explicitly approved breaking changes (as `2.1.0`'s env→var removals were)
+   additionally pass the two `-Djapicmp.breakBuildOn*IncompatibleModifications=false` overrides
+   described above; all other releases run the armed gate.
 
 5. Because `autoPublish` is not configured in the current POM, review the uploaded deployment in the
    Central Portal and publish manually only after portal validation and maintainer review.

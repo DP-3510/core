@@ -9,14 +9,14 @@ pattern in [Lx layers](../integration/lx-layers.md) and
 
 ## Prerequisites
 
-Java 27 and the core dependency (`io.github.dp-3510:core:2.0.1`,
+Java 27 and the core dependency (`io.github.dp-3510:core:2.1.0`,
 resolved from Maven Central — install core locally only when developing
 core itself; see
 [Getting started §2](../getting-started.md#2-create-the-application-project)).
 
 > **Version note:** the `LxVariablesInt` / `VariablesModule` /
-> `.variables(...)` API used below requires core `2.1.0` (the upcoming
-> release). On the published `2.0.x` line the equivalents are
+> `.variables(...)` API used below requires core `2.1.0` (published on
+> Maven Central). On the `2.0.x` line the equivalents are
 > `interfaces.environment.LxEnvironmentInt`, `tools.EnvironmentModule`,
 > `ModuleManager.getEnvironment()`, and
 > `CoreBootstrapModule.Builder.environment(...)`.
@@ -337,4 +337,4 @@ A typical operator session then starts with `$ help` — see the
 
 ---
 
-**Last verified:** 2.1.0 — 2027-01-01
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02
