@@ -4,8 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 // mvn
 // own
+import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.interfaces.commands.LxCommandInt;
+import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandArgSpec;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -17,10 +21,12 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
  * (builtin-commands.md §4). Standalone — it has NO dependency on the
  * engine parser/controller classes so either consumer can use it.
  *
- * <p>Output follows the strict terminal conventions: section headers in
- * the {@code === name ===} style and the declared-argument table rendered
- * through {@link Output#formatTable} (fixed-width columns, {@code ~}
- * truncation). The formatter is stateless and safe to share.
+ * <p>Output follows the strict terminal conventions: section headers render
+ * through {@link Output#formatSectionHeader} — the shared decorated-title
+ * path ({@code === name ===} plus the visible-width ruler, layer-styled by
+ * the DOCUMENTED command's resolved layer id) — and the declared-argument
+ * table renders through {@link Output#formatTable} (fixed-width columns,
+ * {@code ~} truncation). The formatter is stateless and safe to share.
  *
  * <p>Sensitive arguments ({@link TerminalCommandArgSpec#fetchSensitive()}
  * {@code == true}) never expose example values: the Example column
@@ -58,31 +64,33 @@ public class CommandDocsFormatterModule {
     ) {
         try {
             String resolvedName = resolveCommandName(commandName);
+            String layerId = resolveDocsLayer(commandName);
 
             if (docs == null)
-                return "\n=== " + resolvedName + " ===\n\n"
+                return Output.formatSectionHeader(layerId, resolvedName)
                     + "No documentation is declared for command ["
                     + resolvedName + "].\n";
 
             StringBuilder rendered = new StringBuilder();
 
-            rendered.append("\n=== ").append(resolvedName).append(" ===\n\n");
+            rendered.append(Output.formatSectionHeader(layerId, resolvedName));
             rendered.append("Usage: $ ").append(resolvedName);
             if (!docs.fetchArgs().isEmpty())
                 rendered.append(" [arguments]");
             rendered.append('\n');
 
             appendDescription(rendered, docs);
-            appendArgumentsTable(rendered, docs);
-            appendListSection(rendered, "Examples", docs.fetchExamples());
-            appendListSection(rendered, "Notes", docs.fetchNotes());
+            appendArgumentsTable(rendered, layerId, docs);
+            appendListSection(rendered, layerId, "Examples", docs.fetchExamples());
+            appendListSection(rendered, layerId, "Notes", docs.fetchNotes());
 
             return rendered.toString();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,
                 "Exception while formatting command docs [" + commandName + "].", e);
-            return "\n=== command ===\n\nCannot format the command documentation.\n";
+            return Output.formatSectionHeader(null, "command")
+                + "Cannot format the command documentation.\n";
         }
     }
 
@@ -113,15 +121,16 @@ public class CommandDocsFormatterModule {
     ) {
         try {
             String resolvedName = resolveCommandName(commandName);
+            String layerId = resolveDocsLayer(commandName);
 
             if (docs == null)
-                return "\n=== " + resolvedName + " ===\n\n"
+                return Output.formatSectionHeader(layerId, resolvedName)
                     + "No documentation is declared for command ["
                     + resolvedName + "].\n";
 
             StringBuilder rendered = new StringBuilder();
 
-            rendered.append("\n=== ").append(resolvedName).append(" ===\n\n");
+            rendered.append(Output.formatSectionHeader(layerId, resolvedName));
 
             List<TerminalCommandArgSpec> args = docs.fetchArgs();
             if (args == null || args.isEmpty()) {
@@ -144,15 +153,16 @@ public class CommandDocsFormatterModule {
                 rows.add(row);
             }
 
-            // formatTable emits its own "\n=== Arguments ===\n\n" header
-            rendered.append(Output.formatTable("Arguments", headers, rows));
+            // formatTable emits its own decorated "Arguments" header
+            rendered.append(Output.formatTable(layerId, "Arguments", headers, rows));
 
             return rendered.toString();
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,
                 "Exception while formatting args summary [" + commandName + "].", e);
-            return "\n=== command ===\n\nCannot format the command documentation.\n";
+            return Output.formatSectionHeader(null, "command")
+                + "Cannot format the command documentation.\n";
         }
     }
 
@@ -163,6 +173,41 @@ public class CommandDocsFormatterModule {
             return "command";
 
         return commandName.trim();
+    }
+
+    // the documented command's layer owns its help-doc section styling
+    // (layer-colored-output api-contract: a help-doc section belongs to
+    // the COMMAND's layer, not the formatter's own core package):
+    // resolve the registry command by name through the SAME
+    // LayerOutput.resolveCommand entry point $ help grouping and title
+    // styling use — a declared fetchCommandLayer() wins, else generic
+    // package inference. An absent terminal, an unregistered name, or a
+    // null command yields null -> the Output layer overloads' plain-
+    // title opt-out; we never guess "core" for a doc we cannot
+    // attribute. fetchCommand accepts the bare kebab name and the
+    // legacy "$"-prefixed alias, so both caller shapes resolve.
+    private static String resolveDocsLayer(
+        String commandName
+    ) {
+        try {
+            if (commandName == null || commandName.isBlank())
+                return null;
+
+            LxTerminalInt terminal = ModuleManager.getTerminal();
+            if (terminal == null)
+                return null;
+
+            LxCommandInt command = terminal.fetchCommand(commandName);
+            if (command == null)
+                return null;
+
+            return LayerOutput.resolveCommand(command);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving the docs layer of command [" + commandName + "].", e);
+            return null;
+        }
     }
 
     private static void appendDescription(
@@ -181,6 +226,7 @@ public class CommandDocsFormatterModule {
 
     private static void appendArgumentsTable(
         StringBuilder rendered,
+        String layerId,
         TerminalCommandDocs docs
     ) {
         List<TerminalCommandArgSpec> args = docs.fetchArgs();
@@ -210,19 +256,20 @@ public class CommandDocsFormatterModule {
             rows.add(row);
         }
 
-        // formatTable emits its own "\n=== Arguments ===\n\n" header
-        rendered.append(Output.formatTable("Arguments", headers, rows));
+        // formatTable emits its own decorated "Arguments" header
+        rendered.append(Output.formatTable(layerId, "Arguments", headers, rows));
     }
 
     private static void appendListSection(
         StringBuilder rendered,
+        String layerId,
         String sectionName,
         List<String> entries
     ) {
         if (entries == null || entries.isEmpty())
             return;
 
-        rendered.append("\n=== ").append(sectionName).append(" ===\n\n");
+        rendered.append(Output.formatSectionHeader(layerId, sectionName));
         for (String entry : entries) {
             if (entry == null)
                 continue;

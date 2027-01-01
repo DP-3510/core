@@ -15,7 +15,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
-import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.SecretVarKeys;
 import io.github.dp3510.core.tools.SecretVarProbe;
@@ -45,14 +45,16 @@ public class VarListCommand implements LxCommandInt {
     private static final String STATE_FILE = "file";
     private static final String STATE_ARG = "arg";
 
-    // legend rendered under the table — the green-row classification
-    // is manifest ownership (see isApplicationVariable), never a
-    // name-prefix guess
-    private static final String LEGEND_GREEN = AnsiText.GREEN + "green" + AnsiText.RESET;
+    // legend rendered under the table — row styling is the owning
+    // .conf manifest layer (see resolveRowLayerId), never a name
+    // guess; the exact colors come from TERMINAL_OUTPUT_LAYER_STYLES,
+    // layer descriptors and the deterministic auto-palette, so the
+    // legend describes the scheme, not fixed hues
     private static final String LEGEND_TEXT =
-        "\nLegend: " + LEGEND_GREEN + " rows = application-layer variables"
-            + " (keys owned by the app's .conf manifest layer);"
-            + " uncolored rows = core/process variables.\n";
+        "\nLegend: each row is styled by the .conf manifest layer that owns its key"
+            + " (core / gpu-sdk / ui-sdk / <app> per TERMINAL_OUTPUT_LAYER_STYLES"
+            + " and layer descriptors); dim-gray rows = unclaimed process variables."
+            + " TERMINAL_OUTPUT_STYLING_ENABLED=false disables layer styling.\n";
 
     // CONSTRUCTORS
     public VarListCommand(
@@ -158,23 +160,27 @@ public class VarListCommand implements LxCommandInt {
                             ? STATE_FILE
                             : (variables.isOverridden(key) ? STATE_OVERRIDE : STATE_SYSTEM))));
 
-                // application-layer coloring: a key is an APPLICATION
-                // variable when a registered DotConfSpec manifest claims
-                // it through a file under the app's own layer dir
-                // (<appName>/... — e.g. "ui-component-lab/
-                // ui-component-lab.conf" for spec appName
-                // "ui-component-lab"). Core/sdk layer files inside the
-                // same manifest, unclaimed process variables and an
-                // absent registry all stay uncolored — honest empty.
-                if (isApplicationVariable(key))
-                    colorRowGreen(row);
+                // per-row layer styling: the key's layer id is the
+                // first '/'-segment of the manifest file claiming it
+                // (declared provenance — "core/...", "gpu-sdk/...",
+                // "ui-sdk/...", "<appName>/..."), resolved through the
+                // registered DotConfSpec. Unclaimed keys (no spec, no
+                // manifest claim, null segment) get layerId null ->
+                // the unclaimed style. MASKED-SECRET POLICY: masked
+                // secret rows keep the manifest-layer style — the
+                // value stays masked above and STATE exposes origin,
+                // so styling leaks nothing.
+                styleRowCells(row, resolveRowLayerId(key));
 
                 rows.add(row);
             }
 
             // cell redaction is disabled because the NAME column legitimately
-            // holds sensitive-looking names; VALUE cells are redacted above
-            Output.printTable(TABLE_TITLE, headers, rows, false);
+            // holds sensitive-looking names; VALUE cells are redacted above.
+            // The table title carries this command's resolved layer id so
+            // the === Variables === header is styled through the same
+            // LayerOutput path as every other core surface.
+            Output.printTable(LayerOutput.resolveCommand(this), TABLE_TITLE, headers, rows, false);
 
             LogOutputModule.getInstance().printCommandOutput(LEGEND_TEXT);
 
@@ -187,44 +193,46 @@ public class VarListCommand implements LxCommandInt {
         }
     }
 
-    // APPLICATION-VARIABLE CLASSIFICATION — truthful manifest
-    // ownership, never a prefix guess: the key must be claimed by a
-    // registered DotConfSpec AND route to a manifest file under the
-    // spec's own appName directory ("<appName>/..." — the convention
-    // every DP-3510 app manifest follows: the app-owned .conf lives
-    // in its own layer dir next to core/, gpu-sdk/, ui-sdk/ files).
-    // Anything else — core/sdk layer files, unclaimed OS variables,
-    // a null/blank key, an absent registry — is NOT an application
-    // variable.
-    private static boolean isApplicationVariable(
+    // ROW LAYER RESOLUTION — truthful manifest provenance, never a
+    // prefix guess: the key must be claimed by a registered
+    // DotConfSpec, and its layer id is the first '/'-segment of the
+    // claiming manifest file ("core/...", "gpu-sdk/...", "ui-sdk/...",
+    // "<appName>/..." — the layer dir convention every DP-3510 manifest
+    // follows). No spec, no manifest claim or a segment-less path all
+    // yield null -> the caller-visible unclaimed style. An absent
+    // registry or a null/blank key resolves unclaimed honestly.
+    private static String resolveRowLayerId(
         String key
     ) {
         try {
             DotConfSpec spec = DotConfSpecRegistry.specForKey(key);
             if (spec == null)
-                return false;
+                return null;
 
             String manifestFile = spec.manifestFileForKey(key);
-            return manifestFile != null
-                && manifestFile.startsWith(spec.appName() + "/");
+            return LayerOutput.resolveManifestPathLayer(manifestFile);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,
-                "Exception while classifying the application variable [" + key + "].", e);
-            return false;
+                "Exception while resolving the output layer of [" + key + "].", e);
+            return null;
         }
     }
 
-    // wraps every non-null cell of the row in the ANSI green sequence;
-    // Output.formatTableCell preserves well-formed SGR sequences and
-    // measures them zero-width, so the strict column math is unaffected
-    private static void colorRowGreen(
-        ArrayList<String> row
+    // styles EVERY non-null cell of the row through
+    // LayerOutput.applyStyle — Output.formatTableCell preserves
+    // well-formed SGR sequences and measures them zero-width, so the
+    // strict column math is unaffected. layerId null applies the
+    // unclaimed style (applyStyle's own null contract — distinct from
+    // the Output layerId null opt-out, which is only for titles).
+    private static void styleRowCells(
+        ArrayList<String> row,
+        String layerId
     ) {
         for (int i = 0; i < row.size(); i++) {
             String cell = row.get(i);
             if (cell != null)
-                row.set(i, AnsiText.GREEN + cell + AnsiText.RESET);
+                row.set(i, LayerOutput.applyStyle(layerId, cell));
         }
     }
 
@@ -240,7 +248,7 @@ public class VarListCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Variables & configuration",
             "lists variables visible to core.",
-            "Prints the sorted variables table: NAME, VALUE (redacted for sensitive-looking names), value length and STATE (system = process variables, file = app .conf/properties file layer, arg = bootstrap --KEY=VALUE source, override = runtime edit, secret-var = masked live secret). Application-layer variables — keys owned by the app's .conf manifest layer — render green with a legend line under the table.",
+            "Prints the sorted variables table: NAME, VALUE (redacted for sensitive-looking names), value length and STATE (system = process variables, file = app .conf/properties file layer, arg = bootstrap --KEY=VALUE source, override = runtime edit, secret-var = masked live secret). Every row is styled by the .conf manifest layer owning its key (unclaimed rows render in the unclaimed style); a legend line under the table explains the scheme. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

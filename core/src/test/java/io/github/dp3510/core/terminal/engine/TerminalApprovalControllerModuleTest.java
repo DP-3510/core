@@ -20,6 +20,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandChain;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandSegment;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagOutcome;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // hermetic coverage of TerminalApprovalControllerModule: the R1 trigger
@@ -55,6 +56,17 @@ public class TerminalApprovalControllerModuleTest {
                 this.previousConfigurationsModule);
     }
 
+    private void installConfigurationsModule(
+        TerminalConfigurationsModule configurations
+    ) {
+        if (this.previousConfigurationsModule == null)
+            assertTrue(ModuleManager.addModule(
+                TerminalConfigurationsModule.class, configurations));
+        else
+            assertTrue(ModuleManager.replaceModule(
+                TerminalConfigurationsModule.class, configurations));
+    }
+
     private void installMaxAttempts(
         int maxAttempts
     ) {
@@ -62,12 +74,7 @@ public class TerminalApprovalControllerModuleTest {
             new TerminalConfigurationsModule(
                 100, 8, 64, 100, 16, 64, maxAttempts, 300000, 64);
 
-        if (this.previousConfigurationsModule == null)
-            assertTrue(ModuleManager.addModule(
-                TerminalConfigurationsModule.class, configurations));
-        else
-            assertTrue(ModuleManager.replaceModule(
-                TerminalConfigurationsModule.class, configurations));
+        installConfigurationsModule(configurations);
     }
 
     private static TerminalCommandArgSpec nameSpec() {
@@ -679,5 +686,65 @@ public class TerminalApprovalControllerModuleTest {
 
         assertTrue(result.getSuccess());
         assertTrue(result.getData().isEmpty());
+    }
+
+    // ==================== layer-colored output (s11) ====================
+
+    @Test
+    public void testApprovalTableTitleCarriesEngineLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installConfigurationsModule(new TerminalConfigurationsModule());
+
+        EngineTestFixtures.QueueAnswerInput answers =
+            new EngineTestFixtures.QueueAnswerInput().answers("y");
+        EngineTestFixtures.RecordingLineOutput output =
+            new EngineTestFixtures.RecordingLineOutput();
+        TerminalApprovalControllerModule controller = controller(
+            argTerminal(), output, answers, null, null);
+
+        ProcessingResult<SegmentApproval> result =
+            controller.approveInvocation(argInvocation("deploy"));
+
+        assertTrue(result.getSuccess());
+        assertEquals(ApprovalDecision.APPROVED, result.getData().fetchDecision());
+
+        // the approval-prompt table title resolves through
+        // LayerOutput.resolveCommand(this) — the engine module lives in
+        // io.github.dp3510.core.* so the expected layer is "core";
+        // applyStyle computes the effective SGR so the assertion stays
+        // honest under any TERMINAL_OUTPUT_* config
+        String engineLayer = LayerOutput.resolveCommand(controller);
+        assertEquals("core", engineLayer);
+        assertTrue(output.fetchText().contains("=== "
+            + LayerOutput.applyStyle(engineLayer, "Arguments")),
+            output.fetchText());
+    }
+
+    @Test
+    public void testApprovalTableTitlePlainWhenStylingDisabled() {
+        installConfigurationsModule(new TerminalConfigurationsModule(
+            100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+            false, 2000,
+            false, "core=cyan", "gray"));
+
+        EngineTestFixtures.QueueAnswerInput answers =
+            new EngineTestFixtures.QueueAnswerInput().answers("y");
+        EngineTestFixtures.RecordingLineOutput output =
+            new EngineTestFixtures.RecordingLineOutput();
+        TerminalApprovalControllerModule controller = controller(
+            argTerminal(), output, answers, null, null);
+
+        ProcessingResult<SegmentApproval> result =
+            controller.approveInvocation(argInvocation("deploy"));
+
+        assertTrue(result.getSuccess());
+        assertEquals(ApprovalDecision.APPROVED, result.getData().fetchDecision());
+
+        // plain fallback intact: the title renders without any layer
+        // SGR — spec-driven value masking is a separate, unchanged path
+        String printed = output.fetchText();
+        assertTrue(printed.contains("=== Arguments"), printed);
+        assertFalse(printed.contains("\u001B[36mArguments"), printed);
     }
 }

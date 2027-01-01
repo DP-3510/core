@@ -20,9 +20,11 @@ import io.github.dp3510.core.config.DotConfSpecRegistry;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariableFileWriterInt;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.AnsiText;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.SecretVarKeys;
 import io.github.dp3510.core.tools.SecretVarProbe;
@@ -38,10 +40,19 @@ public class VarListCommandTest {
     private static final String OVERRIDDEN_VARIABLE_VALUE = "var-list-overridden-value";
 
     private final LxVariablesInt originalVariables = ModuleManager.getVariables();
+    private final TerminalConfigurationsModule originalTerminalModule =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
 
     @AfterEach
     public void restoreRuntimeState() {
         ModuleManager.setVariables(this.originalVariables);
+
+        // the TerminalConfigurationsModule is JVM-global too — the
+        // styling-toggle test installs a disabled instance; restore the
+        // pre-test state (absent or the original module) afterwards
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        if (this.originalTerminalModule != null)
+            ModuleManager.addModule(TerminalConfigurationsModule.class, this.originalTerminalModule);
 
         // the DotConfSpecRegistry is JVM-global — every spec this
         // test class registers must leave with it, and the routed
@@ -83,6 +94,29 @@ public class VarListCommandTest {
         ModuleManager.setVariables(variables);
     }
 
+    // asserts the NAME cell of a row is wrapped as
+    // <layer SGR>name<RESET> — the expected bytes come from the public
+    // LayerOutput.fetchStyleSgr resolver (layerId null = unclaimed),
+    // so the test pins the command's spec->manifest->layer->style
+    // wiring rather than a hardcoded hue. A style resolving to ""
+    // (e.g. "default") emits no bytes and the bare name is expected.
+    private static void assertStyledNameCell(
+        String output,
+        String layerId,
+        String name
+    ) {
+        String sgr = LayerOutput.fetchStyleSgr(layerId);
+        if (sgr.isEmpty()) {
+            assertTrue(output.contains(name),
+                "unstyled NAME cell for [" + name + "] missing: " + output);
+        }
+        else {
+            assertTrue(output.contains(sgr + name + AnsiText.RESET),
+                "NAME cell for [" + name + "] must carry the resolved style of layer ["
+                    + layerId + "]: " + output);
+        }
+    }
+
     // TESTS
     @Test
     public void testProcessingPrintsVariablesTable() {
@@ -95,7 +129,8 @@ public class VarListCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Variables"));
+        assertTrue(output.contains("Variables"),
+            "styled table title must still render the Variables name: " + output);
         assertTrue(output.contains("| NAME"));
         assertTrue(output.contains("| VALUE"));
         assertTrue(output.contains("| LEN"));
@@ -126,7 +161,8 @@ public class VarListCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Variables"));
+        assertTrue(output.contains("Variables"),
+            "styled table title must still render the Variables name: " + output);
         assertTrue(output.contains("| NAME"));
         assertTrue(output.contains("| VALUE"));
         assertTrue(output.contains("| LEN"));
@@ -249,11 +285,11 @@ public class VarListCommandTest {
         assertTrue(output.contains("override"));
     }
 
-    // the legend line under the table explains the green-row
-    // application-variable classification — it prints unconditionally
-    // (an absent registry simply means no row is green)
+    // the legend line under the table explains the manifest-layer
+    // styling scheme — it prints unconditionally (an absent registry
+    // simply means every row falls back to the unclaimed style)
     @Test
-    public void testProcessingPrintsApplicationVariableLegend() {
+    public void testProcessingPrintsLayerStyleLegend() {
         installTestVariables();
 
         String output = runWithCapturedOutput(new Runnable() {
@@ -264,21 +300,27 @@ public class VarListCommandTest {
         });
 
         assertTrue(output.contains("Legend:"), "legend line missing: " + output);
-        assertTrue(output.contains("green"), "legend must name the green marker: " + output);
-        assertTrue(output.contains("application-layer variables"),
-            "legend must explain the application-layer classification: " + output);
+        assertTrue(output.contains("manifest layer"),
+            "legend must explain the manifest-layer styling: " + output);
+        assertTrue(output.contains("unclaimed"),
+            "legend must name the unclaimed style: " + output);
+        assertTrue(output.contains("TERMINAL_OUTPUT_STYLING_ENABLED"),
+            "legend must document the styling kill-switch: " + output);
     }
 
-    // application-variable classification is manifest ownership: a key
-    // claimed through a manifest file under the spec's own appName dir
-    // renders its whole row GREEN; a key claimed through a core-layer
-    // file of the SAME spec and an unclaimed process variable stay
-    // uncolored
+    // row styling is manifest provenance: each key's layer id is the
+    // first '/'-segment of the manifest file claiming it, and EVERY
+    // cell of the row renders through LayerOutput.applyStyle for that
+    // id — core//gpu-sdk//ui-sdk//<app> manifest files each resolve
+    // their own layer; unclaimed process variables get the unclaimed
+    // style (layerId null), never a name-prefix guess
     @Test
-    public void testProcessingColorsOnlyApplicationLayerVariablesGreen() {
+    public void testProcessingStylesRowsByManifestLayer() {
         Map<String, Set<String>> manifest = new LinkedHashMap<>();
-        manifest.put("varlist-app/varlist-app.conf", Set.of("TEST_VARLIST_APP_"));
         manifest.put("core/core.conf", Set.of("TEST_VARLIST_CORE_"));
+        manifest.put("gpu-sdk/gpu-sdk.conf", Set.of("TEST_VARLIST_GPU_"));
+        manifest.put("ui-sdk/ui-sdk.conf", Set.of("TEST_VARLIST_UI_"));
+        manifest.put("varlist-app/varlist-app.conf", Set.of("TEST_VARLIST_APP_"));
 
         DotConfSpec spec = new DotConfSpec(
             "varlist-app",
@@ -292,7 +334,123 @@ public class VarListCommandTest {
         assertTrue(DotConfSpecRegistry.register(spec).getSuccess());
 
         Map<String, String> variablesValues = new HashMap<>();
+        variablesValues.put("TEST_VARLIST_CORE_FLAG", "core-on");
+        variablesValues.put("TEST_VARLIST_GPU_FLAG", "gpu-on");
+        variablesValues.put("TEST_VARLIST_UI_FLAG", "ui-on");
         variablesValues.put("TEST_VARLIST_APP_FLAG", "app-on");
+        variablesValues.put(PLAIN_VARIABLE_NAME, PLAIN_VARIABLE_VALUE);
+        ModuleManager.setVariables(VariablesModule.of(variablesValues));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new VarListCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        // each manifest layer's NAME cell is wrapped in that layer's
+        // resolved SGR — the expected bytes come from the same public
+        // LayerOutput resolver the command uses, so the assertion pins
+        // the WIRING (spec -> manifest file -> first segment -> style),
+        // not a hardcoded hue
+        assertStyledNameCell(output, "core", "TEST_VARLIST_CORE_FLAG");
+        assertStyledNameCell(output, "gpu-sdk", "TEST_VARLIST_GPU_FLAG");
+        assertStyledNameCell(output, "ui-sdk", "TEST_VARLIST_UI_FLAG");
+        assertStyledNameCell(output, "varlist-app", "TEST_VARLIST_APP_FLAG");
+        assertStyledNameCell(output, null, PLAIN_VARIABLE_NAME);
+
+        // sanity: the resolved styles are distinct buckets under the
+        // shipped defaults — core pins cyan, unclaimed pins gray, and
+        // the manifest layers resolve through the auto-palette/CSV
+        assertEquals(AnsiText.CYAN, LayerOutput.fetchStyleSgr("core"));
+        assertEquals(AnsiText.GRAY, LayerOutput.fetchStyleSgr(null));
+    }
+
+    // MASKED-SECRET POLICY (pinned): a declared secret key claimed by a
+    // manifest still renders its row in the owning layer's style, but
+    // the VALUE cell stays masked — styling exposes origin only, never
+    // the secret
+    @Test
+    public void testProcessingStylesMaskedSecretRowButKeepsValueMasked() {
+        Map<String, Set<String>> manifest = new LinkedHashMap<>();
+        manifest.put("varlist-app/varlist-app.conf", Set.of("NETWORK_MODULE_"));
+
+        DotConfSpec spec = new DotConfSpec(
+            "varlist-app",
+            "test.varlist.config.dir",
+            "test.varlist.config.overlay",
+            "config-overlay",
+            manifest,
+            Set.of(),
+            "$ test-config-set",
+            "$ test-config-reload");
+        assertTrue(DotConfSpecRegistry.register(spec).getSuccess());
+
+        Map<String, String> variablesValues = new HashMap<>();
+        variablesValues.put("NETWORK_MODULE_KEY_STORE_PWD", "var-list-super-secret-pwd");
+        ModuleManager.setVariables(VariablesModule.of(variablesValues));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new VarListCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        // the NAME cell carries the manifest layer's style ...
+        assertStyledNameCell(output, "varlist-app", "NETWORK_MODULE_KEY_STORE_PWD");
+        // ... the VALUE stays masked and the secret never prints ...
+        assertTrue(output.contains("<redacted>"), "masked value missing: " + output);
+        assertFalse(output.contains("var-list-super-secret-pwd"),
+            "A declared secret var value must never be printed: " + output);
+    }
+
+    // with NO registered DotConfSpec every row is unclaimed — the
+    // cells still render, wrapped in the unclaimed style, and the
+    // legend still prints (honest empty classification)
+    @Test
+    public void testProcessingWithoutSpecsStylesEverythingUnclaimed() {
+        installTestVariables();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new VarListCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertStyledNameCell(output, null, PLAIN_VARIABLE_NAME);
+        assertStyledNameCell(output, null, OVERRIDDEN_VARIABLE_NAME);
+        assertTrue(output.contains("Legend:"));
+    }
+
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false -> LayerOutput.applyStyle
+    // passthrough -> NO layer styling anywhere: no SGR bytes at all in
+    // the table or legend (the documented $ var green-retirement delta)
+    @Test
+    public void testProcessingWithStylingDisabledPrintsNoAnsi() {
+        Map<String, Set<String>> manifest = new LinkedHashMap<>();
+        manifest.put("core/core.conf", Set.of("TEST_VARLIST_CORE_"));
+
+        DotConfSpec spec = new DotConfSpec(
+            "varlist-app",
+            "test.varlist.config.dir",
+            "test.varlist.config.overlay",
+            "config-overlay",
+            manifest,
+            Set.of(),
+            "$ test-config-set",
+            "$ test-config-reload");
+        assertTrue(DotConfSpecRegistry.register(spec).getSuccess());
+
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+
+        Map<String, String> variablesValues = new HashMap<>();
         variablesValues.put("TEST_VARLIST_CORE_FLAG", "core-on");
         variablesValues.put(PLAIN_VARIABLE_NAME, PLAIN_VARIABLE_VALUE);
         ModuleManager.setVariables(VariablesModule.of(variablesValues));
@@ -304,36 +462,10 @@ public class VarListCommandTest {
             }
         });
 
-        // the app-layer key's NAME cell is wrapped in the ANSI green
-        // sequence; the core-layer and unclaimed keys are not
-        assertTrue(output.contains(AnsiText.GREEN + "TEST_VARLIST_APP_FLAG" + AnsiText.RESET),
-            "application variable row must render green: " + output);
-        assertFalse(output.contains(AnsiText.GREEN + "TEST_VARLIST_CORE_FLAG"),
-            "a core-layer manifest key must NOT render green: " + output);
-        assertFalse(output.contains(AnsiText.GREEN + PLAIN_VARIABLE_NAME),
-            "an unclaimed process variable must NOT render green: " + output);
-    }
-
-    // with NO registered DotConfSpec nothing is an application
-    // variable — the table stays uncolored but the legend still
-    // prints (honest empty classification)
-    @Test
-    public void testProcessingWithoutSpecsColorsNothing() {
-        installTestVariables();
-
-        String output = runWithCapturedOutput(new Runnable() {
-            @Override
-            public void run() {
-                new VarListCommand().processing(TerminalCommandInvocation.EMPTY);
-            }
-        });
-
-        // the legend itself embeds the green marker, so assert on the
-        // wrapped variable names — no row may carry it
-        assertFalse(output.contains(AnsiText.GREEN + PLAIN_VARIABLE_NAME),
-            "no spec registered -> no green rows: " + output);
-        assertFalse(output.contains(AnsiText.GREEN + OVERRIDDEN_VARIABLE_NAME),
-            "no spec registered -> no green rows: " + output);
+        assertFalse(output.contains("\u001B["),
+            "styling disabled -> no ANSI escapes may be emitted: " + output);
+        assertTrue(output.contains("TEST_VARLIST_CORE_FLAG"));
+        assertTrue(output.contains(PLAIN_VARIABLE_NAME));
         assertTrue(output.contains("Legend:"));
     }
 

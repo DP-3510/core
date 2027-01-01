@@ -95,4 +95,43 @@ public class AnsiTextTest {
         assertEquals("", AnsiText.repeatChars('#', 0));
         assertEquals("", AnsiText.repeatChars('#', -2));
     }
+
+    @Test
+    public void testHuePaletteConstantsEmitExpectedSequences() {
+        // style-grammar color whitelist (default has no code by design)
+        assertEquals("\u001B[30m", AnsiText.BLACK);
+        assertEquals("\u001B[31m", AnsiText.RED);
+        assertEquals("\u001B[32m", AnsiText.GREEN);
+        assertEquals("\u001B[33m", AnsiText.YELLOW);
+        assertEquals("\u001B[34m", AnsiText.BLUE);
+        assertEquals("\u001B[35m", AnsiText.MAGENTA);
+        assertEquals("\u001B[36m", AnsiText.CYAN);
+        assertEquals("\u001B[37m", AnsiText.WHITE);
+        assertEquals("\u001B[90m", AnsiText.GRAY);
+    }
+
+    @Test
+    public void testAttributePaletteConstantsEmitExpectedSequences() {
+        // style-grammar flag whitelist
+        assertEquals("\u001B[1m", AnsiText.BOLD);
+        assertEquals("\u001B[2m", AnsiText.DIM);
+        assertEquals("\u001B[3m", AnsiText.ITALIC);
+        assertEquals("\u001B[4m", AnsiText.UNDERLINE);
+    }
+
+    @Test
+    public void testStatusCompositeConstantsEmitExpectedSequences() {
+        // verbatim sequences formerly inlined in the LogStatus color blocks
+        assertEquals("\u001B[38;5;208m", AnsiText.ORANGE);
+        assertEquals("\u001B[1;31m", AnsiText.BOLD_RED);
+        assertEquals("\u001B[1;36m", AnsiText.BOLD_CYAN);
+    }
+
+    @Test
+    public void testPaletteConstantsAreZeroWidthForPaddingMath() {
+        String styled = AnsiText.BOLD + AnsiText.CYAN + "ab" + AnsiText.RESET;
+
+        assertEquals(2, AnsiText.fetchVisibleLength(styled));
+        assertEquals(styled + "  ", AnsiText.padRight(styled, 4));
+    }
 }

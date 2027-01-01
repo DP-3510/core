@@ -208,7 +208,7 @@ per-fragment continuation echo. Approval prompts still render and read plain inp
 
 ## Configuration
 
-All terminal editor/engine knobs are `TERMINAL_*` variables resolved at
+All terminal knobs are `TERMINAL_*` variables resolved at
 startup (all-or-nothing; invalid values fail configuration):
 
 | Var var | Default | Controls |
@@ -223,6 +223,11 @@ startup (all-or-nothing; invalid values fail configuration):
 | `TERMINAL_CHAIN_SEGMENT_TIMEOUT_MS` | 300000 | Per-segment completion wait inside a chain. |
 | `TERMINAL_COMMAND_TRACKER_MAX_ENTRIES` | 64 | Bound on the invocation tracking map. |
 | `TERMINAL_MAX_CONCURRENT_COMMANDS` | 32 | Process-wide cap on in-flight command + `&&`-chain threads (fail-fast permit gate). |
+| `TERMINAL_WIDTH_WATCH_ENABLED` | false | Opt-in `TerminalWidthWatcherModule` resize daemon (`stty size` probe → `refreshTerminalWidth()`). |
+| `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS` | 2000 | Watcher probe cadence (ms; `>= 100`). |
+| `TERMINAL_OUTPUT_STYLING_ENABLED` | true | Master toggle for layer-colored `===` section/table titles. |
+| `TERMINAL_OUTPUT_LAYER_STYLES` | `core=cyan` | Per-layer `layer=style` CSV for title styling. |
+| `TERMINAL_OUTPUT_UNCLAIMED_STYLE` | `gray` | Fallback style for layers no rule claims. |
 
 The existing `TERMINAL_PROGRESS_*` knobs (progress bar geometry, blink period) are
 unchanged and reported alongside these.
@@ -231,7 +236,7 @@ unchanged and reported alongside these.
 $ term-stats
 ```
 
-prints every effective `TERMINAL_*` value — the ten knobs above plus all
+prints every effective `TERMINAL_*` value — the fifteen module knobs above plus all
 `TERMINAL_PROGRESS_*` values — with module registration state and `ARE_SET` flags,
 so var-resolved values can be told apart from built-in defaults. The concurrency
 cap is the one knob the gate (`TerminalConcurrencyGateModule`) also re-reads live
@@ -347,4 +352,4 @@ mode it prints a one-shot `Output.printSection` performance snapshot instead —
 The raw-mode console stream that protects typed input is platform-dependent; simple mode does not
 provide the same input redraw isolation. See [platform support](platform-support.md).
 
-**Last verified:** 2.0.1 — 2026-12-30
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

@@ -16,6 +16,7 @@ import java.util.Map;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
 
@@ -37,18 +38,6 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
     private static final DateTimeFormatter TASK_LOG_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TASK_LOG_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
     private static final DateTimeFormatter TASK_MARKER_TIMESTAMP_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
-
-    // console color prefixes identical to ProcessingResult.logBuilder output;
-    // ANSI is stripped before every file write, so the on-disk line format
-    // matches the shared session files and stays LogLineParser-compatible
-    private static final String RESET  = "\u001B[0m";
-    private static final String GREEN  = "\u001B[32m";          // INFO
-    private static final String CYAN = "\u001B[36m";            // MESSAGE
-    private static final String YELLOW = "\u001B[33m";          // WARNING
-    private static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
-    private static final String RED    = "\u001B[31m";          // ERROR
-    private static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
-    private static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
 
     private final Object TASK_LOG_LOCK;
     private final Map<String, TaskLogWriters> writers;
@@ -758,20 +747,24 @@ public class TaskLogSessionControllerModule implements LxStoppableInt {
         );
     }
 
+    // console color prefixes identical to ProcessingResult.logBuilder output
+    // (AnsiText constants); ANSI is stripped before every file write, so the
+    // on-disk line format matches the shared session files and stays
+    // LogLineParser-compatible
     private String fetchColoredPrefix(
         LogStatus status
     ) {
         if (status == null)
-            return GREEN + "[INFO]     " + RESET;
+            return AnsiText.GREEN + "[INFO]     " + AnsiText.RESET;
 
         switch (status) {
-            case CORE:      return BOLD_CYAN + "[CORE]     " + RESET;
-            case MESSAGE:   return CYAN     + "[MESSAGE]  " + RESET;
-            case SECURITY:  return ORANGE   + "[SECURITY] " + RESET;
-            case WARNING:   return YELLOW   + "[WARNING]  " + RESET;
-            case ERROR:     return RED      + "[ERROR]    " + RESET;
-            case EXCEPTION: return BOLD_RED + "[EXCEPTION]" + RESET;
-            default:        return GREEN    + "[INFO]     " + RESET;
+            case CORE:      return AnsiText.BOLD_CYAN + "[CORE]     " + AnsiText.RESET;
+            case MESSAGE:   return AnsiText.CYAN     + "[MESSAGE]  " + AnsiText.RESET;
+            case SECURITY:  return AnsiText.ORANGE   + "[SECURITY] " + AnsiText.RESET;
+            case WARNING:   return AnsiText.YELLOW   + "[WARNING]  " + AnsiText.RESET;
+            case ERROR:     return AnsiText.RED      + "[ERROR]    " + AnsiText.RESET;
+            case EXCEPTION: return AnsiText.BOLD_RED + "[EXCEPTION]" + AnsiText.RESET;
+            default:        return AnsiText.GREEN    + "[INFO]     " + AnsiText.RESET;
         }
     }
 

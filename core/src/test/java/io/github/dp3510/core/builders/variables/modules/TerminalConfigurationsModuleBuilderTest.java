@@ -260,6 +260,148 @@ public class TerminalConfigurationsModuleBuilderTest {
         assertFalse(result.getData().TERMINAL_WIDTH_WATCH_ENABLED);
     }
 
+    // TESTS — output-style knobs (layer-colored-output s02,
+    // plan/layer-colored-output sections/config-knobs.md): the master
+    // toggle defaults ON, the layer-style CSV defaults to "core=cyan"
+    // and canonicalizes to lowercase kebab layer=style pairs, and the
+    // unclaimed style defaults to "gray". Every malformed variant fails
+    // the whole build all-or-nothing.
+    @Test
+    public void testOutputStyleDefaultsAreEnabledCoreCyanGray() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(new HashMap<String, String>());
+
+        assertTrue(result.getSuccess());
+        assertTrue(result.getData().TERMINAL_OUTPUT_STYLING_ENABLED);
+        assertEquals("core=cyan", result.getData().TERMINAL_OUTPUT_LAYER_STYLES);
+        assertEquals("gray", result.getData().TERMINAL_OUTPUT_UNCLAIMED_STYLE);
+    }
+
+    @Test
+    public void testOutputStyleExplicitValuesOverrideDefaults() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(var(
+                "TERMINAL_OUTPUT_STYLING_ENABLED", "false",
+                "TERMINAL_OUTPUT_LAYER_STYLES", "anylayer=green+bold",
+                "TERMINAL_OUTPUT_UNCLAIMED_STYLE", "yellow+dim"));
+
+        assertTrue(result.getSuccess());
+        assertFalse(result.getData().TERMINAL_OUTPUT_STYLING_ENABLED);
+        assertEquals("anylayer=green+bold", result.getData().TERMINAL_OUTPUT_LAYER_STYLES);
+        assertEquals("yellow+dim", result.getData().TERMINAL_OUTPUT_UNCLAIMED_STYLE);
+    }
+
+    @Test
+    public void testOutputLayerStylesCanonicalizesCaseAndWhitespace() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(var("TERMINAL_OUTPUT_LAYER_STYLES",
+                "  ANYLAYER = GREEN+BOLD , core=Red "));
+
+        assertTrue(result.getSuccess());
+        assertEquals("anylayer=green+bold,core=red",
+            result.getData().TERMINAL_OUTPUT_LAYER_STYLES);
+    }
+
+    @Test
+    public void testOutputLayerStylesAcceptsFlagOnlyAndDefaultStyles() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(var("TERMINAL_OUTPUT_LAYER_STYLES",
+                "seg-1-kebab=bold+italic,other=default"));
+
+        assertTrue(result.getSuccess());
+        assertEquals("seg-1-kebab=bold+italic,other=default",
+            result.getData().TERMINAL_OUTPUT_LAYER_STYLES);
+    }
+
+    @Test
+    public void testOutputLayerStylesRejectsMalformedValues() {
+        // every variant must fail the whole build — the var name appears
+        // in the emitted error via ProcessingResult.error
+        String[] malformed = {
+            "core=chartreuse",        // unknown color
+            "core=blink",             // unknown flag
+            "core=red+blue",          // two colors
+            "core=bold+bold",         // duplicate flag
+            "core=",                  // empty style
+            "core",                   // missing '='
+            "core=cyan=extra",        // too many '='
+            "=cyan",                  // empty layer
+            "Bad_Layer=cyan",         // layer token not kebab
+            "-bad=cyan",              // layer token must start alnum
+            "core=red blue",          // style component with space
+            "core=red+",              // trailing '+' empty component
+            "core=cyan,core=red",     // duplicate layer
+            "CORE=cyan,core=red",     // duplicate layer after lowercasing
+            " ",                      // blank-ish (non-empty) value
+            ","                       // empty entries
+            // NOTE: a truly EMPTY var value is framework "unset" —
+            // Parse.toString substitutes the default, same as every
+            // sibling string knob, so "" is not a malformed value here.
+        };
+
+        for (String value : malformed) {
+            ProcessingResult<TerminalConfigurationsModule> result =
+                build(var("TERMINAL_OUTPUT_LAYER_STYLES", value));
+
+            assertFalse(result.getSuccess(),
+                "TERMINAL_OUTPUT_LAYER_STYLES [" + value + "] must fail the build.");
+            assertNull(result.getData());
+        }
+    }
+
+    @Test
+    public void testOutputUnclaimedStyleRejectsMalformedValues() {
+        String[] malformed = {
+            "chartreuse",             // unknown color
+            "blink",                  // unknown flag
+            "red+blue",               // two colors
+            "bold+bold",              // duplicate flag
+            "red++bold",              // empty component
+            " ",                      // blank-ish (non-empty) value
+            "red=blue"                // '=' is not style syntax
+            // NOTE: "" is framework "unset" → default, not malformed.
+        };
+
+        for (String value : malformed) {
+            ProcessingResult<TerminalConfigurationsModule> result =
+                build(var("TERMINAL_OUTPUT_UNCLAIMED_STYLE", value));
+
+            assertFalse(result.getSuccess(),
+                "TERMINAL_OUTPUT_UNCLAIMED_STYLE [" + value + "] must fail the build.");
+            assertNull(result.getData());
+        }
+    }
+
+    @Test
+    public void testOutputUnclaimedStyleCanonicalizesCase() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(var("TERMINAL_OUTPUT_UNCLAIMED_STYLE", "Gray+Dim"));
+
+        assertTrue(result.getSuccess());
+        assertEquals("gray+dim", result.getData().TERMINAL_OUTPUT_UNCLAIMED_STYLE);
+    }
+
+    @Test
+    public void testOutputStylingEnabledRejectsUnparsableBoolean() {
+        ProcessingResult<TerminalConfigurationsModule> result =
+            build(var("TERMINAL_OUTPUT_STYLING_ENABLED", "not-a-boolean"));
+
+        assertFalse(result.getSuccess());
+        assertNull(result.getData());
+    }
+
+    @Test
+    public void testOneBadOutputStyleKnobFailsTheWholeBuild() {
+        Map<String, String> values = var(
+            "TERMINAL_HISTORY_MAX_SIZE", "50",
+            "TERMINAL_OUTPUT_LAYER_STYLES", "core=not-a-color");
+
+        ProcessingResult<TerminalConfigurationsModule> result = build(values);
+
+        assertFalse(result.getSuccess());
+        assertNull(result.getData());
+    }
+
     // TESTS — default preset
     @Test
     public void testBuildDefaultPresetYieldsDefaults() {

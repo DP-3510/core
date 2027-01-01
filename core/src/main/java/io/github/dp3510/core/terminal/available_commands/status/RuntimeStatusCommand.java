@@ -12,6 +12,7 @@ import io.github.dp3510.core.core.CoreRuntimeStatus;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -68,7 +69,7 @@ public class RuntimeStatusCommand implements LxCommandInt {
             outputRows.put("Modules", moduleRows);
             outputRows.put("Secrets", secretRows);
 
-            Output.printSection("Core runtime status", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Core runtime status", outputRows);
 
             return fetchPrintedResult();
         }
@@ -89,7 +90,7 @@ public class RuntimeStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs live core runtime status.",
-            "Prints the \"Core runtime status\" section: core/application state, module-integration status, module registry counts and secret counts.",
+            "Prints the \"Core runtime status\" section: core/application state, module-integration status, module registry counts and secret counts. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

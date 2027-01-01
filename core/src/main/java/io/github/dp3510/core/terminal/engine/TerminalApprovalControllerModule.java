@@ -22,6 +22,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandSegment;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagContext;
 import io.github.dp3510.core.terminal.invocation.TerminalMetaFlagOutcome;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -589,7 +590,11 @@ public class TerminalApprovalControllerModule {
             // redactSensitiveCells=false: masking is spec-driven above;
             // the cell redactor would also hide legitimate arg NAMES like
             // "api-key" via isSensitiveName heuristics
+            // layer-colored-output s11: the approval-prompt table title
+            // carries the engine's own layer (core) — the prompt is a
+            // core terminal-engine surface, not command-owned output
             String table = Output.formatTable(
+                LayerOutput.resolveCommand(this),
                 "Arguments", headers, rows, false);
 
             writeBlock(table);

@@ -23,8 +23,10 @@ import io.github.dp3510.core.config.DotConfSpec;
 import io.github.dp3510.core.config.DotConfSpecRegistry;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.modules.VariablesConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class VariablesStatsCommandTest {
@@ -40,6 +42,9 @@ public class VariablesStatsCommandTest {
     private final VariablesConfigurationsModule originalVariablesConfigurations =
         ModuleManager.getModule(VariablesConfigurationsModule.class);
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     private ProcessingResult<Boolean> lastResult;
 
     @BeforeEach
@@ -54,6 +59,7 @@ public class VariablesStatsCommandTest {
     @AfterEach
     public void restoreRuntimeState() {
         restoreModule(VariablesConfigurationsModule.class, this.originalVariablesConfigurations);
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
 
         if (this.registeredSpec != null) {
             DotConfSpecRegistry.unregister(this.registeredSpec);
@@ -367,9 +373,20 @@ public class VariablesStatsCommandTest {
         assertTrue(lastResult.getSuccess());
 
         assertTrue(output.contains("Config file layers"));
-        assertTrue(output.contains("varstats-test-app.shipped_dir"));
+        // s08: the summary section stays command-layer styled; each
+        // spec's detail block is its OWN section titled
+        // "<appName> config file layers" and styled by the spec's
+        // layer id (appName — the declared kebab-case layer identity)
+        assertTrue(output.contains("DOTCONF_SPECS"));
+        assertTrue(output.contains("varstats-test-app config file layers"));
+        assertTrue(output.contains(LayerOutput.applyStyle(
+            "varstats-test-app", "varstats-test-app config file layers")),
+            "the per-spec section title must carry the spec layer style: " + output);
+        // row keys drop the "<app>." prefix — the section title
+        // already carries the app name
+        assertTrue(output.contains("shipped_dir"));
         assertTrue(output.contains(shipped.toString()));
-        assertTrue(output.contains("varstats-test-app.overlay_dir"));
+        assertTrue(output.contains("overlay_dir"));
         assertTrue(output.contains(overlay.toString()));
 
         // scanned .conf files per layer — flat AND nested relative paths
@@ -400,5 +417,59 @@ public class VariablesStatsCommandTest {
         assertTrue(lastResult.getSuccess());
         assertTrue(output.contains("Config file layers"));
         assertTrue(output.contains("DOTCONF_SPECS"));
+    }
+
+    // TESTS — layer-colored-output s08: section titles carry the
+    // command's resolved layer id ("core" -> cyan under the default
+    // style map); TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain
+    // fallback
+    @Test
+    public void testSectionTitlesCarryCoreLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+
+        // all three section titles are styled through the layer
+        // overload — core resolves to the cyan SGR prefix
+        assertTrue(output.contains("\u001B[36mVariables configuration"), output);
+        assertTrue(output.contains("\u001B[36mVar sources"), output);
+        assertTrue(output.contains("\u001B[36mConfig file layers"), output);
+    }
+
+    @Test
+    public void testSectionTitlesPlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new VariablesStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        assertTrue(lastResult.getSuccess());
+
+        // plain fallback intact: the titles render without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Variables configuration"), output);
+        assertTrue(output.contains("=== Var sources"), output);
+        assertTrue(output.contains("=== Config file layers"), output);
+        assertFalse(output.contains("\u001B[36mVariables configuration"), output);
+        assertFalse(output.contains("\u001B[36mVar sources"), output);
+        assertFalse(output.contains("\u001B[36mConfig file layers"), output);
     }
 }

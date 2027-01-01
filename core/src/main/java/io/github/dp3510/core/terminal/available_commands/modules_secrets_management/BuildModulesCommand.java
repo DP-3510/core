@@ -13,6 +13,7 @@ import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -98,7 +99,8 @@ public class BuildModulesCommand implements LxCommandInt {
             if (rebuildRegistry != null)
                 outputRows.put("MODULE_REBUILD_BUILDERS", rebuilders.size());
 
-            Output.printSection("Modules rebuild", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this),
+                "Modules rebuild", outputRows);
 
             if (!rebuildSucceeded)
                 return ProcessingResult.error(LogStatus.ERROR,
@@ -131,7 +133,7 @@ public class BuildModulesCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Modules",
             "rebuilds modules and registered reloaders from variables.",
-            "Rebuilds the basic and additional core modules from the current variables (picking up changes made via [$ var-set] or secret loading), restarts file logging when its settings changed, then invokes every consumer-registered module rebuild builder (keyed module [module-rebuild]) so application configuration layers reload from the same variables — one command rebuilds everything. Prints the \"Modules rebuild\" section with per-builder outcomes; a failing reloader never vetoes the others.",
+            "Rebuilds the basic and additional core modules from the current variables (picking up changes made via [$ var-set] or secret loading), restarts file logging when its settings changed, then invokes every consumer-registered module rebuild builder (keyed module [module-rebuild]) so application configuration layers reload from the same variables — one command rebuilds everything. Prints the \"Modules rebuild\" section with per-builder outcomes; a failing reloader never vetoes the others. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

@@ -8,6 +8,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.NetworkModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -27,7 +28,7 @@ public class NetworkStatusCommand implements LxCommandInt {
             if (networkModule == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("NETWORK_MODULE", Output.OutputStatus.MISSING);
-                Output.printSection("Network modules", missingRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Network modules", missingRows);
                 return fetchPrintedResult();
             }
 
@@ -61,7 +62,7 @@ public class NetworkStatusCommand implements LxCommandInt {
             outputRows.put("Key store", keyStoreRows);
             outputRows.put("Trust store", trustStoreRows);
 
-            Output.printSection("Network modules", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Network modules", outputRows);
 
             return fetchPrintedResult();
         }
@@ -82,7 +83,7 @@ public class NetworkStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs network modules.",
-            "Prints the \"Network modules\" section: application port, SSL/mTLS flags and key-store/trust-store configuration.",
+            "Prints the \"Network modules\" section: application port, SSL/mTLS flags and key-store/trust-store configuration. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

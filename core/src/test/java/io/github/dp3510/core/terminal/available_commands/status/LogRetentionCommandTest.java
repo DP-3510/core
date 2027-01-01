@@ -15,8 +15,10 @@ import org.junit.jupiter.api.io.TempDir;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 // core-log-retention S5: hermetic @TempDir fixtures — the command runs
@@ -33,6 +35,9 @@ public class LogRetentionCommandTest {
     private final FileLoggingModule originalFileLoggingModule =
         ModuleManager.getModule(FileLoggingModule.class);
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     private final LogRetentionCommand command = new LogRetentionCommand();
 
     private ProcessingResult<Boolean> lastResult;
@@ -43,6 +48,8 @@ public class LogRetentionCommandTest {
 
         if (this.originalFileLoggingModule != null)
             ModuleManager.addModule(FileLoggingModule.class, this.originalFileLoggingModule);
+
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -55,6 +62,28 @@ public class LogRetentionCommandTest {
     ) {
         uninstallModule();
         ModuleManager.addModule(FileLoggingModule.class, module);
+    }
+
+    private <T> void restoreModule(
+        Class<T> type,
+        T module
+    ) {
+        // typed addModule is putIfAbsent and typed replaceModule is
+        // update-only, so a faithful restore is remove-then-add
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    private <T> void installTypedModule(
+        Class<T> type,
+        T module
+    ) {
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
     }
 
     private FileLoggingModule buildModule(
@@ -332,6 +361,72 @@ public class LogRetentionCommandTest {
         assertNotNull(result);
         assertFalse(result.getSuccess());
         assertTrue(result.getMessage().contains("Wrong input args"));
+    }
+
+    // TESTS — layer-colored-output s10: the "Log retention" section
+    // and the "Log retention — deleted"/"— would delete" table titles
+    // go through the layer overload with LayerOutput.resolveCommand
+    // ("core" -> cyan under the default style map);
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain fallback
+    @Test
+    public void testSectionAndTableTitlesCarryCoreLayerStyle() throws Exception {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installTypedModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+
+        Path base = this.tempDir.resolve("logs");
+        Files.createDirectories(base);
+        createAppSession(base, "app-2020.01.01-000000");
+        createAppSession(base, "app-2020.01.02-000000");
+
+        installModule(buildModule(base.toString(), true, 1, 0, 100, 1000));
+
+        String output = runWithCapturedOutput(TerminalCommandInvocation.EMPTY);
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // every title carries the resolved command layer style — the
+        // command lives in io.github.dp3510.core.* so the expected
+        // layer is "core"; applyStyle computes the effective SGR so
+        // the assertion stays honest under any TERMINAL_OUTPUT_* config
+        String commandLayer =
+            LayerOutput.resolveCommand(new LogRetentionCommand());
+        assertEquals("core", commandLayer);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Log retention")), output);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "Log retention — deleted")), output);
+    }
+
+    @Test
+    public void testSectionAndTableTitlesPlainWhenStylingDisabled() throws Exception {
+        installTypedModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+
+        Path base = this.tempDir.resolve("logs");
+        Files.createDirectories(base);
+        createAppSession(base, "app-2020.01.01-000000");
+        createAppSession(base, "app-2020.01.02-000000");
+
+        installModule(buildModule(base.toString(), true, 1, 0, 100, 1000));
+
+        String output = runWithCapturedOutput(TerminalCommandInvocation.EMPTY);
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // plain fallback intact: the titles render without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== Log retention"), output);
+        assertTrue(output.contains("=== Log retention — deleted"), output);
+        assertFalse(output.contains("\u001B[36mLog retention"), output);
     }
 
     @Test

@@ -8,6 +8,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.VaultModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -26,7 +27,7 @@ public class VaultStatusCommand implements LxCommandInt {
             if (vaultModule == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("VAULT_MODULE", Output.OutputStatus.MISSING);
-                Output.printSection("Vault modules", missingRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Vault modules", missingRows);
                 return fetchPrintedResult();
             }
 
@@ -48,7 +49,7 @@ public class VaultStatusCommand implements LxCommandInt {
             outputRows.put("Usage", usageRows);
             outputRows.put("Connection", connectionRows);
 
-            Output.printSection("Vault modules", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Vault modules", outputRows);
 
             return fetchPrintedResult();
         }
@@ -69,7 +70,7 @@ public class VaultStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs vault modules.",
-            "Prints the \"Vault modules\" section: vault usage flag, connection parameters (protocol/host/port/addr) and module-integration status.",
+            "Prints the \"Vault modules\" section: vault usage flag, connection parameters (protocol/host/port/addr) and module-integration status. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

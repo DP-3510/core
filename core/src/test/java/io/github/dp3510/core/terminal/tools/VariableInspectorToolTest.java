@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.SecretVarKeys;
 import io.github.dp3510.core.tools.SecretVarProbe;
@@ -29,9 +30,18 @@ public class VariableInspectorToolTest {
 
     private final LxVariablesInt originalVariables = ModuleManager.getVariables();
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     @AfterEach
     public void restoreRuntimeState() {
         ModuleManager.setVariables(this.originalVariables);
+        // typed addModule is putIfAbsent and typed replaceModule is
+        // update-only, so a faithful restore is remove-then-add
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        if (this.originalTerminalConfigurations != null)
+            ModuleManager.addModule(TerminalConfigurationsModule.class,
+                this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -59,6 +69,18 @@ public class VariableInspectorToolTest {
         ModuleManager.setVariables(VariablesModule.of(variablesValues));
     }
 
+    // pins TERMINAL_OUTPUT_STYLING_ENABLED=false so content assertions
+    // on the plain "=== Variable ===" header stay deterministic —
+    // layer styling itself is covered by the dedicated s08 tests
+    private void installPlainOutputStyling() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+    }
+
     // TESTS
     @Test
     public void testPrintVariableDetailRejectsNullName() {
@@ -76,6 +98,7 @@ public class VariableInspectorToolTest {
 
     @Test
     public void testPrintVariableDetailShowsAllFieldsForPlainVariable() {
+        installPlainOutputStyling();
         installTestVariables();
 
         String output = runWithCapturedOutput(new Runnable() {
@@ -207,6 +230,49 @@ public class VariableInspectorToolTest {
         assertTrue(output.contains("<redacted>"));
         assertFalse(output.contains("inspect-secret-trust-pwd"),
             "A declared secret var value must never be printed: " + output);
+    }
+
+    // layer-colored-output s08: the "Variable" section title resolves
+    // the inspector tool's own package layer ("core" -> cyan under the
+    // default style map); TERMINAL_OUTPUT_STYLING_ENABLED=false is the
+    // plain fallback
+    @Test
+    public void testSectionTitleCarriesCoreLayerStyle() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        installTestVariables();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                VariableInspectorTool.printVariableDetail(PLAIN_VARIABLE_NAME);
+            }
+        });
+
+        assertTrue(output.contains("\u001B[36mVariable"), output);
+        assertTrue(output.contains(PLAIN_VARIABLE_VALUE), output);
+    }
+
+    @Test
+    public void testSectionTitlePlainWhenStylingDisabled() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+        installTestVariables();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                VariableInspectorTool.printVariableDetail(PLAIN_VARIABLE_NAME);
+            }
+        });
+
+        assertTrue(output.contains("=== Variable"), output);
+        assertFalse(output.contains("\u001B[36mVariable"), output);
     }
 
     // secret-zero s4: a declared secret key present ONLY in the live

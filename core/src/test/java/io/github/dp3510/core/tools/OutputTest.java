@@ -8,12 +8,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 // mvn
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 // own
 import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.RuntimeResilienceConfigurationsModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.tools.AnsiText;
 import io.github.dp3510.core.terminal.tools.ConsoleControllerModule;
@@ -21,6 +23,62 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 public class OutputTest {
+
+    // s04 layer-styling tests install/remove TerminalConfigurationsModule
+    // through the standard typed-module seam (LayerOutputTest precedent);
+    // restore whatever was latched so later tests see the same state
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
+    @AfterEach
+    public void restoreTerminalConfigurations() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        if (this.originalTerminalConfigurations != null)
+            ModuleManager.addModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
+    }
+
+    // 15-arg module fixture mirroring LayerOutputTest: only the styling
+    // trio (enabled, layerStyles CSV, unclaimedStyle) varies per test
+    private static TerminalConfigurationsModule stylingModule(
+        boolean stylingEnabled,
+        String layerStyles,
+        String unclaimedStyle
+    ) {
+        return new TerminalConfigurationsModule(
+            100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+            false, 2000,
+            stylingEnabled, layerStyles, unclaimedStyle);
+    }
+
+    private static void installStylingModule(
+        TerminalConfigurationsModule module
+    ) {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class, module);
+    }
+
+    private static int countChar(
+        String text,
+        char target
+    ) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == target)
+                count++;
+        }
+        return count;
+    }
+
+    private static int countEscapes(
+        String text
+    ) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == 27)
+                count++;
+        }
+        return count;
+    }
 
     @Test
     public void testScalarAndArrayOutput() {
@@ -797,6 +855,172 @@ public class OutputTest {
         finally {
             ModuleManager.setTerminal(originalTerminal);
         }
+    }
+
+    // ==================== s04 — layer-aware section/table titles ====================
+
+    // null/blank layerId is the caller opt-out: byte-identical to the
+    // pre-overload path, pinned against the SAME golden string the plain
+    // signature produces
+    @Test
+    public void testLayerOverloadNullLayerIdIsByteIdentical() {
+        LinkedHashMap<String, Object> firstGroup = new LinkedHashMap<>();
+        firstGroup.put("one", 1);
+        firstGroup.put("two", 2);
+
+        LinkedHashMap<String, Object> groups = new LinkedHashMap<>();
+        groups.put("First", firstGroup);
+        groups.put("Second", "value");
+
+        String expected = "\n=== Test section =======================================================\n\n" +
+            "[First]\n" +
+            "\tone: 1\n" +
+            "\ttwo: 2\n" +
+            "\n" +
+            "Second: value\n";
+
+        String plain = Output.formatSection("Test section", groups);
+        assertEquals(expected, plain);
+        assertEquals(plain, Output.formatSection(null, "Test section", groups));
+        assertEquals(plain, Output.formatSection("   ", "Test section", groups));
+        assertEquals(plain, Output.formatSection(null, "Test section", groups, 6, 100, 500));
+
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("NAME");
+        headers.add("VALUE");
+
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add("a");
+        row.add("x");
+        rows.add(row);
+
+        String plainTable = Output.formatTable("Layer table", headers, rows);
+        assertEquals(plainTable, Output.formatTable(null, "Layer table", headers, rows));
+        assertEquals(plainTable, Output.formatTable(" ", "Layer table", headers, rows, true));
+        assertEquals(plainTable, Output.formatTable(null, "Layer table", headers, rows, true));
+    }
+
+    // a styled title must keep the SAME visible-width ruler as the plain
+    // title — fetchSectionLine measures visible length, so the '=' count
+    // is identical even though the styled title carries SGR bytes
+    @Test
+    public void testStyledSectionTitleKeepsVisibleWidthRuler() {
+        installStylingModule(stylingModule(true, "mylayer=red", "gray"));
+
+        String plainHeader = Output.formatSectionHeader(null, "Styled title");
+        String styledHeader = Output.formatSectionHeader("mylayer", "Styled title");
+
+        assertFalse(plainHeader.contains("\u001B"), "plain header gained escape bytes: " + plainHeader);
+        assertTrue(styledHeader.contains(AnsiText.RED + "Styled title" + AnsiText.RESET),
+            "styled title missing the layer SGR wrap: " + styledHeader);
+        assertEquals(countChar(plainHeader, '='), countChar(styledHeader, '='),
+            "styled title ruler width diverged from the plain ruler");
+
+        // the full section output carries the same aligned header
+        String section = Output.formatSection("mylayer", "Styled title", "value");
+        assertTrue(section.startsWith(styledHeader),
+            "formatSection header is not the shared decorated-title path: " + section);
+        assertTrue(section.contains("value"));
+    }
+
+    // resolved-but-unconfigured buckets take the unclaimed style;
+    // unconfigured non-special ids take the deterministic auto-palette —
+    // both through LayerOutput.applyStyle, never raw config text
+    @Test
+    public void testUnclaimedAndAutoPaletteTitleStyles() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+
+        // absent module -> defaults: unclaimed "gray" = [90m
+        String appHeader = Output.formatSectionHeader("app", "Bucket");
+        assertTrue(appHeader.contains(AnsiText.GRAY + "Bucket" + AnsiText.RESET),
+            "app layer did not take the unclaimed style: " + appHeader);
+
+        String unknownHeader = Output.formatSectionHeader("unknown", "Bucket");
+        assertTrue(unknownHeader.contains(AnsiText.GRAY + "Bucket" + AnsiText.RESET),
+            "unknown layer did not take the unclaimed style: " + unknownHeader);
+
+        // auto-palette id -> deterministic style identical to LayerOutput's
+        // own resolution (same id, same SGR, every call)
+        String paletteId = "zeta-app";
+        String expectedSgr = LayerOutput.fetchStyleSgr(paletteId);
+        assertFalse(expectedSgr.isEmpty(), "auto-palette id resolved no style");
+        assertEquals(expectedSgr, LayerOutput.fetchStyleSgr(paletteId));
+
+        String paletteHeader = Output.formatSectionHeader(paletteId, "Bucket");
+        assertTrue(paletteHeader.contains(expectedSgr + "Bucket" + AnsiText.RESET),
+            "auto-palette title missing the resolved SGR: " + paletteHeader);
+        assertEquals(paletteHeader, Output.formatSectionHeader(paletteId, "Bucket"));
+    }
+
+    // TERMINAL_OUTPUT_STYLING_ENABLED=false -> applyStyle passthrough ->
+    // byte-identical plain output even with a configured layer id
+    @Test
+    public void testStylingDisabledRendersPlainTitles() {
+        installStylingModule(stylingModule(false, "core=cyan,mylayer=red", "yellow"));
+
+        LinkedHashMap<String, Object> groups = new LinkedHashMap<>();
+        groups.put("Key", "value");
+
+        String expected = "\n=== Disabled ===========================================================\n\n" +
+            "Key: value\n";
+
+        assertEquals(expected, Output.formatSection("Disabled", groups));
+        assertEquals(expected, Output.formatSection("core", "Disabled", groups));
+        assertEquals(expected, Output.formatSection("mylayer", "Disabled", groups));
+        assertEquals(Output.formatSectionHeader(null, "T"),
+            Output.formatSectionHeader("core", "T"));
+    }
+
+    // single-path proof: the decorated title reached through
+    // formatSection/formatTable is byte-identical to a direct
+    // formatSectionHeader call — there is exactly ONE header renderer
+    @Test
+    public void testFormatSectionHeaderIsTheSingleDecoratedTitlePath() {
+        installStylingModule(stylingModule(true, "shared=green+bold", "gray"));
+
+        String header = Output.formatSectionHeader("shared", "Shared");
+
+        String section = Output.formatSection("shared", "Shared", "v");
+        assertTrue(section.startsWith(header),
+            "formatSection does not delegate to formatSectionHeader: " + section);
+
+        ArrayList<String> headers = new ArrayList<>();
+        headers.add("H");
+        ArrayList<ArrayList<String>> rows = new ArrayList<>();
+        ArrayList<String> row = new ArrayList<>();
+        row.add("c");
+        rows.add(row);
+
+        String table = Output.formatTable("shared", "Shared", headers, rows);
+        assertTrue(table.startsWith(header),
+            "formatTable does not delegate to formatSectionHeader: " + table);
+
+        // multi-code styles (color + flag) emit both SGR sequences and
+        // still measure by visible width
+        assertTrue(header.contains(AnsiText.GREEN + AnsiText.BOLD + "Shared" + AnsiText.RESET),
+            "green+bold style did not emit both SGR codes: " + header);
+        assertEquals(countChar(Output.formatSectionHeader(null, "Shared"), '='),
+            countChar(header, '='));
+    }
+
+    // caller input can never break out of the style wrap: normalizeSectionName
+    // escapes raw ESC BEFORE applyStyle wraps, so an injected escape lands
+    // as literal "\u001b" text inside the styled title — never as bytes
+    @Test
+    public void testStyledTitleInjectionCannotBreakOut() {
+        installStylingModule(stylingModule(true, "core=cyan", "gray"));
+
+        String header = Output.formatSectionHeader("core", "evil\u001b[31mname");
+
+        // exactly two ESC bytes: the cyan SGR and the closing RESET — the
+        // injected ESC was flattened to literal text by escapeText
+        assertEquals(2, countEscapes(header),
+            "unexpected escape bytes in styled header: " + header.replace("\u001B", "<ESC>"));
+        assertFalse(header.contains("\u001b[31m"),
+            "injected raw SGR survived normalization: " + header);
+        assertTrue(header.contains("evil\\u001b[31mname"),
+            "injected ESC was not rendered as literal text: " + header);
     }
 
     private static class ExampleObject {

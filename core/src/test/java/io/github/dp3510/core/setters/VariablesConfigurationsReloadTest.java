@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.modules.ClientsModule;
@@ -107,7 +108,10 @@ public class VariablesConfigurationsReloadTest {
             System.setOut(realOut);
         }
 
-        return outputCapture.toString(StandardCharsets.UTF_8);
+        // layer-colored-output: section/table titles carry layer SGR —
+        // assertions run on the ANSI-stripped text (s07 precedent)
+        return TestSupport.stripAnsiSequences(
+            outputCapture.toString(StandardCharsets.UTF_8));
     }
 
     private HashMap<String, String> fetchVariablesWithAllKnobs() {

@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 // own
 import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.core.ModuleManager;
+import io.github.dp3510.core.terminal.tools.AnsiText;
 
 /**
  * Universal operation-result contract of the codebase: carries a
@@ -38,16 +39,6 @@ import io.github.dp3510.core.core.ModuleManager;
  * @since 1.5.0
  */
 public class ProcessingResult<T> {
-
-    private static final String RESET  = "\u001B[0m";
-    
-    private static final String GREEN  = "\u001B[32m";          // INFO
-    private static final String CYAN = "\u001B[36m";            // MESSAGE
-    private static final String YELLOW = "\u001B[33m";          // WARNING
-    private static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
-    private static final String RED    = "\u001B[31m";          // ERROR
-    private static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
-    private static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
@@ -281,13 +272,13 @@ public class ProcessingResult<T> {
 
     private String getColoredPrefix(LogStatus status) {
         switch (status) {    
-            case CORE:      return BOLD_CYAN + "[CORE]     " + RESET;
-            case MESSAGE:   return CYAN     + "[MESSAGE]  " + RESET;
-            case SECURITY:  return ORANGE   + "[SECURITY] " + RESET;
-            case WARNING:   return YELLOW   + "[WARNING]  " + RESET;
-            case ERROR:     return RED      + "[ERROR]    " + RESET;
-            case EXCEPTION: return BOLD_RED + "[EXCEPTION]" + RESET;
-            default:        return GREEN    + "[INFO]     " + RESET;
+            case CORE:      return AnsiText.BOLD_CYAN + "[CORE]     " + AnsiText.RESET;
+            case MESSAGE:   return AnsiText.CYAN     + "[MESSAGE]  " + AnsiText.RESET;
+            case SECURITY:  return AnsiText.ORANGE   + "[SECURITY] " + AnsiText.RESET;
+            case WARNING:   return AnsiText.YELLOW   + "[WARNING]  " + AnsiText.RESET;
+            case ERROR:     return AnsiText.RED      + "[ERROR]    " + AnsiText.RESET;
+            case EXCEPTION: return AnsiText.BOLD_RED + "[EXCEPTION]" + AnsiText.RESET;
+            default:        return AnsiText.GREEN    + "[INFO]     " + AnsiText.RESET;
         }
     }
 

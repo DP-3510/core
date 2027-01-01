@@ -12,7 +12,9 @@ import org.junit.jupiter.api.Test;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.FileLoggingModule;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
 public class FileLoggingStatsCommandTest {
@@ -20,11 +22,15 @@ public class FileLoggingStatsCommandTest {
     private final FileLoggingModule originalFileLoggingModule =
         ModuleManager.getModule(FileLoggingModule.class);
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     private ProcessingResult<Boolean> lastResult;
 
     @AfterEach
     public void restoreRuntimeState() {
         restoreModule(FileLoggingModule.class, this.originalFileLoggingModule);
+        restoreModule(TerminalConfigurationsModule.class, this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -34,6 +40,16 @@ public class FileLoggingStatsCommandTest {
     ) {
         // typed addModule is putIfAbsent and typed replaceModule is
         // update-only, so a faithful restore is remove-then-add
+        ModuleManager.removeModule(type);
+
+        if (module != null)
+            ModuleManager.addModule(type, module);
+    }
+
+    private <T> void installModule(
+        Class<T> type,
+        T module
+    ) {
         ModuleManager.removeModule(type);
 
         if (module != null)
@@ -166,5 +182,66 @@ public class FileLoggingStatsCommandTest {
         assertTrue(output.contains("stats-test-base-dir"));
         assertTrue(output.contains("SEPARATE"));
         assertTrue(output.contains("task-logs"));
+    }
+
+    // TESTS — layer-colored-output s10: the "File logging" section
+    // title goes through the layer overload with
+    // LayerOutput.resolveCommand ("core" -> cyan under the default
+    // style map); TERMINAL_OUTPUT_STYLING_ENABLED=false is the plain
+    // fallback
+    @Test
+    public void testSectionTitleCarriesCoreLayerStyle() {
+        // explicit default module: styling enabled, "core=cyan" —
+        // deterministic regardless of what other test classes latched
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        uninstallStatsModule();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new FileLoggingStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // the title carries the resolved command layer style — the
+        // command lives in io.github.dp3510.core.* so the expected
+        // layer is "core"; applyStyle computes the effective SGR so
+        // the assertion stays honest under any TERMINAL_OUTPUT_* config
+        String commandLayer =
+            LayerOutput.resolveCommand(new FileLoggingStatsCommand());
+        assertEquals("core", commandLayer);
+        assertTrue(output.contains("=== "
+            + LayerOutput.applyStyle(commandLayer, "File logging")), output);
+    }
+
+    @Test
+    public void testSectionTitlePlainWhenStylingDisabled() {
+        installModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+        uninstallStatsModule();
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                lastResult = new FileLoggingStatsCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        ProcessingResult<Boolean> result = this.lastResult;
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        // plain fallback intact: the title renders without any layer
+        // SGR — OutputStatus row colors are a separate, unchanged path
+        assertTrue(output.contains("=== File logging"), output);
+        assertFalse(output.contains("\u001B[36mFile logging"), output);
     }
 }

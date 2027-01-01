@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.modules.ClientsModule;
@@ -107,7 +108,10 @@ public class TerminalConfigurationsReloadTest {
             System.setOut(realOut);
         }
 
-        return outputCapture.toString(StandardCharsets.UTF_8);
+        // layer-colored-output: section/table titles carry layer SGR —
+        // assertions run on the ANSI-stripped text (s07 precedent)
+        return TestSupport.stripAnsiSequences(
+            outputCapture.toString(StandardCharsets.UTF_8));
     }
 
     private HashMap<String, String> fetchVariablesWithAllTerminalKnobs() {
@@ -307,6 +311,66 @@ public class TerminalConfigurationsReloadTest {
         // the concurrency cap prints the gate's LIVE var resolution —
         // same var name/default as the module field, so both agree (17)
         assertStatsRowContains(output, "TERMINAL_MAX_CONCURRENT_COMMANDS", "17");
+    }
+
+    // TESTS — output-style knobs (layer-colored-output s02): the three
+    // TERMINAL_OUTPUT_* vars ride the same "$ rb-modules" rebuild path
+    // and print in "$ term-stats" like every sibling knob
+    @Test
+    public void testRbModulesRebuildResolvesOutputStyleKnobs() {
+        HashMap<String, String> values = new HashMap<>();
+        values.put("TERMINAL_OUTPUT_STYLING_ENABLED", "false");
+        values.put("TERMINAL_OUTPUT_LAYER_STYLES", "anylayer=GREEN+BOLD,core=red");
+        values.put("TERMINAL_OUTPUT_UNCLAIMED_STYLE", "Yellow+Dim");
+        ModuleManager.setVariables(VariablesModule.of(values));
+
+        ProcessingResult<Boolean> result = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+
+        assertNotNull(result);
+        assertTrue(result.getSuccess());
+
+        TerminalConfigurationsModule module = ModuleManager.getModule(TerminalConfigurationsModule.class);
+        assertNotNull(module);
+        assertTrue(module.ARE_SET);
+        assertFalse(module.TERMINAL_OUTPUT_STYLING_ENABLED);
+        // canonical lowercase storage: case/whitespace normalized, CSV order kept
+        assertEquals("anylayer=green+bold,core=red", module.TERMINAL_OUTPUT_LAYER_STYLES);
+        assertEquals("yellow+dim", module.TERMINAL_OUTPUT_UNCLAIMED_STYLE);
+
+        final AtomicReference<ProcessingResult<Boolean>> statsResult = new AtomicReference<>();
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                statsResult.set(new TerminalStatsCommand().processing(TerminalCommandInvocation.EMPTY));
+            }
+        });
+
+        assertNotNull(statsResult.get());
+        assertTrue(statsResult.get().getSuccess());
+        assertStatsRowContains(output, "TERMINAL_OUTPUT_STYLING_ENABLED", "false");
+        assertStatsRowContains(output, "TERMINAL_OUTPUT_LAYER_STYLES", "anylayer=green+bold,core=red");
+        assertStatsRowContains(output, "TERMINAL_OUTPUT_UNCLAIMED_STYLE", "yellow+dim");
+    }
+
+    @Test
+    public void testRbModulesRebuildFailsOnMalformedLayerStyles() {
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
+
+        ProcessingResult<Boolean> firstResult = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+        assertTrue(firstResult.getSuccess());
+
+        TerminalConfigurationsModule builtModule = ModuleManager.getModule(TerminalConfigurationsModule.class);
+        assertNotNull(builtModule);
+
+        HashMap<String, String> invalidValues = new HashMap<>();
+        invalidValues.put("TERMINAL_OUTPUT_LAYER_STYLES", "core=red+blue");
+        ModuleManager.setVariables(VariablesModule.of(invalidValues));
+
+        ProcessingResult<Boolean> result = new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+
+        assertNotNull(result);
+        assertFalse(result.getSuccess());
+        assertSame(builtModule, ModuleManager.getModule(TerminalConfigurationsModule.class));
     }
 
     @Test

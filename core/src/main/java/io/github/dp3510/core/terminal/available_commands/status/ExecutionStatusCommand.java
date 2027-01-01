@@ -15,6 +15,7 @@ import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -53,7 +54,7 @@ public class ExecutionStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs live execution workload states.",
-            "Prints live execution state: manager and worker-pool counters plus one row per currently tracked workload run.",
+            "Prints live execution state: manager and worker-pool counters plus one row per currently tracked workload run. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -78,7 +79,7 @@ public class ExecutionStatusCommand implements LxCommandInt {
             executionRows.put("Manager", buildManagerRows());
             executionRows.put("Worker pool", buildWorkerPoolRows());
 
-            Output.printSection("Execution", executionRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Execution", executionRows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the execution status section.", e);
@@ -153,7 +154,7 @@ public class ExecutionStatusCommand implements LxCommandInt {
             if (executionManager == null) {
                 LinkedHashMap<String, Object> unavailableRows = new LinkedHashMap<>();
                 unavailableRows.put("RUNS", "UNAVAILABLE");
-                Output.printSection("Workload runs", unavailableRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Workload runs", unavailableRows);
                 return;
             }
 
@@ -162,7 +163,7 @@ public class ExecutionStatusCommand implements LxCommandInt {
             if (snapshots == null || snapshots.isEmpty()) {
                 LinkedHashMap<String, Object> emptyRows = new LinkedHashMap<>();
                 emptyRows.put("RUNS", "NONE");
-                Output.printSection("Workload runs", emptyRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Workload runs", emptyRows);
                 return;
             }
 
@@ -189,7 +190,7 @@ public class ExecutionStatusCommand implements LxCommandInt {
                 rows.add(truncatedRow);
             }
 
-            Output.printTable("Workload runs", headers, rows);
+            Output.printTable(LayerOutput.resolveCommand(this), "Workload runs", headers, rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the workload runs table.", e);

@@ -8,6 +8,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.SecurityModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -47,7 +48,7 @@ public class SecurityStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective SECURITY_* configuration value.",
-            "Prints the \"Security\" section: every effective SECURITY_* var knob owned by SecurityModule (token secret length, token id generation attempts) with module registration state and ARE_SET flag.",
+            "Prints the \"Security\" section: every effective SECURITY_* var knob owned by SecurityModule (token secret length, token id generation attempts) with module registration state and ARE_SET flag. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -70,7 +71,7 @@ public class SecurityStatsCommand implements LxCommandInt {
             rows.put("SECURITY_TOKEN_SECRET_LENGTH_CHARS", securityModule.SECURITY_TOKEN_SECRET_LENGTH_CHARS);
             rows.put("SECURITY_TOKEN_ID_GENERATION_ATTEMPTS", securityModule.SECURITY_TOKEN_ID_GENERATION_ATTEMPTS);
 
-            Output.printSection("Security", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Security", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the security stats section.", e);

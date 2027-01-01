@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
-## [2.1.0] - 2026-12-30
+## [Unreleased]
 
 ### Breaking
 
@@ -144,6 +144,189 @@ and the project uses semantic versioning once published.
   count) declare the real render width; `Output.formatTable` caps row
   width to the detected console width so tables fit the surface they
   are actually drawn on instead of the launching terminal's stty size.
+- **File-log retention policy + `$ log-retention`** — new
+  `tools.debugging.LogRetentionHousekeeper`/`LogRetentionPolicy`/
+  `LogRetentionReport` engine over the level-1 app-session directories
+  of the file-logging tree: a bounded, best-effort pass that keeps the
+  newest `FILE_LOGGING_RETENTION_KEEP_RUNS` sessions and sessions
+  younger than `FILE_LOGGING_RETENTION_KEEP_DAYS`, deletes the rest
+  capped per pass by `FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS`
+  (default 1000) under a `FILE_LOGGING_RETENTION_SCAN_LIMIT` scan bound
+  (default 10000), always protects sessions containing an active run,
+  and computes the identical plan with zero deletes under the
+  `[dry-run]` argument of the new `$ log-retention` command.
+  `FILE_LOGGING_RETENTION_ENABLED` (default `false`) gates the whole
+  policy — disabled reports `SKIPPED=DISABLED` and deletes nothing;
+  per-item failures degrade to WARNING + honest report counters and
+  the pass never throws.
+- **Consumer module-rebuild registry (`$ rb-modules` fan-out)** — new
+  `interfaces.modules.LxModuleRebuildInt` contract +
+  `core.ModuleRebuildRegistry` (keyed additional module
+  `"module-rebuild"`, ModuleRebuildRegistry shape;
+  `MAX_MODULE_REBUILDERS=16`; upsert by stable kebab-case key; absent
+  module = honest empty register) let every consumer register ONE
+  rebuild builder per configuration surface; `$ rb-modules`
+  (`BuildModulesCommand`) invokes them AFTER the core basic and
+  additional module rebuild pass so one command rebuilds core modules
+  AND every registered application configuration layer from the
+  current variables. Per-builder outcomes are isolated — one failing
+  or throwing builder never vetoes the others — and the aggregate
+  result reports every outcome honestly.
+- **Progress-footer console handoff** —
+  `TransientProgressFooterControllerModule` now implements
+  `LxTerminalLeaseOwnerInt` and delegates render/hide/commit to the
+  console footer machinery once `ConsoleControllerModule`'s
+  interactive stream controller is installed: the line editor owns
+  the physical cursor and repaints the prompt through ORIGINAL_OUT,
+  bypassing the transient `\r`-frame wrapper's bookkeeping, so live
+  progress frames are routed to the cursor-tracking console footer
+  and can no longer paint over the input row; a committed session's
+  recorded lease is stale and reclaimable by the console controller.
+- **`expl/` consumer examples** — new runnable consumer examples
+  under `expl/` (Maven consumer app, JLink runtime template, Docker
+  expectations and downstream-integration notes) demonstrating the
+  public bootstrap/API surface outside the core build.
+- **Public terminal input gate and session output tap** — non-stdin
+  frontends (UI terminal docks, embedded panes) previously had to
+  mirror `TerminalModule`'s private input pipeline by hand; this lands
+  the canonical seams:
+  `interfaces.terminal.LxTerminalInputGateInt` +
+  `terminal.tools.TerminalInputGateModule` expose
+  `submitLine`/`submitSecret` whose queued lines drain exclusively on
+  the terminal thread through the SAME pipeline as stdin bytes
+  (interactive guard → secret lane → parse → approval → executor),
+  with foreign submissions requeued honestly while the lane is busy;
+  `TerminalInputStreamModule.injectExternalLine` delivers a line as a
+  committed pending line (never fake keystrokes) so it cannot merge
+  into a half-typed buffer or deadlock a gate-driven continuation.
+  `TerminalInputStreamModule.injectKeyBytes` (surfaced as
+  `TerminalModule.injectTerminalKeyBytes`) is the deliberate
+  raw-keystroke counterpart: UI keystrokes feed the SAME inner session
+  ring as stdin bytes, so the line editor's `processKey` treats them
+  as genuine typing — buffer editing, history, TAB completion, the
+  `\`-continuation accumulator, the secret echo mask and the `> `
+  prompt redraws all run unchanged — interleaving with stdin bytes in
+  plain FIFO order; a closed session or full ring rejects honestly and
+  the caller re-delivers. The terminal loop also survives an ENDED
+  session input source: gate-submitted lines and the gate secret lane
+  keep it live (one-time INFO when the source ends, one-time WARNING
+  when a pending secret prompt outlives it) while the masked stdin
+  lane is skipped honestly. `interfaces.terminal.LxTerminalOutputObserverInt` +
+  `TerminalOutputEvent` + `terminal.tools.TerminalSessionTapModule`
+  provide byte-exact, sequence-numbered observation of everything the
+  terminal emits — installed before the console controller so the tap
+  stream becomes ORIGINAL_OUT/ERR; raw-write sites (console
+  controller, progress footer) got `emitDirectWriteQuietly` hooks and
+  the capture controller unwraps tap streams to avoid double-recording.
+  `TerminalSessionTapModule` additionally exposes READ-ONLY probes —
+  `hasObserverCapacity()` and `isObserverRegistered(observerId)` — for
+  lifecycle verification paths that must not emit a console line or
+  churn the observer registry.
+- **`$ mod-list` command** — new read-only status command
+  (`ModuleListCommand`, registered next to `$ mod-stats`) printing the
+  "Core modules" summary (core lifecycle state, app version,
+  module-registry entry counts split typed/keyed/fixed-root, builder
+  count) plus two tables: "Loaded modules" — one row per active
+  module-registry entry with registry key, kind
+  ([typed]/[keyed]/[fixed-root]), owner, payload type and [ACTIVE]
+  status — and "Module builders" — the registered builder keys on the
+  build plane. An absent registry or failed module build is reported
+  honestly.
+- **Layer-aware terminal output styling** (plan
+  `layer-colored-output`) — core now resolves a kebab-case layer id
+  for every styled surface and maps it to an SGR style through the
+  new `tools.LayerOutput` API: `resolveCommand` (declared
+  `LxCommandInt.fetchCommandLayer()` id wins verbatim, else generic
+  package inference), `resolvePackageName` (`io.github.dp3510.core.*`
+  → `core`, `io.github.dp3510.<seg>.*` → `<seg>` with `_`→`-`, any
+  other package → `app`, unresolvable → `unknown`),
+  `resolveManifestPathLayer` (first `/`-segment of a `.conf` manifest
+  path), plus `isValidStyleSyntax`/`isStylingEnabled`/`fetchStyleSgr`/
+  `applyStyle`. Style precedence per call:
+  `TERMINAL_OUTPUT_STYLING_ENABLED=false` → plain text;
+  null/blank id → `TERMINAL_OUTPUT_UNCLAIMED_STYLE`; a
+  `TERMINAL_OUTPUT_LAYER_STYLES` CSV hit → the configured style; then
+  the owner-declared `LayerDescriptorRegistry` `styleHint`; then the
+  built-in `core → cyan`; then `app`/`unknown` → the unclaimed style;
+  every other id → a deterministic 12-entry auto-palette
+  (`floorMod(String.hashCode(), 12)` — spec-stable across runs,
+  collisions rare and always CSV-overridable). SGR bytes come only
+  from fixed whitelist tables over the new `terminal.tools.AnsiText`
+  hue/attribute/status constants — config- or descriptor-supplied
+  text can never reach the terminal raw.
+- **`LayerDescriptorRegistry` + `LxCommandInt.fetchCommandLayer()`** —
+  the declaration seam that keeps core layer-agnostic:
+  `core.LayerDescriptorRegistry` is a bounded keyed additional module
+  (`"layer-output"`, ModuleRebuildRegistry shape; synchronized
+  upsert-by-layerId `Descriptor{layerId, displayName, styleHint}`;
+  `MAX_DESCRIPTORS=16`; kebab-case layerId validation; an absent
+  module is an honest empty register). Core self-seeds ONLY
+  `{core, "CORE", "cyan"}` during bootstrap; every other layer is
+  declared by its owner at ITS bootstrap — consumers MUST
+  resolve-first (`LayerDescriptorRegistry.resolve()`), never re-latch,
+  because `addAdditionalModule` silently refuses duplicate keys.
+  `LxCommandInt` gains the BC-safe `default String fetchCommandLayer()`
+  (`null`/blank = generic package inference; a non-blank kebab-case id
+  is resolved verbatim) — the alignment path for the DESIGNED
+  per-provenance id divergence (a package-inferred id may legitimately
+  differ from the same owner's manifest-dir id; declaring one id
+  aligns styling and `$ help` grouping).
+- **`Output` layer overloads + `formatSectionHeader`** — arity-mirrored
+  layer variants of `printSection`, `printTable` (×2), `formatSection`
+  (×2) and `formatTable` (×2) plus the single decorated-title path
+  `Output.formatSectionHeader(layerId, sectionName)` (normalize →
+  `LayerOutput.applyStyle` → visible-width `=` ruler). Every
+  pre-existing signature delegates with `layerId=null`, so plain
+  callers stay byte-identical; a null/blank layerId is the caller
+  opt-out. `formatSection`/`formatTable` route their header block
+  through `formatSectionHeader`; exception paths keep the plain title.
+- **`TERMINAL_OUTPUT_*` configuration knobs** — three new optional
+  `TerminalConfigurationsModule` vars (all-or-nothing parsed,
+  `.conf`-settable under the existing `TERMINAL_` manifest claim):
+  `TERMINAL_OUTPUT_STYLING_ENABLED` (master toggle, default `true` —
+  `false` renders every styled surface plain while `OutputStatus`
+  status colors are untouched), `TERMINAL_OUTPUT_LAYER_STYLES`
+  (canonical `layer=style` CSV of per-layer overrides, shipped default
+  `core=cyan`; layer tokens are opaque kebab ids, styles pass the
+  color+flag whitelist grammar — ≤1 color, unique flags, canonical
+  lowercase storage), and `TERMINAL_OUTPUT_UNCLAIMED_STYLE` (default
+  `gray`, applied to null/blank ids and the `app`/`unknown` buckets).
+  `$ term-stats` prints all three with the other `TERMINAL_*` knobs.
+  The three knobs are documented on new var pages
+  `docs/reference/configuration/variables/terminal/TERMINAL_OUTPUT_*.md`;
+  the full consumer contract (identity resolution, descriptor
+  registration, precedence chain, override path, enabled=false
+  escape hatch) is documented in
+  `docs/guides/layer-colored-output.md`.
+- **Layer-styled command output adoption** — every core command surface
+  that prints sections/tables now carries a layer id: ~75
+  `Output.printSection`/`printTable`/`formatTable` call sites across
+  the status/stats, vars, modules and main command families resolve
+  `LayerOutput.resolveCommand(this)` (all core commands infer `core`
+  through package resolution — no `fetchCommandLayer` overrides were
+  needed). `$ var` styles each row by the `.conf` manifest layer owning
+  its key (rows no manifest claims render the unclaimed style) with a
+  legend line under the table; masked secret values are never styled.
+  `$ var-stats` renders one layer-styled `"<app> config file layers"`
+  section per registered `DotConfSpec` (the spec's declared appName IS
+  its manifest layer dir). `$ mod-list` row identity cells carry each
+  module's owner layer (typed rows from the class package, keyed rows
+  from the stored instance's class package, builder rows from the
+  registered builder instance — unresolvable owners render unclaimed)
+  while the STATUS cell keeps its `OutputStatus` color;
+  `AdditionalModulesStatsCommand` likewise styles its "Additional
+  module keys"/"Typed module classes" table rows by owner package.
+  `TerminalApprovalControllerModule`'s approval-prompt table title
+  carries the engine layer, and `VariableInspectorTool`'s detail
+  section resolves the tool's own package layer (`core`) regardless of
+  the invoking command. `CommandDocsFormatterModule` styles every
+  `$ help <cmd>`/`--help`/`--opt` docs header and Arguments/Examples/
+  Notes title through `Output.formatSectionHeader`, resolving the
+  documented command's layer via the terminal registry (unresolvable →
+  plain opt-out, never a false `core` claim). Deliberately plain by
+  design: `LoadNetworkSecretsCommand`'s `=== ... ===` invocation banner
+  and `HelpCommand`'s umbrella `=== Commands ===` headers are
+  milestone/multi-layer markers with no single honest layer id.
 
 ### Changed
 
@@ -158,6 +341,88 @@ and the project uses semantic versioning once published.
   report the directory mtime as the session instant, and log retention
   recognizes index-suffixed names even with zero children so crashed
   before-first-write dirs stay deletable.
+- **`MAIN_MODULE_CORE_AUTO_START` now defaults to `true`** — Phase-2
+  bootstrap (additional modules, HTTP clients, secret loading) was
+  opt-in via a var most consumers never set, leaving apps on a
+  degraded basic-only bootstrap by accident; the default is now `true`
+  and `false` remains the explicit opt-out. A `MAIN_MODULE` fallback
+  now runs the full bootstrap on factory defaults instead of skipping
+  Phase 2.
+- **Hot-path allocation reductions** — JFR-driven cuts on the
+  progress/perf/log-pipeline hot paths, no behavior change:
+  `WorkloadMetricSeries` replaced per-call interpolated success
+  messages that were never rendered with shared constants;
+  `ProcessingResult` no longer snapshots `ZonedDateTime.now()` at
+  construction for suppressed results (`getCreatedAt()` resolves it
+  lazily); the terminal progress line builder skips the full
+  footer-line build when a `RenderFrameSignature` proves the rendered
+  line cannot change; `RegistryModule` caches the `typedEntryId`
+  string concat per `Class`; and `OpenSecurityPolicyModule` caches
+  the quiet `authorize` `ProcessingResult` per
+  (operation, targetId) — motivated by a JFR profile of a live UI
+  session showing ~1.8GB of sampled main-thread allocation from the
+  log pipeline.
+- **`$ help` listing restructured by source layer, then made
+  declaration-driven** — the bare `$ help` listing was restructured
+  from group-only sections into LAYER-grouped output: commands are
+  grouped BY SOURCE LAYER first (resolved from the registered command
+  instance's class package — never the command name), in deterministic
+  dependency order with the catch-all `app`/`unknown` buckets last;
+  within each layer the rows render as one table per command category —
+  every command whose canonical name ends in `-stats` consolidates
+  into that layer's single "Statistics" table regardless of its
+  declared docs group, and every other command lands under its
+  `TerminalCommandDocs.fetchGroup()` label — and commands registered
+  by upper layers appear automatically under their own layer section.
+  The layer identity, display-name and ordering sources were then made
+  declaration-driven: the hardcoded SDK/app layer special cases and
+  display-name/order tables are gone — grouping resolves each command's
+  layer through `LayerOutput.resolveCommand` (declared
+  `fetchCommandLayer()` id wins, else generic package inference),
+  display names come from `LayerDescriptorRegistry` descriptors (raw
+  layer id when none is registered), and ordering is deterministic —
+  `core` first, then descriptor-registered layers in registration
+  order, then remaining layers alphabetically, with the
+  `app`/`unknown` catch-alls last. Visible consequence: until an
+  SDK/app layer registers its descriptor, `$ help` shows its generic
+  resolved id (e.g. `gpu-sdk`) rather than a curated display name —
+  the designed extension path, not a regression.
+- **Perf-plane modules declare teardown ownership** —
+  `PerfMetricsRegistryModule`, `MemoryManagerModule`,
+  `GcControllerModule` and `AdaptivePolicyEngineModule` migrated from
+  `LxStoppableInt` to `LxTeardownInt` with `CORE_INFRA` ownership,
+  removing the one-time "participates in teardown without declaring
+  ownership" migration WARNING; the declared order matches the former
+  undeclared default exactly.
+- **Routine diagnostics moved from `MESSAGE` to `INFO`** — the
+  documented logging discipline (`LogStatus.MESSAGE` is reserved for
+  genuine user-facing milestones; routine/per-invocation diagnostics
+  use `INFO`, suppressed by default via `*_OUT_PUT` toggles) was
+  enforced across the terminal engine, config machinery, and module
+  builders: parse results, chain segment lifecycle, meta-flag
+  extraction/application, approval collection/decisions,
+  config/secret-loading notices and per-request progress lines that
+  previously logged at `MESSAGE` now log at `INFO`, so default console output
+  carries only real milestones; failures stay
+  `WARNING`/`ERROR`/`EXCEPTION`.
+- **Fixed-column log-line layout** — every console/file/task log line
+  now renders through the new
+  `tools.debugging.LogLineLayout`: the retired format separated the
+  `[date] [time]` field, the colored status prefix and the message
+  with literal tab characters, which real terminals expand to 8-cell
+  stops but every NON-emulator consumer (the UI terminal's text
+  painter, scrollback/spool/file views) rendered differently —
+  collapsing the columns the console showed aligned. The routed
+  console/file line (`LogEventRouterModule.formatEvent`), the
+  `ProcessingResult.getLog()` view (`logBuilder`) and the task-log
+  file line (`TaskLogSessionControllerModule.buildLogLine`) now emit
+  explicit space padding to fixed columns — the date-time field to
+  column 32, the message at column 48 — computed on VISIBLE width
+  (`AnsiText.fetchVisibleLength` treats the status prefix's SGR
+  escapes as zero-width), so the ANSI-colored prefix never shifts the
+  columns and the bytes are identical in every renderer.
+  `LogLineParserModule` (log audit) still accepts both the new
+  space-padded layout and the retired tab layout in older files.
 
 ### Fixed
 
@@ -167,6 +432,33 @@ and the project uses semantic versioning once published.
   gets `AnsiText.RESET` appended, so pen state (bold/color) can no
   longer leak into cell padding, column separators, or subsequent
   rows. Plain cells remain byte-identical.
+- **Exit watchdog before `System.exit`** — `System.exit` runs JVM
+  shutdown hooks concurrently, so a lower layer registering a hook
+  that wedges in native code (the audited case: a `glfwTerminate`
+  deadlock in gpu-sdk) made exit wait on that hook forever — the app
+  froze on "wait or force quit" with no recourse. The default shutdown
+  handler now arms a bounded daemon watchdog
+  (`shutdown-watchdog` thread, `SHUTDOWN_WATCHDOG_DELAY_MS` default
+  8000ms — package-private test seams) immediately before
+  `System.exit`; on expiry it calls `Runtime.halt(status)` with the
+  SAME exit status, terminating the process without waiting on hooks.
+  The grace period is long enough for honest hooks (native teardown,
+  handle flushes) and short enough that a stuck hook can never pin the
+  JVM indefinitely; custom `ShutdownHandler` implementations own their
+  own exit path and are untouched.
+- **`InterruptibleInputStreamModule.available()` terminal-thread
+  deadlock** — `available()` no longer calls
+  `BufferedInputStream.available()` for that stream type: its monitor
+  is held by the pump's reader thread for the whole blocking native
+  read, which parked the terminal thread forever (dead input, dead
+  Ctrl+C, dead `$ terminate`). The pump-ring byte count is now
+  reported instead — a bounded under-report, never a hang.
+- **`TerminalProgressControllerModule.stop()` session accounting** —
+  `stop()` now purges finalized sessions BEFORE snapshotting open
+  ones: completed sessions were wrongly driven through
+  `completeInterrupted()` (an "already final" WARNING) and counted as
+  failed at every shutdown; the race where a session completes between
+  the purge and the interrupt sweep is handled too.
 
 ### Notes
 

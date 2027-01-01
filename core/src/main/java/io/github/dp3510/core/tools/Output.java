@@ -94,8 +94,27 @@ public class Output {
         String sectionName,
         Object value
     ) {
+        printSection(null, sectionName, value);
+    }
+
+    /**
+     * Layer-aware variant of {@link #printSection(String, Object)}: a
+     * {@code null}/blank {@code layerId} opts out of title styling (plain
+     * output, byte-identical to the non-layer overload); a resolved id
+     * styles the {@code === title ===} via {@link LayerOutput} — see
+     * {@link #formatSection(String, String, Object)} for the contract.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section title
+     * @param value the section payload
+     */
+    public static void printSection(
+        String layerId,
+        String sectionName,
+        Object value
+    ) {
         try {
-            LogOutputModule.getInstance().printCommandOutput(formatSection(sectionName, value));
+            LogOutputModule.getInstance().printCommandOutput(formatSection(layerId, sectionName, value));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing section output.", e);
@@ -107,7 +126,27 @@ public class Output {
         ArrayList<String> headers,
         ArrayList<ArrayList<String>> rows
     ) {
-        printTable(title, headers, rows, true);
+        printTable(null, title, headers, rows);
+    }
+
+    /**
+     * Layer-aware variant of {@link #printTable(String, ArrayList, ArrayList)}:
+     * same {@code null}/blank opt-out contract as
+     * {@link #printSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     */
+    public static void printTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows
+    ) {
+        printTable(layerId, title, headers, rows, true);
     }
 
     public static void printTable(
@@ -116,8 +155,31 @@ public class Output {
         ArrayList<ArrayList<String>> rows,
         boolean redactSensitiveCells
     ) {
+        printTable(null, title, headers, rows, redactSensitiveCells);
+    }
+
+    /**
+     * Layer-aware variant of
+     * {@link #printTable(String, ArrayList, ArrayList, boolean)}: same
+     * {@code null}/blank opt-out contract as
+     * {@link #printSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     * @param redactSensitiveCells whether cell redaction applies
+     */
+    public static void printTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows,
+        boolean redactSensitiveCells
+    ) {
         try {
-            LogOutputModule.getInstance().printCommandOutput(formatTable(title, headers, rows, redactSensitiveCells));
+            LogOutputModule.getInstance().printCommandOutput(formatTable(layerId, title, headers, rows, redactSensitiveCells));
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing table output.", e);
@@ -166,10 +228,59 @@ public class Output {
         String sectionName,
         Object value
     ) {
-        return formatSection(sectionName, value, DEFAULT_MAX_DEPTH, DEFAULT_MAX_ITEMS, DEFAULT_MAX_TEXT_LENGTH);
+        return formatSection(null, sectionName, value);
+    }
+
+    /**
+     * Layer-aware variant of {@link #formatSection(String, Object)}:
+     * {@code layerId} {@code null}/blank opts out of title styling
+     * (byte-identical plain output); a resolved id decorates ONLY the
+     * {@code === title ===} through the shared
+     * {@link #formatSectionHeader(String, String)} path —
+     * resolved-but-unconfigured ids take {@link LayerOutput}'s
+     * unclaimed/auto-palette style, and
+     * {@code TERMINAL_OUTPUT_STYLING_ENABLED=false} renders plain.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section title
+     * @param value the section payload
+     * @return the formatted section text
+     */
+    public static String formatSection(
+        String layerId,
+        String sectionName,
+        Object value
+    ) {
+        return formatSection(layerId, sectionName, value, DEFAULT_MAX_DEPTH, DEFAULT_MAX_ITEMS, DEFAULT_MAX_TEXT_LENGTH);
     }
 
     public static String formatSection(
+        String sectionName,
+        Object value,
+        int maxDepth,
+        int maxItems,
+        int maxTextLength
+    ) {
+        return formatSection(null, sectionName, value, maxDepth, maxItems, maxTextLength);
+    }
+
+    /**
+     * Layer-aware variant of
+     * {@link #formatSection(String, Object, int, int, int)}: same
+     * {@code null}/blank opt-out contract as
+     * {@link #formatSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section title
+     * @param value the section payload
+     * @param maxDepth maximum container nesting depth
+     * @param maxItems maximum items per container
+     * @param maxTextLength maximum rendered text length
+     * @return the formatted section text
+     */
+    public static String formatSection(
+        String layerId,
         String sectionName,
         Object value,
         int maxDepth,
@@ -181,7 +292,7 @@ public class Output {
             String normalizedSectionName = normalizeSectionName(sectionName);
 
             StringBuilder sb = new StringBuilder();
-            sb.append("\n=== ").append(normalizedSectionName).append(" ").append(fetchSectionLine(normalizedSectionName)).append("\n\n");
+            sb.append(formatSectionHeader(layerId, sectionName));
 
             if (isSensitiveName(normalizedSectionName)) {
                 sb.append("<redacted>\n");
@@ -210,6 +321,44 @@ public class Output {
         }
     }
 
+    /**
+     * THE single decorated-title path (plan/layer-colored-output
+     * sections/renderer-changes.md): normalizes FIRST
+     * ({@code escapeText} flattens any raw ESC in caller input), THEN
+     * applies the layer style — styling before normalization would be
+     * destroyed by {@code escapeText}. {@code layerId} {@code null}/blank
+     * is the caller opt-out &rarr; plain title; a resolved id goes through
+     * {@link LayerOutput#applyStyle} (unclaimed/auto-palette per the style
+     * precedence; {@code TERMINAL_OUTPUT_STYLING_ENABLED=false} passes the
+     * normalized title through unchanged).
+     * {@link #formatSection(String, String, Object)} and the
+     * {@code formatTable} layer variants delegate their header block here;
+     * failure paths keep the PLAIN normalized title (no styling on error
+     * text). The {@code '='} ruler is measured by VISIBLE width so SGR
+     * sequences never shift the columns.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param sectionName the section/table title
+     * @return the decorated header block including surrounding newlines
+     */
+    public static String formatSectionHeader(
+        String layerId,
+        String sectionName
+    ) {
+        try {
+            String normalizedSectionName = normalizeSectionName(sectionName);
+            String styledSectionName = (layerId == null || layerId.isBlank())
+                ? normalizedSectionName
+                : LayerOutput.applyStyle(layerId, normalizedSectionName);
+
+            return "\n=== " + styledSectionName + " " + fetchSectionLine(styledSectionName) + "\n\n";
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION, "Exception while formatting the section header.", e);
+            return "\n=== " + normalizeSectionName(sectionName) + " ===\n\n";
+        }
+    }
+
     // strict bordered table: every rendered row has identical visible width,
     // column width is the max visible cell length capped by
     // TABLE_MAX_COLUMN_LENGTH, long cells are truncated with '~'
@@ -218,7 +367,28 @@ public class Output {
         ArrayList<String> headers,
         ArrayList<ArrayList<String>> rows
     ) {
-        return formatTable(title, headers, rows, true);
+        return formatTable(null, title, headers, rows);
+    }
+
+    /**
+     * Layer-aware variant of {@link #formatTable(String, ArrayList, ArrayList)}:
+     * same {@code null}/blank opt-out contract as
+     * {@link #formatSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     * @return the formatted table text
+     */
+    public static String formatTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows
+    ) {
+        return formatTable(layerId, title, headers, rows, true);
     }
 
     // redactSensitiveCells=false leaves cell redaction to the caller, which
@@ -230,11 +400,33 @@ public class Output {
         ArrayList<ArrayList<String>> rows,
         boolean redactSensitiveCells
     ) {
-        try {
-            String normalizedTitle = normalizeSectionName(title);
+        return formatTable(null, title, headers, rows, redactSensitiveCells);
+    }
 
+    /**
+     * Layer-aware variant of
+     * {@link #formatTable(String, ArrayList, ArrayList, boolean)}: same
+     * {@code null}/blank opt-out contract as
+     * {@link #formatSection(String, String, Object)} — only the
+     * {@code === title ===} header is decorated.
+     *
+     * @param layerId the resolved layer id; may be null (plain-title opt-out)
+     * @param title the table title
+     * @param headers the column headers
+     * @param rows the table rows
+     * @param redactSensitiveCells whether cell redaction applies
+     * @return the formatted table text
+     */
+    public static String formatTable(
+        String layerId,
+        String title,
+        ArrayList<String> headers,
+        ArrayList<ArrayList<String>> rows,
+        boolean redactSensitiveCells
+    ) {
+        try {
             StringBuilder sb = new StringBuilder();
-            sb.append("\n=== ").append(normalizedTitle).append(" ").append(fetchSectionLine(normalizedTitle)).append("\n\n");
+            sb.append(formatSectionHeader(layerId, title));
 
             if (headers == null) {
                 ProcessingResult.error(LogStatus.ERROR, "Variable [headers] is null.");
@@ -1068,7 +1260,12 @@ public class Output {
         String sectionName
     ) {
         int targetLength = 72;
-        int currentLength = 5 + sectionName.length();
+        // VISIBLE length, not raw length: a styled title carries SGR
+        // sequences that occupy zero terminal columns — raw length()
+        // would under-pad the '=' ruler. Plain (normalized) titles can
+        // never contain ESC (escapeText flattens it), so this is
+        // byte-identical for every pre-existing caller.
+        int currentLength = 5 + AnsiText.fetchVisibleLength(sectionName);
         StringBuilder sb = new StringBuilder();
 
         int lineLength = targetLength - currentLength;

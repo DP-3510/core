@@ -16,6 +16,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandArgSpec;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.LogRetentionHousekeeper;
 import io.github.dp3510.core.tools.debugging.LogRetentionPolicy;
@@ -153,7 +154,7 @@ public class LogRetentionCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Logging",
             "runs a log-retention pass over the file-logging session tree.",
-            "Applies the configured FILE_LOGGING_RETENTION_* policy to the app-session directories under FILE_LOGGING_BASE_DIRECTORY: the newest FILE_LOGGING_RETENTION_KEEP_RUNS sessions and sessions younger than FILE_LOGGING_RETENTION_KEEP_DAYS survive; older sessions are deleted (bounded by FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS, scan bounded by FILE_LOGGING_RETENTION_SCAN_LIMIT). With the optional [dry-run] argument the identical plan is computed and printed with zero deletes. Sessions containing an active run are always protected.",
+            "Applies the configured FILE_LOGGING_RETENTION_* policy to the app-session directories under FILE_LOGGING_BASE_DIRECTORY: the newest FILE_LOGGING_RETENTION_KEEP_RUNS sessions and sessions younger than FILE_LOGGING_RETENTION_KEEP_DAYS survive; older sessions are deleted (bounded by FILE_LOGGING_RETENTION_MAX_DELETE_PER_PASS, scan bounded by FILE_LOGGING_RETENTION_SCAN_LIMIT). With the optional [dry-run] argument the identical plan is computed and printed with zero deletes. Sessions containing an active run are always protected. Every section and table title is styled by the owning layer.",
             args,
             examples,
             notes
@@ -234,7 +235,7 @@ public class LogRetentionCommand implements LxCommandInt {
                 rows.put("FAILED", report.getFailed());
             }
 
-            Output.printSection("Log retention", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Log retention", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the log retention section.", e);
@@ -270,6 +271,7 @@ public class LogRetentionCommand implements LxCommandInt {
             }
 
             Output.printTable(
+                LayerOutput.resolveCommand(this),
                 report.isDryRun() ? "Log retention — would delete" : "Log retention — deleted",
                 headers,
                 rows

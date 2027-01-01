@@ -10,6 +10,7 @@ import io.github.dp3510.core.modules.ModuleBuildingModule;
 import io.github.dp3510.core.lifecycle.CoreLifecycleState;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -31,7 +32,7 @@ public class MainStatusCommand implements LxCommandInt {
             if (mainModule == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("MAIN_MODULE", Output.OutputStatus.MISSING);
-                Output.printSection("Main modules", missingRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Main modules", missingRows);
                 return fetchPrintedResult();
             }
 
@@ -64,7 +65,7 @@ public class MainStatusCommand implements LxCommandInt {
             outputRows.put("Core", coreRows);
             outputRows.put("Application", applicationRows);
 
-            Output.printSection("Main modules", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Main modules", outputRows);
 
             return fetchPrintedResult();
         }
@@ -85,7 +86,7 @@ public class MainStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs main modules.",
-            "Prints the \"Main modules\" section: core version/state, application name/version and module-integration status.",
+            "Prints the \"Main modules\" section: core version/state, application name/version and module-integration status. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

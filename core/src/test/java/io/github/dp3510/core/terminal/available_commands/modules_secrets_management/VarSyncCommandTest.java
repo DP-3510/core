@@ -17,6 +17,7 @@ import io.github.dp3510.core.config.RuntimeConfFile;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariableFileWriterInt;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.tools.VariablesModule;
@@ -30,11 +31,18 @@ public class VarSyncCommandTest {
 
     private final LxVariablesInt originalVariables = ModuleManager.getVariables();
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     @AfterEach
     public void restoreRuntimeState() {
         ModuleManager.setVariables(this.originalVariables);
         ModuleManager.removeAdditionalModule(LxVariableFileWriterInt.MODULE_KEY);
         RuntimeConfFile.reset();
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        if (this.originalTerminalConfigurations != null)
+            ModuleManager.addModule(TerminalConfigurationsModule.class,
+                this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -176,6 +184,54 @@ public class VarSyncCommandTest {
         assertEquals("persisted", booted.getData().get("BOOT_ROUND_TRIP"));
         assertTrue(booted.getData().fetchFileLayerKeys().contains("BOOT_ROUND_TRIP"),
             "runtime.conf values load with the file origin");
+    }
+
+    // layer-colored-output s08: the "Variables sync" section title
+    // carries the command's resolved layer id ("core" -> cyan under the
+    // default style map); TERMINAL_OUTPUT_STYLING_ENABLED=false is the
+    // plain fallback. The no-edit path prints the same section.
+    @Test
+    public void testSyncSectionTitleCarriesCoreLayerStyle() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+
+        Map<String, String> values = new HashMap<>();
+        values.put("PLAIN_VAR", "plain");
+        installVariables(values);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                runSync();
+            }
+        });
+
+        assertTrue(output.contains("\u001B[36mVariables sync"), output);
+    }
+
+    @Test
+    public void testSyncSectionTitlePlainWhenStylingDisabled() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+
+        Map<String, String> values = new HashMap<>();
+        values.put("PLAIN_VAR", "plain");
+        installVariables(values);
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                runSync();
+            }
+        });
+
+        assertTrue(output.contains("=== Variables sync"), output);
+        assertFalse(output.contains("\u001B[36mVariables sync"), output);
     }
 
     @Test

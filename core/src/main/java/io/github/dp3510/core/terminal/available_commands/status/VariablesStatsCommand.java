@@ -17,6 +17,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.VariablesConfigurationsModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -81,7 +82,7 @@ public class VariablesStatsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "Prints every effective VARIABLES_* configuration value plus the var-source and config-file observability report.",
-            "Prints three sections: \"Variables configuration\" (every effective VARIABLES_* var knob — residency bounds and the default precedence order from VariablesConfigurationsModule — with module registration state and the ARE_SET flag), \"Var sources\" (the latched CoreVarBootstrap report: active env/file/args sources, the effective precedence order, --config-dir, explicit --config-file entries with resolved paths, every --config-manifest entry with its resolved path plus the file specs each manifest expanded to with their resolved paths, and the runtime.conf path — INACTIVE when bootstrap never ran), and \"Config file layers\" (every registered DotConfSpec's resolved shipped/overlay dirs, the .conf files present in each layer, and manifest files missing from both). Paths and source names only — never values.",
+            "Prints three sections: \"Variables configuration\" (every effective VARIABLES_* var knob — residency bounds and the default precedence order from VariablesConfigurationsModule — with module registration state and the ARE_SET flag), \"Var sources\" (the latched CoreVarBootstrap report: active env/file/args sources, the effective precedence order, --config-dir, explicit --config-file entries with resolved paths, every --config-manifest entry with its resolved path plus the file specs each manifest expanded to with their resolved paths, and the runtime.conf path — INACTIVE when bootstrap never ran), and \"Config file layers\" (a DOTCONF_SPECS summary section plus one layer-styled \"<app> config file layers\" section per registered DotConfSpec with its resolved shipped/overlay dirs, the .conf files present in each layer, and manifest files missing from both). Paths and source names only — never values. Every section and table title is styled by the owning layer.",
             null,
             null,
             null
@@ -111,7 +112,9 @@ public class VariablesStatsCommand implements LxCommandInt {
             rows.put("VARIABLES_MAX_SCAN_DEPTH", variablesConfigurationsModule.VARIABLES_MAX_SCAN_DEPTH);
             rows.put("VARIABLES_PRECEDENCE_ORDER", variablesConfigurationsModule.VARIABLES_PRECEDENCE_ORDER);
 
-            Output.printSection("Variables configuration", rows);
+            // layer-colored-output s08: section titles carry this
+            // command's resolved layer id ("core" via package inference)
+            Output.printSection(LayerOutput.resolveCommand(this), "Variables configuration", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the variables configuration stats section.", e);
@@ -160,7 +163,7 @@ public class VariablesStatsCommand implements LxCommandInt {
                         : "(none — no file source root; $ var-sync has nothing to write)");
             }
 
-            Output.printSection("Var sources", rows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Var sources", rows);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the var sources stats section.", e);
@@ -203,6 +206,16 @@ public class VariablesStatsCommand implements LxCommandInt {
     // default; OFF when unresolvable), the *.conf files actually
     // present in each layer, and the manifest files missing from
     // BOTH layers. File names and paths only.
+    //
+    // layer-colored-output s08: the summary header stays ONE
+    // command-layer section, but each spec's detail block is its OWN
+    // printSection titled "<appName> config file layers" and styled
+    // by the SPEC's layer id — a section body cannot tint individual
+    // rows (Output.escapeText flattens ESC inside names and values),
+    // so the per-spec TITLE is the honest per-layer styling channel.
+    // The spec layer id is spec.appName() — the owner's declared
+    // kebab-case id, which by the manifest-dir convention IS the
+    // app's own layer dir ("<appName>/...").
     private void printConfigFileLayersSection() {
         try {
             List<DotConfSpec> specs = DotConfSpecRegistry.snapshot();
@@ -211,31 +224,64 @@ public class VariablesStatsCommand implements LxCommandInt {
             rows.put("DOTCONF_SPECS",
                 specs.isEmpty() ? Output.OutputStatus.INACTIVE : specs.size());
 
-            if (specs.isEmpty()) {
+            if (specs.isEmpty())
                 rows.put("DETAIL", "no DotConfSpec registered; no app .conf layers exist.");
-            }
-            else {
-                for (DotConfSpec spec : specs) {
-                    String app = spec.appName();
 
-                    Path shipped = DotConfOverlay.shippedDir(spec);
-                    Path overlay = DotConfOverlay.overlayDir(null, spec);
+            Output.printSection(LayerOutput.resolveCommand(this), "Config file layers", rows);
 
-                    rows.put(app + ".shipped_dir",
-                        shipped != null ? shipped.toString() : Output.OutputStatus.INACTIVE);
-                    rows.put(app + ".overlay_dir",
-                        overlay != null ? overlay.toString() : "OFF (no in-tree anchor)");
-                    rows.put(app + ".shipped_files", describeLayerFiles(shipped));
-                    rows.put(app + ".overlay_files", describeLayerFiles(overlay));
-                    rows.put(app + ".manifest_missing",
-                        describeMissingManifestFiles(spec, shipped, overlay));
-                }
-            }
-
-            Output.printSection("Config file layers", rows);
+            for (DotConfSpec spec : specs)
+                printSpecConfigLayersSection(spec);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION, "Exception while printing the config file layers stats section.", e);
+        }
+    }
+
+    // one spec's resolved dirs + per-layer file listings as its own
+    // layer-styled section — row keys drop the "<app>." prefix because
+    // the section title already carries the app name
+    private void printSpecConfigLayersSection(
+        DotConfSpec spec
+    ) {
+        try {
+            Path shipped = DotConfOverlay.shippedDir(spec);
+            Path overlay = DotConfOverlay.overlayDir(null, spec);
+
+            LinkedHashMap<String, Object> rows = new LinkedHashMap<>();
+            rows.put("shipped_dir",
+                shipped != null ? shipped.toString() : Output.OutputStatus.INACTIVE);
+            rows.put("overlay_dir",
+                overlay != null ? overlay.toString() : "OFF (no in-tree anchor)");
+            rows.put("shipped_files", describeLayerFiles(shipped));
+            rows.put("overlay_files", describeLayerFiles(overlay));
+            rows.put("manifest_missing",
+                describeMissingManifestFiles(spec, shipped, overlay));
+
+            Output.printSection(resolveSpecLayerId(spec),
+                spec.appName() + " config file layers", rows);
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while printing the config file layers of spec [" + spec.appName() + "].", e);
+        }
+    }
+
+    // the spec owner's layer id — appName IS the declared kebab-case
+    // layer identity and, by the manifest-dir convention, the app's
+    // own ".conf" layer dir name; null/blank can never occur (the
+    // DotConfSpec contract requires a non-blank appName) but degrade
+    // to the unclaimed style honestly if a foreign spec violates it
+    private String resolveSpecLayerId(
+        DotConfSpec spec
+    ) {
+        try {
+            String appName = spec.appName();
+            return appName == null || appName.isBlank() ? null : appName;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving the output layer of spec [" + spec + "].", e);
+            return null;
         }
     }
 

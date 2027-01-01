@@ -14,6 +14,31 @@ public class AnsiText {
     public static final String YELLOW = "\u001B[33m";
     public static final String RED = "\u001B[31m";
 
+    // hue palette (SGR 30-37 + bright gray 90) — the layer-colored-output
+    // style grammar's color whitelist; `default` maps to NO code and has no
+    // constant by design
+    public static final String BLUE = "\u001B[34m";
+    public static final String MAGENTA = "\u001B[35m";
+    public static final String CYAN = "\u001B[36m";
+    public static final String WHITE = "\u001B[37m";
+    public static final String BLACK = "\u001B[30m";
+    public static final String GRAY = "\u001B[90m";
+
+    // attribute palette (SGR 1-4) — the style grammar's flag whitelist
+    public static final String BOLD = "\u001B[1m";
+    public static final String DIM = "\u001B[2m";
+    public static final String ITALIC = "\u001B[3m";
+    public static final String UNDERLINE = "\u001B[4m";
+
+    // composite status literals — verbatim SGR sequences consumed by the
+    // LogStatus -> console-color blocks (ProcessingResult,
+    // LogEventRouterModule, TaskLogSessionControllerModule); kept as single
+    // constants because the emitted sequence is one combined code, not a
+    // color+flag concatenation
+    public static final String ORANGE = "\u001B[38;5;208m";    // SECURITY
+    public static final String BOLD_RED = "\u001B[1;31m";      // EXCEPTION
+    public static final String BOLD_CYAN = "\u001B[1;36m";     // CORE
+
     // CONSTRUCTORS
     private AnsiText(
 

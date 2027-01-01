@@ -9,6 +9,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.modules.MainModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -36,7 +37,7 @@ public class StopCommand implements LxCommandInt {
 
             LinkedHashMap<String, Object> outputRows = new LinkedHashMap<>();
             outputRows.put("APPLICATION", Output.OutputStatus.INACTIVE);
-            Output.printSection("Business activity", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Business activity", outputRows);
 
             return ProcessingResult.successWithoutOutput(LogStatus.INFO,
                 "The application business activity was deactivated.", true);
@@ -58,7 +59,7 @@ public class StopCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Main",
             "sets business activity of application to false.",
-            "Requests application deactivation through the app-activity module (falling back to a direct MAIN_MODULE flag write) and prints the \"Business activity\" section.",
+            "Requests application deactivation through the app-activity module (falling back to a direct MAIN_MODULE flag write) and prints the \"Business activity\" section. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

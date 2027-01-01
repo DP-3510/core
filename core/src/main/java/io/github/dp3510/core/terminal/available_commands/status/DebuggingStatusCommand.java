@@ -9,6 +9,7 @@ import io.github.dp3510.core.modules.DebuggingModule;
 import io.github.dp3510.core.modules.FileLoggingModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -31,7 +32,7 @@ public class DebuggingStatusCommand implements LxCommandInt {
             if (debuggingModule == null) {
                 LinkedHashMap<String, Object> missingRows = new LinkedHashMap<>();
                 missingRows.put("DEBUGGING_MODULE", Output.OutputStatus.MISSING);
-                Output.printSection("Debugging modules", missingRows);
+                Output.printSection(LayerOutput.resolveCommand(this), "Debugging modules", missingRows);
                 return fetchPrintedResult();
             }
 
@@ -71,7 +72,7 @@ public class DebuggingStatusCommand implements LxCommandInt {
             outputRows.put("Console output", outputStatusRows);
             outputRows.put("File logging", fileLoggingRows);
 
-            Output.printSection("Debugging modules", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Debugging modules", outputRows);
 
             return fetchPrintedResult();
         }
@@ -92,7 +93,7 @@ public class DebuggingStatusCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Status",
             "outputs debugging modules.",
-            "Prints the \"Debugging modules\" section: toggle time, per-status console output flags and the file-logging configuration.",
+            "Prints the \"Debugging modules\" section: toggle time, per-status console output flags and the file-logging configuration. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

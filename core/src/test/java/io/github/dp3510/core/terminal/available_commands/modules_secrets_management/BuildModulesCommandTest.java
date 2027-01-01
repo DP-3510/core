@@ -26,6 +26,7 @@ import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.FileLoggingControllerModule;
 
@@ -97,8 +98,34 @@ public class BuildModulesCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Modules rebuild"));
+        // section title carries the command layer style since s09
+        assertTrue(output.contains("=== " + LayerOutput.applyStyle(
+            LayerOutput.resolveCommand(new BuildModulesCommand()),
+            "Modules rebuild")));
         assertTrue(output.contains("MODULES"));
+    }
+
+    @Test
+    public void testSectionTitleCarriesCommandLayerStyle() {
+        // s09: the "Modules rebuild" section title goes through the
+        // layer overload — the command lives in io.github.dp3510.core.*
+        // so the expected layer is "core"; applyStyle computes the
+        // effective SGR so the assertion stays honest under any
+        // TERMINAL_OUTPUT_* config
+        ModuleManager.setVariables(VariablesModule.of(new HashMap<String, String>()));
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new BuildModulesCommand().processing(TerminalCommandInvocation.EMPTY);
+            }
+        });
+
+        String commandLayer =
+            LayerOutput.resolveCommand(new BuildModulesCommand());
+        assertEquals("core", commandLayer);
+        assertTrue(output.contains(
+            LayerOutput.applyStyle(commandLayer, "Modules rebuild")));
     }
 
     @Test
@@ -200,7 +227,9 @@ public class BuildModulesCommandTest {
             }
         });
 
-        assertTrue(output.contains("=== Modules rebuild"));
+        assertTrue(output.contains("=== " + LayerOutput.applyStyle(
+            LayerOutput.resolveCommand(new BuildModulesCommand()),
+            "Modules rebuild")));
         assertFalse(output.contains("MODULE_REBUILD_"));
     }
 }

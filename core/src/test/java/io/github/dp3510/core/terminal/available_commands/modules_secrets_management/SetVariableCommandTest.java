@@ -22,6 +22,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.variables.LxVariableFileWriterInt;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.SecretVarKeys;
 import io.github.dp3510.core.tools.SecretVarProbe;
@@ -36,11 +37,18 @@ public class SetVariableCommandTest {
     private final LxVariablesInt originalVariables = ModuleManager.getVariables();
     private final Scanner originalScanner = ModuleManager.getScanner();
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     @AfterEach
     public void restoreRuntimeState() {
         ModuleManager.setVariables(this.originalVariables);
         ModuleManager.setScanner(this.originalScanner);
         ModuleManager.removeAdditionalModule(LxVariableFileWriterInt.MODULE_KEY);
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        if (this.originalTerminalConfigurations != null)
+            ModuleManager.addModule(TerminalConfigurationsModule.class,
+                this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -71,6 +79,18 @@ public class SetVariableCommandTest {
         Map<String, String> variablesValues = new HashMap<>();
         variablesValues.put(TEST_VARIABLE_NAME, TEST_VARIABLE_VALUE);
         ModuleManager.setVariables(VariablesModule.of(variablesValues));
+    }
+
+    // pins TERMINAL_OUTPUT_STYLING_ENABLED=false so the plain
+    // "=== Variable ===" header assertion stays deterministic —
+    // layer styling itself is covered by the dedicated s08 test
+    private void installPlainOutputStyling() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
     }
 
     private void installRecordingFileWriter(
@@ -143,6 +163,7 @@ public class SetVariableCommandTest {
 
     @Test
     public void testProcessingSetsExistingVariable() {
+        installPlainOutputStyling();
         installTestVariables();
         installScannerInput(TEST_VARIABLE_NAME + "\nupdated-test-value\n");
 
@@ -517,6 +538,41 @@ public class SetVariableCommandTest {
         assertFalse(output.contains("file-layer write did not succeed"), output);
         assertEquals("runtime-only-despite-writer",
             ModuleManager.getVariables().get(TEST_VARIABLE_NAME));
+    }
+
+    // layer-colored-output s08: var-set itself emits only plain
+    // printCommandOutput prompts (in scope: untouched), but the
+    // post-set detail block comes from VariableInspectorTool, whose
+    // "Variable" section title resolves the tool's own "core" layer —
+    // cyan under the default style map
+    @Test
+    public void testDetailSectionTitleCarriesCoreLayerStyle() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        installTestVariables();
+        ModuleManager.setScanner(null);
+
+        Map<String, String> arguments = new HashMap<>();
+        arguments.put("name", TEST_VARIABLE_NAME);
+        arguments.put("value", "layer-style-set-value");
+        TerminalCommandInvocation invocation = new TerminalCommandInvocation(
+            "test-var-set-layer",
+            "var-set",
+            arguments,
+            true,
+            "$ var-set " + TEST_VARIABLE_NAME + " layer-style-set-value"
+        );
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new SetVariableCommand().processing(invocation);
+            }
+        });
+
+        assertTrue(output.contains("\u001B[36mVariable"), output);
+        assertTrue(output.contains("layer-style-set-value"), output);
     }
 
     @Test

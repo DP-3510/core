@@ -21,6 +21,7 @@ import io.github.dp3510.core.terminal.invocation.TerminalCommandArgSpec;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.modules.TerminalConfigurationsModule;
 import io.github.dp3510.core.tools.VariablesModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
@@ -32,10 +33,17 @@ public class VarGetCommandTest {
     private final LxVariablesInt originalVariables = ModuleManager.getVariables();
     private final Scanner originalScanner = ModuleManager.getScanner();
 
+    private final TerminalConfigurationsModule originalTerminalConfigurations =
+        ModuleManager.getModule(TerminalConfigurationsModule.class);
+
     @AfterEach
     public void restoreRuntimeState() {
         ModuleManager.setVariables(this.originalVariables);
         ModuleManager.setScanner(this.originalScanner);
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        if (this.originalTerminalConfigurations != null)
+            ModuleManager.addModule(TerminalConfigurationsModule.class,
+                this.originalTerminalConfigurations);
     }
 
     // SUPPORT
@@ -68,6 +76,18 @@ public class VarGetCommandTest {
         ModuleManager.setVariables(VariablesModule.of(variablesValues));
     }
 
+    // pins TERMINAL_OUTPUT_STYLING_ENABLED=false so the plain
+    // "=== Variable ===" header assertion stays deterministic —
+    // layer styling itself is covered by the dedicated s08 test
+    private void installPlainOutputStyling() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule(
+                100, 8, 64, 100, 16, 64, 3, 300000, 64, 32,
+                false, 2000,
+                false, "core=cyan", "gray"));
+    }
+
     // TESTS
     @Test
     public void testInspectVarCommandIsRegistered() {
@@ -94,6 +114,7 @@ public class VarGetCommandTest {
 
     @Test
     public void testProcessingPrintsVariableDetail() {
+        installPlainOutputStyling();
         installTestVariables();
         installScannerInput(TEST_VARIABLE_NAME + "\n");
 
@@ -143,6 +164,7 @@ public class VarGetCommandTest {
 
     @Test
     public void testProcessingWithNameArgumentInspectsDirectly() {
+        installPlainOutputStyling();
         installTestVariables();
         // no scanner input installed: the supplied name arg must bypass
         // the interactive prompt loop entirely
@@ -196,6 +218,39 @@ public class VarGetCommandTest {
 
         assertTrue(output.contains("MISSING"));
         assertFalse(output.contains("Enter the variable name:"));
+    }
+
+    // layer-colored-output s08: the detail section is printed by
+    // VariableInspectorTool, which resolves its OWN package layer
+    // ("core" -> cyan under the default style map) — the styled title
+    // must appear on both the arg-driven and prompt-driven paths
+    @Test
+    public void testDetailSectionTitleCarriesCoreLayerStyle() {
+        ModuleManager.removeModule(TerminalConfigurationsModule.class);
+        ModuleManager.addModule(TerminalConfigurationsModule.class,
+            new TerminalConfigurationsModule());
+        installTestVariables();
+        ModuleManager.setScanner(null);
+
+        Map<String, String> arguments = new HashMap<>();
+        arguments.put("name", TEST_VARIABLE_NAME);
+        TerminalCommandInvocation invocation = new TerminalCommandInvocation(
+            "test-var-arg-layer",
+            "var",
+            arguments,
+            true,
+            "$ var-get " + TEST_VARIABLE_NAME
+        );
+
+        String output = runWithCapturedOutput(new Runnable() {
+            @Override
+            public void run() {
+                new VarGetCommand().processing(invocation);
+            }
+        });
+
+        assertTrue(output.contains("\u001B[36mVariable"), output);
+        assertTrue(output.contains(TEST_VARIABLE_VALUE), output);
     }
 
     @Test

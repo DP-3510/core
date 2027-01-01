@@ -7,6 +7,7 @@ import java.util.Set;
 // own
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.Output.OutputStatus;
 import io.github.dp3510.core.tools.SecretVarKeys;
@@ -75,7 +76,7 @@ public class VariableInspectorTool {
             }
 
             if (!inSnapshot && !liveSecret) {
-                Output.printSection(SECTION_NAME, OutputStatus.MISSING);
+                Output.printSection(resolveSectionLayerId(), SECTION_NAME, OutputStatus.MISSING);
                 return ProcessingResult.success(LogStatus.INFO, "Variable [" + variableName + "] is missing.", false);
             }
 
@@ -111,12 +112,30 @@ public class VariableInspectorTool {
             fields.put("SENSITIVE", sensitive ? YES : NO);
             fields.put("VALUE", sensitive ? REDACTED_VALUE : String.valueOf(value));
 
-            Output.printSection(SECTION_NAME, fields);
+            Output.printSection(resolveSectionLayerId(), SECTION_NAME, fields);
 
             return ProcessingResult.success(LogStatus.INFO, "Variable [" + variableName + "] was inspected.", true);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while inspecting variable [" + variableName + "].", e);
+        }
+    }
+
+    // the inspector is CORE-OWNED output regardless of which command
+    // invoked it ($ var-get, $ var-set, an L2 caller): the section
+    // title resolves this tool's own package layer ("core"), never the
+    // caller's — a foreign caller cannot relabel core's detail block.
+    // resolvePackageName (not resolveCommand) because this is a static
+    // tool, not an LxCommandInt owner object.
+    private static String resolveSectionLayerId() {
+        try {
+            return LayerOutput.resolvePackageName(
+                VariableInspectorTool.class.getPackageName());
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving the inspector section layer.", e);
+            return null;
         }
     }
 

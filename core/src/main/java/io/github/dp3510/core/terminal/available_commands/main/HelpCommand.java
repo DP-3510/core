@@ -10,11 +10,13 @@ import java.util.Set;
 // own
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
+import io.github.dp3510.core.core.LayerDescriptorRegistry;
 import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandArgSpec;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 import io.github.dp3510.core.terminal.tools.CommandDocsFormatterModule;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
@@ -23,12 +25,15 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // "$ help" — registry-driven command documentation (plan/terminal-rework
 // builtin-commands.md §4, layer-grouped restructure). Bare "$ help"
 // enumerates every registered command via LxTerminalInt.fetchCommandNames()
-// and groups the rows BY SOURCE LAYER first — resolved from the registered
-// command instance's own class package (never the command name) through
-// resolveCommandLayer — in deterministic dependency order: CORE first,
-// then IPI-SDK, GPU-SDK, UI-SDK, then every other layer (L2 apps such as
-// ui-component-lab/ui-designer, consumer "app" code, "unknown") sorted
-// alphabetically with the catch-alls last. Within each layer the commands
+// and groups the rows BY SOURCE LAYER first — resolved through
+// LayerOutput.resolveCommand (a command's declared fetchCommandLayer()
+// wins verbatim; otherwise generic package inference — LAYER-AGNOSTIC,
+// core ships no consumer layer names) — in deterministic order: "core"
+// first, then descriptor-registered layers in LayerDescriptorRegistry
+// registration order, then every other layer alphabetically, with the
+// catch-all "app"/"unknown" buckets last. The layer display name comes
+// from the registered descriptor's displayName (raw layer id when no
+// descriptor declares one). Within each layer the commands
 // are grouped into TABLES by category: every command whose canonical name
 // ends in "-stats" lands in that layer's single "Statistics" table
 // (regardless of the group its docs declare), and every other command lands
@@ -54,24 +59,13 @@ public class HelpCommand implements LxCommandInt {
     private static final String STATS_CATEGORY = "Statistics";
     private static final String STATS_COMMAND_SUFFIX = "-stats";
 
-    // LAYERS — deterministic section order: core (L0) first, then the L1
-    // SDKs in dependency order (infra-plane-integration-sdk sits above
-    // core and below the GPU/UI SDKs), then every other resolved layer
-    // alphabetically with the catch-all "app"/"unknown" buckets last
+    // LAYERS — the generic catch-all buckets; "core" plus the
+    // descriptor-registration/alphabetical ordering rule live in
+    // orderLayers() (layer-colored-output api-contract §7). These are
+    // vocabulary buckets, not consumer names.
+    private static final String LAYER_CORE = "core";
     private static final String LAYER_UNKNOWN = "unknown";
     private static final String LAYER_APP = "app";
-    private static final List<String> LAYER_DISPLAY_ORDER = List.of(
-        "core",
-        "infra-plane-integration-sdk",
-        "gpu-sdk",
-        "ui-sdk"
-    );
-    private static final Map<String, String> LAYER_DISPLAY_NAMES = Map.of(
-        "core", "CORE",
-        "infra-plane-integration-sdk", "IPI-SDK",
-        "gpu-sdk", "GPU-SDK",
-        "ui-sdk", "UI-SDK"
-    );
 
     // CATEGORIES — fixed display order for the known core categories;
     // every other category (declared by any layer's commands) sorts
@@ -148,7 +142,7 @@ public class HelpCommand implements LxCommandInt {
         examples.add("$ help var");
 
         ArrayList<String> notes = new ArrayList<>();
-        notes.add("The listing is registry-driven and grouped by source layer — CORE first, then the SDK and app layers in dependency order — with one table per command category inside each layer; every *-stats command is consolidated into its layer's Statistics table, all other commands group under their declared docs group.");
+        notes.add("The listing is registry-driven and grouped by source layer — resolved through the command's declared layer id or generic package inference — with one table per command category inside each layer; every *-stats command is consolidated into its layer's Statistics table, all other commands group under their declared docs group. Each layer's tables are titled in that layer's style.");
 
         return TerminalCommandDocs.of(
             "Main",
@@ -266,12 +260,17 @@ public class HelpCommand implements LxCommandInt {
 
             StringBuilder listing = new StringBuilder("\n=== Commands ===\n\n");
             for (String layer : orderLayers(rowsByLayer.keySet())) {
-                String layerDisplay = LAYER_DISPLAY_NAMES.getOrDefault(layer, layer);
+                String layerDisplay = fetchLayerDisplayName(layer);
                 Map<String, ArrayList<ArrayList<String>>> rowsByCategory = rowsByLayer.get(layer);
 
                 for (String category : orderCategories(rowsByCategory.keySet())) {
                     String tableTitle = layerDisplay + " / " + category;
-                    listing.append(Output.formatTable(tableTitle, headers, rowsByCategory.get(category)));
+                    // the grouping layer id IS the style layer — the same
+                    // generic ids LayerOutput produces everywhere
+                    // (layer-colored-output s07): declared fetchCommandLayer()
+                    // already won at grouping time, so title style and group
+                    // share one id
+                    listing.append(Output.formatTable(layer, tableTitle, headers, rowsByCategory.get(category)));
                 }
             }
 
@@ -341,47 +340,20 @@ public class HelpCommand implements LxCommandInt {
     // registry stores bare LxCommandInt instances with no per-command
     // owner metadata (placeCommand has no layer parameter and every
     // registration shares the same registry owner), so the honest
-    // provenance signal is the registered command's own class package:
-    //   io.github.dp3510.core.*      -> "core"
-    //   io.github.dp3510.gpu.*       -> "gpu-sdk"
-    //   io.github.dp3510.ui.*        -> "ui-sdk"   (the ui_* app packages
-    //                                  use underscores and never match)
-    //   io.github.dp3510.<app>.*     -> the app artifact label
-    //                                  ("ui-component-lab", "ui-designer",
-    //                                  "feature-engine", ...)
-    //   anything else                -> "app" (consumer/L2 application code)
-    //   unresolvable                 -> "unknown"
+    // provenance signal is LayerOutput's unified resolution: a command's
+    // DECLARED fetchCommandLayer() wins verbatim, otherwise generic
+    // package inference applies —
+    //   io.github.dp3510.core.*   -> "core"
+    //   io.github.dp3510.<seg>.*  -> "<seg>" kebab-cased (first segment)
+    //   anything else             -> "app" (consumer/L2 application code)
+    //   unresolvable              -> "unknown"
     // Package-private static so hermetic tests can exercise the mapping
     // without fabricating classloaders
     static String resolveCommandLayer(
         String packageName
     ) {
         try {
-            if (packageName == null || packageName.isBlank())
-                return LAYER_UNKNOWN;
-
-            if (packageName.equals("io.github.dp3510.core")
-                || packageName.startsWith("io.github.dp3510.core."))
-                return "core";
-
-            if (packageName.equals("io.github.dp3510.gpu")
-                || packageName.startsWith("io.github.dp3510.gpu."))
-                return "gpu-sdk";
-
-            if (packageName.equals("io.github.dp3510.ui")
-                || packageName.startsWith("io.github.dp3510.ui."))
-                return "ui-sdk";
-
-            if (packageName.startsWith("io.github.dp3510.")) {
-                String remainder = packageName.substring("io.github.dp3510.".length());
-                int separator = remainder.indexOf('.');
-                String appSegment = separator < 0 ? remainder : remainder.substring(0, separator);
-
-                if (!appSegment.isEmpty())
-                    return appSegment.replace('_', '-');
-            }
-
-            return "app";
+            return LayerOutput.resolvePackageName(packageName);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,
@@ -390,14 +362,16 @@ public class HelpCommand implements LxCommandInt {
         }
     }
 
+    // the command-instance overload routes through LayerOutput.
+    // resolveCommand — the fetchCommandLayer()-AWARE entry point
+    // (layer-colored-output api-contract §1/§7, rev-4.1 F1): a declared
+    // layer id wins for $ help GROUPING exactly as it wins for styling,
+    // so no per-provenance divergence survives on the help surface
     private static String resolveCommandLayer(
         LxCommandInt command
     ) {
         try {
-            if (command == null)
-                return LAYER_UNKNOWN;
-
-            return resolveCommandLayer(command.getClass().getPackageName());
+            return LayerOutput.resolveCommand(command);
         }
         catch (Exception e) {
             ProcessingResult.error(LogStatus.EXCEPTION,
@@ -428,24 +402,41 @@ public class HelpCommand implements LxCommandInt {
         }
     }
 
-    // layer section order: the known L0->L1 layers in dependency order
-    // first, then every other resolved layer alphabetically, with the
-    // catch-all "app" (consumer code outside the dp3510 namespace) and
-    // "unknown" (unresolvable provenance) buckets always last
+    // layer section order (layer-colored-output api-contract §7, rev-4.1
+    // F5 edge cases pinned): "core" first when present, then every layer
+    // WITH a registered LayerDescriptorRegistry descriptor in REGISTRATION
+    // order (= bootstrap/registration call order — deterministic per
+    // composition), then all remaining resolved layers alphabetically,
+    // and the catch-all "app"/"unknown" buckets always last — even when a
+    // descriptor is registered for them (the descriptor still wins the
+    // display name and style; ordering is a presentation bucket rule,
+    // not a declaration veto). Descriptor ids absent from the resolved
+    // command set are skipped.
     private List<String> orderLayers(
         Set<String> layers
     ) {
         try {
             ArrayList<String> ordered = new ArrayList<>();
 
-            for (String knownLayer : LAYER_DISPLAY_ORDER) {
-                if (layers.contains(knownLayer))
-                    ordered.add(knownLayer);
+            if (layers.contains(LAYER_CORE))
+                ordered.add(LAYER_CORE);
+
+            // descriptor-registered layers in registration order —
+            // except the forced-last catch-all buckets and "core"
+            // (already pinned first above)
+            for (LayerDescriptorRegistry.Descriptor descriptor : fetchLayerDescriptors()) {
+                String layerId = descriptor.layerId();
+
+                if (layers.contains(layerId)
+                    && !ordered.contains(layerId)
+                    && !LAYER_APP.equals(layerId)
+                    && !LAYER_UNKNOWN.equals(layerId))
+                    ordered.add(layerId);
             }
 
             ArrayList<String> otherLayers = new ArrayList<>();
             for (String layer : layers) {
-                if (!LAYER_DISPLAY_ORDER.contains(layer)
+                if (!ordered.contains(layer)
                     && !LAYER_APP.equals(layer)
                     && !LAYER_UNKNOWN.equals(layer))
                     otherLayers.add(layer);
@@ -465,6 +456,46 @@ public class HelpCommand implements LxCommandInt {
             ProcessingResult.error(LogStatus.EXCEPTION,
                 "Exception while ordering the command layers.", e);
             return new ArrayList<>(layers);
+        }
+    }
+
+    // display-name seam (layer-colored-output api-contract §7, rev-4.1
+    // F4 — a PRIVATE scan, no new public API): the registered
+    // descriptor's displayName when present, else the raw layer id —
+    // until a consumer declares, a layer shows its generic id
+    private static String fetchLayerDisplayName(
+        String layerId
+    ) {
+        try {
+            for (LayerDescriptorRegistry.Descriptor descriptor : fetchLayerDescriptors()) {
+                if (layerId.equals(descriptor.layerId())
+                    && descriptor.displayName() != null
+                    && !descriptor.displayName().isBlank())
+                    return descriptor.displayName();
+            }
+
+            return layerId;
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while resolving the display name of layer [" + layerId + "].", e);
+            return layerId;
+        }
+    }
+
+    // detached descriptor snapshot — the ordering/display scan source;
+    // LayerDescriptorRegistry.resolve() -> null is the honest absent-
+    // registry contract and yields an empty register
+    private static List<LayerDescriptorRegistry.Descriptor> fetchLayerDescriptors() {
+        try {
+            LayerDescriptorRegistry registry = LayerDescriptorRegistry.resolve();
+
+            return registry == null ? List.of() : registry.snapshot();
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while snapshotting the layer descriptor registry.", e);
+            return List.of();
         }
     }
 

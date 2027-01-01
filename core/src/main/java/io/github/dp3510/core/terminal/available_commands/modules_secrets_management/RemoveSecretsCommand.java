@@ -10,6 +10,7 @@ import io.github.dp3510.core.core.ModuleManager;
 import io.github.dp3510.core.interfaces.secrets.LxSecretStoreInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
@@ -53,7 +54,7 @@ public class RemoveSecretsCommand implements LxCommandInt {
             outputRows.put("REMOVED_SECRET_KEYS", keys);
             outputRows.put("REMAINING_SECRETS", secretManager.keySet().size());
 
-            Output.printSection("Remove secrets", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Remove secrets", outputRows);
 
             return ProcessingResult.successWithoutOutput(LogStatus.INFO,
                 "All secrets were removed from the secret manager.", true);
@@ -76,7 +77,7 @@ public class RemoveSecretsCommand implements LxCommandInt {
         return TerminalCommandDocs.of(
             "Secrets",
             "removes secrets from the secret manager.",
-            "Removes every secret currently held by the SECRET_MANAGER module and prints the \"Remove secrets\" section with the removed key names and remaining count.",
+            "Removes every secret currently held by the SECRET_MANAGER module and prints the \"Remove secrets\" section with the removed key names and remaining count. Every section and table title is styled by the owning layer.",
             null,
             null,
             null

@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every variable core reads** —
-**198 variables**, each parsed from the runtime `LxVariablesInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
+**206 variables**, each parsed from the runtime `LxVariablesInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
 (see [core/variables-and-module-builders.md](../../core/variables-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/variables/modules/*Builder.java`, `loaders/variables/secrets/*LoaderModule.java`,
@@ -337,14 +337,16 @@ Process-wide tuning for the interactive terminal line editor and the
 command-line engine (`TerminalConfigurationsModule`): history and completion
 bounds, escape-sequence grace, chain/parser caps, approval attempts, the
 per-segment completion timeout, the bounded command-tracker map, the
-process-wide dispatch concurrency cap, and the opt-in width-watch pair gating
-the `TerminalWidthWatcherModule` resize daemon. All
+process-wide dispatch concurrency cap, the opt-in width-watch pair gating
+the `TerminalWidthWatcherModule` resize daemon, and the layer-output style
+triple (`TERMINAL_OUTPUT_*`) configuring `LayerOutput`'s per-layer `===`
+title styling. All
 variables are optional and parsed all-or-nothing; an absent
 `TerminalConfigurationsModule` reproduces the documented defaults exactly.
 Consumers (`TerminalInputStreamModule`, `TerminalCompletionProviderModule`,
 `TerminalCommandLineParserModule`, `TerminalApprovalControllerModule`,
 `TerminalChainExecutorModule`, `TerminalCommandControllerModule`,
-`TerminalConcurrencyGateModule`, `TerminalModule`) resolve the
+`TerminalConcurrencyGateModule`, `TerminalModule`, `LayerOutput`) resolve the
 latched module lazily at every use — the gate additionally re-reads
 `TERMINAL_MAX_CONCURRENT_COMMANDS` live per dispatch so an `$ var-set`
 applies without a rebuild; `$ term-stats` prints every effective
@@ -364,6 +366,9 @@ applies without a rebuild; `$ term-stats` prints every effective
 | `TERMINAL_MAX_CONCURRENT_COMMANDS` | int | `32` | Process-wide cap on in-flight command + `&&`-chain threads (`TerminalConcurrencyGateModule` permit gate, fail-fast on saturation). Tenth `TerminalConfigurationsModule` knob (`>= 1`, all-or-nothing); the gate also live-resolves the same var name per dispatch so `$ var-set` applies without rebuild — invalid values degrade to `32` + WARNING on that path only. | [page](variables/terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
 | `TERMINAL_WIDTH_WATCH_ENABLED` | bool | `false` | Opt-in built-in terminal resize watcher (`TerminalWidthWatcherModule` daemon probing `stty size` and calling `refreshTerminalWidth()` on change); engages only with a real console controller, read once per `TerminalModule.start()`. Eleventh `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_WIDTH_WATCH_ENABLED.md) |
 | `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS` | int | `2000` | Watcher probe cadence (ms); every tick spawns an `stty size` probe so the floor is `>= 100`, stricter than the `>= 1` sibling knobs. Twelfth `TerminalConfigurationsModule` knob (`>= 100`, all-or-nothing). | [page](variables/terminal/TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md) |
+| `TERMINAL_OUTPUT_STYLING_ENABLED` | bool | `true` | Master toggle for `LayerOutput` per-layer terminal styling of `===` section/table titles (`Output` layer overloads + `formatSectionHeader`); `false` renders plain text. Status colors are unaffected. Thirteenth `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_OUTPUT_STYLING_ENABLED.md) |
+| `TERMINAL_OUTPUT_LAYER_STYLES` | string | `core=cyan` | Comma-separated `layer=style` rules styling `===` titles per resolved layer id; canonicalized lowercase, first CSV hit wins. Fourteenth `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_OUTPUT_LAYER_STYLES.md) |
+| `TERMINAL_OUTPUT_UNCLAIMED_STYLE` | string | `gray` | Single style applied to `===` titles whose layer id no CSV rule, descriptor hint, `core` default or auto-palette claims. Fifteenth `TerminalConfigurationsModule` knob. | [page](variables/terminal/TERMINAL_OUTPUT_UNCLAIMED_STYLE.md) |
 
 ## Runtime resilience configuration — `RuntimeResilienceConfigurationsModuleBuilder` (Phase 1)
 
@@ -583,10 +588,10 @@ Not every knob is a variable. Verified against source:
 - [core/variables-and-module-builders.md](../../core/variables-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (165 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (208 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/variables/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/variables/secrets/`
 
 ---
 
-**Last verified:** 2.1.0-SNAPSHOT — 2026-12-31
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

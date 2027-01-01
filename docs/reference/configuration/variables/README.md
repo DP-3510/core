@@ -418,7 +418,11 @@ re-resolves the same var name per dispatch so an `$ var-set` applies without
 a rebuild — plus the known-issues ws-b width-watch pair
 (`TERMINAL_WIDTH_WATCH_ENABLED` / `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS`),
 the eleventh and twelfth module knobs gating the opt-in
-`TerminalWidthWatcherModule` resize daemon. All module variables are
+`TerminalWidthWatcherModule` resize daemon — plus the layer-colored-output
+style triple (`TERMINAL_OUTPUT_STYLING_ENABLED` /
+`TERMINAL_OUTPUT_LAYER_STYLES` / `TERMINAL_OUTPUT_UNCLAIMED_STYLE`), the
+thirteenth through fifteenth module knobs configuring `LayerOutput`'s
+per-layer-id terminal styling. All module variables are
 optional; an absent `TerminalConfigurationsModule` reproduces the documented
 defaults exactly. Directory index: [terminal/README.md](terminal/README.md).
 
@@ -436,21 +440,31 @@ defaults exactly. Directory index: [terminal/README.md](terminal/README.md).
 | `TERMINAL_MAX_CONCURRENT_COMMANDS` | `32` | [terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md](terminal/TERMINAL_MAX_CONCURRENT_COMMANDS.md) |
 | `TERMINAL_WIDTH_WATCH_ENABLED` | `false` | [terminal/TERMINAL_WIDTH_WATCH_ENABLED.md](terminal/TERMINAL_WIDTH_WATCH_ENABLED.md) |
 | `TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS` | `2000` | [terminal/TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md](terminal/TERMINAL_WIDTH_WATCH_POLL_INTERVAL_MS.md) |
+| `TERMINAL_OUTPUT_STYLING_ENABLED` | `true` | [terminal/TERMINAL_OUTPUT_STYLING_ENABLED.md](terminal/TERMINAL_OUTPUT_STYLING_ENABLED.md) |
+| `TERMINAL_OUTPUT_LAYER_STYLES` | `core=cyan` | [terminal/TERMINAL_OUTPUT_LAYER_STYLES.md](terminal/TERMINAL_OUTPUT_LAYER_STYLES.md) |
+| `TERMINAL_OUTPUT_UNCLAIMED_STYLE` | `gray` | [terminal/TERMINAL_OUTPUT_UNCLAIMED_STYLE.md](terminal/TERMINAL_OUTPUT_UNCLAIMED_STYLE.md) |
 
 Validation gates: the ten integer module variables must be `>= 1` and the
 width-watch poll interval must be `>= 100` (every tick spawns an `stty size`
-probe); the twelve
+probe); the fifteen
 `TerminalConfigurationsModule` values — including
 `TERMINAL_MAX_CONCURRENT_COMMANDS` — are parsed all-or-nothing: any invalid
 non-empty value fails the module build, which fails the Phase-1 bootstrap.
 The gate's live per-dispatch var read of the same name is a consumer-side
 nuance only: an `$ var-set` reaches it immediately and an invalid value
-degrades to `32` with a `WARNING` on that path.
+degrades to `32` with a `WARNING` on that path. The two style-string knobs
+add grammar gates on top of the all-or-nothing parse:
+`TERMINAL_OUTPUT_LAYER_STYLES` must be a comma-separated `layer=style` list
+with unique kebab-case layer tokens and whitelisted
+color/flag style components (at most one color, no duplicate flags);
+`TERMINAL_OUTPUT_UNCLAIMED_STYLE` must be a single such style.
 
-`$ term-stats` prints every effective `TERMINAL_*` value (the twelve module knobs,
+`$ term-stats` prints every effective `TERMINAL_*` value (the fifteen module knobs,
 the `TERMINAL_PROGRESS_*` set, and the live concurrency cap plus in-flight
 count); `$ rb-modules` rebuilds the module so module-knob edits take effect at
-runtime — the width watcher reads its knobs once per `TerminalModule.start()`.
+runtime — the width watcher reads its knobs once per `TerminalModule.start()`;
+`LayerOutput` re-reads the style knobs lazily per styled print through an
+identity-keyed cache, so `$ rb-modules` edits apply to the very next output.
 
 **Loaded in:** Phase 1 (always) — built as the `terminal-configurations-module`
 basic module.
@@ -631,4 +645,4 @@ Secrets are never given defaults. They are required only for the active secret-l
 **Loaded in:** Phase 2, by `DataLoadControllerModule`. Vault coordinate secrets are consumed by the
 remote loader and removed from memory after successful loading.
 
-**Last verified:** 2.1.0-SNAPSHOT — 2026-12-31
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

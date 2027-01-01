@@ -18,6 +18,7 @@ import io.github.dp3510.core.interfaces.variables.LxVariableFileWriterInt;
 import io.github.dp3510.core.interfaces.variables.LxVariablesInt;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandDocs;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.LayerOutput;
 import io.github.dp3510.core.tools.Output;
 import io.github.dp3510.core.tools.SecretVarKeys;
 import io.github.dp3510.core.tools.debugging.LogOutputModule;
@@ -126,7 +127,10 @@ public class VarSyncCommand implements LxCommandInt {
                 emptyRows.put("REGISTER_VARIABLES", register.size());
                 emptyRows.put("EDITED", 0);
                 emptyRows.put("SKIPPED_SECRETS", secretsSkipped);
-                Output.printSection("Variables sync", emptyRows);
+                // layer-colored-output s08: the summary title carries
+                // this command's resolved layer id ("core"); the
+                // per-failure lines below stay plain command output
+                Output.printSection(LayerOutput.resolveCommand(this), "Variables sync", emptyRows);
 
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO,
                     "No runtime-edited variables to sync — the register"
@@ -206,7 +210,7 @@ public class VarSyncCommand implements LxCommandInt {
             outputRows.put("FAILED", failures.size());
             outputRows.put("NO_FILE_TARGET", noFileTarget);
             outputRows.put("SKIPPED_SECRETS", secretsSkipped);
-            Output.printSection("Variables sync", outputRows);
+            Output.printSection(LayerOutput.resolveCommand(this), "Variables sync", outputRows);
 
             for (String failure : failures)
                 LogOutputModule.getInstance().printCommandOutput(

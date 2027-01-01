@@ -27,6 +27,14 @@ import io.github.dp3510.core.interfaces.registry.LxRegistryManagerInt;
 
 public class CoreStarterModule {
 
+    // layer-colored-output s05a (api-contract §2): core self-seeds ONLY
+    // its own layer descriptor — the keyed "layer-output"
+    // LayerDescriptorRegistry is latched during bootstrap and carries
+    // {layerId:"core", displayName:"CORE", styleHint:"cyan"}; every
+    // other layer is declared by its own owner at ITS bootstrap
+    private static final LayerDescriptorRegistry.Descriptor CORE_LAYER_DESCRIPTOR =
+        new LayerDescriptorRegistry.Descriptor("core", "CORE", "cyan");
+
     private final String APP_VERSION;
     private final LxVariablesInt variables;
 
@@ -181,6 +189,15 @@ public class CoreStarterModule {
                 MemoryReserveModule.releaseForEmergency();
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The emergency memory reserve was released during bootstrap rollback.", true);
             });
+
+            // layer-colored-output s05a: latch the keyed "layer-output"
+            // LayerDescriptorRegistry and seed ONLY core's own
+            // descriptor — placed before the CORE_AUTO_START branch so
+            // BOTH the basic-only and full bootstrap paths cover it.
+            // Deliberately non-fatal: an absent/failed registry degrades
+            // layer styling to the built-in core->cyan fallback, never
+            // to a failed bootstrap
+            seedLayerDescriptorRegistry();
 
             // app activity propagation over the IS_APP_ACTIVE flag; MainModule
             // already exists at this point, so the watchdog can start now
@@ -410,6 +427,56 @@ public class CoreStarterModule {
             // registry window open and no FAILED mark (mat-09d finding)
             ProcessingResult<Boolean> exceptionResult = ProcessingResult.errorWithoutOutput(LogStatus.EXCEPTION, "Exception while starting core.", t);
             return failBootstrap(bootstrapTransaction, bootstrapProgressModule, "core-bootstrap", exceptionResult, "Exception while starting core.", t);
+        }
+    }
+
+    // LAYER DESCRIPTOR REGISTRY SEED (layer-colored-output s05a /
+    // api-contract §2/§9 — RESOLVE-FIRST, NEVER RE-LATCH): an
+    // already-latched registry (upper-layer pre-registration or a
+    // repeated bootstrap) is REUSED and the core descriptor upserted
+    // idempotently — addAdditionalModule silently returns false on a
+    // duplicate key, so re-latching would drop registrations. Only an
+    // absent registry is created, seeded and latched; a second
+    // invocation is a no-op by construction. Package-private so the
+    // hermetic seed test can invoke the bootstrap path directly.
+    static void seedLayerDescriptorRegistry() {
+        try {
+            LayerDescriptorRegistry registry = LayerDescriptorRegistry.resolve();
+
+            if (registry == null) {
+                LayerDescriptorRegistry seeded = new LayerDescriptorRegistry();
+
+                ProcessingResult<Boolean> seedResult = seeded.register(CORE_LAYER_DESCRIPTOR);
+
+                if (seedResult == null || !seedResult.getSuccess()) {
+                    ProcessingResult.error(LogStatus.WARNING,
+                        "Core bootstrap could not seed the core layer descriptor; layer styling falls back to built-in defaults."
+                            + (seedResult != null && seedResult.getMessage() != null ? " Cause: " + seedResult.getMessage() : ""));
+                    return;
+                }
+
+                if (!ModuleManager.addAdditionalModule(
+                    LayerDescriptorRegistry.ADDITIONAL_MODULE_KEY, seeded)) {
+                    ProcessingResult.error(LogStatus.WARNING,
+                        "Core bootstrap could not latch the [layer-output] LayerDescriptorRegistry; layer styling falls back to built-in defaults.");
+                    return;
+                }
+
+                return;
+            }
+
+            // existing registry: idempotent upsert of core's own
+            // descriptor (never a re-latch — see the contract note above)
+            ProcessingResult<Boolean> upsertResult = registry.register(CORE_LAYER_DESCRIPTOR);
+
+            if (upsertResult == null || !upsertResult.getSuccess())
+                ProcessingResult.error(LogStatus.WARNING,
+                    "Core bootstrap could not upsert the core layer descriptor into the existing [layer-output] registry."
+                        + (upsertResult != null && upsertResult.getMessage() != null ? " Cause: " + upsertResult.getMessage() : ""));
+        }
+        catch (Exception e) {
+            ProcessingResult.error(LogStatus.EXCEPTION,
+                "Exception while seeding the core layer descriptor.", e);
         }
     }
 

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
 
@@ -29,7 +30,10 @@ public class AllStatusCommandTest {
             System.setOut(realOut);
         }
 
-        return outputCapture.toString(StandardCharsets.UTF_8);
+        // layer-colored-output: section/table titles carry layer SGR —
+        // assertions run on the ANSI-stripped text (s07 precedent)
+        return TestSupport.stripAnsiSequences(
+            outputCapture.toString(StandardCharsets.UTF_8));
     }
 
     // TESTS

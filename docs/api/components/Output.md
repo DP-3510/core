@@ -16,14 +16,30 @@ related modes:
 | `format(name, value, maxDepth, maxItems, maxTextLength)` | Format with custom safety limits |
 | `formatSection(sectionName, value)` | Format a strict titled terminal section |
 | `formatSection(sectionName, value, maxDepth, maxItems, maxTextLength)` | Format a strict section with custom safety limits |
+| `formatSection(layerId, sectionName, value[, maxDepth, maxItems, maxTextLength])` | Layer-aware variant — styles the `===` title via `LayerOutput`; null/blank `layerId` opts out (plain title) |
+| `formatSectionHeader(layerId, sectionName)` | Format only the decorated `=== name ===` + ruler header block shared by `formatSection`/`formatTable` |
 | `print(value)` / `print(name, value)` | Print a formatted value through the synchronized console boundary |
 | `printSection(sectionName, value)` | Print a strict terminal section through the synchronized console boundary |
+| `printSection(layerId, sectionName, value)` | Layer-aware section print — same null/blank opt-out contract |
 | `formatTable(title, headers, rows)` | Format a strict bordered table with aligned fixed-width columns |
 | `formatTable(title, headers, rows, redactSensitiveCells)` | Format a strict table with caller-controlled cell redaction |
+| `formatTable(layerId, title, headers, rows[, redactSensitiveCells])` | Layer-aware table format — only the `===` title is decorated |
 | `printTable(title, headers, rows)` / `printTable(title, headers, rows, redactSensitiveCells)` | Print a strict table through the synchronized console boundary |
+| `printTable(layerId, title, headers, rows[, redactSensitiveCells])` | Layer-aware table print — same null/blank opt-out contract |
 
 `format(...)` returns the tree without a trailing newline. `formatSection(...)` returns a leading
 newline, a fixed-width `=== section ===` topic line, the formatted content, and a trailing newline.
+
+### Layer-colored titles
+
+Every section/table header renders through `formatSectionHeader(layerId, name)`: the title text is
+normalized first (raw escapes flattened), then styled by `LayerOutput.applyStyle(layerId, …)` when a
+non-blank `layerId` is supplied — SGR color/attributes from the `TERMINAL_OUTPUT_*` knobs
+(`TERMINAL_OUTPUT_STYLING_ENABLED`, `TERMINAL_OUTPUT_LAYER_STYLES`,
+`TERMINAL_OUTPUT_UNCLAIMED_STYLE`; see
+[layer-colored-output](../../guides/layer-colored-output.md)). The `=` ruler width is measured on the
+VISIBLE title width, so styling never breaks alignment. The no-layerId overloads pass `null` and stay
+byte-identical plain output — the opt-out for callers that cannot honestly attribute a layer.
 
 ## Strict section blocks
 
@@ -165,4 +181,4 @@ by later operational logs.
 
 Since the strict-output refinement, `Output` uses tab characters for indentation in detailed trees and strict sections. Column positions are calculated with deterministic fixed-width padding, because raw tab stops vary between terminals and cannot guarantee that a table remains aligned. This applies to key/value rows, nested containers, help output, and `[MODULE] => [STATUS]` summaries. Consumers receive stable visual columns regardless of terminal tab-width configuration.
 
-**Last verified:** 2.0.1 — 2026-12-30
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01
