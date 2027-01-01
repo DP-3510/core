@@ -1,6 +1,6 @@
 # Integration guide
 
-How to consume `io.github.dp-3510:core` version `2.0.2` from an application or upper
+How to consume `io.github.dp-3510:core` version `2.0.1` from an application or upper
 framework layer.
 
 Core is an infrastructure-first operational runtime, not a web framework or Spring Boot replacement.
@@ -25,7 +25,7 @@ Dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.2</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
@@ -282,4 +282,4 @@ Restore the default behavior with `ShutdownControllerModule.resetToDefault()`.
 - [Core interfaces and upper-layer examples](interfaces.md)
 - [Lx layers](lx-layers.md)
 - [Lx modules and shared module registration](modules.md)
-**Last verified:** 2.0.2 — 2026-12-30
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

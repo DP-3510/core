@@ -1,6 +1,7 @@
 # Known design constraints and migration notes
 
-This file is the closed registry for the current `2.0.x` line: intentional constraints and
+This file is the closed registry for the `2.0.x` published line and the `2.1.x` development line:
+intentional constraints and
 accepted API-forced residuals first, then explicitly deferred work, then the resolved-findings
 appendix. The `2.0.0` published-release status is recorded at the end.
 
@@ -809,4 +810,4 @@ recorded version/commit provenance note. The build side is already release-ready
 sources/javadoc artifact set once maintainer credentials are configured; the mandatory
 pre-release verification gate (`-Pall-tests` plus the periodic `-Pjcstress` policy) is
 documented in [RELEASING.md](../../RELEASING.md).
-**Last verified:** 2.0.1 — 2026-12-30
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

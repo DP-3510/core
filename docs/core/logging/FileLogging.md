@@ -235,7 +235,7 @@ tree, exactly like the other lifecycle fields described below.
 
 ## Log retention
 
-Since `2.0.3` core can prune old app-session directories automatically. Retention is
+Since `2.1.0` core can prune old app-session directories automatically. Retention is
 **disabled by default** — with `FILE_LOGGING_RETENTION_ENABLED=false` (the default) no
 directory is ever deleted, and even when enabled both bounds at `0` keep everything.
 
@@ -465,4 +465,4 @@ when another module fails, the uninterrupted rebuild, and the lifecycle restart 
 - `ConsoleLogSinkModule` — existing console output as an explicit sink module;
 - `LogOutputModule` — synchronized fan-out boundary.
 
-**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01

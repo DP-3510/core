@@ -1,7 +1,10 @@
 # Downstream integration expectations
 
 This note is the concrete integration contract for applications and upper framework layers consuming
-`io.github.dp-3510:core:2.0.2`.
+`io.github.dp-3510:core`. The published release line is `2.0.1` (Maven Central); the import and command
+examples below track the current `2.1.0-SNAPSHOT` development line — the env→var rename — which is not
+published and requires a local `mvn install` (see
+[../../docs/guides/migration-2.1.0.md](../../docs/guides/migration-2.1.0.md)).
 
 Core is a Java 27 library JAR. It has no application `main` method, no standalone server process, no
 database ownership, and no core-owned deployment port. The consuming application owns its entry point,
@@ -9,21 +12,23 @@ lifecycle, terminal decision, Spring application context when Spring is used, an
 
 ## Maven coordinate and local installation order
 
-`io.github.dp-3510:core:2.0.2` is published on Maven Central and resolves as a normal dependency.
-When developing core itself, build and install it locally from the core repository clone root before
-building a downstream consumer against unreleased changes:
+`io.github.dp-3510:core:2.0.1` is published on Maven Central and resolves as a normal dependency.
+`2.1.0-SNAPSHOT` is not published. When developing core itself — or consuming the `2.1.0` API shown
+below — build and install it locally from the core repository clone root before building a
+downstream consumer against unreleased changes:
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install
 ```
 
-Use this dependency in the consumer:
+Use this dependency in the consumer (published line; use `2.1.0-SNAPSHOT` only against a local
+install of the development line):
 
 ```xml
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.2</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
@@ -146,8 +151,8 @@ before recompiling and testing a migrated consumer.
 
 ## Canonical compilable consumer
 
-`expl/consumer-maven` is the only canonical compilable consumer example for this repository. It uses the
-coordinate above, Java 27, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-variables
+`expl/consumer-maven` is the only canonical compilable consumer example for this repository. It pins
+`2.1.0-SNAPSHOT` — the development line its sources target — plus Java 27, JUnit `6.1.3`, and Surefire `3.6.1`; it performs a minimal zero-variables
 in-memory bootstrap without terminal startup, secrets, Vault, MongoDB, Spring, or a host-specific path,
 then runs a copyable `TerminalProgressRunnerModule` step-progress demonstration.
 After installing core locally, verify it with:

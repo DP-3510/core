@@ -1,6 +1,8 @@
 # EXPL operator guide
 
-This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:2.0.2`.
+This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:2.1.0-SNAPSHOT`,
+the current development line (not published to Maven Central — build and `mvn install` core locally
+first; the latest published release is `2.0.1`).
 Core is a Java 27 library JAR, not a standalone application server. The examples show how a consuming
 application or upper framework layer can configure, integrate, deploy, and smoke-test that library. They are
 not service definitions and they are not a second production implementation.
@@ -26,8 +28,9 @@ configuration.
    values are placeholders, not usable credentials or paths.
 6. The trust-all HTTP client is insecure and opt-in only. Prefer a correct truststore or a protected secret
    deployment mechanism; do not use the trust-all fallback in production.
-7. `2.0.x` releases are published on Maven Central — consumers resolve them as normal dependencies. Build and
-   install locally only when developing core itself.
+7. `2.0.x` releases are published on Maven Central — consumers resolve them as normal dependencies. The
+   `2.1.0-SNAPSHOT` development line the examples below track is **not** published; install it locally
+   with `mvn -B -ntp -f core/pom.xml clean install` before building the examples.
 
 ## Artifact categories intentionally not present
 
@@ -206,11 +209,11 @@ alignment, and verification order — inside the consuming application.
 
 ### `downstream/maven-dependency.example.xml`
 
-[This file](downstream/maven-dependency.example.xml) is the copyable Maven dependency fragment for
-`io.github.dp-3510:core:2.0.2`.
+[This file](downstream/maven-dependency.example.xml) is the copyable Maven dependency fragment for the
+published `io.github.dp-3510:core:2.0.1` release line.
 
-Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses core
-`2.0.2`, which resolves from Maven Central. Do not wrap it in a second `<dependencies>` element if
+Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses published core
+`2.0.1`, which resolves from Maven Central. Do not wrap it in a second `<dependencies>` element if
 the target POM already has one. Change the version only when the maintainer intentionally publishes
 or installs a different approved core version.
 
@@ -250,14 +253,16 @@ mvn -B -ntp -f core/pom.xml clean install
 mvn -B -ntp -f expl/consumer-maven/pom.xml clean verify
 ```
 
-The first command installs the current core locally (only needed when developing core itself — the
-released artifact resolves from Maven Central). The second command compiles the consumer against the
-binary artifact and runs its smoke test. These commands do not publish anything.
+The first command installs the current `2.1.0-SNAPSHOT` core locally — required because the
+examples track the unpublished development line (the released `2.0.1` artifact resolves from
+Maven Central but predates the var-API surface these examples use). The second command compiles
+the consumer against the binary artifact and runs its smoke test. These commands do not publish
+anything.
 
 ### `consumer-maven/pom.xml`
 
 [This file](consumer-maven/pom.xml) is the complete Maven project file for the canonical consumer. It uses
-Java 27, depends on `io.github.dp-3510:core:2.0.2`, uses JUnit `6.1.3` for the smoke test,
+Java 27, depends on `io.github.dp-3510:core:2.1.0-SNAPSHOT`, uses JUnit `6.1.3` for the smoke test,
 and configures Surefire `3.6.1` so `clean verify` executes the test.
 
 Copy the whole `consumer-maven/` directory when creating a temporary smoke-test consumer, or adapt this POM

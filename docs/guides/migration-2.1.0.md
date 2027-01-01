@@ -1,7 +1,7 @@
 # Migration guide — `2.0.x` → `2.1.0`
 
 This guide is the breaking-change reference for consumers upgrading core from the
-`2.0.x` line (`2.0.2` and earlier) to `2.1.0`. Consumers still on `1.5.x` must first apply
+`2.0.x` line (`2.0.1` and earlier) to `2.1.0`. Consumers still on `1.5.x` must first apply
 [Migration — `1.5.x` → `2.0.0`](migration.md), then this guide.
 
 ## Status and scope
@@ -22,14 +22,14 @@ This guide is the breaking-change reference for consumers upgrading core from th
 
 | Line | Maven coordinate | Var API | Consumer effect |
 | --- | --- | --- | --- |
-| `2.0.x` | `io.github.dp-3510:core:2.0.2` | `interfaces.environment.*`, `$ env`/`$ env-var`/`$ env-edit` | Published line; source/binary identity of the previous line; not compatible with `2.1.0`. |
+| `2.0.x` | `io.github.dp-3510:core:2.0.1` | `interfaces.environment.*`, `$ env`/`$ env-var`/`$ env-edit` | Published line (`2.0.1` is the latest Central release; `2.0.2` exists as tag `v2.0.2` but was never published); source/binary identity of the previous line; not compatible with `2.1.0`. |
 | `2.1.0` | `io.github.dp-3510:core:2.1.0-SNAPSHOT` | `interfaces.variables.*` + `interfaces.secrets.*`, `$ var`/`$ var-get`/`$ var-set`/`$ var-sync` | Same coordinate and package root; requires version bump, import/package rewrites, command updates, and recompilation. |
 
 ## 1. Version and dependency changes
 
 | Area | `2.0.x` | `2.1.0` | Migration consequence |
 | --- | --- | --- | --- |
-| Version | `2.0.2` (latest published) | `2.1.0-SNAPSHOT` | Bump `<version>` once `2.1.0` is released; coordinate unchanged. |
+| Version | `2.0.1` (latest published; `2.0.2` tagged but unpublished) | `2.1.0-SNAPSHOT` | Bump `<version>` once `2.1.0` is released; coordinate unchanged. |
 | Java | Java 27 (`maven.compiler.release=27`, class-file 71) | unchanged | No runtime realignment needed — the JDK floor did not move in this release. |
 | Var API | `interfaces.environment.*` | `interfaces.variables.*` + `interfaces.secrets.*` | Every `env`-named import must be rewritten (see §2–§3); no aliases exist. |
 | Var precedence | `args > env > file` | `args > file > env` | Behavior change, not just a rename — see §4. |

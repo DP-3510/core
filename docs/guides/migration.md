@@ -467,13 +467,14 @@ knowing (e.g. per-task logs and the execution engine are var-gated and off by de
 
 ## 10. Consumer migration checklist (`1.5.x` → `2.0.0`)
 
-1. Bump the dependency version (coordinate unchanged; use the latest `2.0.x` patch):
+1. Bump the dependency version (coordinate unchanged; pin the latest published `2.0.x` —
+   `2.0.1`; `2.0.2` exists as tag `v2.0.2` but was never published to Maven Central):
 
    ```xml
    <dependency>
        <groupId>io.github.dp-3510</groupId>
        <artifactId>core</artifactId>
-       <version>2.0.2</version>
+       <version>2.0.1</version>
    </dependency>
    ```
 
@@ -777,4 +778,4 @@ Handle the tension transparently:
 - do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
 - make the future non-SNAPSHOT release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.0.2 — 2026-12-30
+**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01
