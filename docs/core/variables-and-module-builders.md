@@ -14,7 +14,7 @@ plain `LxConfigurableInt` data holder; each `builders/variables/modules/*Builder
 implements `LxBuildableInt<T>` and turns variables into a configured instance.
 `ModuleBuilderControllerModule` orchestrates registration and build order at
 bootstrap. Per-var reference:
-[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (196 per-var pages).
+[reference/configuration/variables/README.md](../reference/configuration/variables/README.md) (212 per-var pages).
 
 ## `LxVariablesInt` / `VariablesModule`
 

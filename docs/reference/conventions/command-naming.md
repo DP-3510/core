@@ -72,7 +72,7 @@ before lookup, so `$ Help` and `$ help` resolve to the same command.
 ## Command registry
 
 Every command currently placed by `CommandSetterModule` (39 `placeCommand` registrations as of
-`2.1.0-SNAPSHOT`). Kind uses the R3 vocabulary: `stats` = snapshot, `list` = listing,
+the `2.1.0` dev line). Kind uses the R3 vocabulary: `stats` = snapshot, `list` = listing,
 `action` = command/operation, `lifecycle` = start/stop family.
 
 ### Main (global scope)
