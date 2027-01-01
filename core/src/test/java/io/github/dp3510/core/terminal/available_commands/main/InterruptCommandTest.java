@@ -13,11 +13,13 @@ import org.junit.jupiter.api.Test;
 // core
 // sdk
 // own
+import io.github.dp3510.core.TestSupport;
 import io.github.dp3510.core.interfaces.commands.LxCommandInt;
 import io.github.dp3510.core.interfaces.commands.LxTerminalMetaFlagInt;
 import io.github.dp3510.core.interfaces.terminal.LxTerminalInt;
 import io.github.dp3510.core.terminal.TerminalModule;
 import io.github.dp3510.core.terminal.invocation.TerminalCommandInvocation;
+import io.github.dp3510.core.tools.debugging.LogOutputModule;
 import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
@@ -61,16 +63,24 @@ public class InterruptCommandTest {
     // TESTS
     @Test
     public void testProcessingWithNullTerminalReportsErrorAndDoesNotThrow() {
-        // ERROR-status log events route to the error stream
-        String output = runWithCapturedOutput(new Runnable() {
-            @Override
-            public void run() {
-                new InterruptCommand(null).processing(TerminalCommandInvocation.EMPTY);
-            }
-        }, true);
+        // ERROR-status log events route to the console sink; the built-in
+        // sink is the bounded ASYNC channel (RUNTIME_RESILIENCE_CONSOLE_
+        // ASYNC_ENABLED defaults on), so a System.err swap races the
+        // daemon writer. A custom capture sink takes the synchronous
+        // dispatch path and makes the assertion deterministic.
+        LogOutputModule logOutput = LogOutputModule.getInstance();
+        StringBuilder captured = new StringBuilder();
+        logOutput.resetSink();
+        TestSupport.installCaptureSink(captured);
+        try {
+            // the null guard logs an error result instead of dereferencing
+            new InterruptCommand(null).processing(TerminalCommandInvocation.EMPTY);
 
-        // the null guard logs an error result instead of dereferencing
-        assertTrue(output.contains("Cannot interrupt the active terminal command"));
+            assertTrue(captured.toString().contains("Cannot interrupt the active terminal command"));
+        }
+        finally {
+            logOutput.resetSink();
+        }
     }
 
     @Test
