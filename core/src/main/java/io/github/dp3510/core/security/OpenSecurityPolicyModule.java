@@ -1,5 +1,7 @@
 package io.github.dp3510.core.security;
 // java
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 // mvn
 // own
 import io.github.dp3510.core.interfaces.security.LxModuleSecInt;
@@ -20,6 +22,14 @@ public class OpenSecurityPolicyModule implements LxSecurityPolicyInt {
 
     // VARIABLES
     public static final String POLICY_ID = "open";
+
+    // the permit decision is a pure function of (operation, target
+    // security id): authorize() runs on EVERY gated registry read, so
+    // the quiet result is cached per key — the uncached path allocated
+    // a fresh ProcessingResult plus its interpolated message string on
+    // every call (the log pipeline's per-event module lookups alone
+    // produced ~700MB of sampled allocation in a 96s UI session)
+    private final Map<SecurityOperationKind, Map<String, ProcessingResult<Boolean>>> AUTHORIZE_RESULTS = new ConcurrentHashMap<>();
 
     // CONSTRUCTORS
     public OpenSecurityPolicyModule(
@@ -42,7 +52,14 @@ public class OpenSecurityPolicyModule implements LxSecurityPolicyInt {
         Object authorization
     ) {
         try {
-            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The open security policy authorizes the operation [" + operation + "] on the target [" + (target != null ? target.getSecurityId() : "null") + "].", Boolean.TRUE);
+            String securityId = target != null ? target.getSecurityId() : null;
+            String targetId = securityId != null ? securityId : "null";
+            if (operation == null)
+                return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The open security policy authorizes the operation [null] on the target [" + targetId + "].", Boolean.TRUE);
+
+            return this.AUTHORIZE_RESULTS
+                .computeIfAbsent(operation, op -> new ConcurrentHashMap<>())
+                .computeIfAbsent(targetId, id -> ProcessingResult.successWithoutOutput(LogStatus.INFO, "The open security policy authorizes the operation [" + operation + "] on the target [" + id + "].", Boolean.TRUE));
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while authorizing through the open security policy.", e);
