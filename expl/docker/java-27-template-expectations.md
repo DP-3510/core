@@ -8,8 +8,9 @@ JAR using core as a library.
 
 The repository tracks `.example` variables templates only, plus one
 `*.filled.env.example` sibling per `core-var/*.env.example` template. A filled file
-carries the same variables with concrete custom values and every `*_IS_CUSTOM` flag
-set to `true`; it is a reference for operators, not a template to copy blindly —
+carries the same variables with concrete custom values — families that own an
+`*_IS_CUSTOM` module switch set it to `true`; it is a reference for operators, not a
+template to copy blindly —
 the copy loop above also matches it and produces a harmless `*.filled.env` copy.
 
 ```text
@@ -34,6 +35,12 @@ docker/java-27/
     ├── performance.filled.env.example
     ├── progress.env.example
     ├── progress.filled.env.example
+    ├── runtime-resilience.env.example
+    ├── runtime-resilience.filled.env.example
+    ├── terminal.env.example
+    ├── terminal.filled.env.example
+    ├── variables.env.example
+    ├── variables.filled.env.example
     ├── root-protection.env.example
     ├── root-protection.filled.env.example
     ├── secrets.env.example

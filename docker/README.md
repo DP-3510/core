@@ -22,7 +22,8 @@ docker/
 
 `core-var/` carries one `*.env.example` per core configuration family
 (`main`, `debugging`, `network`, `clients`, `vault`, `execution`,
-`performance`, `progress`, `root-protection`, `secrets`, `security`), each
+`performance`, `progress`, `terminal`, `runtime-resilience`, `variables`,
+`root-protection`, `secrets`, `security`), each
 with a `*.filled.env.example` sibling that sets concrete custom values.
 `secrets.filled.env.example` is a reference example only — never commit
 real secret values.

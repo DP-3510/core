@@ -35,6 +35,12 @@ docker/java-27/
     ├── performance.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── progress.env.example    # template for terminal progress configuration
     ├── progress.filled.env.example # filled custom example; IS_CUSTOM=true
+    ├── terminal.env.example    # template for terminal configurations knobs
+    ├── terminal.filled.env.example # filled custom example
+    ├── runtime-resilience.env.example # template for runtime resilience knobs
+    ├── runtime-resilience.filled.env.example # filled custom example
+    ├── variables.env.example   # template for variables/.conf machinery knobs
+    ├── variables.filled.env.example # filled custom example
     ├── root-protection.env.example # template for root registry protection configuration
     ├── root-protection.filled.env.example # filled custom example; IS_CUSTOM=true
     ├── secrets.env.example     # secret placeholders; never commit real values
@@ -44,7 +50,8 @@ docker/java-27/
 ```
 
 Each `core-var/*.env.example` template has a `*.filled.env.example` sibling that sets
-every variable to a concrete custom value with `*_IS_CUSTOM=true`. Filled files are
+every variable to a concrete custom value — families that own an `*_IS_CUSTOM` module
+switch set it to `true` in the filled file. Filled files are
 reference examples for operators; review them before use — `secrets.filled.env.example`
 in particular must never carry real secret values.
 
@@ -89,7 +96,7 @@ are intentionally not committed templates, and real values must never be committ
 6. Start the application with Docker Compose from the directory containing `docker-compose.yml`:
 
 ```bash
-docker compose --var-file .env up -d
+docker compose --env-file .env up -d
 ```
 
 The compose file uses `eclipse-temurin:27-jdk`, enables `tty` and `stdin_open` for the interactive

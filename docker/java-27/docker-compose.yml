@@ -21,6 +21,9 @@ services:
       - ./core-var/root-protection.env
       - ./core-var/security.env
       - ./core-var/progress.env
+      - ./core-var/terminal.env
+      - ./core-var/runtime-resilience.env
+      - ./core-var/variables.env
 #      - ./add-var/infr.env
 #      - ./add-var/add.env
 #      - ./add-var/shared.env  # optional operator-created shared env file
