@@ -2,18 +2,33 @@ version: 2
 updates:
   - package-ecosystem: maven
     directory: /core
+    target-branch: main-dev
+    ignore:
+      - update-types:
+          - "version-update:semver-major"
+      - dependency-name: "io.github.dp-3510:*"
+      - dependency-name: "DP-3510-frameworks:*"
+      - dependency-name: "own-frameworks:*"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: main-dev
+    ignore:
+      - update-types:
+          - "version-update:semver-major"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
 
   - package-ecosystem: npm
     directory: /tools/docs
+    target-branch: main-dev
+    ignore:
+      - update-types:
+          - "version-update:semver-major"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
