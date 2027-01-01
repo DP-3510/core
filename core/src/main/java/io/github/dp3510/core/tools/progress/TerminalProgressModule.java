@@ -2,6 +2,7 @@ package io.github.dp3510.core.tools.progress;
 // java
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.concurrent.TimeUnit;
 // mvn
 // core
 // own
@@ -19,6 +20,11 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
     private static final int COMPLETION_NORMAL = 1;
     private static final int COMPLETION_INTERRUPTED = 2;
     private static final int COMPLETION_FAILED = 3;
+
+    // bounded wait for the final render commit: a stalled renderer must
+    // never hang shutdown forever, but the final result still must not be
+    // emitted before the live-frame deactivation commits
+    private static final long FINAL_RENDER_COMMIT_TIMEOUT_MILLIS = 30_000L;
 
     private final Object STATE_LOCK;
     private final Object RENDER_LOCK;
@@ -894,9 +900,9 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
 
             if (!shouldDriveRenderLoop) {
                 if (finalFrame) {
-                    boolean finalCommitCompleted = awaitFinalRenderCommit();
-                    if (!finalCommitCompleted)
-                        return ProcessingResult.error(LogStatus.ERROR, "Cannot proceed because the final terminal progress render commit did not complete.");
+                    ProcessingResult<Boolean> finalCommitResult = awaitFinalRenderCommit();
+                    if (!finalCommitResult.getSuccess())
+                        return finalCommitResult;
 
                     synchronized (RENDER_LOCK) {
                         if (this.finalRenderResult != null)
@@ -1050,26 +1056,40 @@ public class TerminalProgressModule implements LxProgressSessionInt, LxProgressC
         }
     }
 
-    private boolean awaitFinalRenderCommit() {
+    private ProcessingResult<Boolean> awaitFinalRenderCommit() {
         boolean waitWasInterrupted = false;
+        boolean committed = false;
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(FINAL_RENDER_COMMIT_TIMEOUT_MILLIS);
 
         synchronized (RENDER_LOCK) {
             while (!this.finalRenderCommitted) {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+
+                if (remainingNanos <= 0L)
+                    break;
+
                 try {
-                    RENDER_LOCK.wait();
+                    RENDER_LOCK.wait(TimeUnit.NANOSECONDS.toMillis(remainingNanos) + 1L);
                 }
                 catch (InterruptedException e) {
-                    // keep waiting so the final result is never emitted before the
-                    // live frame deactivation commits; the interrupt is restored after
+                    // keep waiting until the deadline so the final result is
+                    // never emitted before the live frame deactivation
+                    // commits; the wait is bounded, so the interrupt cannot
+                    // starve the timeout and is restored after
                     waitWasInterrupted = true;
                 }
             }
+
+            committed = this.finalRenderCommitted;
         }
 
         if (waitWasInterrupted)
             Thread.currentThread().interrupt();
 
-        return this.finalRenderCommitted;
+        if (committed)
+            return ProcessingResult.successWithoutOutput(LogStatus.INFO, "Final terminal progress render commit completed.", true);
+
+        return ProcessingResult.error(LogStatus.ERROR, "Timed out after [" + FINAL_RENDER_COMMIT_TIMEOUT_MILLIS + "] ms waiting for the final terminal progress render commit; the renderer did not finish deactivating the live frame.");
     }
 
     private TerminalProgressState buildNextState(
