@@ -40,6 +40,16 @@ public class TerminateCommandTest {
     public void restoreRuntimeState() {
         ShutdownControllerModule.resetToDefault();
 
+        // the real shutdown sequence's teardown walk stops EVERY
+        // registered LxTeardownInt/LxStoppableInt module — including the
+        // seeded shared SecretManagerModule whose stop() is irreversible
+        // (STOPPED latches forever, and the TERMINATED lifecycle mark
+        // denies later module mutations). Without this reseed a later
+        // class (e.g. SslSetterModuleTest) would observe a dead secret
+        // store; resetForTests restores the post-seed baseline before the
+        // per-slot restores below re-apply the originals
+        ModuleManager.resetForTests();
+
         ModuleManager.removeModule(LxExecutionManagerInt.class);
         if (this.originalExecutionManager != null)
             ModuleManager.getModuleRegistry().storeModule(LxExecutionManagerInt.class, this.originalExecutionManager);
