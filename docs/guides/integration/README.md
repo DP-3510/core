@@ -1,6 +1,6 @@
 # Integration guide
 
-How to consume `io.github.dp-3510:core` version `2.0.1` from an application or upper
+How to consume `io.github.dp-3510:core` version `2.1.0` from an application or upper
 framework layer.
 
 Core is an infrastructure-first operational runtime, not a web framework or Spring Boot replacement.
@@ -10,8 +10,8 @@ plain long-running Java process.
 
 ## 1. Install the library
 
-The released `2.0.x` artifact resolves from Maven Central as a normal dependency. When developing
-core itself, install it locally first:
+The released `2.1.x` artifact resolves from Maven Central as a normal dependency. When developing
+core itself, install the current `-SNAPSHOT` line locally first:
 
 ```bash
 mvn -B -ntp -f core/pom.xml clean install
@@ -25,7 +25,7 @@ Dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.1</version>
+    <version>2.1.0</version>
 </dependency>
 ```
 
@@ -89,7 +89,7 @@ if (!result.getSuccess())
 ```
 
 With explicit configuration (the `.variables(...)` / `VariablesModule` API
-requires core `2.1.0` — the upcoming release; on the published `2.0.x` line use
+requires core `2.1.0`; on the `2.0.x` line use
 `.environment(EnvironmentModule.of(values))` instead):
 
 ```java
@@ -115,7 +115,7 @@ ProcessingResult<Boolean> result =
 
 ## 4. Typed variables access
 
-> **Requires core `2.1.0`** (the upcoming release). On the published `2.0.x`
+> **Requires core `2.1.0`** (published on Maven Central). On the `2.0.x`
 > line the same contract is `interfaces.environment.LxEnvironmentInt`
 > implemented by `tools.EnvironmentModule`, read through
 > `ModuleManager.getEnvironment()`.
@@ -289,4 +289,4 @@ Restore the default behavior with `ShutdownControllerModule.resetToDefault()`.
 - [Core interfaces and upper-layer examples](interfaces.md)
 - [Lx layers](lx-layers.md)
 - [Lx modules and shared module registration](modules.md)
-**Last verified:** 2.1.0 — 2027-01-01
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

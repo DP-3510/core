@@ -1,8 +1,8 @@
 # EXPL operator guide
 
-This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:2.1.0-SNAPSHOT`,
-the current development line (not published to Maven Central — build and `mvn install` core locally
-first; the latest published release is `2.0.1`).
+This directory contains concrete copy-and-adapt examples for `io.github.dp-3510:core:2.1.0`,
+the current published release line on Maven Central (the development line is `2.1.1-SNAPSHOT`;
+build and `mvn install` core locally only when developing core itself).
 Core is a Java 27 library JAR, not a standalone application server. The examples show how a consuming
 application or upper framework layer can configure, integrate, deploy, and smoke-test that library. They are
 not service definitions and they are not a second production implementation.
@@ -28,9 +28,9 @@ configuration.
    values are placeholders, not usable credentials or paths.
 6. The trust-all HTTP client is insecure and opt-in only. Prefer a correct truststore or a protected secret
    deployment mechanism; do not use the trust-all fallback in production.
-7. `2.0.x` releases are published on Maven Central — consumers resolve them as normal dependencies. The
-   `2.1.0-SNAPSHOT` development line the examples below track is **not** published; install it locally
-   with `mvn -B -ntp -f core/pom.xml clean install` before building the examples.
+7. `2.0.x` and `2.1.x` releases are published on Maven Central — consumers resolve them as normal
+   dependencies. The `2.1.1-SNAPSHOT` development line is **not** published; install it locally
+   with `mvn -B -ntp -f core/pom.xml clean install` only when developing core itself.
 
 ## Artifact categories intentionally not present
 
@@ -210,10 +210,10 @@ alignment, and verification order — inside the consuming application.
 ### `downstream/maven-dependency.example.xml`
 
 [This file](downstream/maven-dependency.example.xml) is the copyable Maven dependency fragment for the
-published `io.github.dp-3510:core:2.0.1` release line.
+published `io.github.dp-3510:core:2.1.0` release line.
 
 Copy the `<dependency>` element into a consumer POM when that consumer intentionally uses published core
-`2.0.1`, which resolves from Maven Central. Do not wrap it in a second `<dependencies>` element if
+`2.1.0`, which resolves from Maven Central. Do not wrap it in a second `<dependencies>` element if
 the target POM already has one. Change the version only when the maintainer intentionally publishes
 or installs a different approved core version.
 
@@ -248,21 +248,22 @@ startup, real secret, or host-specific path.
 
 The verification order from the core repository root is:
 
+The examples below depend on the published `io.github.dp-3510:core:2.1.0`, which resolves from
+Maven Central — no local install is required. When developing core itself, install the current
+`2.1.1-SNAPSHOT` locally first so the examples build against your changes:
+
 ```bash
 mvn -B -ntp -f core/pom.xml clean install
 mvn -B -ntp -f expl/consumer-maven/pom.xml clean verify
 ```
 
-The first command installs the current `2.1.0-SNAPSHOT` core locally — required because the
-examples track the unpublished development line (the released `2.0.1` artifact resolves from
-Maven Central but predates the var-API surface these examples use). The second command compiles
-the consumer against the binary artifact and runs its smoke test. These commands do not publish
-anything.
+The second command compiles the consumer against the binary artifact and runs its smoke test.
+These commands do not publish anything.
 
 ### `consumer-maven/pom.xml`
 
 [This file](consumer-maven/pom.xml) is the complete Maven project file for the canonical consumer. It uses
-Java 27, depends on `io.github.dp-3510:core:2.1.0-SNAPSHOT`, uses JUnit `6.1.3` for the smoke test,
+Java 27, depends on `io.github.dp-3510:core:2.1.0`, uses JUnit `6.1.3` for the smoke test,
 and configures Surefire `3.6.1` so `clean verify` executes the test.
 
 Copy the whole `consumer-maven/` directory when creating a temporary smoke-test consumer, or adapt this POM
@@ -411,8 +412,8 @@ The smoke script is a manual verification tool only — it is never wired into s
 5. If Docker is used, adapt the consuming-application template according to
    [java-27-template-expectations.md](docker/java-27-template-expectations.md) and the
    [Docker guide](../docs/guides/integration/docker-java-27.md).
-6. Create or migrate the consumer using the downstream artifacts, then install core locally and run the
-   canonical consumer verification commands above.
+6. Create or migrate the consumer using the downstream artifacts, then run the
+   canonical consumer verification commands above (install core locally only when developing core itself).
 7. Check platform constraints in the [platform-support guide](../docs/operations/platform-support.md), especially
    terminal raw mode, file-logging filenames, filesystem permissions, and container TTY behavior.
 8. Before any release decision, read [RELEASING.md](../RELEASING.md). The examples do not authorize or perform

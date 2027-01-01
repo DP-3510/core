@@ -209,7 +209,7 @@ and secret key metadata without exposing secret values. Output is grouped, inden
 === Main modules ===
 
 Core       : [Map size=2]
-  CORE_VERSION   : 2.0.1
+  CORE_VERSION   : 2.1.0
   MAIN_MODULE_CORE_AUTO_START: true
 
 Application: [Map size=3]
@@ -376,4 +376,4 @@ controlled input forwarding through `writeCommandInput(...)`. A custom controlle
 through `new TerminalModule(daemonThread, commandController)` when the default controller behavior needs to
 be replaced.
 
-**Last verified:** 2.1.0-SNAPSHOT — 2026-12-30
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

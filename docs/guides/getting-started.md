@@ -1,6 +1,6 @@
 # Getting started with core from zero
 
-This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.1` from an empty project to a running, configurable service.
+This guide shows how to create a new Java application on `io.github.dp-3510:core:2.1.0` from an empty project to a running, configurable service.
 
 ## 1. What core provides
 
@@ -33,11 +33,11 @@ A minimal Maven project needs Java 27 and the core dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.1</version>
+    <version>2.1.0</version>
 </dependency>
 ```
 
-The released `2.0.x` artifact resolves from Maven Central. Install core locally only when developing
+The released `2.1.x` artifact resolves from Maven Central. Install core locally only when developing
 core itself:
 
 ```bash
@@ -100,9 +100,9 @@ Important feature-specific values are required only when the feature is enabled.
 
 ## 5. Use immutable variables injection in tests or embedded hosts
 
-> **Requires core `2.1.0`** (the upcoming release — the `VariablesModule` /
+> **Requires core `2.1.0`** (published on Maven Central — the `VariablesModule` /
 > `LxVariablesInt` API and the `.variables(...)` builder method do not exist on
-> the published `2.0.x` line; there the equivalent is `EnvironmentModule` /
+> the `2.0.x` line; there the equivalent is `EnvironmentModule` /
 > `LxEnvironmentInt` with `CoreBootstrapModule.Builder.environment(...)`).
 
 Applications and tests do not need to mutate process variables:
@@ -288,7 +288,7 @@ $ exe-status     live execution workload states
 $ term-stats     every effective TERMINAL_* configuration value
 $ var            lists variables visible to core        (core 2.1.0; 2.0.x: $ env)
 $ var-get        inspects one variable in detail        (core 2.1.0; 2.0.x: $ env-var)
-$ var-set       sets a variable value, creating it when missing  (core 2.1.0; 2.0.x: $ env-edit)
+$ var-set        sets a variable value, creating it when missing  (core 2.1.0; 2.0.x: $ env-edit)
 $ help           registered core commands
 ```
 
@@ -305,4 +305,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.1.0 — 2027-01-01
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

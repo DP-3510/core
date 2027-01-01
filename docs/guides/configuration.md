@@ -2,7 +2,7 @@
 
 ## Runtime Variables
 
-`io.github.dp3510.core.tools.VariablesModule` is the immutable configuration source (requires core `2.1.0` — the upcoming release; on the published `2.0.x` line the same contract is named `EnvironmentModule` / `LxEnvironmentInt` with `ModuleManager.getEnvironment()`). `VariablesModule.system()` reads process variables; `VariablesModule.of(map)` creates an explicit source; `with(key, value)` returns a new overlaid instance.
+`io.github.dp3510.core.tools.VariablesModule` is the immutable configuration source (requires core `2.1.0`, published on Maven Central; on the `2.0.x` line the same contract is named `EnvironmentModule` / `LxEnvironmentInt` with `ModuleManager.getEnvironment()`). `VariablesModule.system()` reads process variables; `VariablesModule.of(map)` creates an explicit source; `with(key, value)` returns a new overlaid instance.
 
 Core bootstrap stores the selected instance in `ModuleManager`. Builders and loaders consume that runtime source, so terminal edits can be observed without mutating the JVM process variables.
 
@@ -64,4 +64,4 @@ $ rb-modules
 ## Secrets
 
 Secret values are loaded separately from ordinary configuration. Variables secrets are read first; remote Vault loading can then provide additional secret material. Output tooling redacts secret-like values, but applications must still avoid printing raw Vault responses or secret-bearing objects.
-**Last verified:** 2.1.0 — 2027-01-01
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

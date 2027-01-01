@@ -468,13 +468,14 @@ knowing (e.g. per-task logs and the execution engine are var-gated and off by de
 ## 10. Consumer migration checklist (`1.5.x` → `2.0.0`)
 
 1. Bump the dependency version (coordinate unchanged; pin the latest published `2.0.x` —
-   `2.0.1`; `2.0.2` exists as tag `v2.0.2` but was never published to Maven Central):
+   `2.0.2`, published to Maven Central 2026-12-24; note `2.1.x` is the current line —
+   see [Migration 2.1.0](migration-2.1.0.md)):
 
    ```xml
    <dependency>
        <groupId>io.github.dp-3510</groupId>
        <artifactId>core</artifactId>
-       <version>2.0.1</version>
+       <version>2.0.2</version>
    </dependency>
    ```
 
@@ -778,4 +779,4 @@ Handle the tension transparently:
 - do not infer that the pre-release suffix makes the change non-breaking;
 - make the release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.1.0 — 2027-01-01
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

@@ -1,13 +1,13 @@
 # Migration guide — `2.0.x` → `2.1.0`
 
 This guide is the breaking-change reference for consumers upgrading core from the
-`2.0.x` line (`2.0.1` and earlier) to `2.1.0`. Consumers still on `1.5.x` must first apply
+`2.0.x` line (`2.0.2` and earlier) to `2.1.x`. Consumers still on `1.5.x` must first apply
 [Migration — `1.5.x` → `2.0.0`](migration.md), then this guide.
 
 ## Status and scope
 
-- `2.1.0` is the upcoming release — it is **not yet on Maven Central**. The
-  renames below are final for the `2.1.0` line: no deprecated aliases, forwarding stubs, or
+- `2.1.0` is released and published on Maven Central (2027-01-01). The
+  renames below are final for the `2.1.x` line: no deprecated aliases, forwarding stubs, or
   dual packages are provided, and `2.0.x` bytecode does not link against `2.1.0`.
 - The Maven coordinate is unchanged: `io.github.dp-3510:core` — consumers only bump
   `<version>` (and recompile). The Java package root `io.github.dp3510.core` is unchanged.
@@ -22,14 +22,14 @@ This guide is the breaking-change reference for consumers upgrading core from th
 
 | Line | Maven coordinate | Var API | Consumer effect |
 | --- | --- | --- | --- |
-| `2.0.x` | `io.github.dp-3510:core:2.0.1` | `interfaces.environment.*`, `$ env`/`$ env-var`/`$ env-edit` | Published line (`2.0.1` is the latest Central release; `2.0.2` exists as tag `v2.0.2` but was never published); source/binary identity of the previous line; not compatible with `2.1.0`. |
-| `2.1.0` | `io.github.dp-3510:core:2.1.0` (upcoming release — not yet on Maven Central) | `interfaces.variables.*` + `interfaces.secrets.*`, `$ var`/`$ var-get`/`$ var-set`/`$ var-sync` | Same coordinate and package root; requires version bump, import/package rewrites, command updates, and recompilation. |
+| `2.0.x` | `io.github.dp-3510:core:2.0.2` | `interfaces.environment.*`, `$ env`/`$ env-var`/`$ env-edit` | Published line (`2.0.0`, `2.0.1`, `2.0.2` all on Central); source/binary identity of the previous line; not compatible with `2.1.x`. |
+| `2.1.x` | `io.github.dp-3510:core:2.1.0` | `interfaces.variables.*` + `interfaces.secrets.*`, `$ var`/`$ var-get`/`$ var-set`/`$ var-sync` | Same coordinate and package root; requires version bump, import/package rewrites, command updates, and recompilation. |
 
 ## 1. Version and dependency changes
 
 | Area | `2.0.x` | `2.1.0` | Migration consequence |
 | --- | --- | --- | --- |
-| Version | `2.0.1` (latest published; `2.0.2` tagged but unpublished) | `2.1.0` | Bump `<version>` once `2.1.0` is released; coordinate unchanged. |
+| Version | `2.0.2` (latest published `2.0.x`) | `2.1.0` | Bump `<version>` to `2.1.0`; coordinate unchanged. |
 | Java | Java 27 (`maven.compiler.release=27`, class-file 71) | unchanged | No runtime realignment needed — the JDK floor did not move in this release. |
 | Var API | `interfaces.environment.*` | `interfaces.variables.*` + `interfaces.secrets.*` | Every `env`-named import must be rewritten (see §2–§3); no aliases exist. |
 | Var precedence | `args > env > file` | `args > file > env` | Behavior change, not just a rename — see §4. |
@@ -136,4 +136,4 @@ The `$ var` table's per-row STATE column renamed the secret origin:
 
 ---
 
-**Last verified:** 2.1.0 — 2027-01-01
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

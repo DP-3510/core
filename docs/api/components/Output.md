@@ -54,7 +54,7 @@ a named block and noisy container metadata such as `[Map size=4]` is not printed
   [APPLICATION] => [INACTIVE]
 
 [Core]
-  CORE_VERSION      : 2.0.1
+  CORE_VERSION      : 2.1.0
   MAIN_MODULE_CORE_AUTO_START   : true
   CORE_STATE        : BASIC_STARTED
   CORE_STATE_MESSAGE: Core basic bootstrap completed.
@@ -181,4 +181,4 @@ by later operational logs.
 
 Since the strict-output refinement, `Output` uses tab characters for indentation in detailed trees and strict sections. Column positions are calculated with deterministic fixed-width padding, because raw tab stops vary between terminals and cannot guarantee that a table remains aligned. This applies to key/value rows, nested containers, help output, and `[MODULE] => [STATUS]` summaries. Consumers receive stable visual columns regardless of terminal tab-width configuration.
 
-**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01
+**Last verified:** 2.1.1-SNAPSHOT — 2027-01-02

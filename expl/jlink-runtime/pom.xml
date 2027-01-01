@@ -27,9 +27,10 @@
         <dependency>
             <groupId>io.github.dp-3510</groupId>
             <artifactId>core</artifactId>
-            <!-- Tracks the 2.1.0 development line (var API); requires `mvn -f core/pom.xml install`
-                 first — 2.1.0-SNAPSHOT is not on Maven Central (published line: 2.0.1). -->
-            <version>2.1.0-SNAPSHOT</version>
+            <!-- Tracks the published 2.1.0 release line (var API); resolves from Maven Central.
+                 Use 2.1.1-SNAPSHOT only when building against a local `mvn install` of core
+                 during core development. -->
+            <version>2.1.0</version>
         </dependency>
 
         <dependency>
