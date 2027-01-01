@@ -18,7 +18,8 @@ import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
 import io.github.dp3510.core.interfaces.performance.LxPerformanceConstraintsInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
-import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.AdaptiveDirective;
 import io.github.dp3510.core.modules.perf.models.AdaptiveEvaluationResult;
@@ -29,7 +30,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult;
 import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 
 // adaptive policy engine (sections/08 §3) — PERF-06 impl of
-// LxAdaptivePolicyInt; implements LxStartableInt/LxStoppableInt so
+// LxAdaptivePolicyInt; implements LxStartableInt/LxTeardownInt so
 // PerfCoordinatorModule manages its lifecycle (started only when
 // PERF_ADAPTIVE_ENABLED — the dangerous-feature default is OFF). Owns
 // the AdaptivePolicyEngine decision core and the daemon scheduler
@@ -56,7 +57,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // may not proceed while a stop drain is outstanding" — an engineTick
 // already past its ACTIVE check may still run to completion inside the
 // drain window by design (bounded by shutdownNow + the force await).
-public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStartableInt, LxStoppableInt {
+public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStartableInt, LxTeardownInt {
 
     // VARIABLES
     private static final long DEFAULT_CHECK_INTERVAL_MS = 10000L;
@@ -164,6 +165,15 @@ public class AdaptivePolicyEngineModule implements LxAdaptivePolicyInt, LxStarta
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the adaptive policy engine module.", e);
         }
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: perf/monitoring
+    // infrastructure is CORE_INFRA; the declared CORE_INFRA/0 matches
+    // the walk's former undeclared default exactly, so shutdown order
+    // is unchanged — only the one-time migration WARNING goes away
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
     }
 
     public ProcessingResult<Boolean> stop() {

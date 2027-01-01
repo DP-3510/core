@@ -65,6 +65,28 @@ public class TerminalProgressControllerStopTest {
     }
 
     @Test
+    public void testStopDoesNotCountCompletedSessionsAsFailed() {
+        RecordingTerminalProgressRendererResolver resolver = new RecordingTerminalProgressRendererResolver(80);
+        TerminalProgressControllerModule controller =
+            new TerminalProgressControllerModule(resolver, new TerminalProgressLineBuilderModule());
+
+        ProcessingResult<LxProgressSessionInt> session = controller.startStepProgress("stop-completed", 2L);
+        assertTrue(session.getSuccess());
+        assertTrue(session.getData().advanceSteps(2).getSuccess());
+        // final COMPLETED — the session stays in the registry until a
+        // purge-triggering read; stop() must not count it as failed
+        assertTrue(session.getData().complete().getSuccess());
+
+        ProcessingResult<Boolean> stopResult = controller.stop();
+        assertTrue(stopResult.getSuccess());
+        // pre-fix: completeInterrupted() on the final session returned
+        // the "already final" WARNING and failed sessions [1]
+        assertNotEquals(ProcessingResult.LogStatus.WARNING, stopResult.getLogStatus());
+        assertTrue(stopResult.getMessage() == null
+            || !stopResult.getMessage().contains("failed sessions"));
+    }
+
+    @Test
     public void testTeardownContractSurface() {
         TerminalProgressControllerModule controller = new TerminalProgressControllerModule();
 

@@ -508,9 +508,7 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
     // code (no second teardown invented). Per-session failures are
     // isolated and counted; the registry is cleared afterwards so no
     // session object survives the walk. Idempotent: the STOPPED flag
-    // under the same monitor makes a second call a success no-op, and
-    // completeInterrupted() itself is final-state idempotent for any
-    // session a racing completer already closed.
+    // under the same monitor makes a second call a success no-op.
     @Override
     public ProcessingResult<Boolean> stop() {
         List<ProgressSession> openSessions;
@@ -520,6 +518,13 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
                 return ProcessingResult.successWithoutOutput(LogStatus.INFO, "The terminal progress controller was already stopped.", true);
 
             this.STOPPED = true;
+            // purge completed sessions BEFORE the snapshot: a session
+            // that already reached a final state needs no interruption,
+            // and completeInterrupted() on it is NOT idempotent — it
+            // returns the "already final" WARNING and would be counted
+            // as a failed session (observed: [ui-sdk-bootstrap] reported
+            // failed at every shutdown)
+            purgeFinalSessionsUnsafe();
             openSessions = new ArrayList<>(this.SESSIONS);
         }
 
@@ -534,8 +539,18 @@ public class TerminalProgressControllerModule implements LxProgressControllerInt
 
                 if (completionResult != null && completionResult.getSuccess())
                     interruptedSessions++;
-                else
-                    failedSessions++;
+                else {
+                    // a racing completer may have finalized the session
+                    // between the purge and this call — completeInterrupted
+                    // then reports "already final"; a final-state session is
+                    // closed, not failed
+                    TerminalProgressState racedState = session.progress.fetchState();
+
+                    if (racedState != null && racedState.isFinal())
+                        interruptedSessions++;
+                    else
+                        failedSessions++;
+                }
             }
             catch (Exception e) {
                 failedSessions++;

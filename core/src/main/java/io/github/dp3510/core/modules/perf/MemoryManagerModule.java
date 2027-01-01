@@ -16,7 +16,8 @@ import io.github.dp3510.core.interfaces.performance.LxGcMonitoringInt;
 import io.github.dp3510.core.interfaces.performance.LxMemoryManagementInt;
 import io.github.dp3510.core.interfaces.runtime.LxDegradedModeInt;
 import io.github.dp3510.core.interfaces.lifecycle.LxStartableInt;
-import io.github.dp3510.core.interfaces.lifecycle.LxStoppableInt;
+import io.github.dp3510.core.interfaces.lifecycle.LxTeardownInt;
+import io.github.dp3510.core.interfaces.lifecycle.TeardownOwnership;
 import io.github.dp3510.core.modules.PerformanceTuningModule;
 import io.github.dp3510.core.modules.perf.models.CleanupPoint;
 import io.github.dp3510.core.modules.perf.models.GcRequestContext;
@@ -46,7 +47,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // sweep+report when PERF_EXPLICIT_GC_ENABLED=false or no GC controller
 // is registered. The metric CleanupReport event is PERF-07 scope; the
 // pipeline logs before/after heap in its result message meanwhile.
-// Implements LxStartableInt / LxStoppableInt so PerfCoordinatorModule
+// Implements LxStartableInt / LxTeardownInt so PerfCoordinatorModule
 // manages its lifecycle. Lifecycle (F36): stop() publishes STOPPING for
 // the whole bounded scheduler drain so a concurrent start() is rejected
 // with WARNING instead of building a second sampler; the guarantee is
@@ -56,7 +57,7 @@ import io.github.dp3510.core.tools.debugging.ProcessingResult.LogStatus;
 // construction from RuntimeMXBean input arguments and shared with
 // GcControllerModule (PERF-05) through isExplicitGcDisabled(); non-flag
 // mechanisms (agents, diagnostic commands) are a documented limitation.
-public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableInt, LxStoppableInt {
+public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableInt, LxTeardownInt {
 
     // VARIABLES
     private static final long DEFAULT_SAMPLE_INTERVAL_MS = 5000L;
@@ -199,6 +200,15 @@ public class MemoryManagerModule implements LxMemoryManagementInt, LxStartableIn
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while starting the memory manager module.", e);
         }
+    }
+
+    // lifecycle-hardening b-03 — teardown ownership: perf/monitoring
+    // infrastructure is CORE_INFRA; the declared CORE_INFRA/0 matches
+    // the walk's former undeclared default exactly, so shutdown order
+    // is unchanged — only the one-time migration WARNING goes away
+    @Override
+    public TeardownOwnership teardownOwnership() {
+        return TeardownOwnership.CORE_INFRA;
     }
 
     public ProcessingResult<Boolean> stop() {
