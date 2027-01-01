@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format is based on Keep a Changelog,
 and the project uses semantic versioning once published.
 
-## [Unreleased]
+## [2.1.0] - 2027-01-01
 
 ### Breaking
 
