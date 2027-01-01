@@ -6,7 +6,7 @@ This guide is the breaking-change reference for consumers upgrading core from th
 
 ## Status and scope
 
-- `2.1.0` is in development as `2.1.0-SNAPSHOT` — it is **not yet on Maven Central**. The
+- `2.1.0` is the upcoming release — it is **not yet on Maven Central**. The
   renames below are final for the `2.1.0` line: no deprecated aliases, forwarding stubs, or
   dual packages are provided, and `2.0.x` bytecode does not link against `2.1.0`.
 - The Maven coordinate is unchanged: `io.github.dp-3510:core` — consumers only bump
@@ -23,13 +23,13 @@ This guide is the breaking-change reference for consumers upgrading core from th
 | Line | Maven coordinate | Var API | Consumer effect |
 | --- | --- | --- | --- |
 | `2.0.x` | `io.github.dp-3510:core:2.0.1` | `interfaces.environment.*`, `$ env`/`$ env-var`/`$ env-edit` | Published line (`2.0.1` is the latest Central release; `2.0.2` exists as tag `v2.0.2` but was never published); source/binary identity of the previous line; not compatible with `2.1.0`. |
-| `2.1.0` | `io.github.dp-3510:core:2.1.0-SNAPSHOT` | `interfaces.variables.*` + `interfaces.secrets.*`, `$ var`/`$ var-get`/`$ var-set`/`$ var-sync` | Same coordinate and package root; requires version bump, import/package rewrites, command updates, and recompilation. |
+| `2.1.0` | `io.github.dp-3510:core:2.1.0` (upcoming release — not yet on Maven Central) | `interfaces.variables.*` + `interfaces.secrets.*`, `$ var`/`$ var-get`/`$ var-set`/`$ var-sync` | Same coordinate and package root; requires version bump, import/package rewrites, command updates, and recompilation. |
 
 ## 1. Version and dependency changes
 
 | Area | `2.0.x` | `2.1.0` | Migration consequence |
 | --- | --- | --- | --- |
-| Version | `2.0.1` (latest published; `2.0.2` tagged but unpublished) | `2.1.0-SNAPSHOT` | Bump `<version>` once `2.1.0` is released; coordinate unchanged. |
+| Version | `2.0.1` (latest published; `2.0.2` tagged but unpublished) | `2.1.0` | Bump `<version>` once `2.1.0` is released; coordinate unchanged. |
 | Java | Java 27 (`maven.compiler.release=27`, class-file 71) | unchanged | No runtime realignment needed — the JDK floor did not move in this release. |
 | Var API | `interfaces.environment.*` | `interfaces.variables.*` + `interfaces.secrets.*` | Every `env`-named import must be rewritten (see §2–§3); no aliases exist. |
 | Var precedence | `args > env > file` | `args > file > env` | Behavior change, not just a rename — see §4. |
@@ -136,4 +136,4 @@ The `$ var` table's per-row STATE column renamed the secret origin:
 
 ---
 
-**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01
+**Last verified:** 2.1.0 — 2027-01-01

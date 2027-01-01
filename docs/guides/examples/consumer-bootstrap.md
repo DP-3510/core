@@ -14,6 +14,13 @@ resolved from Maven Central — install core locally only when developing
 core itself; see
 [Getting started §2](../getting-started.md#2-create-the-application-project)).
 
+> **Version note:** the `LxVariablesInt` / `VariablesModule` /
+> `.variables(...)` API used below requires core `2.1.0` (the upcoming
+> release). On the published `2.0.x` line the equivalents are
+> `interfaces.environment.LxEnvironmentInt`, `tools.EnvironmentModule`,
+> `ModuleManager.getEnvironment()`, and
+> `CoreBootstrapModule.Builder.environment(...)`.
+
 ## 1. Bootstrap core and defer the terminal
 
 `CoreBootstrapModule` is the preferred upper-layer facade: a fluent builder over
@@ -53,7 +60,9 @@ public class Main {
 
 `CoreBootstrapModule.Builder` also accepts `.variables(LxVariablesInt)` for
 immutable injected configuration (`VariablesModule.of(values)` or
-`VariablesModule.system()`) and `.property(key, value)` for single overrides —
+`VariablesModule.system()` — core `2.1.0` API; on `2.0.x` use
+`.environment(EnvironmentModule.of(values))`) and `.property(key, value)` for
+single overrides —
 see [Getting started §5](../getting-started.md#5-use-immutable-variables-injection-in-tests-or-embedded-hosts).
 
 ## 2. The L2 starter — `LxAppStarterInt`
@@ -328,4 +337,4 @@ A typical operator session then starts with `$ help` — see the
 
 ---
 
-**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01
+**Last verified:** 2.1.0 — 2027-01-01

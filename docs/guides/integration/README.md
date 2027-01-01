@@ -88,7 +88,9 @@ if (!result.getSuccess())
     return;
 ```
 
-With explicit configuration:
+With explicit configuration (the `.variables(...)` / `VariablesModule` API
+requires core `2.1.0` — the upcoming release; on the published `2.0.x` line use
+`.environment(EnvironmentModule.of(values))` instead):
 
 ```java
 Map<String, String> values = new HashMap<>();
@@ -112,6 +114,11 @@ ProcessingResult<Boolean> result =
 ```
 
 ## 4. Typed variables access
+
+> **Requires core `2.1.0`** (the upcoming release). On the published `2.0.x`
+> line the same contract is `interfaces.environment.LxEnvironmentInt`
+> implemented by `tools.EnvironmentModule`, read through
+> `ModuleManager.getEnvironment()`.
 
 Upper layers can use the same typed parsing API core uses internally instead of repeating raw
 `System.getenv` and `Parse` calls:
@@ -282,4 +289,4 @@ Restore the default behavior with `ShutdownControllerModule.resetToDefault()`.
 - [Core interfaces and upper-layer examples](interfaces.md)
 - [Lx layers](lx-layers.md)
 - [Lx modules and shared module registration](modules.md)
-**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01
+**Last verified:** 2.1.0 — 2027-01-01

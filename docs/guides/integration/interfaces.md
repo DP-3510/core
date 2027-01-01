@@ -158,7 +158,8 @@ ProcessingResult<MarketDataAdapter> adapterResult =
 ```
 
 Configuration builders in upper layers can use `LxVariablesInt` typed parsing (implemented by
-`VariablesModule`) instead of repeating raw `System.getenv` calls:
+`VariablesModule`; requires core `2.1.0` — on `2.0.x` the equivalent is
+`LxEnvironmentInt` / `EnvironmentModule`) instead of repeating raw `System.getenv` calls:
 
 ```java
 ProcessingResult<Boolean> enabledResult =

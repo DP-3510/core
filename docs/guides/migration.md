@@ -1,7 +1,7 @@
 # Migration guide — `1.5.x` → `2.0.0`
 
 This guide is the breaking-change reference for consumers upgrading core from the
-`1.5.x` line (`1.5.1-beta-01-SNAPSHOT` and earlier) to `2.0.0`. Consumers already on
+`1.5.x` line (an unreleased development line) to `2.0.0`. Consumers already on
 `2.0.x` upgrading to `2.1.0` should use
 [Migration 2.1.0](migration-2.1.0.md) instead.
 
@@ -25,7 +25,7 @@ This guide is the breaking-change reference for consumers upgrading core from th
 
 | Line | Maven coordinate | Java package root | Consumer effect |
 | --- | --- | --- | --- |
-| `1.5.x` | `io.github.dp-3510:core:1.5.1-beta-01-SNAPSHOT` | `io.github.dp3510.core.*` | Source/binary identity of the previous line; not compatible with `2.0.0`. |
+| `1.5.x` | `io.github.dp-3510:core` (`1.5.x` dev line, never published) | `io.github.dp3510.core.*` | Source/binary identity of the previous line; not compatible with `2.0.0`. |
 | `2.0.0` | `io.github.dp-3510:core:2.0.0` | `io.github.dp3510.core.*` | Same coordinate and root package; requires version bump, import/package rewrites, var and command updates, and recompilation. |
 | Pre-`1.5.x` legacy | `DP-3510-frameworks:core` | `core.*` | Legacy source/binary identity; requires the Appendix A coordinate migration **and** this guide. |
 
@@ -33,7 +33,7 @@ This guide is the breaking-change reference for consumers upgrading core from th
 
 | Area | `1.5.x` | `2.0.0` | Migration consequence |
 | --- | --- | --- | --- |
-| Version | `1.5.1-beta-01-SNAPSHOT` | `2.0.0` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
+| Version | `1.5.x` dev line | `2.0.0` | Bump `<version>` in the consumer POM; coordinate unchanged. `CoreVersion`/`MainModule.CORE_VERSION` flow from the filtered `core-version.properties`, no code change needed. |
 | Java | Java 21 (build enforces `[21,)`) | Java 27 (build enforces `[27,)`) | Core bytecode is class-file version 71 — a Java 27-or-newer runtime is required, or the bundled jlink runtime image (§12). |
 | Spring Boot | Boot BOM `4.2.0` | unchanged | `SslSetterModule` is compiled against Boot 4 packages; Boot 3 consumers remain incompatible with this surface. |
 | Jackson | `tools.jackson.core:jackson-databind`, effective `3.3.1` via the imported `tools.jackson:jackson-bom:3.3.1` (listed before the Spring Boot BOM, so it wins) | unchanged | `ObjectMapper`/`JsonNode` coupling points are still Jackson 3 types, not Jackson 2. |
@@ -63,7 +63,7 @@ Align the consumer POM with all three before upgrading the core artifact.
 | --- | --- | --- |
 | `io.github.dp3510.core.main` | `io.github.dp3510.core.core` | `ModuleManager`, `CoreStarterModule`, `CoreBootstrapModule`, `CoreRuntimeStatus`, `CoreVersion` (the `main/` directory was emptied and removed). |
 | `io.github.dp3510.core.configs` | `io.github.dp3510.core.modules` | The seven module configuration POJOs (`XModule` classes). |
-| `io.github.dp3510.core.builders.env.configurations` | `io.github.dp3510.core.builders.variables.modules` | The seven `XModuleBuilder` classes. |
+| `io.github.dp3510.core.builders.env.configurations` | `io.github.dp3510.core.builders.env.modules` | The `XModuleBuilder` classes. |
 | `io.github.dp3510.core.terminal.available_commands.configurations_secrets_managment` | `io.github.dp3510.core.terminal.available_commands.modules_secrets_management` | Module/secrets management commands (spelling corrected: `managment` → `management`). |
 | `io.github.dp3510.core.tools.other` | `io.github.dp3510.core.tools.network` | Network adapter classes (`NetworkRequestSenderModule`, `HttpResponseBodyReaderModule`, `BufferedHttpResponse`, `NetworkRequestStage`). |
 | *(new)* | `io.github.dp3510.core.execution` (+ `.models`, `.spi`) | Execution engine modules, models, and internal SPI contracts. |
@@ -89,13 +89,13 @@ rename inventory; test classes mirror the same renames (`XTest` → `XModuleTest
 | `configs.VaultConfigurations` | `modules.VaultModule` |
 | `configs.ClientsConfigurations` | `modules.ClientsModule` |
 | `configs.PerformanceConfigurations` | `modules.PerformanceModule` |
-| `builders.env.configurations.MainConfigurationsBuilder` | `builders.variables.modules.MainModuleBuilder` |
-| `builders.env.configurations.DebuggingConfigurationsBuilder` | `builders.variables.modules.DebuggingModuleBuilder` |
-| `builders.env.configurations.FileLoggingConfigurationsBuilder` | `builders.variables.modules.FileLoggingModuleBuilder` |
-| `builders.env.configurations.NetworkConfigurationsBuilder` | `builders.variables.modules.NetworkModuleBuilder` |
-| `builders.env.configurations.VaultConfigurationsBuilder` | `builders.variables.modules.VaultModuleBuilder` |
-| `builders.env.configurations.ClientsConfigurationsBuilder` | `builders.variables.modules.ClientsModuleBuilder` |
-| `builders.env.configurations.PerformanceConfigurationsBuilder` | `builders.variables.modules.PerformanceModuleBuilder` |
+| `builders.env.configurations.MainConfigurationsBuilder` | `builders.env.modules.MainModuleBuilder` |
+| `builders.env.configurations.DebuggingConfigurationsBuilder` | `builders.env.modules.DebuggingModuleBuilder` |
+| `builders.env.configurations.FileLoggingConfigurationsBuilder` | `builders.env.modules.FileLoggingModuleBuilder` |
+| `builders.env.configurations.NetworkConfigurationsBuilder` | `builders.env.modules.NetworkModuleBuilder` |
+| `builders.env.configurations.VaultConfigurationsBuilder` | `builders.env.modules.VaultModuleBuilder` |
+| `builders.env.configurations.ClientsConfigurationsBuilder` | `builders.env.modules.ClientsModuleBuilder` |
+| `builders.env.configurations.PerformanceConfigurationsBuilder` | `builders.env.modules.PerformanceModuleBuilder` |
 
 Field names inside the POJOs are unchanged; only the type and class names changed. New POJOs
 `modules.PerformanceTuningModule` (perf-module app-level config) and `modules.ExecutionModule`
@@ -149,7 +149,7 @@ Field names inside the POJOs are unchanged; only the type and class names change
 
 | `1.5.x` | `2.0.0` |
 | --- | --- |
-| `tools.Variables` | `tools.VariablesModule` |
+| `tools.Variables` | `tools.EnvironmentModule` |
 | `tools.performance.PerformanceMonitor` | `tools.performance.PerformanceMonitorModule` |
 | `tools.performance.PerformanceLineBuilder` | `tools.performance.PerformanceLineBuilderModule` |
 | `tools.progress.TerminalProgress` | `tools.progress.TerminalProgressModule` |
@@ -171,8 +171,8 @@ Field names inside the POJOs are unchanged; only the type and class names change
 | `tools.adapters.VaultServerAddapter` (typo alias) | **removed** — use `VaultServerAdapterModule` |
 | `secrets.SecretManager` | `secrets.SecretManagerModule` |
 | `loaders.DataLoadController` | `loaders.DataLoadControllerModule` |
-| `loaders.variables.secrets.NetworkSecretsVarLoader` | `loaders.variables.secrets.NetworkSecretsVarLoaderModule` |
-| `loaders.variables.secrets.VaultSecretsVarLoader` | `loaders.variables.secrets.VaultSecretsVarLoaderModule` |
+| `loaders.variables.secrets.NetworkSecretsVarLoader` | `loaders.env.secrets.NetworkSecretsEnvLoaderModule` |
+| `loaders.variables.secrets.VaultSecretsVarLoader` | `loaders.env.secrets.VaultSecretsEnvLoaderModule` |
 | `loaders.remote.secrets.NetworkSecretsLoader` | `loaders.remote.secrets.NetworkSecretsLoaderModule` |
 | `processing.ProcessingController` | `processing.ProcessingControllerModule` |
 | `lifecycle.ShutdownController` | `lifecycle.ShutdownControllerModule` |
@@ -196,7 +196,7 @@ modules/secrets-management group changed (see §2).
 | `getClientsConfigurations()` / `setClientsConfigurations(ClientsConfigurations)` | `getClientsModule()` / `setClientsModule(ClientsModule)` |
 | `getPerformanceConfigurations()` / `setPerformanceConfigurations(PerformanceConfigurations)` | `getPerformanceModule()` / `setPerformanceModule(PerformanceModule)` |
 | `getFileLoggingController()` / `setFileLoggingController(FileLoggingController)` | `getFileLoggingControllerModule()` / `setFileLoggingControllerModule(FileLoggingControllerModule)` |
-| `getVariables()` → `Variables` | `getVariables()` → `LxVariablesInt` (implemented by `VariablesModule`) |
+| `getVariables()` → `Variables` | `getEnvironment()` → `LxEnvironmentInt` (implemented by `EnvironmentModule`) |
 | `getSecretManager()` → `SecretManager` | `getSecretManager()` → `LxSecretStoreInt` (implemented by `SecretManagerModule`) |
 | `getTerminal()` / `fetchTerminal()` → `Terminal` | `getTerminal()` / `fetchTerminal()` → `TerminalModule` |
 | `getTerminalProgressController()` → `LxTerminalProgressControllerInt` | `getTerminalProgressController()` → `LxProgressControllerInt` |
@@ -274,7 +274,7 @@ unchanged (the execution manager's teardown now calls the pre-existing method).
 
 ## 6. Variable renames
 
-Var vars are still parsed by the `builders/variables/modules/*ModuleBuilder` classes and the var secret
+Environment variables are still parsed by the `builders/env/modules/*ModuleBuilder` classes and the env secret
 loaders; the parsing mechanics are unchanged. The rename applied the **module-prefix** rule: every
 variable is now namespaced by its owning module (`<MODULE>_MODULE_*`). Variables that already carried a
 module or subsystem prefix (`FILE_LOGGING_*`, `HTTP_REQUESTS_*`, `HTTP_BODY_READER_*`,
@@ -308,14 +308,14 @@ below were renamed. Secret-store keys are **not** variables and kept their names
 | `TRUST_STORE_PATH` | `NETWORK_MODULE_TRUST_STORE_PATH` | `NetworkModule` |
 | `TRUST_STORE_TYPE` | `NETWORK_MODULE_TRUST_STORE_TYPE` | `NetworkModule` |
 | `mTLS_ENABLED` | `NETWORK_MODULE_MTLS_ENABLED` | `NetworkModule` |
-| `KEY_STORE_PWD` (var) | `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsVarLoaderModule` |
-| `TRUST_STORE_PWD` (var) | `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsVarLoaderModule` |
+| `KEY_STORE_PWD` (var) | `NETWORK_MODULE_KEY_STORE_PWD` | `NetworkSecretsEnvLoaderModule` |
+| `TRUST_STORE_PWD` (var) | `NETWORK_MODULE_TRUST_STORE_PWD` | `NetworkSecretsEnvLoaderModule` |
 | `VAULT_USE` | `VAULT_MODULE_USE` | `VaultModule` |
 | `VAULT_PROTOCOL` | `VAULT_MODULE_PROTOCOL` | `VaultModule` |
 | `VAULT_HOST` | `VAULT_MODULE_HOST` | `VaultModule` |
 | `VAULT_PORT` | `VAULT_MODULE_PORT` | `VaultModule` |
-| `NTW_VAULT_SECRET_PATH` (var) | `VAULT_MODULE_SECRET_PATH` | `VaultSecretsVarLoaderModule` |
-| `NTW_VAULT_SECRET_TOKEN` (var) | `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsVarLoaderModule` |
+| `NTW_VAULT_SECRET_PATH` (var) | `VAULT_MODULE_SECRET_PATH` | `VaultSecretsEnvLoaderModule` |
+| `NTW_VAULT_SECRET_TOKEN` (var) | `VAULT_MODULE_SECRET_TOKEN` | `VaultSecretsEnvLoaderModule` |
 
 New variables introduced by `2.0.0` (all optional; see `docs/reference/configuration/variables/` for the per-variable
 contract pages):
@@ -411,7 +411,7 @@ All other `$` commands (`$ help`, `$ start`, `$ stop`, `$ interrupt`, `$ termina
 
 | Removed in `2.0.0` | Replacement |
 | --- | --- |
-| `core.main.CoreStarter.processing()` — deprecated `void` method (`forRemoval`) | `CoreStarterModule.processingWithResult()` or `processing(LxVariablesInt)` |
+| `core.main.CoreStarter.processing()` — deprecated `void` method (`forRemoval`) | `CoreStarterModule.processingWithResult()` or `processing(LxEnvironmentInt)` |
 | `setters.Command_Setter` (deprecated duplicate) | `setters.CommandSetterModule` |
 | `tools.adapters.VaultServerAddapter` (misspelled alias) | `tools.adapters.VaultServerAdapterModule` |
 | `tools.other.HttpRequestSender` class | `ModuleManager.getNetworkClient()` → `LxNetworkClientInt.trySend(...)` |
@@ -481,14 +481,14 @@ knowing (e.g. per-task logs and the execution engine are var-gated and off by de
 2. Declare the released artifact as a normal Maven dependency — `2.0.0` is already published on
    Maven Central; install core locally only when developing core itself.
 3. Rewrite imports for the package moves in §2 (`main` → `core`, `configs` → `modules`,
-   `builders.env.configurations` → `builders.variables.modules`,
+   `builders.env.configurations` → `builders.env.modules`,
    `configurations_secrets_managment` → `modules_secrets_management`, `tools.other` →
    `tools.network`). The package root `io.github.dp3510.core` is unchanged, so a mechanical
    `io.github.dp3510.core.` → same-prefix rewrite is **not** needed — only the sub-packages.
 4. Apply the class renames in §3 (`XConfigurations` → `XModule`, service classes → `*Module`,
    deleted names in §8).
 5. Update `ModuleManager` accessor calls per §4 (config getters/setters, `getSecretManager()` /
-   `getVariables()` now return interfaces, `getTerminal()` returns `TerminalModule`).
+   `getEnvironment()` now return interfaces, `getTerminal()` returns `TerminalModule`).
 6. Update progress-bar code per §5.1 (`LxProgressSessionInt` etc.); update command implementations
    for the `LxCommandInt`/`LxExecutableInt` shape if you implement commands — the terminal command
    contract was fully reworked; follow §11.
@@ -502,12 +502,12 @@ knowing (e.g. per-task logs and the execution engine are var-gated and off by de
 
     ```java
     import io.github.dp3510.core.core.CoreBootstrapModule;
-    import io.github.dp3510.core.tools.VariablesModule;
+    import io.github.dp3510.core.tools.EnvironmentModule;
     import io.github.dp3510.core.tools.debugging.ProcessingResult;
 
     ProcessingResult<Boolean> bootstrapResult = CoreBootstrapModule.builder()
         .appVersion("my-app")
-        .variables(VariablesModule.of(System.getenv()))
+        .environment(EnvironmentModule.of(System.getenv()))
         .startTerminal(true)
         .build()
         .start();
@@ -775,7 +775,7 @@ Handle the tension transparently:
 
 - do not call the renamed artifact compatible with old consumers;
 - do not hide the breaking coordinate/package/API migration;
-- do not infer that the `-SNAPSHOT` suffix makes the change non-breaking;
-- make the future non-SNAPSHOT release version and any relocation decision explicit before real
+- do not infer that the pre-release suffix makes the change non-breaking;
+- make the release version and any relocation decision explicit before real
   publication.
-**Last verified:** 2.1.0-SNAPSHOT — 2027-01-01
+**Last verified:** 2.1.0 — 2027-01-01
