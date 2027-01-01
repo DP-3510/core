@@ -327,6 +327,13 @@ and the project uses semantic versioning once published.
   design: `LoadNetworkSecretsCommand`'s `=== ... ===` invocation banner
   and `HelpCommand`'s umbrella `=== Commands ===` headers are
   milestone/multi-layer markers with no single honest layer id.
+- **Maven Central publication readiness** — the core jar now packages
+  the repository `LICENSE` and `NOTICE` files into `META-INF` per
+  Apache-2.0 best practice for Central artifacts, and CI gained a
+  `release-dry-run` job that exercises `-Prelease` (sources/javadoc
+  jars, GPG skipped, japicmp override for approved breaks) with
+  artifact-shape assertions so the release path is verified on every
+  push instead of only at tag time.
 
 ### Changed
 
@@ -423,6 +430,15 @@ and the project uses semantic versioning once published.
   columns and the bytes are identical in every renderer.
   `LogLineParserModule` (log audit) still accepts both the new
   space-padded layout and the retired tab layout in older files.
+- **Remaining routine diagnostics demoted to `INFO`/`WARNING`** —
+  the logging-discipline audit's leftovers: the per-cycle-run outcome
+  line ("Cycle run for task [...] finished with outcome [...]") and the
+  Vault secrets parse/fetch results ("Secrets were fetched
+  successfully.") now log at `INFO` instead of `MESSAGE`; the
+  cancellation-abandon escalation notice ("Run [...] ignored
+  cancellation for [...] ms; interrupt escalation sent.") logs at
+  `WARNING` — it is rare and notable, not a routine per-invocation
+  diagnostic.
 
 ### Fixed
 
@@ -459,6 +475,27 @@ and the project uses semantic versioning once published.
   `completeInterrupted()` (an "already final" WARNING) and counted as
   failed at every shutdown; the race where a session completes between
   the purge and the interrupt sweep is handled too.
+- **Unbounded final-render-commit wait** —
+  `TerminalProgressModule.awaitFinalRenderCommit()` waited on
+  `RENDER_LOCK.wait()` with no timeout and swallowed interrupts, so a
+  stalled renderer could hang shutdown indefinitely. The wait is now
+  bounded at 30 s (`FINAL_RENDER_COMMIT_TIMEOUT_MILLIS`); on timeout
+  the caller receives an honest `ERROR` `ProcessingResult` instead of
+  blocking forever, while the commit-ordering guarantee (the final
+  result is never emitted before live-frame deactivation commits) is
+  preserved for every non-stalled renderer.
+
+### Documentation
+
+- **Consumer-facing version corrections** — `2.0.2` was tagged but
+  never published to Maven Central (only `2.0.0` and `2.0.1` resolve);
+  consumer-facing dependency snippets now pin the published `2.0.1`
+  line and describe the development line as `2.1.0-SNAPSHOT`. The
+  `expl/` consumer example POMs were likewise pinned to
+  `2.1.0-SNAPSHOT` because they already use the 2.1.0 var API.
+- `RELEASING.md` now documents the Maven Central publication flow for
+  the 2.1.0 release (version bump, gates, tag, signed deploy, portal
+  publish, SNAPSHOT bump).
 
 ### Notes
 
