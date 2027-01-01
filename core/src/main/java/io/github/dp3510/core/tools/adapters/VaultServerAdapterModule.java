@@ -54,7 +54,7 @@ public class VaultServerAdapterModule implements LxRemoteSecretsSourceInt, LxRem
         byte[] body = bodyResult.getData();
         try {
             JsonNode dataNode = objectMapper.readTree(body).at("/data/data");
-            return ProcessingResult.success(LogStatus.MESSAGE, "Secrets were fetched successfully.", dataNode);
+            return ProcessingResult.success(LogStatus.INFO, "Secrets were fetched successfully.", dataNode);
         }
         catch (Exception e) {
             return ProcessingResult.error(LogStatus.EXCEPTION, "Exception while parsing the Vault response.", e);

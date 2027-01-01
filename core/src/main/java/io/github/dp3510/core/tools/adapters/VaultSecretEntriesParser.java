@@ -100,7 +100,7 @@ final class VaultSecretEntriesParser {
                     collectSecretEntries(parser, entries);
 
                     return ProcessingResult.success(
-                        LogStatus.MESSAGE,
+                        LogStatus.INFO,
                         "Secrets were fetched successfully.",
                         entries
                     );
@@ -201,7 +201,7 @@ final class VaultSecretEntriesParser {
         // success with NULL data so callers distinguish "node absent"
         // from "node present but empty" (empty list)
         return ProcessingResult.<List<RemoteSecretEntry>>success(
-            LogStatus.MESSAGE,
+            LogStatus.INFO,
             "Secrets were fetched successfully.",
             null
         );

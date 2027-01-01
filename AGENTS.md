@@ -1,4 +1,14 @@
-# Repository workflow rules
+# core
+
+`io.github.dp-3510:core` is the L0 foundation library of the DP-3510
+ecosystem: terminal engine, module system, execution engine, logging,
+HTTP clients and var/secrets machinery that every SDK and application
+builds on. It depends on NO other DP-3510 repo.
+
+Repo type: **L0** (foundation library — per
+`~/.config/devin/plugins/dp3510-dev-protocol/standards/repo-organization.md`).
+
+## Repository workflow rules
 
 This repository (`DP-3510/core`) is PUBLIC under the Apache License, Version 2.0.
 
@@ -35,3 +45,44 @@ per-request progress — MUST use `LogStatus.INFO`, never
 user-facing milestones (boot banners, start/stop of sessions and
 modules, registration of commands/flags, task/cycle completion).
 Failures stay `WARNING`/`ERROR`/`EXCEPTION`.
+
+## Build
+
+Java 27 Maven library (`maven.compiler.release=27`). The buildable
+module is the `core/` subdirectory (`core/pom.xml`, `core/src/`); the
+repo root has no pom.
+
+```bash
+cd core
+mvn -B -ntp clean verify
+```
+
+From the repo root the equivalent is
+`mvn -B -ntp -f core/pom.xml clean verify` (what CI runs).
+
+Install the snapshot locally for downstream consumers (L1 SDKs and L2
+apps):
+
+```bash
+mvn -B -ntp -f core/pom.xml clean install
+```
+
+## Tests
+
+JUnit 5 tests live under `core/src/test/java/` mirroring the production
+package layout and run via Maven Surefire as part of `clean verify`.
+The default run excludes tests tagged `slow`, `concurrency`,
+`integration`; the opt-in profiles `-Pslow-tests`,
+`-Pconcurrency-tests`, `-Pintegration-tests` re-include each tier and
+`-Pall-tests` restores the full unfiltered run. JMH benchmarks
+(`src/jmh`) compile with the test sources but execute only via
+`-Pbenchmarks`; JCStress stress tests (`src/jcstress`) execute only via
+`-Pjcstress`.
+
+## Documentation gate
+
+Markdown under version control is linted by `tools/docs/check-docs.sh`
+(markdownlint-cli2 + link check + mermaid check + `Last verified`
+freshness footer on evergreen `docs/` pages). Tool dependencies install
+with `npm ci --prefix tools/docs`. Frozen snapshots under `docs/<digit>*/`
+and templates under `docs/templates/` are exempt from freshness footers.

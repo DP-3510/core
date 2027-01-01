@@ -95,7 +95,7 @@ Core is a library — there is no `core` server to start. To see it run, either:
 Runtime configuration is variables-variable driven: the `builders/variables/*`
 parsers read process variables with defaults from
 `modules/*Module.java`. The complete knob list with real defaults is the
-[configuration reference](../reference/configuration/README.md) (196 variables);
+[configuration reference](../reference/configuration/README.md) (212 variables);
 the Docker var-file workflow is:
 
 ```bash
@@ -157,7 +157,7 @@ subsystem pages, [templates/subsystem-page.md](../templates/subsystem-page.md)
 
 - [versioning.md](versioning.md) — how this documentation tree is versioned
 - [README.md](../README.md) — documentation index and reading order
-- [reference/configuration/README.md](../reference/configuration/README.md) — all 196 var knobs with real defaults
+- [reference/configuration/README.md](../reference/configuration/README.md) — all 212 var knobs with real defaults
 - [core/variables-and-module-builders.md](../core/variables-and-module-builders.md) — the builder pattern behind §6
 - [guides/getting-started.md](../guides/getting-started.md) — consumer quickstart
 - [RELEASING.md](../../RELEASING.md) — maintainer-only release process (not part of contributing)

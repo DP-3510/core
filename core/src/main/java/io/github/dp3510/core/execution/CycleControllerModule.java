@@ -977,7 +977,7 @@ public class CycleControllerModule implements CycleControllerInt {
 
             if (state.outcome != null) {
                 ProcessingResult.success(
-                    LogStatus.MESSAGE,
+                    LogStatus.INFO,
                     "Cycle run for task [" + safeTaskRunId(taskRun) + "] finished with outcome [" + state.outcome + "] after [" + state.cycleIndex + "] cycle(s). Reason [" + state.outcomeReason + "].",
                     state.outcome
                 );

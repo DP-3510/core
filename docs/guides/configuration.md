@@ -2,13 +2,13 @@
 
 ## Runtime Variables
 
-`io.github.dp3510.core.tools.VariablesModule` is the immutable configuration source. `VariablesModule.system()` reads process variables; `VariablesModule.of(map)` creates an explicit source; `with(key, value)` returns a new overlaid instance.
+`io.github.dp3510.core.tools.VariablesModule` is the immutable configuration source (requires core `2.1.0` — the upcoming release; on the published `2.0.x` line the same contract is named `EnvironmentModule` / `LxEnvironmentInt` with `ModuleManager.getEnvironment()`). `VariablesModule.system()` reads process variables; `VariablesModule.of(map)` creates an explicit source; `with(key, value)` returns a new overlaid instance.
 
 Core bootstrap stores the selected instance in `ModuleManager`. Builders and loaders consume that runtime source, so terminal edits can be observed without mutating the JVM process variables.
 
 ## Configuration objects and mutability
 
-Core builds twelve configuration objects (`modules/` package): main, debugging, file-logging, network, Vault, clients, performance, performance-tuning, execution, root-protection, security, and progress. Most configuration state is immutable after construction and is held in `public final` fields. The exceptions are `MainModule.CORE_AUTO_START` and `MainModule.IS_APP_ACTIVE`, which are mutable `volatile` runtime-control fields. Rebuilding configuration creates replacement objects rather than editing final fields.
+Core builds sixteen configuration objects (`modules/` package): main, debugging, file-logging, network, Vault, clients, performance, performance-tuning, execution, root-protection, security, progress, terminal-configurations, runtime-resilience-configurations, variables-configurations, and module-building (the cross-module preset-fallback flag carrier). Most configuration state is immutable after construction and is held in `public final` fields. The exceptions are `MainModule.CORE_AUTO_START` and `MainModule.IS_APP_ACTIVE`, which are mutable `volatile` runtime-control fields. Rebuilding configuration creates replacement objects rather than editing final fields.
 
 ## Safe defaults and required values
 
@@ -64,4 +64,4 @@ $ rb-modules
 ## Secrets
 
 Secret values are loaded separately from ordinary configuration. Variables secrets are read first; remote Vault loading can then provide additional secret material. Output tooling redacts secret-like values, but applications must still avoid printing raw Vault responses or secret-bearing objects.
-**Last verified:** 2.0.0 — 2026-12-30
+**Last verified:** 2.1.0 — 2027-01-01

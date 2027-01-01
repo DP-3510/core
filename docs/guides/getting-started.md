@@ -1,12 +1,12 @@
 # Getting started with core from zero
 
-This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.2` from an empty project to a running, configurable service.
+This guide shows how to create a new Java application on `io.github.dp-3510:core:2.0.1` from an empty project to a running, configurable service.
 
 ## 1. What core provides
 
 Core is the L0 runtime layer. It is a library, not an application server. It provides:
 
-- immutable runtime `LxVariablesInt` configuration;
+- immutable runtime `LxVariablesInt` configuration (named `LxEnvironmentInt` on the `2.0.x` line);
 - main, debugging, file-logging, network, Vault, and HTTP-client modules;
 - variables and Vault secret loading;
 - secure HTTP clients and an explicit insecure trust-all fallback;
@@ -33,7 +33,7 @@ A minimal Maven project needs Java 27 and the core dependency:
 <dependency>
     <groupId>io.github.dp-3510</groupId>
     <artifactId>core</artifactId>
-    <version>2.0.2</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
@@ -99,6 +99,11 @@ MAIN_MODULE_APP_NAME=my-application
 Important feature-specific values are required only when the feature is enabled. For example, file logging requires `FILE_LOGGING_BASE_DIRECTORY` only when `FILE_LOGGING_ENABLED=true`.
 
 ## 5. Use immutable variables injection in tests or embedded hosts
+
+> **Requires core `2.1.0`** (the upcoming release — the `VariablesModule` /
+> `LxVariablesInt` API and the `.variables(...)` builder method do not exist on
+> the published `2.0.x` line; there the equivalent is `EnvironmentModule` /
+> `LxEnvironmentInt` with `CoreBootstrapModule.Builder.environment(...)`).
 
 Applications and tests do not need to mutate process variables:
 
@@ -281,9 +286,9 @@ $ log-audit      interactively picks a log session and audits its log files
 $ exe-stats      execution metrics stats
 $ exe-status     live execution workload states
 $ term-stats     every effective TERMINAL_* configuration value
-$ var            lists variables visible to core
-$ var-get        inspects one variable in detail
-$ var-set       sets a variable value, creating it when missing
+$ var            lists variables visible to core        (core 2.1.0; 2.0.x: $ env)
+$ var-get        inspects one variable in detail        (core 2.1.0; 2.0.x: $ env-var)
+$ var-set       sets a variable value, creating it when missing  (core 2.1.0; 2.0.x: $ env-edit)
 $ help           registered core commands
 ```
 
@@ -300,4 +305,4 @@ L2 application      business configuration, modules, commands, processing
 ```
 
 L2 must not reimplement core configuration, terminal control, logging, or HTTP-client construction. It consumes those abstractions through `ModuleManager` and public core contracts.
-**Last verified:** 2.0.2 — 2026-12-30
+**Last verified:** 2.1.0 — 2027-01-01

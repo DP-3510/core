@@ -2609,7 +2609,7 @@ public class ExecutionManagerModule implements LxExecutionManagerInt, LxAppActiv
                 // ack is observability, not a gate
                 warnOnceOnDegradedEscalation(activeRun);
 
-                ProcessingResult.success(LogStatus.MESSAGE, "Run [" + activeRun.getRun().getRunId() + "] ignored cancellation for [" + cancelAgeMillis + "] ms; interrupt escalation sent.");
+                ProcessingResult.success(LogStatus.WARNING, "Run [" + activeRun.getRun().getRunId() + "] ignored cancellation for [" + cancelAgeMillis + "] ms; interrupt escalation sent.");
                 return;
             }
 

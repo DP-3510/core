@@ -631,6 +631,37 @@ Committed once at bootstrap — NOT reloadable (restart required).
 
 ---
 
+## Variables configuration
+
+Knobs of `VariablesConfigurationsModule` — the shared bound module for the
+variables and `.conf` configuration machinery itself: the residency caps of
+the static registries (`VarFileParserRegistry`, `DotConfSpecRegistry`,
+`DotConfOverlay`) and the default var-source precedence chain. All variables
+are optional; there is no `*_IS_CUSTOM` switch — the builder parses the four
+values directly, all-or-nothing. Effective values are printed by the
+`$ var-stats` terminal command. `$ var-set` + `$ rb-modules` applies new
+bounds to every LATER registration/scan; `VARIABLES_PRECEDENCE_ORDER` is
+consumed by `CoreVarBootstrap` at bootstrap merge time (active args/env
+layers only) and is overridden by the explicit `--config-order` directive.
+Directory index: [variables/README.md](variables/README.md).
+
+| Variable | Default | File |
+|----------|---------|------|
+| `VARIABLES_MAX_FILE_PARSERS` | `32` | [variables/VARIABLES_MAX_FILE_PARSERS.md](variables/VARIABLES_MAX_FILE_PARSERS.md) |
+| `VARIABLES_MAX_DOTCONF_SPECS` | `8` | [variables/VARIABLES_MAX_DOTCONF_SPECS.md](variables/VARIABLES_MAX_DOTCONF_SPECS.md) |
+| `VARIABLES_MAX_SCAN_DEPTH` | `2` | [variables/VARIABLES_MAX_SCAN_DEPTH.md](variables/VARIABLES_MAX_SCAN_DEPTH.md) |
+| `VARIABLES_PRECEDENCE_ORDER` | `args,file,env` | [variables/VARIABLES_PRECEDENCE_ORDER.md](variables/VARIABLES_PRECEDENCE_ORDER.md) |
+
+Validation gates: the three `MAX_*` bounds must be `>= 1`;
+`VARIABLES_PRECEDENCE_ORDER` must be a comma-separated list of the var
+sources `{args,file,env}` — any non-empty subset, highest precedence first,
+no duplicates.
+
+**Loaded in:** Phase 1 (always) — built as the `variables-configurations-module`
+basic module.
+
+---
+
 ## Secrets
 
 Secrets are never given defaults. They are required only for the active secret-loading path.

@@ -9,10 +9,17 @@ pattern in [Lx layers](../integration/lx-layers.md) and
 
 ## Prerequisites
 
-Java 27 and the core dependency (`io.github.dp-3510:core:2.0.2`,
+Java 27 and the core dependency (`io.github.dp-3510:core:2.0.1`,
 resolved from Maven Central — install core locally only when developing
 core itself; see
 [Getting started §2](../getting-started.md#2-create-the-application-project)).
+
+> **Version note:** the `LxVariablesInt` / `VariablesModule` /
+> `.variables(...)` API used below requires core `2.1.0` (the upcoming
+> release). On the published `2.0.x` line the equivalents are
+> `interfaces.environment.LxEnvironmentInt`, `tools.EnvironmentModule`,
+> `ModuleManager.getEnvironment()`, and
+> `CoreBootstrapModule.Builder.environment(...)`.
 
 ## 1. Bootstrap core and defer the terminal
 
@@ -53,7 +60,9 @@ public class Main {
 
 `CoreBootstrapModule.Builder` also accepts `.variables(LxVariablesInt)` for
 immutable injected configuration (`VariablesModule.of(values)` or
-`VariablesModule.system()`) and `.property(key, value)` for single overrides —
+`VariablesModule.system()` — core `2.1.0` API; on `2.0.x` use
+`.environment(EnvironmentModule.of(values))`) and `.property(key, value)` for
+single overrides —
 see [Getting started §5](../getting-started.md#5-use-immutable-variables-injection-in-tests-or-embedded-hosts).
 
 ## 2. The L2 starter — `LxAppStarterInt`
@@ -328,4 +337,4 @@ A typical operator session then starts with `$ help` — see the
 
 ---
 
-**Last verified:** 2.0.2 — 2026-12-30
+**Last verified:** 2.1.0 — 2027-01-01

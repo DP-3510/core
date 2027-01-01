@@ -7,7 +7,7 @@
 ## Purpose
 
 This page is the consolidated index of **every variable core reads** —
-**206 variables**, each parsed from the runtime `LxVariablesInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
+**212 variables**, each parsed from the runtime `LxVariablesInt` (three exceptions re-read at call time rather than only at build time: `MAIN_MODULE_FAILSAFE_MODE` — bootstrap-failure and shutdown time — `MAIN_MODULE_NEVER_TERMINATE_MODE` — shutdown time — and `TERMINAL_MAX_CONCURRENT_COMMANDS` — live per dispatch; see their pages)
 (see [core/variables-and-module-builders.md](../../core/variables-and-module-builders.md)
 for the builder pattern). Every default below was copied from
 `builders/variables/modules/*Builder.java`, `loaders/variables/secrets/*LoaderModule.java`,
@@ -27,7 +27,9 @@ snapshot; group indexes live in each `variables/<group>/README.md`). The
    - **Phase 1 (always):** `debugging-module`, `file-logging-module`,
      `main-module`, `performance-module`, `performance-tuning-module`,
      `execution-module`, `root-protection-module`, `security-module`,
-     `progress-module`.
+     `progress-module`, `terminal-configurations-module`,
+     `runtime-resilience-configurations-module`,
+     `variables-configurations-module`.
    - **Phase 2 (only when `MAIN_MODULE_CORE_AUTO_START=true`):** `vault-module`,
      `network-module`, `clients-module`.
 3. Secret variables are **not** parsed by builders — they are read as `char[]`
@@ -408,6 +410,31 @@ state and the reserve held/released state.
 | `RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED` | boolean | `true` | Log-redaction pipeline toggle (c-06 `SecretRedactionInterceptor` + flattened-print scrub); resolved live per emission. Value redacted in listings by `Output.isSensitiveName`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_SECRET_REDACTION_ENABLED.md) |
 | `RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH` | int | `1024` | Masked secret-input lane buffer cap, live-resolved by `SecretInputModule.readSecret` / `CommandInputStreamModule.writeSecret` (c-05). `>= 1`. Value redacted in listings by `Output.isSensitiveName`. | [page](variables/runtime-resilience/RUNTIME_RESILIENCE_TERMINAL_SECRET_INPUT_MAX_LENGTH.md) |
 
+## Variables configuration — `VariablesConfigurationsModuleBuilder` (Phase 1)
+
+Knobs of `VariablesConfigurationsModule`: the residency bounds of the
+variables and `.conf` configuration machinery itself — the static registries
+`VarFileParserRegistry` (registered `LxVarFileParserInt` formats),
+`DotConfSpecRegistry` (registered `DotConfSpec` app specs), and
+`DotConfOverlay` (`.conf` layer subdirectory scan depth) — plus the default
+var-source precedence chain consumed by `CoreVarBootstrap` when the explicit
+`--config-order` directive is absent. All variables are optional and parsed
+all-or-nothing; there is no `*_IS_CUSTOM` switch. Consumers resolve the
+latched module lazily via `ModuleManager.getVariablesConfigurations()`
+(absent-module defaults reproduce the previously hardcoded constants);
+`$ var-stats` prints every effective value plus the var-source/config-file
+observability report. The bounds apply to every LATER registration/scan
+after a `$ var-set` + `$ rb-modules` cycle; `VARIABLES_PRECEDENCE_ORDER` is
+resolved from the ACTIVE args/env layers only at bootstrap merge time.
+Directory index: [variables/variables/README.md](variables/variables/README.md).
+
+| Variable | Type | Default | Effect | Details |
+|----------|------|---------|--------|---------|
+| `VARIABLES_MAX_FILE_PARSERS` | int | `32` | Bound on registered `LxVarFileParserInt` var-file parser formats (`VarFileParserRegistry`). `>= 1`. | [page](variables/variables/VARIABLES_MAX_FILE_PARSERS.md) |
+| `VARIABLES_MAX_DOTCONF_SPECS` | int | `8` | Bound on registered `DotConfSpec` app specs (`DotConfSpecRegistry`). `>= 1`. | [page](variables/variables/VARIABLES_MAX_DOTCONF_SPECS.md) |
+| `VARIABLES_MAX_SCAN_DEPTH` | int | `2` | Bound on the `.conf` layer subdirectory scan depth (`DotConfOverlay`). `>= 1`. | [page](variables/variables/VARIABLES_MAX_SCAN_DEPTH.md) |
+| `VARIABLES_PRECEDENCE_ORDER` | string | `args,file,env` | Default var-source precedence chain, highest first — csv of `{args,file,env}`, any non-empty subset, no duplicates; consumed by `CoreVarBootstrap` when `--config-order` is absent (active args/env layers only). | [page](variables/variables/VARIABLES_PRECEDENCE_ORDER.md) |
+
 ## Network module — `NetworkModuleBuilder` (Phase 2)
 
 Server port, SSL/TLS, and keystore/truststore wiring for Tomcat
@@ -588,7 +615,7 @@ Not every knob is a variable. Verified against source:
 - [core/variables-and-module-builders.md](../../core/variables-and-module-builders.md) — builder pattern and orchestration
 - [core/http-clients.md](../../core/http-clients.md) — client build/fallback semantics
 - [core/secrets-management.md](../../core/secrets-management.md) — secret store and loaders
-- [variables/README.md](variables/README.md) — per-var index and runtime editing (208 pages)
+- [variables/README.md](variables/README.md) — per-var index and runtime editing (212 pages)
 - [guides/configuration.md](../../guides/configuration.md), [guides/output-and-modules.md](../../guides/output-and-modules.md)
 - Source: `core/src/main/java/io/github/dp3510/core/builders/variables/modules/`, `core/src/main/java/io/github/dp3510/core/loaders/variables/secrets/`
 
